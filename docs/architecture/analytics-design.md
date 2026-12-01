@@ -1,0 +1,354 @@
+# Analytics Module Design (`analytics/`)
+
+> **Pattern:** Recommended Hybrid — synchronous deep **Module** (`PulseCockpit`) with 2 smart constructors, `watch_paths`, and 5 entry points, flanked by exactly 2 real **Seams** (`LayerSource` and HTTP transport).
+
+---
+
+## 1. Design Summary
+
+- **Deep Module (`PulseCockpit`):** Hides Polars LazyFrame execution, TWD97→WGS84 projection, `-9` sentinel filtering, nearest-centroid **District** mapping, cross-district **Spatial Anomaly** z-scores, 24h rolling Parquet compaction, atomic `os.replace()` swaps, per-**Layer** fallback, and Omarchy `Theme Palette` loading behind a compact, synchronous **Interface**.
+- **Zero `async` coloring & minimal dependencies:** Concurrency across the 3 municipal feeds is hidden inside `HttpxTaipeiSource` / `capture_snapshot`, and the loopback HTTP **Adapter** uses stdlib `ThreadingHTTPServer`. Dependencies stay strictly `polars`, `marimo`, `altair`, `httpx`, `pytest`, and `ruff`.
+- **Two real Seams, zero speculative ports:** Every **Seam** in `analytics/` has at least two real **Adapters**. Local files (`taipei_pulse.parquet`, `cockpit_state.json`, `colors.toml`) are parameterized via `PulseConfig` paths and verified against real files in `pytest` `tmp_path`.
+
+---
+
+## 2. Core Domain Types & Unified Schema (PR 1 — `analytics/theme.py`, `analytics/transforms.py`)
+
+### Canonical Types & Constants (`analytics/transforms.py`, `analytics/theme.py`)
+
+```python
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Literal
+
+import polars as pl
+
+type Layer = Literal["YouBike", "Parking", "AirBox"]
+type District = Literal[
+    "中正區", "大同區", "中山區", "松山區", "大安區", "萬華區",
+    "信義區", "士林區", "北投區", "內湖區", "南港區", "文山區",
+]
+
+TAIPEI_DISTRICTS: tuple[District, ...] = (
+    "中正區", "大同區", "中山區", "松山區", "大安區", "萬華區",
+    "信義區", "士林區", "北投區", "內湖區", "南港區", "文山區",
+)
+
+# Static WGS84 (lat, lon) centroids for assigning each Air Sensor to its nearest District
+TAIPEI_DISTRICT_CENTROIDS: dict[District, tuple[float, float]] = {
+    "中正區": (25.0324, 121.5183),
+    "大同區": (25.0631, 121.5133),
+    "中山區": (25.0697, 121.5382),
+    "松山區": (25.0598, 121.5579),
+    "大安區": (25.0267, 121.5436),
+    "萬華區": (25.0295, 121.4970),
+    "信義區": (25.0306, 121.5720),
+    "士林區": (25.1029, 121.5249),
+    "北投區": (25.1324, 121.5014),
+    "內湖區": (25.0836, 121.5906),
+    "南港區": (25.0553, 121.6170),
+    "文山區": (24.9897, 121.5705),
+}
+
+WGS84_LAT_BOUNDS: tuple[float, float] = (24.95, 25.22)
+WGS84_LON_BOUNDS: tuple[float, float] = (121.45, 121.67)
+
+PULSE_SCHEMA: dict[str, pl.DataType] = {
+    "captured_at": pl.Datetime("us", "UTC"),
+    "layer": pl.Enum(["YouBike", "Parking", "AirBox"]),
+    "entity_id": pl.String,
+    "name": pl.String,
+    "district": pl.String,
+    "lat": pl.Float64,
+    "lon": pl.Float64,
+    "capacity": pl.Int32,              # Bike Station docks or Parking Lot spaces; null for Air Sensor
+    "available": pl.Int32,             # Rentable bikes or open spaces; null for Air Sensor
+    "bike_fill": pl.Float64,           # Bike Fill (0..1); null outside YouBike
+    "station_stress": pl.Boolean,      # Station Stress (bike_fill <= 0.10 or >= 0.90)
+    "parking_saturation": pl.Float64,  # Parking Saturation (1 - available/capacity, 0..1)
+    "pm25": pl.Float64,                # Air Sensor PM2.5; null outside AirBox
+    "temp_c": pl.Float64,
+    "humidity_pct": pl.Float64,
+    "is_fallback": pl.Boolean,
+    "is_synthetic": pl.Boolean,
+}
+```
+
+### Pure In-Process Interfaces (PR 1)
+
+```python
+# analytics/theme.py
+@dataclass(frozen=True, slots=True)
+class ThemePalette:
+    name: str
+    background: str
+    foreground: str
+    accent: str
+    muted: str
+    alert: str
+    ansi: tuple[str, ...]  # 8-color categorical palette
+    is_fallback: bool
+
+    def apply_altair_theme(self) -> str: ...  # registers & enables Altair theme, returns theme name
+
+def load_theme_palette(theme_path: Path | None = None) -> ThemePalette: ...
+```
+
+```python
+# analytics/transforms.py
+def parse_youbike(raw_json: bytes, captured_at: datetime, *, is_fallback: bool = False) -> pl.DataFrame: ...
+def parse_parking(
+    avail_json: bytes,
+    meta_json: bytes,
+    captured_at: datetime,
+    *,
+    is_fallback: bool = False,
+) -> pl.DataFrame: ...
+def parse_airbox(raw: bytes, captured_at: datetime, *, is_fallback: bool = False) -> pl.DataFrame: ...
+# Transparently accepts either plain UTF-8 JSON (live last-all-airbox.json) or gzipped JSON (raw[:2] == b"\x1f\x8b" offline fixture)
+def assemble_pulse_snapshot(frames: Sequence[pl.DataFrame]) -> pl.DataFrame: ...
+def summarize_district_pulses(
+    pulse_lf: pl.LazyFrame,
+    *,
+    active_layer: Layer,
+    selected_district: District | None = None,
+) -> pl.DataFrame: ...
+def query_latest_entities(
+    pulse_lf: pl.LazyFrame,
+    *,
+    active_layer: Layer,
+    selected_district: District | None = None,
+    brushed_ids: Sequence[str] | None = None,
+) -> pl.DataFrame: ...
+def query_temporal_series(
+    pulse_lf: pl.LazyFrame,
+    *,
+    active_layer: Layer,
+    selected_district: District | None = None,
+) -> pl.DataFrame: ...
+def synthesize_demo_backfill(
+    base_snapshot: pl.DataFrame,
+    *,
+    snapshots: int = 12,
+    interval_minutes: int = 5,
+) -> pl.DataFrame: ...
+```
+
+---
+
+## 3. Orchestration Module & Real Seams (PR 2 — `analytics/engine.py`)
+
+### Value Types, Sentinel & Driven Seam
+
+```python
+from collections.abc import Callable
+from enum import Enum, auto
+from threading import Event
+from typing import Protocol
+
+type SourceOrigin = Literal["live", "last_good", "fixture", "empty"]
+
+class _Unset(Enum):
+    UNSET = auto()
+
+UNSET = _Unset.UNSET
+type Unset = Literal[_Unset.UNSET]
+
+@dataclass(frozen=True, slots=True)
+class RawLayerPayload:
+    layer: Layer
+    primary: bytes
+    secondary: bytes | None = None  # TCMSV Parking metadata JSON; None for YouBike / AirBox
+
+class LayerSource(Protocol):
+    """Driven Seam backed by two real Adapters: HttpxTaipeiSource and FixtureLayerSource."""
+
+    def fetch_layer(self, layer: Layer) -> RawLayerPayload: ...
+
+@dataclass(frozen=True, slots=True)
+class PulseConfig:
+    data_dir: Path = Path("data")
+    fixtures_dir: Path = Path("analytics/fixtures")
+    theme_path: Path = Path.home() / ".config/omarchy/current/theme/colors.toml"
+    retention_hours: int = 24
+
+@dataclass(frozen=True, slots=True)
+class CockpitState:
+    district: District | None
+    layer: Layer
+    theme_version: int
+    updated_at: datetime
+
+@dataclass(frozen=True, slots=True)
+class DistrictPulse:
+    district: District
+    rebalancing_urgency: float | None
+    parking_saturation: float | None
+    avg_pm25: float | None
+    avg_temp_c: float | None
+    spatial_anomaly: float
+    active_entities: int
+
+@dataclass(frozen=True, slots=True)
+class SnapshotReport:
+    captured_at: datetime
+    snapshot_count: int
+    origins: dict[Layer, SourceOrigin]
+    entity_counts: dict[Layer, int]
+    polars_ms: float
+
+@dataclass(frozen=True, slots=True)
+class HudReadout:
+    captured_at: datetime | None
+    snapshot_count: int
+    has_temporal_history: bool               # True iff snapshot_count >= 3
+    state: CockpitState
+    citywide_bikes: int
+    citywide_open_parking: int
+    citywide_avg_pm25: float | None
+    citywide_avg_temp_c: float | None
+    top_districts: tuple[DistrictPulse, ...]  # up to 8 Districts ranked by active Layer severity
+    sparkline: tuple[float, ...]             # empty while has_temporal_history is False
+    degraded_layers: tuple[Layer, ...]
+    polars_ms: float
+
+@dataclass(frozen=True, slots=True)
+class WorkbenchView:
+    captured_at: datetime | None
+    state: CockpitState
+    palette: ThemePalette
+    entities: pl.DataFrame
+    district_pulses: pl.DataFrame
+    history: pl.DataFrame | None             # None while snapshot_count < 3
+    snapshot_count: int
+    polars_ms: float
+
+@dataclass(frozen=True, slots=True)
+class CockpitUpdate:
+    state: CockpitState
+    palette: ThemePalette
+
+@dataclass(frozen=True, slots=True)
+class HttpResponse:
+    status: int
+    body: dict[str, object]
+```
+
+### Deep Module & Driving Seam (`PulseCockpit`, `dispatch_http`, `serve_http`)
+
+```python
+class PulseCockpit:
+    @classmethod
+    def open(
+        cls,
+        *,
+        config: PulseConfig = PulseConfig(),
+        source: LayerSource | None = None,
+        clock: Callable[[], datetime] | None = None,
+    ) -> PulseCockpit: ...
+
+    @classmethod
+    def from_fixtures(
+        cls,
+        data_dir: Path,
+        *,
+        fixtures_dir: Path = Path("analytics/fixtures"),
+        theme_path: Path | None = None,
+        clock: Callable[[], datetime] | None = None,
+    ) -> PulseCockpit: ...
+
+    @property
+    def watch_paths(self) -> tuple[Path, Path]: ...  # (taipei_pulse.parquet, cockpit_state.json)
+
+    # 5 public entry points
+    def capture_snapshot(
+        self,
+        *,
+        now: datetime | None = None,
+        backfill_demo: int = 0,
+    ) -> SnapshotReport: ...
+
+    def hud_readout(self) -> HudReadout: ...
+
+    def workbench_view(
+        self,
+        *,
+        brushed_ids: Sequence[str] | None = None,
+        all_districts: bool = False,
+    ) -> WorkbenchView: ...
+
+    def set_state(
+        self,
+        *,
+        district: District | None | Unset = UNSET,
+        layer: Layer | Unset = UNSET,
+        reload_theme: bool = False,
+    ) -> CockpitUpdate: ...
+
+    def theme(self) -> ThemePalette: ...
+
+# Driving Seam: 2 real Adapters (in-memory dispatcher for pytest, loopback TCP server for HUD)
+def dispatch_http(cockpit: PulseCockpit, method: str, path: str, body: bytes = b"") -> HttpResponse: ...
+def serve_http(cockpit: PulseCockpit, *, host: str = "127.0.0.1", port: int = 8787) -> None: ...
+def run_poller(cockpit: PulseCockpit, *, interval_seconds: float = 60.0, halt: Event | None = None) -> None: ...
+```
+
+### Driving Adapter Route Mapping (`dispatch_http` / `serve_http`)
+
+| Route | Underlying `PulseCockpit` Call | Notes |
+| :--- | :--- | :--- |
+| `GET /kpi` | `cockpit.hud_readout()` | Returns serialized `HudReadout` JSON for **HUD** |
+| `POST /filter` | `cockpit.set_state(district=..., layer=...)` | Validates **District** / **Layer** (`400` on invalid input) |
+| `GET /theme` | `cockpit.theme()` | Returns serialized **Theme Palette** tokens |
+| `POST /theme/reload` | `cockpit.set_state(reload_theme=True)` | Re-reads `colors.toml` and bumps `theme_version` in `cockpit_state.json` |
+
+---
+
+## 4. Thin Marimo Workbench Caller (PR 3 — `analytics/workbench.py`)
+
+`workbench.py` crosses only `PulseCockpit`'s public **Interface**—zero raw Parquet reads, zero TOML parsing, and zero Polars transform logic:
+
+```python
+cockpit = PulseCockpit.open()
+parquet_path, state_path = cockpit.watch_paths
+_pq_watch = mo.watch.file(parquet_path)
+_st_watch = mo.watch.file(state_path)
+
+view = cockpit.workbench_view()
+view.palette.apply_altair_theme()
+# Render linked mo.ui.altair_chart geo-scatter + Rebalancing Urgency bar chart,
+# pass brushed_ids -> cockpit.workbench_view(brushed_ids=brushed_ids) -> mo.ui.table,
+# and render temporal line chart when view.history is not None (else collecting-history notice).
+```
+
+---
+
+## 5. Invariants, Ordering, Error Modes & Performance
+
+- **Atomic dual-file publication:** Both `data/taipei_pulse.parquet` and `data/cockpit_state.json` write to a same-directory temp file, `fsync`, and `os.replace()`. Independent Parquet and state locks keep `set_state()` (`< 5 ms`) unblocked during `capture_snapshot()`.
+- **Streaming & retention:** `taipei_pulse.parquet` retains at most `retention_hours` (24h) relative to newest `captured_at`. All Parquet reads use `pl.scan_parquet(...).collect(engine="streaming")` and complete in `< 100 ms` across a full 24h window.
+- **Spatial invariants:** Parking excludes `-9` sentinel counts and non-positive capacities (`<= 0`) before converting TWD97 TM2 (`EPSG:3826`) → WGS84; all three **Layers** enforce `WGS84_LAT_BOUNDS` and `WGS84_LON_BOUNDS`; **Air Sensors** map to nearest `TAIPEI_DISTRICT_CENTROIDS`.
+- **Cross-district `Spatial Anomaly`:** Computed across all 12 **Districts** *prior* to any **District** filter (`0.0` when cross-district `std == 0`). Authentic live observations only (`is_synthetic=False` unless `backfill_demo > 0`).
+- **Cold start & warmup:** All read/state methods are safe when `taipei_pulse.parquet` does not exist yet (`snapshot_count=0`, `has_temporal_history=False`, `history=None`). Temporal sparklines and history activate automatically at `snapshot_count >= 3`.
+- **Per-Layer fault isolation:** `capture_snapshot` fetches all 3 **Layers** concurrently across 3 worker threads; a failing **Layer** falls back `live -> last_good -> fixture` and appears in `degraded_layers` / `origins`. Only if live, last-good, and fixture all fail for every **Layer** does `capture_snapshot` raise `RuntimeError`.
+- **Loopback security & theme safety:** `serve_http` rejects any `host != "127.0.0.1"` with `ValueError`. `load_theme_palette` never raises on missing/corrupt `colors.toml` (returns Tokyo Night with `is_fallback=True`).
+
+---
+
+## 6. Dependency Classification & Testing Strategy (Replace, Don't Layer)
+
+| Dependency Category | Concrete Dependency | Seam? | Adapters & Offline Verification |
+| :--- | :--- | :--- | :--- |
+| **In-process** | `transforms.py` & `theme.py` | **No** | Pure **Modules** inside `PulseCockpit`'s **Implementation**. |
+| **Local-substitutable** | `taipei_pulse.parquet`, `cockpit_state.json`, `colors.toml` | **No** | Parameterized via `PulseConfig` paths; `pytest` passes `tmp_path` so real `os.replace()` and `pl.scan_parquet()` run offline. |
+| **Remote but owned** | Loopback HTTP (`127.0.0.1:8787`) for **HUD** & `theme-set` hook | **Yes (Driving)** | `dispatch_http` (in-memory `pytest` **Adapter**) + `serve_http` (`ThreadingHTTPServer` **Adapter**). |
+| **True external** | 3 municipal HTTP sources (YouBike, TCMSV Parking live+meta, AirBox gzip) | **Yes (`LayerSource`)** | `HttpxTaipeiSource` (live `httpx.Client` + 1h `TCMSV_alldesc.json` cache) + `FixtureLayerSource` (offline `pytest` & runtime fallback). |
+
+### Jules PR Test Responsibilities
+- **PR 1 (`theme.py` + `transforms.py`):** Narrow mathematical and parser invariant tests against `analytics/fixtures/` (TWD97 accuracy, `-9` exclusion, Taipei WGS84 bounds, nearest-centroid **District**, zero-variance **Spatial Anomaly**, malformed `colors.toml`).
+- **PR 2 (`engine.py`):** Tests at `PulseCockpit`'s **Interface** (`from_fixtures(tmp_path)`) + `dispatch_http` covering Snapshot 1 spatial rankings, `snapshot_count >= 3` warmup, 24h retention pruning, per-**Layer** fault fallback, `--backfill-demo`, atomic JSON state updates, and `/theme/reload` (`theme_version` bump).
+- **PR 3 (`workbench.py`):** Offline smoke test verifying Marimo cells execute cleanly against a fixture-populated `tmp_path`.

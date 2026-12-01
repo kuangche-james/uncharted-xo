@@ -1,0 +1,179 @@
+# PoC Plan: Taipei Urban Pulse (`uncharted-xo`)
+
+> **Objective:** Build and verify a split-screen **Taipei Urban Pulse** data cockpit combining **`expo/exact`** (native Wayland HUD), **Polars** (high-speed analytics), and **Marimo** (reactive Altair visualizations) running on **Omarchy-Lite** (headless Arch + Hyprland + Lavapipe) on a **GCP Spot VM** (`uncharted-xo`, `us-central1`).
+
+---
+
+## 1. Architecture Overview
+
+```mermaid
+flowchart LR
+    subgraph Feeds["Taipei Real-Time Open Data (No API Key)"]
+        YB["YouBike 2.0 JSON\n(1 min refresh)"]
+        PK["TCMSV Parking JSON\n(Avail + Meta)"]
+        AB["LASS / AirBox PM2.5\n(Gzipped JSON)"]
+    end
+
+    subgraph Engine["Polars Data Engine (uv Python)"]
+        PL["Polars LazyFrame Pipeline\nJoin + TWD97->WGS84 + Spatial Z-Score"]
+        PQ["data/taipei_pulse.parquet\n(24h Rolling Snapshots)"]
+        ST["data/cockpit_state.json\n(Atomic Filter & Theme State)"]
+        API["Local Micro-API\n127.0.0.1:8787 (/kpi, /filter, /theme)"]
+    end
+
+    subgraph Hyprland["Omarchy-Lite Headless Hyprland (Lavapipe + WayVNC :5900)"]
+        EX["Left Tile: expo/exact Native Wayland HUD\n3-Zone UI + Canvas 2D Sparklines + District Chips"]
+        MO["Right Tile: Marimo Reactive Workbench :2718\nmo.watch.file + Altair Charts + mo.ui.table"]
+    end
+
+    TH["Omarchy Theme\ncolors.toml + theme-set hook"] -.->|"POST /theme/reload"| API
+
+    YB --> PL
+    PK --> PL
+    AB --> PL
+    PL --> PQ
+    PL --> API
+    API --> ST
+    EX <-->|"Filter / Theme / KPI JSON"| API
+    PQ -->|"mo.watch.file"| MO
+    ST -->|"mo.watch.file"| MO
+```
+
+### Dual-Tunnel Workstation Access (IAP-Only, Zero Public App or SSH Ports)
+Inbound TCP `22` is restricted to Google's IAP range (`35.235.240.0/20`) on target tag `exact-poc`. A single IAP SSH tunnel from the local workstation exposes both the full tiled desktop and direct low-latency Marimo interaction:
+```bash
+gcloud compute ssh omarchy-exact-poc --project=uncharted-xo --zone=us-central1-a \
+  --tunnel-through-iap -- -L 5900:127.0.0.1:5900 -L 2718:127.0.0.1:2718
+```
+- `127.0.0.1:5900` — Live Omarchy/Hyprland 50/50 split cockpit via TigerVNC/RealVNC.
+- `http://localhost:2718` — Direct 60 FPS browser view of the Marimo reactive workbench.
+
+---
+
+## 2. Planned Repository Layout
+
+```text
+uncharted-xo/
+├── AGENTS.md                          # Context pointers, Jules uv commands, mattpocock-skills & invariants
+├── CONTEXT.md                         # Domain glossary (via domain-modeling)
+├── README.md
+├── docs/
+│   ├── adr/                           # Architecture decision records (via domain-modeling)
+│   ├── architecture/
+│   │   └── analytics-design.md        # Deep-module PulseCockpit interfaces & seams (via codebase-design)
+│   ├── poc-plan.md
+│   ├── poc-report.md                  # Milestone 4 benchmark & Go/No-Go readout
+│   └── research/
+│       ├── gcp-runtime.md
+│       ├── omarchy-headless-wayland.md
+│       ├── expo-exact-framework.md
+│       └── polars-marimo-taipei-viz.md
+├── analytics/                         # Milestone 1 (uv Python + Polars + Marimo + Google Jules)
+│   ├── pyproject.toml
+│   ├── uv.lock
+│   ├── fixtures/                      # Recorded Taipei JSON snapshots for deterministic offline tests
+│   ├── theme.py                       # colors.toml -> Altair/Vega-Lite & Exact palette
+│   ├── transforms.py                  # Isolated feed parsers, TWD97->WGS84, spatial z-scores
+│   ├── engine.py                      # 60s poller, 24h Parquet retention, cockpit_state.json, 127.0.0.1:8787
+│   ├── workbench.py                   # Marimo reactive dashboard
+│   └── tests/                         # Offline pytest suite (TDD)
+├── infra/gcp/                         # Milestone 2 (gcloud + wizard scripts, no Terraform)
+│   ├── build-image.sh                 # Ephemeral Debian Spot builder -> arch-base-xo
+│   ├── up.sh                          # IAP firewall, Spot VM, nightly schedule, budget reminder
+│   ├── stop.sh                        # Stop VM cleanly ($0/hr compute & IP)
+│   └── teardown.sh                    # Delete VM, 30 GB disk, image, firewall, schedule
+├── omarchy/                           # Milestone 2 & 4 (Hyprland headless, WayVNC, theme-set hook)
+└── exact-app/                         # Milestone 3 (app.contract, app.ts, app.test.contract)
+```
+
+---
+
+## 3. Four-Milestone Delivery Plan
+
+> *Settled execution order:* **Step C** (reconcile docs & pause for review) → **Step B** (`domain-modeling` for `CONTEXT.md` + `docs/adr/`) → push initial `main` with seeded `analytics/` scaffold + real Taipei fixtures → **Milestone 1** via 3 focused **Google Jules** PRs.
+
+### Milestone 1: Local Taipei Data Engine & Marimo Reactive Workbench
+- **Estimated GCP Spend:** `$0.00` (developed via local seed + Google Jules async GitHub PRs in Jules' managed Linux VM).
+- **Goal:** Prove real-time 3-feed Taipei ingestion, Polars LazyFrame transformations, Omarchy palette theming, and reactive linked charts end-to-end with deterministic offline tests.
+- **Skills (`mattpocock-skills`):** `codebase-design` (PRs 1–3 implement the exact `PulseCockpit` **Interfaces** and **Seams** in [docs/architecture/analytics-design.md](architecture/analytics-design.md)), `tdd` (red-green-refactor for `theme.py`, `transforms.py`, `engine.py`), `code-review` (gate on each Jules PR).
+- **Pre-Jules Seed (on `main` before assigning Jules):**
+  - Initialize `analytics/pyproject.toml` + `uv.lock` (`polars`, `marimo`, `altair`, `httpx`, `pytest`, `ruff`) and record real Taipei JSON fixtures under `analytics/fixtures/` so Jules runs `uv sync --locked` and `uv run pytest` 100% offline.
+- **3 Focused Google Jules PRs:**
+  1. **PR 1 (`theme.py` + `transforms.py`):**
+     - Omarchy `colors.toml` parser (Tokyo Night fallback) + Altair/Vega-Lite theme registration.
+     - Isolated parsers per feed (YouBike 2.0, TCMSV Parking live+meta with `-9` sentinel filter & TWD97→WGS84 projection, AirBox Taipei `24.95–25.22°N, 121.45–121.67°E` bbox filter).
+     - Immediate **cross-district spatial z-scores** & rebalancing urgency on snapshot 1 (authentic live data; no synthetic timestamps), backed by `pytest` against `analytics/fixtures/`.
+  2. **PR 2 (`engine.py` + `127.0.0.1:8787` API):**
+     - 60s async poller with per-feed last-good/fixture fallback so one flaky Taipei endpoint never breaks the cockpit.
+     - Atomic write-and-rename updates to `data/taipei_pulse.parquet` with **24h rolling retention cap**, plus atomic `data/cockpit_state.json` on `POST /filter` and `POST /theme/reload`.
+     - Endpoints: `/kpi`, `/filter`, `/theme`, `/theme/reload`, plus explicit `--backfill-demo` CLI flag for optional demo history, with integration tests.
+  3. **PR 3 (`workbench.py`):**
+     - Marimo reactive workbook watching **both** `data/taipei_pulse.parquet` and `data/cockpit_state.json` via `mo.watch.file()`.
+     - Omarchy-themed linked `mo.ui.altair_chart` panels (Taipei geo-scatter map with brush selection, district rebalancing radar, rolling time-series activating after 3 live snapshots) + `mo.ui.table`, with smoke tests.
+- **Verification Gate (M1):**
+  - `uv sync --locked && uv run pytest && uv run ruff check .` passes offline across all 3 PRs.
+  - Live Taipei feeds ingest with zero API keys; Polars LazyFrame queries complete in `< 100 ms` (`collect(engine="streaming")`).
+  - Brushing stations on the Marimo geo-map reactively filters the downstream bar chart and `mo.ui.table`.
+
+---
+
+### Milestone 2: GCP Spot VM & Headless Omarchy-Lite Desktop
+- **Estimated GCP Spend:** `~$0.50`
+- **Goal:** Stand up a reproducible, budget-capped Arch Linux Spot VM in `uncharted-xo` (`us-central1`) running headless **Omarchy-Lite** (Hyprland + Lavapipe + `colors.toml` theme engine + loopback `wayvnc`) using `gcloud` CLI + `wizard` scripts (no Terraform).
+- **Skills (`mattpocock-skills`):** `wizard` (interactive bash scripts for human-only GCP auth, budget alert, image build, and VNC tunnel), `diagnosing-bugs` (Lavapipe/Hyprland issues), `code-review` (M2 gate).
+- **Deliverables (`infra/gcp/` + `omarchy/`):**
+  1. Enable `compute.googleapis.com`, `storage.googleapis.com`, and `iap.googleapis.com`; configure an **NTD 100 (`100TWD`)** GCP Billing Budget alert on `uncharted-xo` (alerts at 50%, 90%, and 100% — reaching NTD 100).
+  2. `infra/gcp/build-image.sh`: Spin up an ephemeral ~10-minute Debian Spot builder VM to convert official Arch `arch-boxes` (or run `compute-archlinux-image-builder`), upload to temporary `us-central1` GCS, import `arch-base-xo` (`--storage-location=us-central1`), and immediately delete both the builder VM and temp GCS bucket.
+  3. `infra/gcp/up.sh` / `stop.sh` / `teardown.sh`: Provision Spot `e2-standard-4` (`--provisioning-model=SPOT --instance-termination-action=STOP`) with **`30 GB pd-standard`** (`~$1.20/mo`, `~$0.04/day` at standard rate — Always Free disk applies only to non-preemptible `e2-micro`), ephemeral IPv4, IAP-only SSH firewall (`35.235.240.0/20`, zero public port 22), nightly GCE Instance Schedule, and systemd 60-min idle `poweroff` timer.
+  4. **Omarchy-Lite** setup (clean Arch, no LUKS): install `hyprland`, `mesa`, `vulkan-swrast`, `vulkan-tools`, `wayvnc`, `wayland`, `libxkbcommon`, `fontconfig`, `rustup`, `bun`, `uv`, plus Omarchy's `colors.toml` theme engine (`omarchy-theme-set`, `~/.config/omarchy/hooks/theme-set`).
+- **Verification Gate (M2):**
+  - `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json vulkaninfo --summary` reports Lavapipe.
+  - Headless Hyprland (`AQ_NO_KMS_REQUIREMENT=1`) launches `HEADLESS-0` and streams over `wayvnc 127.0.0.1 5900` via `--tunnel-through-iap`.
+  - Running `stop.sh` drops compute and ephemeral IP charges to `$0.00/hr`.
+
+---
+
+### Milestone 3: `expo/exact` Linux Host & 3-Zone Native Taipei HUD
+- **Estimated GCP Spend:** `~$0.75`
+- **Goal:** Build `expo/exact` on the Omarchy-Lite VM, validate `host/linux` under Hyprland + Lavapipe, and implement the 3-zone native Wayland `exact-app/` HUD.
+- **Skills (`mattpocock-skills`):** `prototype` (throwaway spike validating `expo/exact` Canvas 2D under Lavapipe), `diagnosing-bugs` (`wgpu`/Hermes/tiling issues), `code-review` (M3 gate).
+- **Deliverables:**
+  1. Clone `expo/exact` pinned to a verified commit SHA, run `bun scripts/exact.mjs setup`, and confirm `bun scripts/exact.mjs setup --check --platform linux` passes.
+  2. Smoke-test a stock sample app via `bun exact.mjs verify linux` and inside live Hyprland (testing tiling splits, floating toggle, keyboard input, and `vello` vs. `tiny-skia` CPU fallback).
+  3. Build `exact-app/` starting with **TypeScript + Hermes (`app.ts`)** calling `127.0.0.1:8787` (`grants = ['net.fetch http://127.0.0.1:8787'].join('\n')`), pivoting to a Rust data crate only if Arch Hermes bundling blocks:
+     - **Zone 1 (KPI strip):** Live timestamp, active layer, citywide bikes / open parking / Taipei avg PM2.5 & °C, and `polars_ms` latency badge.
+     - **Zone 2 (Visual panel):** Native **Canvas 2D** top-8 district occupancy bars & live availability sparkline (falling back to pure Contract layout percentage bars if Canvas 2D under Lavapipe hits a pre-1.0 snag).
+     - **Zone 3 (Controls):** Clickable Taipei district chips (`All`, `大安區`, `信義區`, `中山區`, `內湖區`, `松山區`, `中正區`, etc.), layer toggle (`YouBike` / `Parking` / `AirBox`), and Refresh button.
+     - Palette tokens fetched from `/theme` (backed by `~/.config/omarchy/current/theme/colors.toml`).
+- **Verification Gate (M3):**
+  - `bun exact.mjs verify linux` passes cleanly.
+  - `exact-app` renders natively in Hyprland with crisp visuals (Canvas 2D or Contract bar fallback) and survives rapid tiling/floating resizes without `wgpu` surface panics.
+
+---
+
+### Milestone 4: Integrated Dual-Surface Cockpit, Live Theme Sync & Teardown
+- **Estimated GCP Spend:** `~$0.50`
+- **Goal:** Wire `expo/exact`, Polars, Marimo, and live Omarchy theme switching into one Hyprland split-screen workflow, verify end-to-end with Exact's driver, and tear down GCP resources cleanly.
+- **Skills (`mattpocock-skills`):** `code-review` (final Standards + Spec gate before teardown).
+- **Deliverables:**
+  1. Add Hyprland 50/50 split launch script (`exact-app` left tile + `marimo run` in Chromium `--app` mode right tile, plus `--tunnel-through-iap` `:2718` local browser mirror) and `.desktop` launcher.
+  2. Wire `~/.config/omarchy/hooks/theme-set` → `POST http://127.0.0.1:8787/theme/reload` so `omarchy-theme-set <theme>` updates `/theme` for `exact-app` and bumps `cockpit_state.json` for live Marimo Altair re-theming without restarting either app.
+  3. Author `exact-app/app.test.contract` and run Exact's 10-operation driver (`tree`, `tap`, `state`, `screenshot`, `perf`) proving that tapping a district in `expo/exact` updates `127.0.0.1:8787` → `data/cockpit_state.json` → Marimo via `mo.watch.file()`.
+  4. Capture VNC/Exact screenshots and record cold-start latency, RSS memory, Polars query timing, and `vello` vs. `tiny-skia` findings in `docs/poc-report.md`.
+  5. Run `infra/gcp/teardown.sh` to delete the VM, 30 GB disk, `arch-base-xo` image, firewall rule, and schedule once readouts are committed.
+- **Verification Gate (M4):**
+  - End-to-end automated test + visual screenshots committed to `uncharted-xo`.
+  - Total PoC GCP spend stays under the **NTD 100** alert threshold, with ongoing GCP billing returned to `$0.00/mo` after teardown.
+
+---
+
+## 4. Cross-Cutting Risks & Mitigations
+
+| Risk | Impact | Mitigation |
+| :--- | :--- | :--- |
+| **`expo/exact` pre-1.0 churn** | Breaking CLI flags or Contract syntax | Pin exact Git commit SHA in setup script; avoid unpinned `exact.mjs update` |
+| **Arch Hermes bundle mismatch** | `app.ts` Hermes AOT fails on rolling Arch | Pivot `exact-app` data seam to a Rust data crate calling `127.0.0.1:8787` |
+| **Canvas 2D / `vello` glitches under Lavapipe** | Render artifacts or high VNC CPU load | Disable Hyprland blur/shadows/animations; verify `tiny-skia` CPU renderer & Contract layout bar fallback |
+| **Jules isolated sandbox network limits** | Unit tests fail trying to reach live Taipei URLs | Commit `analytics/uv.lock` + real offline `analytics/fixtures/` on `main`; test strictly offline |
+| **Taipei endpoint flakiness or `-9` / TWD97 drift** | Broken poller, skewed counts, or off-map pins | Isolate each feed with last-good/fixture fallback; filter `-9` sentinels; validate WGS84 inside `24.95–25.22°N, 121.45–121.67°E` |
+| **Spot preemption or forgotten VM** | Interrupted Cargo build or idle charges | `--instance-termination-action=STOP` preserves disk cache; enforce nightly schedule + 60-min idle `poweroff` + `NTD 100` billing alert + `teardown.sh` |

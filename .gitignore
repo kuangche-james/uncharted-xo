@@ -1,0 +1,32 @@
+# Secrets & cloud credentials
+.env
+.env.*
+*.pem
+*.key
+*credentials*.json
+*service-account*.json
+terraform.tfstate*
+
+# Python / uv / Marimo / Pytest
+analytics/.venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Runtime data (analytics/fixtures/ remains tracked)
+data/*.parquet
+data/cockpit_state.json
+analytics/data/
+
+# Rust / expo/exact
+target/
+exact-app/.exact/
+*.hermes
+node_modules/
+
+# OS / Editors
+.DS_Store
+Thumbs.db
