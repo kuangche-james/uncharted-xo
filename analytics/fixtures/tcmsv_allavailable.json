@@ -1,0 +1,1495 @@
+{
+  "data": {
+    "UPDATETIME": "Mon Oct 19 10:26:00 CST 2026",
+    "park": [
+      {
+        "id": "TPE0001",
+        "availablecar": 14,
+        "availablemotor": -9,
+        "availablebus": -9,
+        "availablehandicap": -9,
+        "availablepregnancy": -9,
+        "availableheavymotor": -9
+      },
+      {
+        "id": "TPE0002",
+        "availablecar": 144,
+        "availablemotor": -9,
+        "availablebus": -9,
+        "availablehandicap": 1,
+        "availablepregnancy": 0,
+        "availableheavymotor": -9
+      },
+      {
+        "id": "TPE0003",
+        "availablecar": 174,
+        "availablemotor": -9,
+        "availablebus": -9,
+        "availablehandicap": 0,
+        "availablepregnancy": 2,
+        "availableheavymotor": -9,
+        "ChargeStation": {
+          "scoketStatusList": [
+            {
+              "spot_abrv": "85051710-C3707",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3708",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3709",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3710",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3711",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "85051710-C3712",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3865",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3866",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3867",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3868",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3869",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3870",
+              "spot_status": "待機中"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0007",
+        "availablecar": 0,
+        "availablemotor": -9,
+        "availablebus": -9,
+        "availablehandicap": -9,
+        "availablepregnancy": -9,
+        "availableheavymotor": -9,
+        "ChargeStation": {
+          "scoketStatusList": [
+            {
+              "spot_abrv": "93158315-CA053001_4",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "93158315-CA053001_5",
+              "spot_status": "充電中"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0008",
+        "availablecar": 39,
+        "availablemotor": -9,
+        "availablebus": -9,
+        "availablehandicap": 0,
+        "availablepregnancy": 2,
+        "availableheavymotor": -9,
+        "ChargeStation": {
+          "scoketStatusList": [
+            {
+              "spot_abrv": "28652185-CTPBN0030",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "28652185-CTPBN0031",
+              "spot_status": "待機中"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0009",
+        "availablecar": 5,
+        "availablemotor": -9,
+        "availablebus": -9,
+        "availablehandicap": -9,
+        "availablepregnancy": -9,
+        "availableheavymotor": -9,
+        "ChargeStation": {
+          "scoketStatusList": [
+            {
+              "spot_abrv": "85051710-C3854",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3855",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3976",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3995",
+              "spot_status": "充電中"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0010",
+        "availablecar": 588,
+        "availablemotor": -9,
+        "availablebus": -9,
+        "availablehandicap": 2,
+        "availablepregnancy": 7,
+        "availableheavymotor": -9,
+        "ChargeStation": {
+          "scoketStatusList": [
+            {
+              "spot_abrv": "90807408-CCP03116",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03117",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03118",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03119",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03120",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03121",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03122",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03123",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03124",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03125",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03126",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03127",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03128",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03129",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03130",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03131",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03132",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03133",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03134",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03135",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03136",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03137",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03138",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03139",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03140",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03141",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03142",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03143",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03144",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03145",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03146",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03147",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03148",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03149",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03150",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03151",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03152",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03153",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03162",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03163",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03164",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03165",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03166",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03167",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03168",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03169",
+              "spot_status": "待機中"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0011",
+        "availablecar": 4,
+        "availablemotor": -9,
+        "availablebus": -9,
+        "availablehandicap": 0,
+        "availablepregnancy": 0,
+        "availableheavymotor": -9,
+        "ChargeStation": {
+          "scoketStatusList": [
+            {
+              "spot_abrv": "28371994-CTP4340001",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP4340002",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP4340003",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP4340004",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP4340005",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP4340006",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP4340007",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP4340008",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP4340009",
+              "spot_status": "待機中"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0015",
+        "availablecar": 10,
+        "availablemotor": -9,
+        "availablebus": -9,
+        "availablehandicap": -9,
+        "availablepregnancy": -9,
+        "availableheavymotor": -9,
+        "ChargeStation": {
+          "scoketStatusList": [
+            {
+              "spot_abrv": "85051710-C3810",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3834",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3956",
+              "spot_status": "待機中"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0027",
+        "availablecar": 88,
+        "availablemotor": -9,
+        "availablebus": -9,
+        "availablehandicap": -9,
+        "availablepregnancy": -9,
+        "availableheavymotor": -9
+      },
+      {
+        "id": "TPE0032",
+        "availablecar": 5,
+        "availablemotor": -9,
+        "availablebus": -9,
+        "availablehandicap": -9,
+        "availablepregnancy": -9,
+        "availableheavymotor": -9
+      },
+      {
+        "id": "TPE0040",
+        "availablecar": -9,
+        "availablemotor": -9,
+        "availablebus": -9,
+        "availablehandicap": -9,
+        "availablepregnancy": -9,
+        "availableheavymotor": -9,
+        "ChargeStation": {
+          "scoketStatusList": [
+            {
+              "spot_abrv": "94175832-C1b2967474b881",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "94175832-Cd8778b6ce2e91",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "94175832-Cf60cd1a0e55c1",
+              "spot_status": "待機中"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0005",
+        "availablecar": 1165,
+        "availablemotor": 0,
+        "availablebus": 0,
+        "availablehandicap": 0,
+        "availablepregnancy": 0,
+        "availableheavymotor": 0
+      },
+      {
+        "id": "TPE0006",
+        "availablecar": 323,
+        "availablemotor": 1184,
+        "availablebus": -9,
+        "availablehandicap": 3,
+        "availablepregnancy": 1,
+        "availableheavymotor": -9,
+        "ChargeStation": {
+          "scoketStatusList": [
+            {
+              "spot_abrv": "28652185-CEMEI1025",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28652185-CEMEI1026",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "28652185-CEMEI1027",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28652185-CEMEI1028",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28652185-CEMEI4025",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "28652185-CEMEI4026",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "28652185-CEMEI4038",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "28652185-CEMEI4039",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "28652185-CEMEI4081",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "28652185-CEMEI4082",
+              "spot_status": "充電中"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0014",
+        "availablecar": 102,
+        "availablemotor": 0,
+        "availablebus": 0,
+        "availablehandicap": 0,
+        "availablepregnancy": 0,
+        "availableheavymotor": 0,
+        "ChargeStation": {
+          "scoketStatusList": [
+            {
+              "spot_abrv": "94175832-C00b1aecbf9821",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "94175832-C58683ed03f471",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "94175832-Cbc0b18de078d1",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "94175832-Cde64bbc7bf6a1",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "94175832-Ce3772f2bc6e81",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "94175832-Cf8edcc893c931",
+              "spot_status": "充電中"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0020",
+        "availablecar": 36,
+        "availablemotor": 0,
+        "availablebus": -9,
+        "availablehandicap": -9,
+        "availablepregnancy": -9,
+        "availableheavymotor": -9
+      },
+      {
+        "id": "TPE0022",
+        "availablecar": 223,
+        "availablemotor": 0,
+        "availablebus": -9,
+        "availablehandicap": -9,
+        "availablepregnancy": -9,
+        "availableheavymotor": -9,
+        "ChargeStation": {
+          "scoketStatusList": [
+            {
+              "spot_abrv": "94175832-C04ab0f01262f1",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "94175832-C35b5b29a89741",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "94175832-Ca91ee5e72ed41",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "94175832-Caf18932580b81",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "94175832-Cfae0659b03cc1",
+              "spot_status": "充電中"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0031",
+        "availablecar": 20,
+        "availablemotor": 0,
+        "availablebus": -9,
+        "availablehandicap": 1,
+        "availablepregnancy": 0,
+        "availableheavymotor": -9,
+        "ChargeStation": {
+          "scoketStatusList": [
+            {
+              "spot_abrv": "95462656-C001201",
+              "spot_status": "待機中"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0033",
+        "availablecar": 106,
+        "availablemotor": 0,
+        "availablebus": -9,
+        "availablehandicap": 1,
+        "availablepregnancy": 2,
+        "availableheavymotor": -9
+      },
+      {
+        "id": "TPE0037",
+        "availablecar": 40,
+        "availablemotor": 0,
+        "availablebus": -9,
+        "availablehandicap": -9,
+        "availablepregnancy": -9,
+        "availableheavymotor": -9
+      },
+      {
+        "id": "TPE0038",
+        "availablecar": 74,
+        "availablemotor": 0,
+        "availablebus": 0,
+        "availablehandicap": 0,
+        "availablepregnancy": 0,
+        "availableheavymotor": 0,
+        "ChargeStation": {
+          "scoketStatusList": [
+            {
+              "spot_abrv": "94175832-C04ede7b159621",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "94175832-C0862b4a0fef41",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "94175832-C337f8d6d0c5b1",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "94175832-C3a5e3063941e1",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "94175832-C4cf7ea5a07931",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "94175832-C602883761f971",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "94175832-C644f3eb815b91",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "94175832-C7370cd9c5c781",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "94175832-Cbc598842337c1",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "94175832-Ce82c5e4670701",
+              "spot_status": "待機中"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0041",
+        "availablecar": 189,
+        "availablemotor": 0,
+        "availablebus": 0,
+        "availablehandicap": 0,
+        "availablepregnancy": 0,
+        "availableheavymotor": 0
+      },
+      {
+        "id": "TPE0047",
+        "availablecar": 36,
+        "availablemotor": 8,
+        "availablebus": -9,
+        "availablehandicap": 1,
+        "availablepregnancy": 0,
+        "availableheavymotor": -9,
+        "ChargeStation": {
+          "scoketStatusList": [
+            {
+              "spot_abrv": "28652185-CTPTSE74",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28652185-CTPTSE75",
+              "spot_status": "充電中"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0051",
+        "availablecar": 121,
+        "availablemotor": 246,
+        "availablebus": -9,
+        "availablehandicap": 0,
+        "availablepregnancy": 0,
+        "availableheavymotor": -9,
+        "ChargeStation": {
+          "scoketStatusList": [
+            {
+              "spot_abrv": "28371994-CTP5410001",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP5410002",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP5410003",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP5410004",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP5410005",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "28371994-CTP5410006",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP5410007",
+              "spot_status": "充電中"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0055",
+        "availablecar": 1501,
+        "availablemotor": 1132,
+        "availablebus": 0,
+        "availablehandicap": 0,
+        "availablepregnancy": 0,
+        "availableheavymotor": 0
+      },
+      {
+        "id": "TPE0057",
+        "availablecar": 3,
+        "availablemotor": 0,
+        "availablebus": 0,
+        "availablehandicap": -9,
+        "availablepregnancy": -9,
+        "availableheavymotor": -9
+      },
+      {
+        "id": "TPE0082",
+        "availablecar": 94,
+        "availablemotor": 0,
+        "availablebus": -9,
+        "availablehandicap": 1,
+        "availablepregnancy": 2,
+        "availableheavymotor": -9,
+        "ChargeStation": {
+          "scoketStatusList": [
+            {
+              "spot_abrv": "89132567-C0286",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "89132567-C0287",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "89132567-C0288",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "89132567-C0289",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "89132567-C0292",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "89132567-C0293",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "89132567-C0294",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "89132567-C0295",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "89132567-C0296",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "89132567-C0297",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "89132567-C0298",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "89132567-C0299",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "89132567-C0300",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "89132567-C0301",
+              "spot_status": "待機中"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0085",
+        "availablecar": 29,
+        "availablemotor": 22,
+        "availablebus": -9,
+        "availablehandicap": 0,
+        "availablepregnancy": 1,
+        "availableheavymotor": -9
+      },
+      {
+        "id": "TPE0087",
+        "availablecar": 14,
+        "availablemotor": 0,
+        "availablebus": 0,
+        "availablehandicap": 0,
+        "availablepregnancy": 0,
+        "availableheavymotor": 0
+      },
+      {
+        "id": "TPE0091",
+        "availablecar": 53,
+        "availablemotor": 56,
+        "availablebus": -9,
+        "availablehandicap": 1,
+        "availablepregnancy": -9,
+        "availableheavymotor": -9,
+        "ChargeStation": {
+          "scoketStatusList": [
+            {
+              "spot_abrv": "33029464-CTP6650001",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "33029464-CTP6650002",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "33029464-CTP6650003",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "33029464-CTP6650004",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "33029464-CTP6650005",
+              "spot_status": "待機中"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0095",
+        "availablecar": 174,
+        "availablemotor": 163,
+        "availablebus": -9,
+        "availablehandicap": 0,
+        "availablepregnancy": 5,
+        "availableheavymotor": -9,
+        "ChargeStation": {
+          "scoketStatusList": [
+            {
+              "spot_abrv": "85051710-C3725",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "85051710-C3726",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3727",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "85051710-C3728",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3729",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "85051710-C3730",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3731",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "85051710-C3732",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3733",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3734",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3735",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3736",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3737",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3738",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3739",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "85051710-C3740",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3741",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3742",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3743",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3882",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "85051710-C3883",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "85051710-C3884",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3885",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3886",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "85051710-C3887",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3888",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3889",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3890",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "85051710-C3891",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "85051710-C3892",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3893",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3894",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "85051710-C3895",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3896",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3897",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "85051710-C3898",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3899",
+              "spot_status": "待機中"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0096",
+        "availablecar": 334,
+        "availablemotor": 95,
+        "availablebus": -9,
+        "availablehandicap": 1,
+        "availablepregnancy": 3,
+        "availableheavymotor": -9,
+        "ChargeStation": {
+          "scoketStatusList": [
+            {
+              "spot_abrv": "28371994-CTP6900001",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900004",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900005",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900007",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900008",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900010",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900012",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900013",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900014",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900015",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900016",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900017",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900018",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900020",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900021",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900022",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900023",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900024",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900025",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900026",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900027",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900028",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900029",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900030",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900031",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900033",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900034",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900035",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900036",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900037",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900038",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900040",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900041",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900042",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900043",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900044",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900045",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900046",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900047",
+              "spot_status": "充電中"
+            },
+            {
+              "spot_abrv": "28371994-CTP6900048",
+              "spot_status": "充電中"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0101",
+        "availablecar": 182,
+        "availablemotor": 0,
+        "availablebus": -9,
+        "availablehandicap": 4,
+        "availablepregnancy": 5,
+        "availableheavymotor": -9,
+        "ChargeStation": {
+          "scoketStatusList": [
+            {
+              "spot_abrv": "03751032-C1C2421A004",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "03751032-C1C2421A010",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "03751032-C1C2421A011",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "03751032-C1C2421A057",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "03751032-C1C2421A058",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "03751032-C1C2421A147",
+              "spot_status": "待機中"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0102",
+        "availablecar": 4,
+        "availablemotor": 0,
+        "availablebus": -9,
+        "availablehandicap": 1,
+        "availablepregnancy": -9,
+        "availableheavymotor": -9,
+        "ChargeStation": {
+          "scoketStatusList": [
+            {
+              "spot_abrv": "33029464-CTP6770001",
+              "spot_status": "待機中"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0107",
+        "availablecar": 4,
+        "availablemotor": 0,
+        "availablebus": 0,
+        "availablehandicap": 0,
+        "availablepregnancy": 0,
+        "availableheavymotor": 0
+      },
+      {
+        "id": "TPE0117",
+        "availablecar": 0,
+        "availablemotor": 0,
+        "availablebus": -9,
+        "availablehandicap": -9,
+        "availablepregnancy": -9,
+        "availableheavymotor": -9,
+        "ChargeStation": {
+          "scoketStatusList": [
+            {
+              "spot_abrv": "33029464-CTP6780001",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "33029464-CTP6780002",
+              "spot_status": "充電中"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0118",
+        "availablecar": 2,
+        "availablemotor": 0,
+        "availablebus": -9,
+        "availablehandicap": -9,
+        "availablepregnancy": -9,
+        "availableheavymotor": -9,
+        "ChargeStation": {
+          "scoketStatusList": [
+            {
+              "spot_abrv": "90807408-CCP04693",
+              "spot_status": "待機中"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0120",
+        "availablecar": 19,
+        "availablemotor": 0,
+        "availablebus": -9,
+        "availablehandicap": 2,
+        "availablepregnancy": 0,
+        "availableheavymotor": -9,
+        "ChargeStation": {
+          "scoketStatusList": [
+            {
+              "spot_abrv": "89132567-C0183",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "89132567-C0184",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "89132567-C0185",
+              "spot_status": "待機中"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0125",
+        "availablecar": 46,
+        "availablemotor": 0,
+        "availablebus": -9,
+        "availablehandicap": 1,
+        "availablepregnancy": -9,
+        "availableheavymotor": -9,
+        "ChargeStation": {
+          "scoketStatusList": [
+            {
+              "spot_abrv": "85051710-C3827",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3828",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "85051710-C3971",
+              "spot_status": "待機中"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0126",
+        "availablecar": 9,
+        "availablemotor": 0,
+        "availablebus": -9,
+        "availablehandicap": -9,
+        "availablepregnancy": -9,
+        "availableheavymotor": -9,
+        "ChargeStation": {
+          "scoketStatusList": [
+            {
+              "spot_abrv": "90807408-CCP03343",
+              "spot_status": "待機中"
+            },
+            {
+              "spot_abrv": "90807408-CCP03344",
+              "spot_status": "待機中"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0129",
+        "availablecar": 0,
+        "availablemotor": 0,
+        "availablebus": -9,
+        "availablehandicap": -9,
+        "availablepregnancy": -9,
+        "availableheavymotor": -9,
+        "ChargeStation": {
+          "scoketStatusList": [
+            {
+              "spot_abrv": "90807408-CCP04688",
+              "spot_status": "待機中"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0130",
+        "availablecar": 200,
+        "availablemotor": 190,
+        "availablebus": -9,
+        "availablehandicap": -9,
+        "availablepregnancy": -9,
+        "availableheavymotor": -9
+      },
+      {
+        "id": "TPE0136",
+        "availablecar": 20,
+        "availablemotor": 54,
+        "availablebus": -9,
+        "availablehandicap": -9,
+        "availablepregnancy": -9,
+        "availableheavymotor": -9
+      },
+      {
+        "id": "TPE0137",
+        "availablecar": 28,
+        "availablemotor": 83,
+        "availablebus": -9,
+        "availablehandicap": -9,
+        "availablepregnancy": -9,
+        "availableheavymotor": -9
+      },
+      {
+        "id": "TPE0142",
+        "availablecar": 2,
+        "availablemotor": 0,
+        "availablebus": -9,
+        "availablehandicap": -9,
+        "availablepregnancy": -9,
+        "availableheavymotor": -9
+      },
+      {
+        "id": "TPE0145",
+        "availablecar": 177,
+        "availablemotor": 349,
+        "availablebus": -9,
+        "availablehandicap": -9,
+        "availablepregnancy": -9,
+        "availableheavymotor": -9
+      },
+      {
+        "id": "TPE0158",
+        "availablecar": 49,
+        "availablemotor": 0,
+        "availablebus": 5,
+        "availablehandicap": -9,
+        "availablepregnancy": -9,
+        "availableheavymotor": -9
+      },
+      {
+        "id": "TPE0162",
+        "availablecar": 10,
+        "availablemotor": 0,
+        "availablebus": -9,
+        "availablehandicap": -9,
+        "availablepregnancy": -9,
+        "availableheavymotor": -9
+      }
+    ]
+  }
+}
