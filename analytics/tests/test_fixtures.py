@@ -5,8 +5,9 @@ from __future__ import annotations
 import gzip
 import importlib
 import json
+from pathlib import Path
 
-from analytics import FIXTURES_DIR
+FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures"
 
 TAIPEI_DISTRICTS = {
     "中正區",
@@ -80,6 +81,7 @@ def test_parking_fixtures_preserve_tcmsv_schema_join_keys_and_minus_nine_sentine
     for meta in desc_parks:
         assert {"id", "area", "totalcar", "tw97x", "tw97y"}.issubset(meta.keys())
 
+    assert {str(m["area"]) for m in desc_parks} == TAIPEI_DISTRICTS
     assert any(
         int(p.get("availablecar", 0)) == -9 or int(p.get("availablemotor", 0)) == -9
         for p in avail_parks
@@ -90,12 +92,13 @@ def test_airbox_fixture_decompresses_and_includes_in_and_out_of_taipei_bounds() 
     compressed = (FIXTURES_DIR / "airbox_taipei.json.gz").read_bytes()
     payload = json.loads(gzip.decompress(compressed).decode("utf-8"))
 
-    feeds = payload["feeds"]
-    assert isinstance(feeds, list) and len(feeds) > 0
+    sensors = payload["feeds"]
+    assert isinstance(sensors, list) and len(sensors) > 0
+    assert payload["num_of_records"] == len(sensors)
 
     in_bounds = 0
     out_of_bounds = 0
-    for sensor in feeds:
+    for sensor in sensors:
         assert AIRBOX_REQUIRED_KEYS.issubset(sensor.keys())
         lat = float(sensor["gps_lat"])
         lon = float(sensor["gps_lon"])
