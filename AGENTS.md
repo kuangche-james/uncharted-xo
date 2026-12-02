@@ -38,6 +38,7 @@
 - **Exact pinning, seam & grants:** Pin `expo/exact` to one verified Git SHA; start with `app.ts` + Hermes over `127.0.0.1:8787` (pivot to a Rust data crate if Arch Hermes blocks); declare every permission in `app.ts` `grants`.
 - **Polars, state sync & Taipei hygiene:** Query `data/taipei_pulse.parquet` (24h rolling retention) with `pl.scan_parquet()` + `collect(engine="streaming")`; publish Parquet snapshots and `data/cockpit_state.json` via atomic write-and-rename so `mo.watch.file()` fires cleanly; compute immediate cross-district spatial z-scores on snapshot 1 (synthetic history only via `--backfill-demo`); isolate all 3 feeds with fixture fallback; filter `-9` parking sentinels and validate WGS84 bounds (`24.95–25.22°N, 121.45–121.67°E`).
 - **Live theme sync:** Load `~/.config/omarchy/current/theme/colors.toml` (Tokyo Night fallback) in `analytics/theme.py`, serve `/theme`, and reload via `POST /theme/reload` from `~/.config/omarchy/hooks/theme-set`.
+- **PR AI disclosure:** Include an `## AI Disclosure` section in every pull request description (following `.github/PULL_REQUEST_TEMPLATE.md`) naming contributing AI agents and verification steps.
 
 ## Agent skills
 
