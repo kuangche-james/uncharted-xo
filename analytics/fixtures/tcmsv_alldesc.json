@@ -1,0 +1,3312 @@
+{
+  "data": {
+    "UPDATETIME": "Mon Oct 19 10:26:00 CST 2026",
+    "park": [
+      {
+        "id": "TPE0011",
+        "area": "中正區",
+        "name": "中山堂地下停車場",
+        "type": "1",
+        "type2": "本處委外停車場",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:441格(含身心障礙停車位9格，孕婦、育有六歲以下兒童停車位9格)，機車:0格，大型重機:1格，充電格位:9格",
+        "address": "延平南路98號地下1至2層",
+        "tel": "2655-0818",
+        "payex": "小型車：計時 週一至週五50元/時(08-20)，10元/時(20-08)，週六、週日、行政機關放假之紀念日與民俗日60元/時(10-20)，10元/時(20-10)，停車全程以半小時計；月租 全日4,800元，日間3,600元(07-19)，夜間1,000元(19-08)。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "301520.743",
+        "tw97y": "2770752.78",
+        "totalcar": 441,
+        "totalmotor": 0,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "9",
+        "Handicap_First": "9",
+        "totallargemotor": "1",
+        "ChargingStation": "9",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "C",
+              "RateType": "1",
+              "ChargeableSTime": "08",
+              "ChargeableETime": "20",
+              "ParkingRates": 50,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 4800,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "3",
+              "ChargeableSTime": "07",
+              "ChargeableETime": "19",
+              "ParkingRates": 4800,
+              "CUnit": ""
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.0441",
+              "Ycod": "121.5107",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0047",
+        "area": "中正區",
+        "name": "臺北車站東區地下停車場",
+        "type": "1",
+        "type2": "民營停車場",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:258格(含身心障礙停車位8格，孕婦、育有六歲以下兒童停車位6格)，機車:172格(含身心障礙停車位4格)，充電格位:3格",
+        "address": "北平西路3號地下1層（東區）",
+        "tel": "23713136",
+        "payex": "計時：小型車150元/時，機車30元/時，停車全程以半小時計。月租：小型車全日20,000元/月，機車全日3,000元/月。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "302235.6322",
+        "tw97y": "2771159.415",
+        "totalcar": 258,
+        "totalmotor": 172,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "6",
+        "Handicap_First": "8",
+        "totallargemotor": "0",
+        "ChargingStation": "3",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "C",
+              "RateType": "1",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 150,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 20000,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "9",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 30,
+              "CUnit": "kWh"
+            },
+            {
+              "ParkingType": "M",
+              "RateType": "1",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 30,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "M",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 3000,
+              "CUnit": ""
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.0473",
+              "Ycod": "121.52",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0085",
+        "area": "中正區",
+        "name": "臺北車站西側地上停車場",
+        "type": "1",
+        "type2": "民營停車場",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:96格(含身心障礙停車位2格，孕婦、育有六歲以下兒童停車位2格)，機車:150格(含身心障礙停車位3格)，充電格位:1格",
+        "address": "北平西路3號（西側）",
+        "tel": "2799-5657",
+        "payex": "計時：小型車150元/時，機車30元/時，停車全程以半小時計。月租：小型車全日20,000元/月，機車全日3,000元/月。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "302119.1313",
+        "tw97y": "2771152.616",
+        "totalcar": 96,
+        "totalmotor": 150,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "2",
+        "Handicap_First": "2",
+        "totallargemotor": "0",
+        "ChargingStation": "1",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "C",
+              "RateType": "1",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 150,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 20000,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "9",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 0,
+              "CUnit": "kWh"
+            },
+            {
+              "ParkingType": "M",
+              "RateType": "1",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 30,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "M",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 3000,
+              "CUnit": ""
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.0485",
+              "Ycod": "121.5159",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0107",
+        "area": "中正區",
+        "name": "容易停牯嶺和平停車場",
+        "type": "1",
+        "type2": "民營停車場",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:4格(含身心障礙停車位1格)，機車:0格",
+        "address": "牯嶺街76號旁空地",
+        "tel": "0800076080",
+        "payex": "計時：小型車週一至週五50元/時(08-23)、10元/時(23-08)，週六至週日及政府行政機關放假之紀念日、民俗節日60元/時(08-23)、10元/時(23-08)，停車全程以半小時計。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "302332.363",
+        "tw97y": "2768864.981",
+        "totalcar": 4,
+        "totalmotor": 0,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "0",
+        "Handicap_First": "1",
+        "totallargemotor": "0",
+        "ChargingStation": "0",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "C",
+              "RateType": "1",
+              "ChargeableSTime": "08",
+              "ChargeableETime": "23",
+              "ParkingRates": 50,
+              "CUnit": ""
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.027",
+              "Ycod": "121.5185",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0056",
+        "area": "大同區",
+        "name": "塔城公園地下停車場",
+        "type": "1",
+        "type2": "本處委外停車場",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:157格(含身心障礙停車位4格，孕婦、育有六歲以下兒童停車位5格)，機車:0格，大型重機:2格，充電格位:4格",
+        "address": "塔城街11號地下共2層",
+        "tel": "0226550818",
+        "payex": "小型車(含大型重型機車)：計時 30元/時，停車全程以半小時計；月租 全日5,760元，夜間3,300元(21-08)，大型重機2,880元。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "301524.5797",
+        "tw97y": "2771519.915",
+        "totalcar": 157,
+        "totalmotor": 0,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "5",
+        "Handicap_First": "4",
+        "totallargemotor": "2",
+        "ChargingStation": "4",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "CM",
+              "RateType": "1",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 30,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "CM",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 5760,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "CM",
+              "RateType": "9",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 8,
+              "CUnit": "kWh"
+            },
+            {
+              "ParkingType": "HM",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 2880,
+              "CUnit": ""
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.051",
+              "Ycod": "121.5105",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0126",
+        "area": "大同區",
+        "name": "慶昌橋下停車場",
+        "type": "1",
+        "type2": "本處自營停車場(委託路邊兼開)",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:69格(含身心障礙停車位3格)，機車:138格(含身心障礙停車位2格)，充電格位:2格",
+        "address": "哈密街59巷-延平北路",
+        "tel": "2759-0666",
+        "payex": "計時：小型車30元/時，停車全程以半小時計。月租：小型車全日3,600元/月。",
+        "serviceTime": "周一至周六 8時至17時",
+        "tw97x": "301945.3165",
+        "tw97y": "2774349.3",
+        "totalcar": 69,
+        "totalmotor": 138,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "0",
+        "Handicap_First": "3",
+        "totallargemotor": "0",
+        "ChargingStation": "2",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "是",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "C",
+              "RateType": "1",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 30,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 3600,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "9",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 8,
+              "CUnit": "kWh"
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.0764",
+              "Ycod": "121.5158",
+              "Address": "入口1"
+            },
+            {
+              "Xcod": "25.0764",
+              "Ycod": "121.515",
+              "Address": "入口2"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0239",
+        "area": "大同區",
+        "name": "建成國中地下停車場",
+        "type": "1",
+        "type2": "本處自營停車場",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:326格(含身心障礙停車位7格，孕婦、育有六歲以下兒童停車位7格)，機車:160格(含身心障礙停車位3格)，大型重機:2格，充電格位:8格",
+        "address": "長安西路37號之一地下",
+        "tel": "2759-0666",
+        "payex": "計時：小型車/大重機50元/時(08-22)，10元/時(22-08)，機車10元/時(當日最高上限30元，隔日另計)。月租：小型車全日7,200元/月，日間4,800元/月(08-19)，夜間2,400元/月(09-08)；機車300元/月。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "302441.88",
+        "tw97y": "2771599.433",
+        "totalcar": 326,
+        "totalmotor": 160,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "7",
+        "Handicap_First": "7",
+        "totallargemotor": "2",
+        "ChargingStation": "8",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "是",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "C",
+              "RateType": "1",
+              "ChargeableSTime": "08",
+              "ChargeableETime": "22",
+              "ParkingRates": 50,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 7200,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "3",
+              "ChargeableSTime": "08",
+              "ChargeableETime": "19",
+              "ParkingRates": 7200,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "M",
+              "RateType": "1",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 10,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "M",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 300,
+              "CUnit": ""
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.0503",
+              "Ycod": "121.5196",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0354",
+        "area": "大同區",
+        "name": "朝陽公園地下停車場",
+        "type": "1",
+        "type2": "本處委外停車場",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:244格(含身心障礙停車位5格，孕婦、育有六歲以下兒童停車位4格)，機車:0格，充電格位:10格",
+        "address": "重慶北路2段68號地下室［地下共3層］",
+        "tel": "0225582638",
+        "payex": "計時：小型車(含大型重型機車)40元/時(08-22)、10元/時(22-08)，停車全程以半小時計。月租：小型車全日5,760元/月，夜間(19-08)2,400元/月。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "301829.3953",
+        "tw97y": "2772094.066",
+        "totalcar": 244,
+        "totalmotor": 0,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "4",
+        "Handicap_First": "5",
+        "totallargemotor": "0",
+        "ChargingStation": "10",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "CM",
+              "RateType": "1",
+              "ChargeableSTime": "08",
+              "ChargeableETime": "22",
+              "ParkingRates": 40,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "CM",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 5760,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "CM",
+              "RateType": "9",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 8,
+              "CUnit": "kWh"
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.0562",
+              "Ycod": "121.5137",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0001",
+        "area": "中山區",
+        "name": "台灣聯通長春停車場",
+        "type": "1",
+        "type2": "民營停車場",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:17格(含身心障礙停車位1格)，機車:0格",
+        "address": "長春路17號地下1層",
+        "tel": "2523-5000",
+        "payex": "計時：100元/時，停車未滿1小時以1小時計算，逾1小時以上，未滿半小時以半小時計算。月租：全天10,000元/月，日間：9,000元/月(08-20)，夜間8,000元/月(20-08)。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "302864.7812",
+        "tw97y": "2771988.958",
+        "totalcar": 17,
+        "totalmotor": 0,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "0",
+        "Handicap_First": "1",
+        "totallargemotor": "0",
+        "ChargingStation": "0",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {},
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.0552",
+              "Ycod": "121.5242",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0014",
+        "area": "中山區",
+        "name": "USPACE晶華酒店附設停車場",
+        "type": "1",
+        "type2": "民營停車場",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:145格(含身心障礙停車位4格，孕婦、育有六歲以下兒童停車位2格)，機車:0格，充電格位:3格",
+        "address": "中山北路2段39巷3號地下4層",
+        "tel": "0277518097",
+        "payex": "計時：小型車200元/時，停車未滿1小時以1小時計，逾1小時以上，未滿半小時以半小時計。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "302894.438",
+        "tw97y": "2771878.699",
+        "totalcar": 145,
+        "totalmotor": 0,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "2",
+        "Handicap_First": "4",
+        "totallargemotor": "0",
+        "ChargingStation": "3",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "C",
+              "RateType": "1",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 200,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "9",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 1,
+              "CUnit": "min"
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.0543",
+              "Ycod": "121.5253",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0031",
+        "area": "中山區",
+        "name": "臺北魚市停車場",
+        "type": "1",
+        "type2": "市屬機關學校委外",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:74格(含身心障礙停車位1格，孕婦、育有六歲以下兒童停車位1格)，機車:0格，充電格位:1格",
+        "address": "民族東路410巷2弄20號地下2層",
+        "tel": "0933168512",
+        "payex": "計時：小型車20元/時(22-08)，60元/時(18-22)，平日40元/時(08-18)，假日及榮濱年貨大街期間60元/時，停車全程以半小時計。月租：小型車全日5,500元/月。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "304187.4117",
+        "tw97y": "2773229.284",
+        "totalcar": 74,
+        "totalmotor": 0,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "1",
+        "Handicap_First": "1",
+        "totallargemotor": "0",
+        "ChargingStation": "1",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "C",
+              "RateType": "1",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 60,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 5500,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "9",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 7,
+              "CUnit": "kWh"
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.0662",
+              "Ycod": "121.5368",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0037",
+        "area": "中山區",
+        "name": "辰淵中崙停車場",
+        "type": "1",
+        "type2": "民營停車場",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:95格(含身心障礙停車位2格)，機車:0格",
+        "address": "八德路2段210巷8號對面空地",
+        "tel": "8919-3669",
+        "payex": "計時：100元/時，停車未滿1小時以1小時計算，逾1小時以上，未滿半小時以半小時計算。月租：8,000元/月。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "304454.2383",
+        "tw97y": "2770939.019",
+        "totalcar": 95,
+        "totalmotor": 0,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "0",
+        "Handicap_First": "2",
+        "totallargemotor": "0",
+        "ChargingStation": "0",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {},
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.0456",
+              "Ycod": "121.5393",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0003",
+        "area": "松山區",
+        "name": "民生立體停車場",
+        "type": "1",
+        "type2": "本處自營停車場",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:457格(含身心障礙停車位10格，孕婦、育有六歲以下兒童停車位11格)，機車:0格，大型重機:3格，充電格位:12格",
+        "address": "民生東路5段84號",
+        "tel": "0227608303",
+        "payex": "小型車：計時 30元/時，全程以半小時計，全日雙月票11,520元。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "306457.778",
+        "tw97y": "2772361.517",
+        "totalcar": 457,
+        "totalmotor": 0,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "11",
+        "Handicap_First": "10",
+        "totallargemotor": "3",
+        "ChargingStation": "12",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "是",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "C",
+              "RateType": "1",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 30,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "9",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 8,
+              "CUnit": "kWh"
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.0585",
+              "Ycod": "121.5596",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0020",
+        "area": "松山區",
+        "name": "USPACE宏泰世界大樓停車場",
+        "type": "1",
+        "type2": "民營停車場",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:272格(含身心障礙停車位6格)，機車:0格，充電格位:3格",
+        "address": "敦化北路168號地下2至5層",
+        "tel": "(02)77518097",
+        "payex": "小型車：計時 120元/時，未滿1小時以1小時計，逾1小時以上，未滿半小時以半小時計;月租 全日8,000元",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "305311.1986",
+        "tw97y": "2772135.961",
+        "totalcar": 272,
+        "totalmotor": 0,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "0",
+        "Handicap_First": "6",
+        "totallargemotor": "0",
+        "ChargingStation": "3",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "C",
+              "RateType": "1",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 120,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 8000,
+              "CUnit": ""
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.0569",
+              "Ycod": "121.5481",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0038",
+        "area": "松山區",
+        "name": "茹曦酒店停車場",
+        "type": "1",
+        "type2": "民營停車場",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:216格(含身心障礙停車位4格，孕婦、育有六歲以下兒童停車位4格)，機車:0格，充電格位:9格",
+        "address": "敦化北路100號地下3層",
+        "tel": "87718502",
+        "payex": "計時：小型車200元/時，停車未滿1小時以1小時計，逾1小時以上，未滿半小時以半小時計。月租：小型車全日12,000元/月。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "305350.255",
+        "tw97y": "2771736.587",
+        "totalcar": 216,
+        "totalmotor": 0,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "4",
+        "Handicap_First": "4",
+        "totallargemotor": "0",
+        "ChargingStation": "9",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "C",
+              "RateType": "1",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 200,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 12000,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "9",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 1,
+              "CUnit": "min"
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.0531",
+              "Ycod": "121.5485",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0041",
+        "area": "松山區",
+        "name": "168停車聯盟-宏泰民生場",
+        "type": "1",
+        "type2": "民營停車場",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:361格(含身心障礙停車位7格)，機車:0格",
+        "address": "民生東路3段156號地下2-5層",
+        "tel": "(02)2754-6661#18",
+        "payex": "計時：150元/時，全程以半小時計。月租：15,000元/月。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "305260.1423",
+        "tw97y": "2772245.392",
+        "totalcar": 361,
+        "totalmotor": 0,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "0",
+        "Handicap_First": "7",
+        "totallargemotor": "0",
+        "ChargingStation": "0",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {},
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.0571",
+              "Ycod": "121.5473",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0064",
+        "area": "大安區",
+        "name": "停車棧忠孝復興站",
+        "type": "1",
+        "type2": "民營停車場",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:19格(含身心障礙停車位1格)，機車:0格",
+        "address": "忠孝東路3段305號地下2層",
+        "tel": "8792-5646",
+        "payex": "小型車：計時 80元/時，停車未滿1小時以1小時計，逾1小時以上，未滿半小時以半小時計；月租 全日8,000元。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "304836.2341",
+        "tw97y": "2770530.039",
+        "totalcar": 19,
+        "totalmotor": 0,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "0",
+        "Handicap_First": "1",
+        "totallargemotor": "0",
+        "ChargingStation": "0",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "C",
+              "RateType": "1",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 80,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 8000,
+              "CUnit": ""
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.0421",
+              "Ycod": "121.543",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0095",
+        "area": "大安區",
+        "name": "大安森林公園地下停車場",
+        "type": "1",
+        "type2": "本處自營停車場",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:1360格(含身心障礙停車位27格，孕婦、育有六歲以下兒童停車位29格)，機車:344格(含身心障礙停車位8格)，大型重機:2格，充電格位:37格",
+        "address": "建國南路2段2號地下",
+        "tel": "022709-2940",
+        "payex": "小型車：計時 週一~週五20元/時(08時~23時)，10元/時(23時~08時)，週六、週日、行政機關放假之紀念日與民俗日40元/時(08時~23時)，10元/時(23時~08時)，全程以半小時計；月租 全日4,200元，日間2,800元(07時~19時)，夜間2,000元(18時~08時)。機車：10元/時，當日單次停車最高收費上限20元/次，隔日另計；月租300元/月。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "304224.939",
+        "tw97y": "2769414.066",
+        "totalcar": 1360,
+        "totalmotor": 344,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "29",
+        "Handicap_First": "27",
+        "totallargemotor": "2",
+        "ChargingStation": "37",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "是",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "C",
+              "RateType": "1",
+              "ChargeableSTime": "08",
+              "ChargeableETime": "23",
+              "ParkingRates": 20,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 4200,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "3",
+              "ChargeableSTime": "07",
+              "ChargeableETime": "19",
+              "ParkingRates": 4200,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "9",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 8,
+              "CUnit": "kWh"
+            },
+            {
+              "ParkingType": "M",
+              "RateType": "1",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 10,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "M",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 300,
+              "CUnit": ""
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.0319",
+              "Ycod": "121.5374",
+              "Address": "入口1"
+            },
+            {
+              "Xcod": "25.0334",
+              "Ycod": "121.5359",
+              "Address": "入口2"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0129",
+        "area": "大安區",
+        "name": "臺北市立聯合醫院-仁愛院區停車場",
+        "type": "1",
+        "type2": "市屬機關學校委外",
+        "ptype": "S",
+        "summary": "大型車:0格，小型車:60格(含身心障礙停車位2格，孕婦、育有六歲以下兒童停車位2格)，機車:0格，充電格位:1格",
+        "address": "仁愛路4段10號",
+        "tel": "0800000269",
+        "payex": "小型車：計時 50元/時(07-22)，10元/時(22-07)，停車全程以半小時計，停車前30分鐘內離開免費。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "304946.021",
+        "tw97y": "2770026.73",
+        "totalcar": 60,
+        "totalmotor": 0,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "2",
+        "Handicap_First": "2",
+        "totallargemotor": "0",
+        "ChargingStation": "1",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "C",
+              "RateType": "1",
+              "ChargeableSTime": "07",
+              "ChargeableETime": "22",
+              "ParkingRates": 50,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "9",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 8,
+              "CUnit": "kWh"
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.0378",
+              "Ycod": "121.5446",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0252",
+        "area": "大安區",
+        "name": "敦南錢櫃後方車位",
+        "type": "1",
+        "type2": "民營停車場",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:11格(含身心障礙停車位1格)，機車:0格",
+        "address": "忠孝東路4段155號",
+        "tel": "7751-8097",
+        "payex": "小型車：計時 150元/時，停車未滿1小時以1小時計，逾1小時以上，未滿半小時以半小時計；月租 全日15,000元。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "305497.68",
+        "tw97y": "2770546.998",
+        "totalcar": 11,
+        "totalmotor": 0,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "0",
+        "Handicap_First": "1",
+        "totallargemotor": "0",
+        "ChargingStation": "0",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "C",
+              "RateType": "1",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 150,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 15000,
+              "CUnit": ""
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.0421",
+              "Ycod": "121.5502",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0010",
+        "area": "萬華區",
+        "name": "洛陽綜合立體停車場",
+        "type": "1",
+        "type2": "本處自營停車場",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:1295格(含身心障礙停車位29格，孕婦、育有六歲以下兒童停車位30格)，機車:0格，大型重機:20格，充電格位:46格",
+        "address": "環河南路1段1號",
+        "tel": "2381-2484",
+        "payex": "計時：小型車(含大型重型機車)週一至週五20元/時(08-22)、10元/時(22-08)，週六至週日及政府行政機關放假之紀念日、民俗節日20元/時(08-10)、30元/時(10-22)、10元/時(22-08)，停車全程以半小時計。月租：小型車全日4,000元/月，日間(07-20)2,400元/月，夜間(20-07)900元/月。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "301024.8165",
+        "tw97y": "2771158.247",
+        "totalcar": 1295,
+        "totalmotor": 0,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "30",
+        "Handicap_First": "29",
+        "totallargemotor": "20",
+        "ChargingStation": "46",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "是",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "CM",
+              "RateType": "1",
+              "ChargeableSTime": "08",
+              "ChargeableETime": "22",
+              "ParkingRates": 20,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "CM",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 4000,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "CM",
+              "RateType": "3",
+              "ChargeableSTime": "07",
+              "ChargeableETime": "20",
+              "ParkingRates": 4000,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "CM",
+              "RateType": "9",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 8,
+              "CUnit": "kWh"
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.0476",
+              "Ycod": "121.5049",
+              "Address": "入口1"
+            },
+            {
+              "Xcod": "25.0476",
+              "Ycod": "121.5046",
+              "Address": "入口2"
+            },
+            {
+              "Xcod": "25.0484",
+              "Ycod": "121.5064",
+              "Address": "入口3"
+            },
+            {
+              "Xcod": "25.0473",
+              "Ycod": "121.5061",
+              "Address": "入口4"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0006",
+        "area": "萬華區",
+        "name": "峨眉立體停車場",
+        "type": "1",
+        "type2": "本處委外停車場",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:518格(含身心障礙停車位11格，孕婦、育有六歲以下兒童停車位11格)，機車:1653格(含身心障礙停車位12格)，充電格位:10格",
+        "address": "峨眉街83號地下1層及地上7層",
+        "tel": "",
+        "payex": "小型車：計時 週一~週五(10時~22時)50元/時，(22時~10時)10元/時，週六、週日、行政機關放假之紀念日與民俗日(10時~24時)60元/時，(24時~10時)10元/時，全程以半小時計;月租 全日4,800元，日間4,000元(10時~22時)，夜間500元(21時~09時)。機車：機車收費20元/次;機車月租300元/月",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "300988.3407",
+        "tw97y": "2770772.421",
+        "totalcar": 518,
+        "totalmotor": 1653,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "11",
+        "Handicap_First": "11",
+        "totallargemotor": "0",
+        "ChargingStation": "10",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "C",
+              "RateType": "1",
+              "ChargeableSTime": "10",
+              "ChargeableETime": "22",
+              "ParkingRates": 50,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 4800,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "3",
+              "ChargeableSTime": "10",
+              "ChargeableETime": "22",
+              "ParkingRates": 4800,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "M",
+              "RateType": "2",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 20,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "M",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 300,
+              "CUnit": ""
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.0443",
+              "Ycod": "121.5058",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0305",
+        "area": "萬華區",
+        "name": "青年公園高爾夫球場地下停車場",
+        "type": "1",
+        "type2": "本處委外停車場",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:331格(含身心障礙停車位9格，孕婦、育有六歲以下兒童停車位8格)，機車:155格(含身心障礙停車位7格)，大型重機:1格，充電格位:8格",
+        "address": "國興路5號地下共2層",
+        "tel": "86631858",
+        "payex": "計時：小型車(含大型重型機車)30元/時，停車全程以半小時計。計次：機車20元/次，隔日另計，以00時為基準。月租：小型車全日4,800元/月，夜間(18-08)2,400元/月，機車全日300元/月，大型重型機車全日2,400元/月。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "301196.687",
+        "tw97y": "2768633.486",
+        "totalcar": 331,
+        "totalmotor": 155,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "8",
+        "Handicap_First": "9",
+        "totallargemotor": "1",
+        "ChargingStation": "8",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "是",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "CM",
+              "RateType": "1",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 30,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "CM",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 4800,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "HM",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 2400,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "M",
+              "RateType": "2",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 20,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "M",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 300,
+              "CUnit": ""
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.025",
+              "Ycod": "121.5074",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0318",
+        "area": "萬華區",
+        "name": "青年公園棒球場地下停車場",
+        "type": "1",
+        "type2": "本處委外停車場",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:276格(含身心障礙停車位6格，孕婦、育有六歲以下兒童停車位7格)，機車:118格(含身心障礙停車位6格)，大型重機:1格，充電格位:7格",
+        "address": "青年路69號地下",
+        "tel": "22408767",
+        "payex": "計時：小型車(含大型重型機車)30元/時，停車全程以半小時計。計次：機車20元/次，隔日另計，以00時為基準。月租：小型車全日4,800元/月，夜間(18-08)2,400元/月，機車全日300元/月，大型重型機車全日2,400元/月。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "300771.4653",
+        "tw97y": "2768508.641",
+        "totalcar": 276,
+        "totalmotor": 118,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "7",
+        "Handicap_First": "6",
+        "totallargemotor": "1",
+        "ChargingStation": "7",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "是",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "CM",
+              "RateType": "1",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 30,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "CM",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 4800,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "HM",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 2400,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "M",
+              "RateType": "2",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 20,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "M",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 300,
+              "CUnit": ""
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.0239",
+              "Ycod": "121.5028",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0002",
+        "area": "信義區",
+        "name": "嘟嘟房世貿一館站停車場",
+        "type": "1",
+        "type2": "中央機關學校委外",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:335格(含身心障礙停車位6格，孕婦、育有六歲以下兒童停車位6格)，機車:0格，充電格位:7格",
+        "address": "信義路5段5號地下1層",
+        "tel": "0226550818",
+        "payex": "計時：小型車週一至週日、展覽期間100元/時(08-22)，週一至週日、非展覽期間70元/時(08-22)、40元/時(22-08)，停車未滿1小時以1小時計，逾1小時以上，未滿半小時以半小時計。月租：小型車全日6,200元/月。全時段進場15分鐘內離場免收費。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "306711.6088",
+        "tw97y": "2769568.898",
+        "totalcar": 335,
+        "totalmotor": 0,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "6",
+        "Handicap_First": "6",
+        "totallargemotor": "0",
+        "ChargingStation": "7",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "C",
+              "RateType": "1",
+              "ChargeableSTime": "08",
+              "ChargeableETime": "22",
+              "ParkingRates": 100,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 6200,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "9",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 10,
+              "CUnit": "kWh"
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.0331",
+              "Ycod": "121.5622",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0022",
+        "area": "信義區",
+        "name": "台北君悅酒店停車場",
+        "type": "1",
+        "type2": "民營停車場",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:490格(含身心障礙停車位13格，孕婦、育有六歲以下兒童停車位2格)，機車:0格，充電格位:5格",
+        "address": "松壽路2號地下1至2層",
+        "tel": "02-27290580",
+        "payex": "計時：小型車80元/時，停車未滿1小時以1小時計，逾1小時以上，未滿半小時以半小時計。月租：小型車全日6,800元/月。半年租：小型車全日36,720元/半年。年租：小型車全日65,280元/年。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "306775.1152",
+        "tw97y": "2769834.618",
+        "totalcar": 490,
+        "totalmotor": 0,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "2",
+        "Handicap_First": "13",
+        "totallargemotor": "0",
+        "ChargingStation": "5",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "C",
+              "RateType": "1",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 80,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 6800,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "7",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 36720,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "8",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 65280,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "9",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 1,
+              "CUnit": "min"
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.0359",
+              "Ycod": "121.5631",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0033",
+        "area": "信義區",
+        "name": "嘟嘟房世貿站停車場",
+        "type": "1",
+        "type2": "中央機關學校委外",
+        "ptype": "D",
+        "summary": "大型車:9格，小型車:382格(含身心障礙停車位8格，孕婦、育有六歲以下兒童停車位7格)，機車:0格，充電格位:8格",
+        "address": "信義路5段1號地下1至地下2層",
+        "tel": "",
+        "payex": "計時：小型車60元/時，大客車150元/時，停車未滿1小時以1小時計，逾1小時以上，未滿半小時以半小時計。月租：小型車全日6,000元/月，大客車全日25,000元/月。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "306596.5591",
+        "tw97y": "2769569.75",
+        "totalcar": 382,
+        "totalmotor": 0,
+        "totalbike": 0,
+        "totalbus": 9,
+        "Pregnancy_First": "7",
+        "Handicap_First": "8",
+        "totallargemotor": "0",
+        "ChargingStation": "8",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "C",
+              "RateType": "1",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 60,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 6000,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "9",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 10,
+              "CUnit": "kWh"
+            },
+            {
+              "ParkingType": "T",
+              "RateType": "1",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 150,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "T",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 25000,
+              "CUnit": ""
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.0342",
+              "Ycod": "121.5608",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0096",
+        "area": "信義區",
+        "name": "府前廣場地下停車場",
+        "type": "1",
+        "type2": "本處委外停車場",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:1998格(含身心障礙停車位45格，孕婦、育有六歲以下兒童停車位40格)，機車:1405格(含身心障礙停車位29格)，大型重機:28格，充電格位:40格",
+        "address": "松壽路1號(地下共2層)",
+        "tel": "0226550818",
+        "payex": "小型車：計時 30元/時(09-18)，10元/時(18-09)，全程以半小時計；月租 全日4,200元，夜間1,000元(週一至週五19-08，週六、日及政府行政機關放假之紀念日、民俗節日之全日)。機車：計時 10元/時，當日單次停車最高收費上限20元(隔日另計)，全程以半小時計；月租300元。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "306723.6926",
+        "tw97y": "2769942.29",
+        "totalcar": 1998,
+        "totalmotor": 1405,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "40",
+        "Handicap_First": "45",
+        "totallargemotor": "28",
+        "ChargingStation": "40",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "C",
+              "RateType": "1",
+              "ChargeableSTime": "09",
+              "ChargeableETime": "18",
+              "ParkingRates": 30,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 4200,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "M",
+              "RateType": "1",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 10,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "M",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 300,
+              "CUnit": ""
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.0359",
+              "Ycod": "121.563",
+              "Address": "入口1"
+            },
+            {
+              "Xcod": "25.0364",
+              "Ycod": "121.562",
+              "Address": "入口2"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0040",
+        "area": "士林區",
+        "name": "USPACE 福林第一停車場",
+        "type": "1",
+        "type2": "民營停車場",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:49格(含身心障礙停車位2格)，機車:0格，充電格位:9格",
+        "address": "中山北路5段465號旁空地",
+        "tel": "0277518097",
+        "payex": "計時：小型車150元/時，停車全程以半小時計。月租：小型車全日10,000元/月。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "303184.776",
+        "tw97y": "2776158.06",
+        "totalcar": 49,
+        "totalmotor": 0,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "0",
+        "Handicap_First": "2",
+        "totallargemotor": "0",
+        "ChargingStation": "9",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "C",
+              "RateType": "1",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 150,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 10000,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "9",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 15,
+              "CUnit": "kWh"
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.0925",
+              "Ycod": "121.5275",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0055",
+        "area": "士林區",
+        "name": "大葉天母停車場",
+        "type": "1",
+        "type2": "民營停車場",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:1503格(含身心障礙停車位34格，孕婦、育有六歲以下兒童停車位30格)，機車:1132格(含身心障礙停車位22格)，充電格位:15格",
+        "address": "忠誠路2段55號地下1至3層、地上6至11層",
+        "tel": "0228312345",
+        "payex": "計時：小型車120元/時，停車未滿1小時以1小時計，逾1小時以上，未滿半小時以半小時計。計次：機車50元/次。月租：小型車全日8,000元/月，日間(07-19)5,000元/月，夜間(21-09)5,000元/月。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "303626.137",
+        "tw97y": "2778236.16",
+        "totalcar": 1503,
+        "totalmotor": 1132,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "30",
+        "Handicap_First": "34",
+        "totallargemotor": "0",
+        "ChargingStation": "15",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "C",
+              "RateType": "1",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 120,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 8000,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "3",
+              "ChargeableSTime": "07",
+              "ChargeableETime": "19",
+              "ParkingRates": 8000,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "9",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 15,
+              "CUnit": "kWh"
+            },
+            {
+              "ParkingType": "M",
+              "RateType": "2",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 50,
+              "CUnit": ""
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.1125",
+              "Ycod": "121.532",
+              "Address": "入口1"
+            },
+            {
+              "Xcod": "25.1112",
+              "Ycod": "121.5318",
+              "Address": "入口2"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0091",
+        "area": "士林區",
+        "name": "嘟嘟房捷運芝山站停車場",
+        "type": "1",
+        "type2": "市屬機關學校委外",
+        "ptype": "S",
+        "summary": "大型車:0格，小型車:164格(含身心障礙停車位3格)，機車:167格(含身心障礙停車位4格)，充電格位:5格",
+        "address": "福國路70號",
+        "tel": "0226550818",
+        "payex": "小型車：計時 週一~週五30元/時(06時~24時)，10元/時(24時~06時)，週六、週日、行政機關放假之紀念日與民俗日10元/時(24時~06時)，30元/時(06時~11時)，40元/時(11時~22時)，週六、週日、行政機關放假之紀念日與民俗日30元/時(22時~24時)，停車全程以半小時計，入場前10分鐘免費。季租：全日10,500元。機車：20元/次，隔日另計，以2時為基準，季租：全日900元。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "302730.752",
+        "tw97y": "2777139.536",
+        "totalcar": 164,
+        "totalmotor": 167,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "0",
+        "Handicap_First": "3",
+        "totallargemotor": "0",
+        "ChargingStation": "5",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "C",
+              "RateType": "1",
+              "ChargeableSTime": "06",
+              "ChargeableETime": "24",
+              "ParkingRates": 30,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "9",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 8,
+              "CUnit": "kWh"
+            },
+            {
+              "ParkingType": "M",
+              "RateType": "2",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 20,
+              "CUnit": ""
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.1012",
+              "Ycod": "121.5232",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0101",
+        "area": "士林區",
+        "name": "臺北市立天文科學教育館地下及戶外平面停車場",
+        "type": "1",
+        "type2": "市屬機關學校自營",
+        "ptype": "S",
+        "summary": "大型車:0格，小型車:279格(含身心障礙停車位5格，孕婦、育有六歲以下兒童停車位5格)，機車:422格(含身心障礙停車位8格)，充電格位:6格",
+        "address": "基河路363號地上1層及地下1至2層",
+        "tel": "0228314551",
+        "payex": "小型車：30元/時，停車全程以半小時計；月租 全日4,200元。機車：20元/次，隔日另計，以0時為基準。",
+        "serviceTime": "戶外平面：週二至週五17:30至翌日8:30；週六、日及休館日(週一)全日。地下停車場：平日8時至17:30(16時起禁止進場)，週六8時至21時(20時起禁止進場)，週一休館停止開放(國定假日除外)。",
+        "tw97x": "302283.568",
+        "tw97y": "2776492.103",
+        "totalcar": 279,
+        "totalmotor": 422,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "5",
+        "Handicap_First": "5",
+        "totallargemotor": "0",
+        "ChargingStation": "6",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "C",
+              "RateType": "1",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 30,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 4200,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "M",
+              "RateType": "2",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 20,
+              "CUnit": ""
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.0961",
+              "Ycod": "121.5193",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0050",
+        "area": "北投區",
+        "name": "臺北榮民總醫院地面停車場",
+        "type": "1",
+        "type2": "民營停車場",
+        "ptype": "S",
+        "summary": "大型車:3格，小型車:209格(含身心障礙停車位4格，孕婦、育有六歲以下兒童停車位4格)，機車:0格，充電格位:3格",
+        "address": "石牌路2段201號",
+        "tel": "0228712121#27614",
+        "payex": "小型車：計時 40元/時(07-23)，20元/時(23-07)，停車未滿1小時以1小時計，逾1小時以上，未滿半小時以半小時計，大客車收費同小型車，進場未滿30分鐘離場不收費。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "302454.382",
+        "tw97y": "2779295.341",
+        "totalcar": 209,
+        "totalmotor": 0,
+        "totalbike": 0,
+        "totalbus": 3,
+        "Pregnancy_First": "4",
+        "Handicap_First": "4",
+        "totallargemotor": "0",
+        "ChargingStation": "3",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "C",
+              "RateType": "1",
+              "ChargeableSTime": "07",
+              "ChargeableETime": "23",
+              "ParkingRates": 40,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "9",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 10,
+              "CUnit": "hour"
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.1212",
+              "Ycod": "121.5202",
+              "Address": "入口1"
+            },
+            {
+              "Xcod": "25.1214",
+              "Ycod": "121.5195",
+              "Address": "入口2"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0102",
+        "area": "北投區",
+        "name": "嘟嘟房捷運新北投站停車場",
+        "type": "1",
+        "type2": "市屬機關學校委外",
+        "ptype": "S",
+        "summary": "大型車:0格，小型車:24格(含身心障礙停車位1格)，機車:0格，充電格位:1格",
+        "address": "大業路700號",
+        "tel": "0226550818",
+        "payex": "小型車：計時 週一至週五20元/時(06-24)，10元/時(24-06)，週六、週日、行政機關放假之紀念日與民俗日10元/時(24-06)，20元/時(06-11)，30元/時(11-22)，20元/時(22-24時)，停車全程以半小時計，入場前10分鐘免費。季租：9,000元。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "300560.471",
+        "tw97y": "2781032.182",
+        "totalcar": 24,
+        "totalmotor": 0,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "0",
+        "Handicap_First": "1",
+        "totallargemotor": "0",
+        "ChargingStation": "1",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "C",
+              "RateType": "1",
+              "ChargeableSTime": "06",
+              "ChargeableETime": "24",
+              "ParkingRates": 20,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "9",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 8,
+              "CUnit": "kWh"
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.1367",
+              "Ycod": "121.5014",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0117",
+        "area": "北投區",
+        "name": "嘟嘟房捷運北投站停車場",
+        "type": "1",
+        "type2": "市屬機關學校委外",
+        "ptype": "S",
+        "summary": "大型車:0格，小型車:85格(含身心障礙停車位2格，孕婦、育有六歲以下兒童停車位1格)，機車:562格(含身心障礙停車位11格)，充電格位:2格",
+        "address": "光明路1號",
+        "tel": "0226550818",
+        "payex": "小型車：計時 週一至週五30元/時(06-24)，10元/時(24-06)，週六、週日、行政機關放假之紀念日與民俗日30元/時(06-11)，40元/時(11-22)，30元/時(22-24)，10元/時(24-06)，停車全程以半小時計，入場前10分鐘免費。季租：小型車全日10,500元，機車全日900元。機車：20元/次，隔日另計，以2時為基準。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "300229.187",
+        "tw97y": "2780583.473",
+        "totalcar": 85,
+        "totalmotor": 562,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "1",
+        "Handicap_First": "2",
+        "totallargemotor": "0",
+        "ChargingStation": "2",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "C",
+              "RateType": "1",
+              "ChargeableSTime": "06",
+              "ChargeableETime": "24",
+              "ParkingRates": 30,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "9",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 8,
+              "CUnit": "kWh"
+            },
+            {
+              "ParkingType": "M",
+              "RateType": "2",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 20,
+              "CUnit": ""
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.1331",
+              "Ycod": "121.4979",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0158",
+        "area": "北投區",
+        "name": "歐特儀股份有限公司小油坑停車場",
+        "type": "1",
+        "type2": "中央機關學校委外",
+        "ptype": "D",
+        "summary": "大型車:6格，小型車:60格(含身心障礙停車位2格，孕婦、育有六歲以下兒童停車位2格)，機車:23格(含身心障礙停車位2格)",
+        "address": "竹子湖路69號",
+        "tel": "0227057716",
+        "payex": "小型車：計時 30元/時，大客車60元/時，停車全程以半小時計。機車：20元/次，隔日另計。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "305155.265",
+        "tw97y": "2785499.555",
+        "totalcar": 60,
+        "totalmotor": 23,
+        "totalbike": 0,
+        "totalbus": 6,
+        "Pregnancy_First": "2",
+        "Handicap_First": "2",
+        "totallargemotor": "0",
+        "ChargingStation": "0",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "C",
+              "RateType": "1",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 30,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "M",
+              "RateType": "2",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 20,
+              "CUnit": ""
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.1779",
+              "Ycod": "121.5474",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0184",
+        "area": "內湖區",
+        "name": "內湖區行政中心停車場",
+        "type": "1",
+        "type2": "市屬機關學校自營",
+        "ptype": "S",
+        "summary": "大型車:0格，小型車:45格(含身心障礙停車位1格，孕婦、育有六歲以下兒童停車位1格)，機車:0格，充電格位:1格",
+        "address": "民權東路6段99號地上1層及地下1層",
+        "tel": "0227925828",
+        "payex": "計時：日間(地上1層)前30分鐘免費，逾30分鐘至1小時30元，逾1小時80元/時，全程半小時計費。月租：夜間1,500元/月(地上1層，0800前須出場)、1,800元/月(地下1層，0730前須出場），未於規定時間出場80元/時，全程半小時計費。",
+        "serviceTime": "地上1層:周一至五0830-1730(計時)，例假日不開放；夜間：1800-0800(地上1層)、1800-0730(地下1層)，選舉期間、特殊活動不開放。",
+        "tw97x": "309421.83",
+        "tw97y": "2773573.305",
+        "totalcar": 45,
+        "totalmotor": 0,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "1",
+        "Handicap_First": "1",
+        "totallargemotor": "0",
+        "ChargingStation": "1",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "C",
+              "RateType": "1",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 30,
+              "CUnit": ""
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.0691",
+              "Ycod": "121.5895",
+              "Address": "入口1"
+            },
+            {
+              "Xcod": "25.0691",
+              "Ycod": "121.5894",
+              "Address": "入口2"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0321",
+        "area": "內湖區",
+        "name": "便利停車場大眾站",
+        "type": "1",
+        "type2": "民營停車場",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:162格(含身心障礙停車位4格)，機車:0格，充電格位:2格",
+        "address": "陽光街296、298、300號地下1至3層",
+        "tel": "0227991001#166",
+        "payex": "計時：小型車40元/時，停車全程以半小時計。計次：小型車240元/次，隔日另計，以00時為基準。月租：小型車全日5,500元/月，夜間(20-08)3,000元/月。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "307976.6118",
+        "tw97y": "2773972.264",
+        "totalcar": 162,
+        "totalmotor": 0,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "0",
+        "Handicap_First": "4",
+        "totallargemotor": "0",
+        "ChargingStation": "2",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "C",
+              "RateType": "1",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 40,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "2",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 240,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 5500,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "9",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 1,
+              "CUnit": "min"
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.0734",
+              "Ycod": "121.5748",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0360",
+        "area": "內湖區",
+        "name": "東湖國小地下停車場",
+        "type": "1",
+        "type2": "本處自營停車場",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:359格(含身心障礙停車位7格，孕婦、育有六歲以下兒童停車位7格)，機車:109格(含身心障礙停車位2格)，大型重機:4格，充電格位:10格",
+        "address": "東湖路115號之1地下",
+        "tel": "0226306731",
+        "payex": "小型車：計時 40元/時(08時~21時)，20元/時(21時~08時)，全程以半小時計；月租 全日4,000元，日間2,000元(07時~19時)，夜間2,000元(19時~08時)，大型重機2,000元/月。機車：20元/次，隔日另計；月租300元/月。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "312129.083",
+        "tw97y": "2773511.896",
+        "totalcar": 359,
+        "totalmotor": 109,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "7",
+        "Handicap_First": "7",
+        "totallargemotor": "4",
+        "ChargingStation": "10",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "是",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "C",
+              "RateType": "1",
+              "ChargeableSTime": "08",
+              "ChargeableETime": "21",
+              "ParkingRates": 40,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 4000,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "3",
+              "ChargeableSTime": "07",
+              "ChargeableETime": "19",
+              "ParkingRates": 4000,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "9",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 8,
+              "CUnit": "kWh"
+            },
+            {
+              "ParkingType": "HM",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 2000,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "M",
+              "RateType": "2",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 20,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "M",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 300,
+              "CUnit": ""
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.0683",
+              "Ycod": "121.6161",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0407",
+        "area": "內湖區",
+        "name": "安康公車調度站臨時平面停車場",
+        "type": "1",
+        "type2": "本處委外停車場",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:113格(含身心障礙停車位3格)，機車:84格(含身心障礙停車位2格)，充電格位:3格",
+        "address": "五分街12號空地旁",
+        "tel": "0226550818",
+        "payex": "計時：小型車30元/時，機車10元/時，當日單次停車最高收費上限20元/日，隔日另計，以00時為基準，停車全程以半小時計。月租：小型車全日4,000元/月，機車全日300元/月。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "311864.965",
+        "tw97y": "2773376.569",
+        "totalcar": 113,
+        "totalmotor": 84,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "0",
+        "Handicap_First": "3",
+        "totallargemotor": "0",
+        "ChargingStation": "3",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "C",
+              "RateType": "1",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 30,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 4000,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "9",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 8,
+              "CUnit": "kWh"
+            },
+            {
+              "ParkingType": "M",
+              "RateType": "1",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 10,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "M",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 300,
+              "CUnit": ""
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.0676",
+              "Ycod": "121.6134",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0157",
+        "area": "南港區",
+        "name": "成德立體停車場",
+        "type": "1",
+        "type2": "本處委外停車場",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:180格(含身心障礙停車位5格)，機車:0格",
+        "address": "成福路1號",
+        "tel": "0222408767",
+        "payex": "小型車：計時 30元/時，停車全程以半小時計；月租 全日4,500元，日間2,500元(07-19)，夜間2,400元(19-07)。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "309147.9309",
+        "tw97y": "2770997.555",
+        "totalcar": 180,
+        "totalmotor": 0,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "0",
+        "Handicap_First": "5",
+        "totallargemotor": "0",
+        "ChargingStation": "0",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "C",
+              "RateType": "1",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 30,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 4500,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "3",
+              "ChargeableSTime": "07",
+              "ChargeableETime": "19",
+              "ParkingRates": 4500,
+              "CUnit": ""
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.0458",
+              "Ycod": "121.586",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0142",
+        "area": "南港區",
+        "name": "臺北市立聯合醫院-忠孝院區停車場",
+        "type": "1",
+        "type2": "市屬機關學校委外",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:20格(含身心障礙停車位1格)，機車:0格，充電格位:1格",
+        "address": "同德路87號",
+        "tel": "0800000269",
+        "payex": "小型車：計時 日間(07-22)40元/時，夜間(22-07)10元/時，停車30分鐘內免費，逾半小時以上，未滿半小時以半小時計。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "309200.545",
+        "tw97y": "2771053.115",
+        "totalcar": 20,
+        "totalmotor": 0,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "0",
+        "Handicap_First": "1",
+        "totallargemotor": "0",
+        "ChargingStation": "1",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "C",
+              "RateType": "1",
+              "ChargeableSTime": "07",
+              "ChargeableETime": "22",
+              "ParkingRates": 40,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "9",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 8,
+              "CUnit": "kWh"
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.0467",
+              "Ycod": "121.5855",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0229",
+        "area": "南港區",
+        "name": "興中立體停車場",
+        "type": "1",
+        "type2": "本處自營停車場",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:638格(含身心障礙停車位13格，孕婦、育有六歲以下兒童停車位14格)，機車:155格(含身心障礙停車位4格)，大型重機:1格，充電格位:16格",
+        "address": "興中路44巷1號",
+        "tel": "0227832912",
+        "payex": "小型車(含大型重型機車)：計時 20元/時，停車全程以半小時計；月租 全日3,000元，大型重機1,500元/月。機車：20元/次，隔日另計；月租300元/月。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "311221.673",
+        "tw97y": "2772144.192",
+        "totalcar": 638,
+        "totalmotor": 155,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "14",
+        "Handicap_First": "13",
+        "totallargemotor": "1",
+        "ChargingStation": "16",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "是",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "CM",
+              "RateType": "1",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 20,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "CM",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 3000,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "CM",
+              "RateType": "9",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 8,
+              "CUnit": "kWh"
+            },
+            {
+              "ParkingType": "HM",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 1500,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "M",
+              "RateType": "2",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 20,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "M",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 300,
+              "CUnit": ""
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.0561",
+              "Ycod": "121.6066",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0241",
+        "area": "南港區",
+        "name": "南港公園平面停車場",
+        "type": "1",
+        "type2": "本處委外停車場",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:84格(含身心障礙停車位2格，孕婦、育有六歲以下兒童停車位1格)，機車:0格",
+        "address": "東新街170-1號對面(南港公園大門旁)",
+        "tel": "(02)24551299",
+        "payex": "計時：20元/時，全程以半小時計費。月租：全日4,800元/月。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "309704.2395",
+        "tw97y": "2770973.802",
+        "totalcar": 84,
+        "totalmotor": 0,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "1",
+        "Handicap_First": "2",
+        "totallargemotor": "0",
+        "ChargingStation": "0",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {},
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "25.0458",
+              "Ycod": "121.5913",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0065",
+        "area": "文山區",
+        "name": "臺北市文山區行政中心停車場",
+        "type": "1",
+        "type2": "市屬機關學校自營",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:132格(含身心障礙停車位2格，孕婦、育有六歲以下兒童停車位2格)，機車:0格，充電格位:3格",
+        "address": "木柵路3段220號",
+        "tel": "",
+        "payex": "計時：日間30元/時(7-20)，夜間10元/時(20-07)，洽公民眾前30分鐘免費，全程以半小時計費。月租：平面2,000元/月(週一至週五18-08 、週六及週日) 、夜間1,200元/月(週一至週日18-08)；地下室2,400元/月(週一至週五08-18)。",
+        "serviceTime": "平面24小時，地下室8時至18時",
+        "tw97x": "307506.9542",
+        "tw97y": "2764740.766",
+        "totalcar": 132,
+        "totalmotor": 0,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "2",
+        "Handicap_First": "2",
+        "totallargemotor": "0",
+        "ChargingStation": "3",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "C",
+              "RateType": "9",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 10,
+              "CUnit": "kWh"
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "24.9895",
+              "Ycod": "121.5694",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0005",
+        "area": "文山區",
+        "name": "嘟嘟房動物園堤外站停車場",
+        "type": "1",
+        "type2": "市屬機關學校委外",
+        "ptype": "D",
+        "summary": "大型車:8格，小型車:1228格(含身心障礙停車位26格，孕婦、育有六歲以下兒童停車位26格)，機車:0格",
+        "address": "新光路2段2號河川高灘地",
+        "tel": "0226550818",
+        "payex": "計時：小型車週六至週日60元/時(06-18)、10元/時(18-06)，停車全程以半小時計。計次：小型車週一至週五50元/次，大客車週一至週五100元/次。月租：小型車全日週一至週五3,600元/月，日間500元/月。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "308306.085",
+        "tw97y": "2765672.15",
+        "totalcar": 1228,
+        "totalmotor": 0,
+        "totalbike": 0,
+        "totalbus": 8,
+        "Pregnancy_First": "26",
+        "Handicap_First": "26",
+        "totallargemotor": "0",
+        "ChargingStation": "0",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "C",
+              "RateType": "2",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 50,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 3600,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "C",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 3600,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "T",
+              "RateType": "2",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 100,
+              "CUnit": ""
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "24.9983",
+              "Ycod": "121.5791",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0232",
+        "area": "文山區",
+        "name": "和平東路四段381巷平面停車場",
+        "type": "1",
+        "type2": "本處委外停車場",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:26格(含身心障礙停車位1格)，機車:0格，充電格位:2格",
+        "address": "和平東路4段381巷內",
+        "tel": "87735399",
+        "payex": "計時：小型車(含大型重型機車)20元/時，停車全程以半小時計。月租：小型車全日4,800元/月。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "308021.5951",
+        "tw97y": "2765845.911",
+        "totalcar": 26,
+        "totalmotor": 0,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "0",
+        "Handicap_First": "1",
+        "totallargemotor": "0",
+        "ChargingStation": "2",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "CM",
+              "RateType": "1",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 20,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "CM",
+              "RateType": "3",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 4800,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "CM",
+              "RateType": "9",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 8,
+              "CUnit": "kWh"
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "24.9994",
+              "Ycod": "121.5746",
+              "Address": "入口"
+            }
+          ]
+        }
+      },
+      {
+        "id": "TPE0270",
+        "area": "文山區",
+        "name": "萬芳醫院附設停車場",
+        "type": "1",
+        "type2": "市屬機關學校委外",
+        "ptype": "D",
+        "summary": "大型車:0格，小型車:255格(含身心障礙停車位7格，孕婦、育有六歲以下兒童停車位8格)，機車:176格(含身心障礙停車位8格)，充電格位:6格",
+        "address": "興隆路3段111號地下2、3層",
+        "tel": "29307930",
+        "payex": "計時：小型車(含大型重型機車)50元/時，停車全程以半小時計，前30分鐘免費。計次：機車20元/次，隔日另計，以00時為基準。",
+        "serviceTime": "00:00:00-23:59:59",
+        "tw97x": "306323.1773",
+        "tw97y": "2765876.905",
+        "totalcar": 255,
+        "totalmotor": 176,
+        "totalbike": 0,
+        "totalbus": 0,
+        "Pregnancy_First": "8",
+        "Handicap_First": "7",
+        "totallargemotor": "0",
+        "ChargingStation": "6",
+        "Taxi_OneHR_Free": "0",
+        "AED_Equipment": "0",
+        "CellSignal_Enhancement": "0",
+        "Accessibility_Elevator": "0",
+        "Phone_Charge": "0",
+        "Child_Pickup_Area": "0",
+        "Handicap_Discount": "依現場公告",
+        "FareInfo": {
+          "FareRule": [
+            {
+              "ParkingType": "CM",
+              "RateType": "1",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 50,
+              "CUnit": ""
+            },
+            {
+              "ParkingType": "CM",
+              "RateType": "9",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 7,
+              "CUnit": "kWh"
+            },
+            {
+              "ParkingType": "M",
+              "RateType": "2",
+              "ChargeableSTime": "00",
+              "ChargeableETime": "24",
+              "ParkingRates": 20,
+              "CUnit": ""
+            }
+          ]
+        },
+        "EntranceCoord": {
+          "EntrancecoordInfo": [
+            {
+              "Xcod": "24.9997",
+              "Ycod": "121.5575",
+              "Address": "入口"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}
