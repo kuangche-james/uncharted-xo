@@ -21,6 +21,8 @@
 
 ## Workflow (`mattpocock-skills`)
 
+These skills come from the *Skills For Real Engineers* plugin (Matt Pocock). `code-review` below means its Standards + Spec review, not Claude Code's built-in `/code-review`. Order per issue: see `docs/agents/sdlc.md`.
+
 - **Stress-test** a milestone plan or design assumption → `grilling`.
 - **Domain terms or ADRs** (`CONTEXT.md`, `docs/adr/`) → `domain-modeling`.
 - **Module boundaries & seams** (`analytics/`, `exact-app/`, `omarchy/`) → `codebase-design`.
