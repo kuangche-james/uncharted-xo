@@ -88,21 +88,48 @@ class FixtureLayerSource:
 
 
 YOUBIKE_URL = "https://tcgbusfs.blob.core.windows.net/dotapp/youbike/v2/youbike_immediate.json"
+TCMSV_AVAILABLE_URL = "https://tcgbusfs.blob.core.windows.net/blobtcmsv/TCMSV_allavailable.json"
+TCMSV_DESC_URL = "https://tcgbusfs.blob.core.windows.net/blobtcmsv/TCMSV_alldesc.json"
+AIRBOX_URL = "https://pm25.lass-net.org/data/last-all-airbox.json"
 HTTP_TIMEOUT = httpx.Timeout(10.0, connect=5.0)
+PARKING_METADATA_TTL = timedelta(hours=1)
 
 
 class HttpxTaipeiSource:
-    """Fetches each Layer from Taipei's open-data endpoints; raises on network errors and non-2xx."""
+    """Fetches each Layer from Taipei's open-data endpoints; raises on network errors and non-2xx.
 
-    def __init__(self, client: httpx.Client | None = None) -> None:
+    Parking Lot metadata (names, capacities, positions) changes rarely, so it is cached for an hour.
+    """
+
+    def __init__(
+        self,
+        client: httpx.Client | None = None,
+        *,
+        clock: Callable[[], datetime] | None = None,
+    ) -> None:
         self._client = client or httpx.Client(timeout=HTTP_TIMEOUT)
+        self._clock = clock or (lambda: datetime.now(UTC))
+        self._metadata: tuple[datetime, bytes] | None = None
+        self._metadata_lock = Lock()
 
     def fetch_layer(self, layer: Layer) -> RawLayerPayload:
-        if layer != "YouBike":
-            raise NotImplementedError(f"{layer} Layer arrives with issue #4")
-        response = self._client.get(YOUBIKE_URL)
+        if layer == "Parking":
+            return RawLayerPayload(layer, self._get(TCMSV_AVAILABLE_URL), self._parking_metadata())
+        if layer == "AirBox":
+            return RawLayerPayload(layer, self._get(AIRBOX_URL))
+        return RawLayerPayload(layer, self._get(YOUBIKE_URL))
+
+    def _parking_metadata(self) -> bytes:
+        with self._metadata_lock:
+            now = self._clock()
+            if self._metadata is None or now - self._metadata[0] >= PARKING_METADATA_TTL:
+                self._metadata = (now, self._get(TCMSV_DESC_URL))
+            return self._metadata[1]
+
+    def _get(self, url: str) -> bytes:
+        response = self._client.get(url)
         response.raise_for_status()
-        return RawLayerPayload(layer, response.content)
+        return response.content
 
 
 @dataclass(frozen=True, slots=True)

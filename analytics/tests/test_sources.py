@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+import gzip
+from collections import Counter
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -12,27 +14,61 @@ from analytics.engine import HttpxTaipeiSource, PulseConfig, PulseEngine
 
 FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures"
 YOUBIKE_URL = "https://tcgbusfs.blob.core.windows.net/dotapp/youbike/v2/youbike_immediate.json"
+TCMSV_AVAILABLE_URL = "https://tcgbusfs.blob.core.windows.net/blobtcmsv/TCMSV_allavailable.json"
+TCMSV_DESC_URL = "https://tcgbusfs.blob.core.windows.net/blobtcmsv/TCMSV_alldesc.json"
+AIRBOX_URL = "https://pm25.lass-net.org/data/last-all-airbox.json"
+T0 = datetime(2026, 12, 6, 8, 0, tzinfo=UTC)
 
 
-def test_live_source_fills_the_youbike_layer_from_the_taipei_url(tmp_path: Path) -> None:
-    requested: list[str] = []
+class TaipeiFeeds:
+    """MockTransport handler serving each live URL from its fixture, counting requests."""
 
-    def taipei(request: httpx.Request) -> httpx.Response:
-        requested.append(str(request.url))
-        return httpx.Response(200, content=(FIXTURES_DIR / "youbike_immediate.json").read_bytes())
+    def __init__(self) -> None:
+        self.requests: Counter[str] = Counter()
+        self.bodies = {
+            YOUBIKE_URL: (FIXTURES_DIR / "youbike_immediate.json").read_bytes(),
+            TCMSV_AVAILABLE_URL: (FIXTURES_DIR / "tcmsv_allavailable.json").read_bytes(),
+            TCMSV_DESC_URL: (FIXTURES_DIR / "tcmsv_alldesc.json").read_bytes(),
+            # The live AirBox feed is plain JSON; only the fixture is gzipped.
+            AIRBOX_URL: gzip.decompress((FIXTURES_DIR / "airbox_taipei.json.gz").read_bytes()),
+        }
 
-    source = HttpxTaipeiSource(client=httpx.Client(transport=httpx.MockTransport(taipei)))
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        self.requests[url] += 1
+        return httpx.Response(200, content=self.bodies[url])
+
+    def client(self) -> httpx.Client:
+        return httpx.Client(transport=httpx.MockTransport(self))
+
+
+def test_live_source_fills_all_three_layers_from_the_taipei_urls(tmp_path: Path) -> None:
+    feeds = TaipeiFeeds()
     engine = PulseEngine.open(
         config=PulseConfig(data_dir=tmp_path / "data", theme_path=tmp_path / "none.toml"),
-        source=source,
-        clock=lambda: datetime(2026, 12, 6, 8, 0, tzinfo=UTC),
+        source=HttpxTaipeiSource(client=feeds.client()),
+        clock=lambda: T0,
     )
 
     report = engine.capture_snapshot()
 
-    assert requested == [YOUBIKE_URL]
-    assert report.origins["YouBike"] == "live"
-    assert report.entity_counts["YouBike"] == 72
+    assert set(feeds.requests) == {YOUBIKE_URL, TCMSV_AVAILABLE_URL, TCMSV_DESC_URL, AIRBOX_URL}
+    assert report.origins == {"YouBike": "live", "Parking": "live", "AirBox": "live"}
+    assert report.entity_counts == {"YouBike": 72, "Parking": 47, "AirBox": 40}
+
+
+def test_parking_lot_metadata_is_refetched_only_after_an_hour() -> None:
+    feeds = TaipeiFeeds()
+    now = T0
+    source = HttpxTaipeiSource(client=feeds.client(), clock=lambda: now)
+
+    for minutes in (0, 59, 61):
+        now = T0 + timedelta(minutes=minutes)
+        payload = source.fetch_layer("Parking")
+        assert payload.secondary == feeds.bodies[TCMSV_DESC_URL]
+
+    assert feeds.requests[TCMSV_AVAILABLE_URL] == 3
+    assert feeds.requests[TCMSV_DESC_URL] == 2
 
 
 def test_live_source_raises_on_a_non_200_response() -> None:
