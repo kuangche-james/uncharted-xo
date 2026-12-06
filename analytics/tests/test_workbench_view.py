@@ -181,3 +181,24 @@ def test_a_read_only_engine_on_an_empty_folder_writes_nothing(tmp_path: Path) ->
 
     assert reader.workbench_view().snapshot_count == 0
     assert not data_dir.exists()
+
+
+@pytest.mark.parametrize(
+    "write",
+    [
+        lambda engine: engine.capture_snapshot(),
+        lambda engine: engine.set_state(district="大安區"),
+        lambda engine: engine.set_state(reload_theme=True),
+    ],
+    ids=["capture", "filter", "theme-reload"],
+)
+def test_a_read_only_engine_refuses_writes(tmp_path: Path, write: object) -> None:
+    reader = PulseEngine.open(
+        config=PulseConfig(data_dir=tmp_path / "data", theme_path=tmp_path / "none.toml"),
+        read_only=True,
+    )
+
+    with pytest.raises(RuntimeError, match="read-only"):
+        write(reader)  # type: ignore[operator]
+
+    assert not (tmp_path / "data").exists()

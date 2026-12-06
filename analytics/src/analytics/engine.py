@@ -88,6 +88,13 @@ class FixtureLayerSource:
         return RawLayerPayload(layer, read("youbike_immediate.json"))
 
 
+class _NoLayerSource:
+    """The LayerSource of a read-only engine, which never captures."""
+
+    def fetch_layer(self, layer: Layer) -> RawLayerPayload:
+        raise RuntimeError(f"a read-only PulseEngine fetches no {layer} payload")
+
+
 YOUBIKE_URL = "https://tcgbusfs.blob.core.windows.net/dotapp/youbike/v2/youbike_immediate.json"
 TCMSV_AVAILABLE_URL = "https://tcgbusfs.blob.core.windows.net/blobtcmsv/TCMSV_allavailable.json"
 TCMSV_DESC_URL = "https://tcgbusfs.blob.core.windows.net/blobtcmsv/TCMSV_alldesc.json"
@@ -236,6 +243,7 @@ class PulseEngine:
         read_only: bool = False,
     ) -> None:
         self._config = config
+        self._read_only = read_only
         self._source = source
         self._source_origin = source_origin
         self._clock = clock
@@ -275,10 +283,13 @@ class PulseEngine:
         clock: Callable[[], datetime] | None = None,
         read_only: bool = False,
     ) -> PulseEngine:
-        """`read_only=True` opens a reader, like the Workbench, that never writes data_dir."""
+        """`read_only=True` opens a reader, like the Workbench, that never writes data_dir:
+        capture_snapshot and set_state raise RuntimeError, and no HTTP client is built."""
+        if source is None:
+            source = _NoLayerSource() if read_only else HttpxTaipeiSource()
         return cls(
             config,
-            source or HttpxTaipeiSource(),
+            source,
             clock or (lambda: datetime.now(UTC)),
             source_origin="live",
             read_only=read_only,
@@ -321,6 +332,7 @@ class PulseEngine:
         layer: Layer | Unset = UNSET,
         reload_theme: bool = False,
     ) -> StateUpdate:
+        self._refuse_if_read_only("set_state")
         if district is not UNSET and district is not None and district not in TAIPEI_DISTRICTS:
             raise ValueError(f"unknown District: {district!r}")
         if layer is not UNSET and layer not in LAYERS:
@@ -345,6 +357,7 @@ class PulseEngine:
         self, *, now: datetime | None = None, backfill_demo: int = 0
     ) -> SnapshotReport:
         """Capture all three Layers; `backfill_demo=N` also adds N synthetic earlier snapshots."""
+        self._refuse_if_read_only("capture_snapshot")
         if backfill_demo < 0:
             raise ValueError(f"backfill_demo must be >= 0, got {backfill_demo}")
         captured_at = now if now is not None else self._clock()
@@ -526,6 +539,10 @@ class PulseEngine:
             snapshot_count=snapshot_count,
             polars_ms=(time.perf_counter() - started) * 1000,
         )
+
+    def _refuse_if_read_only(self, method: str) -> None:
+        if self._read_only:
+            raise RuntimeError(f"{method} needs a writer; this PulseEngine is read-only")
 
     def _load_pulse_lf(self) -> pl.LazyFrame:
         """The stored Pulse Snapshots, read once so a capture publishing mid-read can't mix
