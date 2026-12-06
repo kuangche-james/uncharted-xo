@@ -12,7 +12,7 @@ A Proof of Concept exploring a **split-screen Omarchy desktop data visualization
 - **[Agent Guide (`AGENTS.md`)](AGENTS.md)** — Context pointers, `mattpocock-skills` workflow routing, and project invariants.
 - **[Domain Glossary (`CONTEXT.md`)](CONTEXT.md)** — Canonical ubiquitous language for Taipei Urban Pulse.
 - **[Architecture Decision Records (`docs/adr/`)](docs/adr/)** — Key architectural trade-offs (`0001`–`0004`).
-- **[Analytics Module Design](docs/architecture/analytics-design.md)** — Deep-module `PulseCockpit` interfaces, seams, and adapters for Milestone 1 (`analytics/`).
+- **[Analytics Module Design](docs/architecture/analytics-design.md)** — Deep-module `PulseEngine` interfaces, seams, and adapters for Milestone 1 (`analytics/`).
 - **[4-Milestone PoC Plan](docs/poc-plan.md)** — Architecture, dual-tunnel access, 4 milestones with verification gates, and risk mitigations.
 
 ### Research Notes

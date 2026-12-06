@@ -1,6 +1,6 @@
-"""PulseCockpit: the deep module behind the HUD control plane and the Workbench.
+"""PulseEngine: the deep module behind the HUD control plane and the Workbench.
 
-Captures Pulse Snapshots into a 24h rolling Parquet file and keeps Cockpit State
+Captures Pulse Snapshots into a 24h rolling Parquet file and keeps Surface State
 in a separate JSON file (ADR-0002). Both are published by atomic write-and-rename.
 """
 
@@ -99,7 +99,7 @@ class PulseConfig:
 
 
 @dataclass(frozen=True, slots=True)
-class CockpitState:
+class SurfaceState:
     district: District | None
     layer: Layer
     theme_version: int
@@ -109,7 +109,7 @@ class CockpitState:
         return json.dumps(_jsonable(asdict(self)), ensure_ascii=False)
 
     @classmethod
-    def from_json(cls, text: str) -> CockpitState:
+    def from_json(cls, text: str) -> SurfaceState:
         doc = json.loads(text)
         return cls(
             district=doc["district"],
@@ -120,8 +120,8 @@ class CockpitState:
 
 
 @dataclass(frozen=True, slots=True)
-class CockpitUpdate:
-    state: CockpitState
+class StateUpdate:
+    state: SurfaceState
     palette: ThemePalette
 
 
@@ -146,13 +146,13 @@ class SnapshotReport:
 class HudReadout:
     captured_at: datetime | None
     snapshot_count: int
-    state: CockpitState
+    state: SurfaceState
     citywide_bikes: int
     top_districts: tuple[DistrictPulse, ...]
     polars_ms: float
 
 
-class PulseCockpit:
+class PulseEngine:
     def __init__(
         self,
         config: PulseConfig,
@@ -169,9 +169,9 @@ class PulseCockpit:
         config.data_dir.mkdir(parents=True, exist_ok=True)
         self._palette = load_theme_palette(config.theme_path)
         if self._state_path.exists():
-            self._state = CockpitState.from_json(self._state_path.read_text(encoding="utf-8"))
+            self._state = SurfaceState.from_json(self._state_path.read_text(encoding="utf-8"))
         else:
-            self._state = CockpitState(
+            self._state = SurfaceState(
                 district=None, layer="YouBike", theme_version=0, updated_at=clock()
             )
             _publish_text(self._state.to_json(), self._state_path)
@@ -183,7 +183,7 @@ class PulseCockpit:
         config: PulseConfig = PulseConfig(),
         source: LayerSource | None = None,
         clock: Callable[[], datetime] | None = None,
-    ) -> PulseCockpit:
+    ) -> PulseEngine:
         return cls(
             config,
             source or HttpxTaipeiSource(),
@@ -199,7 +199,7 @@ class PulseCockpit:
         fixtures_dir: Path = PACKAGE_FIXTURES_DIR,
         theme_path: Path | None = None,
         clock: Callable[[], datetime] | None = None,
-    ) -> PulseCockpit:
+    ) -> PulseEngine:
         config = PulseConfig(data_dir=data_dir, fixtures_dir=fixtures_dir, theme_path=theme_path)
         return cls(
             config,
@@ -210,7 +210,7 @@ class PulseCockpit:
 
     @property
     def watch_paths(self) -> tuple[Path, Path]:
-        """(taipei_pulse.parquet, cockpit_state.json), for the Workbench's file watchers."""
+        """(taipei_pulse.parquet, surface_state.json), for the Workbench's file watchers."""
         return self._pulse_path, self._state_path
 
     @property
@@ -219,7 +219,7 @@ class PulseCockpit:
 
     @property
     def _state_path(self) -> Path:
-        return self._config.data_dir / "cockpit_state.json"
+        return self._config.data_dir / "surface_state.json"
 
     def set_state(
         self,
@@ -227,7 +227,7 @@ class PulseCockpit:
         district: District | None | Unset = UNSET,
         layer: Layer | Unset = UNSET,
         reload_theme: bool = False,
-    ) -> CockpitUpdate:
+    ) -> StateUpdate:
         if district is not UNSET and district is not None and district not in TAIPEI_DISTRICTS:
             raise ValueError(f"unknown District: {district!r}")
         if layer is not UNSET and layer not in LAYERS:
@@ -246,7 +246,7 @@ class PulseCockpit:
             _publish_text(state.to_json(), self._state_path)
             # Commit in memory only once the new theme_version is on disk.
             self._state, self._palette = state, palette
-            return CockpitUpdate(state=state, palette=palette)
+            return StateUpdate(state=state, palette=palette)
 
     def capture_snapshot(self, *, now: datetime | None = None) -> SnapshotReport:
         captured_at = now if now is not None else self._clock()
@@ -321,25 +321,25 @@ class HttpResponse:
     body: dict[str, object]
 
 
-def dispatch_http(cockpit: PulseCockpit, method: str, path: str, body: bytes = b"") -> HttpResponse:
-    """In-memory Driving Adapter: one HTTP request against the cockpit, no socket."""
+def dispatch_http(engine: PulseEngine, method: str, path: str, body: bytes = b"") -> HttpResponse:
+    """In-memory Driving Adapter: one HTTP request against the engine, no socket."""
     if (method, path) == ("GET", "/kpi"):
-        return HttpResponse(200, _jsonable(asdict(cockpit.hud_readout())))
+        return HttpResponse(200, _jsonable(asdict(engine.hud_readout())))
     if (method, path) == ("POST", "/filter"):
         try:
             request = json.loads(body or b"{}")
             if not isinstance(request, dict):
                 raise TypeError("body must be a JSON object")
-            update = cockpit.set_state(
+            update = engine.set_state(
                 district=request.get("district", UNSET), layer=request.get("layer", UNSET)
             )
         except (ValueError, TypeError) as error:  # ValueError includes json.JSONDecodeError
             return HttpResponse(400, {"error": str(error)})
         return HttpResponse(200, _jsonable(asdict(update)))
     if (method, path) == ("GET", "/theme"):
-        return HttpResponse(200, _jsonable(asdict(cockpit.theme())))
+        return HttpResponse(200, _jsonable(asdict(engine.theme())))
     if (method, path) == ("POST", "/theme/reload"):
-        return HttpResponse(200, _jsonable(asdict(cockpit.set_state(reload_theme=True))))
+        return HttpResponse(200, _jsonable(asdict(engine.set_state(reload_theme=True))))
     return HttpResponse(404, {"error": f"no route for {method} {path}"})
 
 
@@ -348,7 +348,7 @@ MAX_BODY_BYTES = 16 * 1024  # /filter bodies are a few dozen bytes
 REQUEST_TIMEOUT_SECONDS = 5
 
 
-def serve_http(cockpit: PulseCockpit, *, host: str = LOOPBACK_HOST, port: int = 8787) -> None:
+def serve_http(engine: PulseEngine, *, host: str = LOOPBACK_HOST, port: int = 8787) -> None:
     """Loopback TCP Driving Adapter for the HUD and the theme-set hook. Blocks until stopped."""
     if host != LOOPBACK_HOST:
         raise ValueError(f"serve_http binds only to {LOOPBACK_HOST}, not {host!r}")
@@ -364,7 +364,7 @@ def serve_http(cockpit: PulseCockpit, *, host: str = LOOPBACK_HOST, port: int = 
             if not 0 <= length <= MAX_BODY_BYTES:
                 response = HttpResponse(413, {"error": f"body must be 0-{MAX_BODY_BYTES} bytes"})
             else:
-                response = dispatch_http(cockpit, self.command, self.path, self.rfile.read(length))
+                response = dispatch_http(engine, self.command, self.path, self.rfile.read(length))
             payload = json.dumps(response.body, ensure_ascii=False).encode("utf-8")
             self.send_response(response.status)
             self.send_header("Content-Type", "application/json; charset=utf-8")

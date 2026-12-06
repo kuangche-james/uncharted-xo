@@ -31,7 +31,7 @@ Omarchy derives terminal, compositor, bar, and app themes from a single semantic
   4. **Post-Theme Hooks:** Executes user scripts matching `~/.config/omarchy/hooks/theme-set*`, passing the active theme name as `$1`.
   5. Writes diagnostic logs to `~/.local/state/omarchy/theme-set.log`.
 
-> **PoC Opportunity:** Both `exact-app` and Marimo's Altair/Vega-Lite theme can read `~/.config/omarchy/current/theme/colors.toml` (falling back to Tokyo Night) and register a `theme-set` hook so switching Omarchy themes restyles the entire data cockpit in lockstep.
+> **PoC Opportunity:** Both `exact-app` and Marimo's Altair/Vega-Lite theme can read `~/.config/omarchy/current/theme/colors.toml` (falling back to Tokyo Night) and register a `theme-set` hook so switching Omarchy themes restyles the entire data console in lockstep.
 
 ---
 

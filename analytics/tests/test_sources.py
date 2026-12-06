@@ -8,7 +8,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from analytics.engine import HttpxTaipeiSource, PulseCockpit, PulseConfig
+from analytics.engine import HttpxTaipeiSource, PulseConfig, PulseEngine
 
 FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures"
 YOUBIKE_URL = "https://tcgbusfs.blob.core.windows.net/dotapp/youbike/v2/youbike_immediate.json"
@@ -22,13 +22,13 @@ def test_live_source_fills_the_youbike_layer_from_the_taipei_url(tmp_path: Path)
         return httpx.Response(200, content=(FIXTURES_DIR / "youbike_immediate.json").read_bytes())
 
     source = HttpxTaipeiSource(client=httpx.Client(transport=httpx.MockTransport(taipei)))
-    cockpit = PulseCockpit.open(
+    engine = PulseEngine.open(
         config=PulseConfig(data_dir=tmp_path / "data", theme_path=tmp_path / "none.toml"),
         source=source,
         clock=lambda: datetime(2026, 12, 6, 8, 0, tzinfo=UTC),
     )
 
-    report = cockpit.capture_snapshot()
+    report = engine.capture_snapshot()
 
     assert requested == [YOUBIKE_URL]
     assert report.origins == {"YouBike": "live"}

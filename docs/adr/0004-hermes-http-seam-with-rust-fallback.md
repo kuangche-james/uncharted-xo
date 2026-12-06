@@ -10,4 +10,4 @@ We implement the `expo/exact` HUD data seam in TypeScript/Hermes (`app.ts`) call
 
 ## Consequences
 
-- Live theme reloads travel through one shared path (`omarchy/hooks/theme-set` → `POST /theme/reload` → `/theme` + `cockpit_state.json`), keeping the HUD and Workbench palettes synchronized.
+- Live theme reloads travel through one shared path (`omarchy/hooks/theme-set` → `POST /theme/reload` → `/theme` + `surface_state.json`), keeping the HUD and Workbench palettes synchronized.

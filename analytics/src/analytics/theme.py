@@ -1,4 +1,4 @@
-"""Theme Palette: one semantic color set for both cockpit surfaces.
+"""Theme Palette: one semantic color set for both Surfaces (HUD and Workbench).
 
 Reads Omarchy's active `colors.toml`; falls back to Tokyo Night whenever the
 file is missing or unusable, so callers never handle a theme error.
