@@ -44,7 +44,7 @@
 
 ### Issue tracker
 
-GitHub Issues for `kuangche-james/uncharted-xo` via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+GitHub Issues for `kuangche-james/uncharted-xo` via the `gh` CLI, mirrored to Linear (project `uncharted-xo`). See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

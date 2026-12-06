@@ -13,6 +13,14 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all o
 
 Infer the repo from `git remote -v`; `gh` does this automatically when run inside a clone.
 
+## Linear mirror
+
+GitHub Issues stay the source of truth. Linear mirrors them for planning: team **Builder** (`BUI`), project **uncharted-xo**, one milestone per plan milestone (M1–M4).
+
+- **Create issues in GitHub only.** The GitHub → Linear sync is one-way for creation, so an issue created in Linear (or with `@Linear` in Slack) never reaches this repo.
+- **When you pick up an issue,** after assigning it in GitHub, set its synced Linear issue's project to `uncharted-xo` and its milestone to the current one. The Builder team also holds another project, so nothing files these automatically. Use the Linear MCP tools if you have them; otherwise ask the user.
+- **Link GitHub issues by full URL in Linear text.** Linear can resolve a bare `#n` to an issue in another repo.
+
 ## Pull requests as a triage surface
 
 **PRs as a request surface: no.** _(Set to `yes` if this repo treats external PRs as feature requests; `/triage` reads this flag.)_
