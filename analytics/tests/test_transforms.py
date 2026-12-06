@@ -13,6 +13,7 @@ from analytics.transforms import (
     TAIPEI_DISTRICTS,
     Layer,
     parse_youbike,
+    query_latest_entities,
     query_temporal_series,
     summarize_district_pulses,
 )
@@ -276,3 +277,42 @@ def test_temporal_series_skips_snapshots_without_readings() -> None:
 
     assert series["captured_at"].to_list() == [CAPTURED_AT]
     assert series["value"].to_list() == [12.0]
+
+
+def test_latest_entities_are_the_newest_snapshot_rows_of_the_active_layer() -> None:
+    later = CAPTURED_AT + timedelta(minutes=1)
+    pulse = pl.DataFrame(
+        [
+            pulse_row("Parking", "大安區", "old", capacity=10, available=1),
+            {**pulse_row("Parking", "大安區", "p1", capacity=10, available=5), "captured_at": later},
+            {**pulse_row("Parking", "信義區", "p2", capacity=10, available=0), "captured_at": later},
+            {**pulse_row("AirBox", "大安區", "a1", pm25=9.0), "captured_at": later},
+        ],
+        schema=PULSE_SCHEMA,
+    ).lazy()
+
+    entities = query_latest_entities(pulse, active_layer="Parking")
+
+    assert sorted(entities["entity_id"]) == ["p1", "p2"]
+    assert set(entities["captured_at"]) == {later}
+
+
+def test_latest_entities_narrow_by_selected_district_and_brushed_ids() -> None:
+    pulse = snapshot(
+        pulse_row("YouBike", "大安區", "s1"),
+        pulse_row("YouBike", "大安區", "s2"),
+        pulse_row("YouBike", "信義區", "s3"),
+    )
+
+    in_district = query_latest_entities(pulse, active_layer="YouBike", selected_district="大安區")
+    brushed = query_latest_entities(pulse, active_layer="YouBike", brushed_ids=["s2", "s3"])
+    both = query_latest_entities(
+        pulse, active_layer="YouBike", selected_district="大安區", brushed_ids=["s2", "s3"]
+    )
+    nothing_brushed = query_latest_entities(pulse, active_layer="YouBike", brushed_ids=[])
+
+    assert sorted(in_district["entity_id"]) == ["s1", "s2"]
+    assert sorted(brushed["entity_id"]) == ["s2", "s3"]
+    assert both["entity_id"].to_list() == ["s2"]
+    # An empty brush is a selection of nothing, not the absence of a brush.
+    assert nothing_brushed.height == 0

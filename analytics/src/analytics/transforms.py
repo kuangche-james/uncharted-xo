@@ -5,6 +5,7 @@ from __future__ import annotations
 import gzip
 import json
 import math
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Literal
 
@@ -43,6 +44,13 @@ WGS84_LON_BOUNDS: tuple[float, float] = (121.45, 121.67)
 
 STRESS_LOW = 0.10
 STRESS_HIGH = 0.90
+
+# Pulse Snapshot column that measures one entity of each Layer.
+ENTITY_METRIC: dict[Layer, str] = {
+    "YouBike": "bike_fill",
+    "Parking": "parking_saturation",
+    "AirBox": "pm25",
+}
 
 # District Pulse column each Layer's Spatial Anomaly is scored on.
 SPATIAL_ANOMALY_METRIC: dict[Layer, str] = {
@@ -363,6 +371,25 @@ def summarize_district_pulses(
         # Filter only after scoring, so a selected District keeps its citywide score.
         pulses = pulses.filter(pl.col("district") == selected_district)
     return pulses.collect(engine="streaming")
+
+
+def query_latest_entities(
+    pulse_lf: pl.LazyFrame,
+    *,
+    active_layer: Layer,
+    selected_district: District | None = None,
+    brushed_ids: Sequence[str] | None = None,
+) -> pl.DataFrame:
+    """The active Layer's rows in the newest Pulse Snapshot, optionally narrowed.
+
+    `brushed_ids=None` means no brush; an empty sequence is a brush that selected nothing.
+    """
+    rows = newest_snapshot(pulse_lf).filter(pl.col("layer") == active_layer)
+    if selected_district is not None:
+        rows = rows.filter(pl.col("district") == selected_district)
+    if brushed_ids is not None:
+        rows = rows.filter(pl.col("entity_id").is_in(list(brushed_ids)))
+    return rows.collect(engine="streaming")
 
 
 def query_temporal_series(

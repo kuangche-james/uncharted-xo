@@ -1,0 +1,217 @@
+"""PulseEngine.workbench_view: what the Marimo Workbench reads."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import polars as pl
+import pytest
+
+from analytics.engine import PulseConfig, PulseEngine
+
+FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures"
+T0 = datetime(2026, 12, 6, 8, 0, tzinfo=UTC)
+
+
+@pytest.fixture
+def engine(tmp_path: Path) -> PulseEngine:
+    return PulseEngine.from_fixtures(
+        tmp_path / "data",
+        fixtures_dir=FIXTURES_DIR,
+        theme_path=tmp_path / "no-theme" / "colors.toml",
+        clock=lambda: T0,
+    )
+
+
+def test_the_view_is_safe_before_the_first_pulse_snapshot(engine: PulseEngine) -> None:
+    view = engine.workbench_view()
+
+    assert (view.captured_at, view.snapshot_count, view.history) == (None, 0, None)
+    assert view.entities.height == 0
+    assert view.district_pulses.height == 0
+    assert view.palette.is_fallback is True
+
+
+def test_snapshot_one_shows_every_district_for_the_default_youbike_layer(
+    engine: PulseEngine,
+) -> None:
+    engine.capture_snapshot()
+
+    view = engine.workbench_view()
+
+    assert (view.captured_at, view.snapshot_count) == (T0, 1)
+    assert view.entities.height == 72  # Bike Stations in the fixture
+    assert view.district_pulses.height == 12
+    assert view.history is None  # collecting history below 3 snapshots
+
+
+def test_the_view_follows_the_surface_state_layer_and_district(engine: PulseEngine) -> None:
+    engine.capture_snapshot()
+    engine.set_state(district="中正區", layer="Parking")
+
+    view = engine.workbench_view()
+
+    assert view.state.district == "中正區"
+    assert sorted(view.entities["entity_id"]) == ["TPE0011", "TPE0047", "TPE0085", "TPE0107"]
+    assert view.district_pulses["district"].to_list() == ["中正區"]
+    assert view.district_pulses["parking_saturation"].item() == pytest.approx(726 / 799)
+
+
+def test_history_appears_at_the_third_pulse_snapshot(engine: PulseEngine) -> None:
+    engine.capture_snapshot(now=T0)
+    engine.capture_snapshot(now=T0 + timedelta(minutes=1))
+    assert engine.workbench_view().history is None
+
+    engine.capture_snapshot(now=T0 + timedelta(minutes=2))
+
+    history = engine.workbench_view().history
+    assert history is not None
+    assert history["captured_at"].to_list() == [T0 + timedelta(minutes=m) for m in range(3)]
+
+
+def test_brushed_entities_narrow_the_view_but_keep_citywide_scores(engine: PulseEngine) -> None:
+    engine.capture_snapshot()
+    citywide = engine.workbench_view()
+    first_by_district = citywide.entities.group_by("district").agg(
+        entity_id=pl.col("entity_id").min()
+    )
+    picks = first_by_district.sort("district").head(2)
+    brushed_ids = picks["entity_id"].to_list()
+
+    view = engine.workbench_view(brushed_ids=brushed_ids)
+
+    assert sorted(view.entities["entity_id"]) == sorted(brushed_ids)
+    assert sorted(view.district_pulses["district"]) == sorted(picks["district"])
+    # Scores come from all twelve Districts before the brush applies.
+    citywide_scores = dict(
+        zip(citywide.district_pulses["district"], citywide.district_pulses["spatial_anomaly"])
+    )
+    scores = zip(view.district_pulses["district"], view.district_pulses["spatial_anomaly"])
+    for district, score in scores:
+        assert score == citywide_scores[district]
+
+
+def test_an_empty_brush_selects_nothing(engine: PulseEngine) -> None:
+    engine.capture_snapshot()
+
+    view = engine.workbench_view(brushed_ids=[])
+
+    assert (view.entities.height, view.district_pulses.height) == (0, 0)
+
+
+def test_zooming_out_to_all_districts_leaves_the_surface_state_untouched(
+    engine: PulseEngine,
+) -> None:
+    engine.capture_snapshot()
+    engine.set_state(district="中正區")
+    _, state_path = engine.watch_paths
+    saved = state_path.read_bytes()
+
+    view = engine.workbench_view(all_districts=True)
+
+    assert view.entities.height == 72
+    assert view.district_pulses.height == 12
+    assert view.state.district == "中正區"  # the saved selection the HUD still follows
+    assert state_path.read_bytes() == saved
+    assert engine.workbench_view().entities["district"].unique().to_list() == ["中正區"]
+
+
+GRUVBOX_TOML = """
+accent = "#d79921"
+foreground = "#ebdbb2"
+background = "#282828"
+muted = "#928374"
+red = "#cc241d"
+dark_background = "#1d2021"
+green = "#98971a"
+yellow = "#d79921"
+blue = "#458588"
+magenta = "#b16286"
+cyan = "#689d6a"
+"""
+
+
+def test_the_view_follows_surface_state_changes_made_by_another_engine(tmp_path: Path) -> None:
+    theme_file = tmp_path / "theme" / "colors.toml"
+
+    def open_engine() -> PulseEngine:
+        return PulseEngine.from_fixtures(
+            tmp_path / "data", fixtures_dir=FIXTURES_DIR, theme_path=theme_file, clock=lambda: T0
+        )
+
+    workbench = open_engine()
+    hud = open_engine()  # e.g. the loopback server behind the HUD
+
+    hud.set_state(district="大安區", layer="AirBox")
+    theme_file.parent.mkdir()
+    theme_file.write_text(GRUVBOX_TOML, encoding="utf-8")
+    hud.set_state(reload_theme=True)
+
+    view = workbench.workbench_view()
+    assert (view.state.district, view.state.layer) == ("大安區", "AirBox")
+    assert view.state.theme_version == hud.hud_readout().state.theme_version
+    assert view.palette.background == "#282828"
+
+
+def test_a_read_only_engine_never_writes_the_surface_state(tmp_path: Path) -> None:
+    writer = PulseEngine.from_fixtures(
+        tmp_path / "data", fixtures_dir=FIXTURES_DIR, theme_path=tmp_path / "none.toml"
+    )
+    writer.set_state(district="中正區")
+    _, state_path = writer.watch_paths
+    saved = state_path.read_bytes()
+
+    reader = PulseEngine.open(
+        config=PulseConfig(data_dir=tmp_path / "data", theme_path=tmp_path / "none.toml"),
+        read_only=True,
+    )
+
+    assert state_path.read_bytes() == saved
+    assert reader.workbench_view().state.district == "中正區"
+    assert state_path.read_bytes() == saved
+
+
+def test_a_read_only_engine_on_an_empty_folder_writes_nothing(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+
+    reader = PulseEngine.open(
+        config=PulseConfig(data_dir=data_dir, theme_path=tmp_path / "none.toml"), read_only=True
+    )
+
+    assert reader.workbench_view().snapshot_count == 0
+    assert not data_dir.exists()
+
+
+@pytest.mark.parametrize(
+    "write",
+    [
+        lambda engine: engine.capture_snapshot(),
+        lambda engine: engine.set_state(district="大安區"),
+        lambda engine: engine.set_state(reload_theme=True),
+    ],
+    ids=["capture", "filter", "theme-reload"],
+)
+def test_a_read_only_engine_refuses_writes(tmp_path: Path, write: object) -> None:
+    reader = PulseEngine.open(
+        config=PulseConfig(data_dir=tmp_path / "data", theme_path=tmp_path / "none.toml"),
+        read_only=True,
+    )
+
+    with pytest.raises(RuntimeError, match="read-only"):
+        write(reader)  # type: ignore[operator]
+
+    assert not (tmp_path / "data").exists()
+
+
+def test_the_view_recovers_the_theme_once_colors_toml_becomes_readable(tmp_path: Path) -> None:
+    theme_file = tmp_path / "theme" / "colors.toml"
+    config = PulseConfig(data_dir=tmp_path / "data", theme_path=theme_file)
+    PulseEngine.from_fixtures(tmp_path / "data", fixtures_dir=FIXTURES_DIR, theme_path=theme_file)
+    reader = PulseEngine.open(config=config, read_only=True)
+    assert reader.workbench_view().palette.is_fallback is True  # colors.toml unreadable
+
+    theme_file.parent.mkdir()
+    theme_file.write_text(GRUVBOX_TOML, encoding="utf-8")  # repaired, no theme_version bump
+
+    assert reader.workbench_view().palette.background == "#282828"

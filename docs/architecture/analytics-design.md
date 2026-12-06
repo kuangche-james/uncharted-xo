@@ -249,6 +249,7 @@ class PulseEngine:
         config: PulseConfig = PulseConfig(),
         source: LayerSource | None = None,
         clock: Callable[[], datetime] | None = None,
+        read_only: bool = False,  # readers such as the Workbench never write data_dir
     ) -> PulseEngine: ...
 
     @classmethod
@@ -313,7 +314,7 @@ def run_poller(engine: PulseEngine, *, interval_seconds: float = 60.0, halt: Eve
 `workbench.py` crosses only `PulseEngine`'s public **Interface**—zero raw Parquet reads, zero TOML parsing, and zero Polars transform logic:
 
 ```python
-engine = PulseEngine.open()
+engine = PulseEngine.open(read_only=True)  # never rewrites the shared Surface State
 parquet_path, state_path = engine.watch_paths
 _pq_watch = mo.watch.file(parquet_path)
 _st_watch = mo.watch.file(state_path)

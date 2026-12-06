@@ -11,7 +11,7 @@ import logging
 import os
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -36,6 +36,7 @@ from analytics.transforms import (
     parse_airbox,
     parse_parking,
     parse_youbike,
+    query_latest_entities,
     query_temporal_series,
     summarize_district_pulses,
     synthesize_demo_backfill,
@@ -85,6 +86,13 @@ class FixtureLayerSource:
         if layer == "AirBox":
             return RawLayerPayload(layer, read("airbox_taipei.json.gz"))
         return RawLayerPayload(layer, read("youbike_immediate.json"))
+
+
+class _NoLayerSource:
+    """The LayerSource of a read-only engine, which never captures."""
+
+    def fetch_layer(self, layer: Layer) -> RawLayerPayload:
+        raise RuntimeError(f"a read-only PulseEngine fetches no {layer} payload")
 
 
 YOUBIKE_URL = "https://tcgbusfs.blob.core.windows.net/dotapp/youbike/v2/youbike_immediate.json"
@@ -212,6 +220,18 @@ class HudReadout:
     polars_ms: float
 
 
+@dataclass(frozen=True, slots=True)
+class WorkbenchView:
+    captured_at: datetime | None
+    state: SurfaceState
+    palette: ThemePalette
+    entities: pl.DataFrame  # the active Layer's newest Pulse Snapshot rows in view
+    district_pulses: pl.DataFrame  # one row per District in view
+    history: pl.DataFrame | None  # captured_at, value; None while snapshot_count < 3
+    snapshot_count: int
+    polars_ms: float
+
+
 class PulseEngine:
     def __init__(
         self,
@@ -219,8 +239,11 @@ class PulseEngine:
         source: LayerSource,
         clock: Callable[[], datetime],
         source_origin: SourceOrigin,
+        *,
+        read_only: bool = False,
     ) -> None:
         self._config = config
+        self._read_only = read_only
         self._source = source
         self._source_origin = source_origin
         self._clock = clock
@@ -229,8 +252,15 @@ class PulseEngine:
         # Last payload per Layer that parsed to at least one row; in memory for this process.
         self._last_good: dict[Layer, RawLayerPayload] = {}
         self._state_lock = Lock()
-        config.data_dir.mkdir(parents=True, exist_ok=True)
         self._palette = load_theme_palette(config.theme_path)
+        if read_only:
+            # A reader (the Workbench) adopts the shared Surface State as it is and writes nothing.
+            self._state = SurfaceState(
+                district=None, layer="YouBike", theme_version=0, updated_at=clock()
+            )
+            self._state, self._palette = self._sync_surface_state()
+            return
+        config.data_dir.mkdir(parents=True, exist_ok=True)
         if self._state_path.exists():
             stored = SurfaceState.from_json(self._state_path.read_text(encoding="utf-8"))
             # The palette was just re-read; bump the version so watchers restyle to it.
@@ -251,12 +281,18 @@ class PulseEngine:
         config: PulseConfig = PulseConfig(),
         source: LayerSource | None = None,
         clock: Callable[[], datetime] | None = None,
+        read_only: bool = False,
     ) -> PulseEngine:
+        """`read_only=True` opens a reader, like the Workbench, that never writes data_dir:
+        capture_snapshot and set_state raise RuntimeError, and no HTTP client is built."""
+        if source is None:
+            source = _NoLayerSource() if read_only else HttpxTaipeiSource()
         return cls(
             config,
-            source or HttpxTaipeiSource(),
+            source,
             clock or (lambda: datetime.now(UTC)),
             source_origin="live",
+            read_only=read_only,
         )
 
     @classmethod
@@ -296,6 +332,7 @@ class PulseEngine:
         layer: Layer | Unset = UNSET,
         reload_theme: bool = False,
     ) -> StateUpdate:
+        self._refuse_if_read_only("set_state")
         if district is not UNSET and district is not None and district not in TAIPEI_DISTRICTS:
             raise ValueError(f"unknown District: {district!r}")
         if layer is not UNSET and layer not in LAYERS:
@@ -320,6 +357,7 @@ class PulseEngine:
         self, *, now: datetime | None = None, backfill_demo: int = 0
     ) -> SnapshotReport:
         """Capture all three Layers; `backfill_demo=N` also adds N synthetic earlier snapshots."""
+        self._refuse_if_read_only("capture_snapshot")
         if backfill_demo < 0:
             raise ValueError(f"backfill_demo must be >= 0, got {backfill_demo}")
         captured_at = now if now is not None else self._clock()
@@ -397,7 +435,10 @@ class PulseEngine:
 
     def hud_readout(self) -> HudReadout:
         started = time.perf_counter()
-        if not self._pulse_path.exists():
+        # The HUD process is the Surface State's writer, so its in-memory state is current.
+        pulse_lf = self._load_pulse_lf()
+        snapshot_count = _snapshot_count(pulse_lf)
+        if snapshot_count == 0:
             return HudReadout(
                 captured_at=None,
                 snapshot_count=0,
@@ -412,8 +453,6 @@ class PulseEngine:
                 degraded_layers=(),
                 polars_ms=0.0,
             )
-        # Read the file once, so a capture publishing mid-readout can't mix two versions.
-        pulse_lf = pl.scan_parquet(self._pulse_path).collect(engine="streaming").lazy()
         layer = pl.col("layer")
         stats = (
             newest_snapshot(pulse_lf)
@@ -425,9 +464,6 @@ class PulseEngine:
                 pl.col("temp_c").filter(layer == "AirBox").mean().alias("temp_c"),
             )
             .collect(engine="streaming")
-        )
-        snapshot_count = (
-            pulse_lf.select(pl.col("captured_at").n_unique()).collect(engine="streaming").item()
         )
         state = self._state
         has_temporal_history = snapshot_count >= TEMPORAL_HISTORY_MIN_SNAPSHOTS
@@ -456,6 +492,78 @@ class PulseEngine:
             degraded_layers=_degraded_layers(pulse_lf),
             polars_ms=(time.perf_counter() - started) * 1000,
         )
+
+    def workbench_view(
+        self, *, brushed_ids: Sequence[str] | None = None, all_districts: bool = False
+    ) -> WorkbenchView:
+        """Everything the Marimo Workbench draws, following the Surface State.
+
+        `brushed_ids` narrows entities to the brush and District Pulses to the brushed
+        Districts, which keep their citywide scores. `all_districts` widens this view to all
+        twelve Districts without changing the saved Surface State.
+        """
+        started = time.perf_counter()
+        # The Workbench runs its own engine; another process (the HUD server) writes the state.
+        state, palette = self._sync_surface_state()
+        district = None if all_districts else state.district
+        pulse_lf = self._load_pulse_lf()
+        snapshot_count = _snapshot_count(pulse_lf)
+        entities = query_latest_entities(
+            pulse_lf, active_layer=state.layer, selected_district=district, brushed_ids=brushed_ids
+        )
+        # Scored across all twelve Districts first; the brush only chooses which rows to show.
+        district_pulses = summarize_district_pulses(
+            pulse_lf, active_layer=state.layer, selected_district=district
+        )
+        if snapshot_count == 0:
+            district_pulses = district_pulses.clear()  # no Districts to describe yet
+        elif brushed_ids is not None:
+            district_pulses = district_pulses.filter(
+                pl.col("district").is_in(entities["district"].unique().implode())
+            )
+        history = None
+        if snapshot_count >= TEMPORAL_HISTORY_MIN_SNAPSHOTS:
+            history = query_temporal_series(
+                pulse_lf, active_layer=state.layer, selected_district=district
+            )
+        captured_at = (
+            pulse_lf.select(pl.col("captured_at").max()).collect(engine="streaming").item()
+        )
+        return WorkbenchView(
+            captured_at=captured_at,
+            state=state,
+            palette=palette,
+            entities=entities,
+            district_pulses=district_pulses,
+            history=history,
+            snapshot_count=snapshot_count,
+            polars_ms=(time.perf_counter() - started) * 1000,
+        )
+
+    def _refuse_if_read_only(self, method: str) -> None:
+        if self._read_only:
+            raise RuntimeError(f"{method} needs a writer; this PulseEngine is read-only")
+
+    def _load_pulse_lf(self) -> pl.LazyFrame:
+        """The stored Pulse Snapshots, read once so a capture publishing mid-read can't mix
+        two versions; empty before the first capture."""
+        if not self._pulse_path.exists():
+            return pl.LazyFrame(schema=PULSE_SCHEMA)
+        return pl.scan_parquet(self._pulse_path).collect(engine="streaming").lazy()
+
+    def _sync_surface_state(self) -> tuple[SurfaceState, ThemePalette]:
+        """Adopt the Surface State on disk, which another engine (the HUD server) may have
+        changed, and reload the Theme Palette when its theme_version moved. Writes nothing."""
+        with self._state_lock:
+            try:
+                stored = SurfaceState.from_json(self._state_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError, KeyError, TypeError):
+                return self._state, self._palette  # keep the last good state
+            # Retry while on the fallback too: colors.toml may have been unreadable at the bump.
+            if stored.theme_version != self._state.theme_version or self._palette.is_fallback:
+                self._palette = load_theme_palette(self._config.theme_path)
+            self._state = stored
+            return self._state, self._palette
 
     def _read_pulse(self) -> pl.DataFrame | None:
         if not self._pulse_path.exists():
@@ -542,6 +650,10 @@ def serve_http(engine: PulseEngine, *, host: str = LOOPBACK_HOST, port: int = 87
 
     with ThreadingHTTPServer((host, port), Handler) as server:
         server.serve_forever()
+
+
+def _snapshot_count(pulse_lf: pl.LazyFrame) -> int:
+    return pulse_lf.select(pl.col("captured_at").n_unique()).collect(engine="streaming").item()
 
 
 def _degraded_layers(pulse_lf: pl.LazyFrame) -> tuple[Layer, ...]:
