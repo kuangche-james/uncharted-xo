@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 import json
 import math
 from datetime import datetime
@@ -20,6 +21,22 @@ TAIPEI_DISTRICTS: tuple[District, ...] = (
     "中正區", "大同區", "中山區", "松山區", "大安區", "萬華區",
     "信義區", "士林區", "北投區", "內湖區", "南港區", "文山區",
 )  # fmt: skip
+
+# Static WGS84 (lat, lon) centroids for assigning each Air Sensor to its nearest District.
+TAIPEI_DISTRICT_CENTROIDS: dict[District, tuple[float, float]] = {
+    "中正區": (25.0324, 121.5183),
+    "大同區": (25.0631, 121.5133),
+    "中山區": (25.0697, 121.5382),
+    "松山區": (25.0598, 121.5579),
+    "大安區": (25.0267, 121.5436),
+    "萬華區": (25.0295, 121.4970),
+    "信義區": (25.0306, 121.5720),
+    "士林區": (25.1029, 121.5249),
+    "北投區": (25.1324, 121.5014),
+    "內湖區": (25.0836, 121.5906),
+    "南港區": (25.0553, 121.6170),
+    "文山區": (24.9897, 121.5705),
+}
 
 WGS84_LAT_BOUNDS: tuple[float, float] = (24.95, 25.22)
 WGS84_LON_BOUNDS: tuple[float, float] = (121.45, 121.67)
@@ -139,6 +156,71 @@ def parse_parking(
         pl.lit(None, PULSE_SCHEMA["humidity_pct"]).alias("humidity_pct"),
         pl.lit(is_fallback).alias("is_fallback"),
         pl.lit(False).alias("is_synthetic"),
+    )
+
+
+GZIP_MAGIC = b"\x1f\x8b"
+# A degree of longitude is cos(latitude) times a degree of latitude; Taipei sits near 25.08°N.
+_LON_SCALE = math.cos(math.radians(25.08))
+
+
+def parse_airbox(raw: bytes, captured_at: datetime, *, is_fallback: bool = False) -> pl.DataFrame:
+    """AirBox payload (plain or gzipped JSON) -> one Pulse Snapshot row per Air Sensor in Taipei."""
+    feeds = json.loads(gzip.decompress(raw) if raw[:2] == GZIP_MAGIC else raw)["feeds"]
+    sensors = pl.DataFrame(
+        {
+            "entity_id": [str(f["device_id"]) for f in feeds],
+            "name": [f.get("SiteName") for f in feeds],
+            "lat": [f.get("gps_lat") for f in feeds],
+            "lon": [f.get("gps_lon") for f in feeds],
+            "pm25": [f.get("s_d0") for f in feeds],
+            "temp_c": [f.get("s_t0") for f in feeds],
+            "humidity_pct": [f.get("s_h0") for f in feeds],
+        },
+        schema={
+            "entity_id": pl.String,
+            "name": pl.String,
+            "lat": pl.Float64,
+            "lon": pl.Float64,
+            "pm25": pl.Float64,
+            "temp_c": pl.Float64,
+            "humidity_pct": pl.Float64,
+        },
+    ).filter(_in_taipei("lat", "lon"))
+    if sensors.is_empty():
+        return pl.DataFrame(schema=PULSE_SCHEMA)
+    return sensors.with_columns(_nearest_district()).select(
+        pl.lit(captured_at).cast(PULSE_SCHEMA["captured_at"]).alias("captured_at"),
+        pl.lit("AirBox").cast(PULSE_SCHEMA["layer"]).alias("layer"),
+        pl.col("entity_id"),
+        pl.col("name"),
+        pl.col("district"),
+        pl.col("lat"),
+        pl.col("lon"),
+        pl.lit(None, PULSE_SCHEMA["capacity"]).alias("capacity"),
+        pl.lit(None, PULSE_SCHEMA["available"]).alias("available"),
+        pl.lit(None, PULSE_SCHEMA["bike_fill"]).alias("bike_fill"),
+        pl.lit(None, PULSE_SCHEMA["station_stress"]).alias("station_stress"),
+        pl.lit(None, PULSE_SCHEMA["parking_saturation"]).alias("parking_saturation"),
+        pl.col("pm25"),
+        pl.col("temp_c"),
+        pl.col("humidity_pct"),
+        pl.lit(is_fallback).alias("is_fallback"),
+        pl.lit(False).alias("is_synthetic"),
+    )
+
+
+def _nearest_district() -> pl.Expr:
+    """The District whose centroid is closest to (`lat`, `lon`), on a local flat-earth scale."""
+    names = list(TAIPEI_DISTRICT_CENTROIDS)
+    squared_distances = pl.concat_list(
+        (pl.col("lat") - lat) ** 2 + ((pl.col("lon") - lon) * _LON_SCALE) ** 2
+        for lat, lon in TAIPEI_DISTRICT_CENTROIDS.values()
+    )
+    return (
+        squared_distances.list.arg_min()
+        .replace_strict(list(range(len(names))), names, return_dtype=pl.String)
+        .alias("district")
     )
 
 
