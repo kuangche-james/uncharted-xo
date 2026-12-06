@@ -11,7 +11,7 @@ import logging
 import os
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -470,10 +470,18 @@ class PulseEngine:
             polars_ms=(time.perf_counter() - started) * 1000,
         )
 
-    def workbench_view(self) -> WorkbenchView:
-        """Everything the Marimo Workbench draws, following the Surface State."""
+    def workbench_view(
+        self, *, brushed_ids: Sequence[str] | None = None, all_districts: bool = False
+    ) -> WorkbenchView:
+        """Everything the Marimo Workbench draws, following the Surface State.
+
+        `brushed_ids` narrows entities to the brush and District Pulses to the brushed
+        Districts, which keep their citywide scores. `all_districts` widens this view to all
+        twelve Districts without changing the saved Surface State.
+        """
         started = time.perf_counter()
         state, palette = self._state, self._palette
+        district = None if all_districts else state.district
         if self._pulse_path.exists():
             # Read the file once, so a capture publishing mid-view can't mix two versions.
             pulse_lf = pl.scan_parquet(self._pulse_path).collect(engine="streaming").lazy()
@@ -483,17 +491,22 @@ class PulseEngine:
             pulse_lf.select(pl.col("captured_at").n_unique()).collect(engine="streaming").item()
         )
         entities = query_latest_entities(
-            pulse_lf, active_layer=state.layer, selected_district=state.district
+            pulse_lf, active_layer=state.layer, selected_district=district, brushed_ids=brushed_ids
         )
+        # Scored across all twelve Districts first; the brush only chooses which rows to show.
         district_pulses = summarize_district_pulses(
-            pulse_lf, active_layer=state.layer, selected_district=state.district
+            pulse_lf, active_layer=state.layer, selected_district=district
         )
         if snapshot_count == 0:
             district_pulses = district_pulses.clear()  # no Districts to describe yet
+        elif brushed_ids is not None:
+            district_pulses = district_pulses.filter(
+                pl.col("district").is_in(entities["district"].unique().implode())
+            )
         history = None
         if snapshot_count >= TEMPORAL_HISTORY_MIN_SNAPSHOTS:
             history = query_temporal_series(
-                pulse_lf, active_layer=state.layer, selected_district=state.district
+                pulse_lf, active_layer=state.layer, selected_district=district
             )
         captured_at = (
             pulse_lf.select(pl.col("captured_at").max()).collect(engine="streaming").item()

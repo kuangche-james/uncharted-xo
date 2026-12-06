@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import polars as pl
 import pytest
 
 from analytics.engine import PulseEngine
@@ -67,3 +68,50 @@ def test_history_appears_at_the_third_pulse_snapshot(engine: PulseEngine) -> Non
     history = engine.workbench_view().history
     assert history is not None
     assert history["captured_at"].to_list() == [T0 + timedelta(minutes=m) for m in range(3)]
+
+
+def test_brushed_entities_narrow_the_view_but_keep_citywide_scores(engine: PulseEngine) -> None:
+    engine.capture_snapshot()
+    citywide = engine.workbench_view()
+    first_by_district = citywide.entities.group_by("district").agg(
+        entity_id=pl.col("entity_id").min()
+    )
+    picks = first_by_district.sort("district").head(2)
+    brushed_ids = picks["entity_id"].to_list()
+
+    view = engine.workbench_view(brushed_ids=brushed_ids)
+
+    assert sorted(view.entities["entity_id"]) == sorted(brushed_ids)
+    assert sorted(view.district_pulses["district"]) == sorted(picks["district"])
+    # Scores come from all twelve Districts before the brush applies.
+    citywide_scores = dict(
+        zip(citywide.district_pulses["district"], citywide.district_pulses["spatial_anomaly"])
+    )
+    scores = zip(view.district_pulses["district"], view.district_pulses["spatial_anomaly"])
+    for district, score in scores:
+        assert score == citywide_scores[district]
+
+
+def test_an_empty_brush_selects_nothing(engine: PulseEngine) -> None:
+    engine.capture_snapshot()
+
+    view = engine.workbench_view(brushed_ids=[])
+
+    assert (view.entities.height, view.district_pulses.height) == (0, 0)
+
+
+def test_zooming_out_to_all_districts_leaves_the_surface_state_untouched(
+    engine: PulseEngine,
+) -> None:
+    engine.capture_snapshot()
+    engine.set_state(district="中正區")
+    _, state_path = engine.watch_paths
+    saved = state_path.read_bytes()
+
+    view = engine.workbench_view(all_districts=True)
+
+    assert view.entities.height == 72
+    assert view.district_pulses.height == 12
+    assert view.state.district == "中正區"  # the saved selection the HUD still follows
+    assert state_path.read_bytes() == saved
+    assert engine.workbench_view().entities["district"].unique().to_list() == ["中正區"]
