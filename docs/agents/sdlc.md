@@ -22,7 +22,7 @@ How one unit of work moves from a GitHub issue to `main`. Agents do the work; th
 These steps are for code work, which always has a GitHub issue. Linear-only issues follow the owner's own flow.
 
 1. **Pick up**
-   - Run the `AGENTS.md` Setup, Lint and Test commands on fresh `main`; all green.
+   - Run the `AGENTS.md` Setup, Lint and Test commands on fresh `main`, each from the repo root; all green.
    - Re-read the live issue and its comments. Assign it in GitHub.
    - File its Linear issue (`docs/agents/issue-tracker.md` § Linear mirror).
    - Work on a branch from `main`.
@@ -39,10 +39,10 @@ These steps are for code work, which always has a GitHub issue. Linear-only issu
    - Tick the Verification boxes you actually ran.
    - Fill `## AI Disclosure`: name every agent and model, and say what was verified by hand. CodeRabbit flags a missing or placeholder section.
 6. **Respond to automated review**
-   - CodeRabbit reviews on PR open and on later pushes; no comment is needed to start it. It pauses automatic reviews after several reviewed commits (5 by default; `.coderabbit.yaml` does not change this). If its summary says reviews are paused, comment `@coderabbitai resume` or `@coderabbitai review`.
+   - CodeRabbit reviews on PR open and on later pushes; no comment is needed to start it. It pauses automatic reviews after several reviewed commits (5 by default; `.coderabbit.yaml` does not change this). If its summary says reviews are paused, comment `@coderabbitai resume` or `@coderabbitai review`. It skips PRs that change only excluded paths (`analytics/uv.lock`, `analytics/fixtures/**`); the owner reviews those diffs.
    - Verify each CodeRabbit finding against the code. Fix real issues; reply to dismiss nitpicks. Leave security findings open for the owner.
    - Fix red CI or CodeQL at the root cause, keeping every test enabled.
-   - Done when CI is green and every CodeRabbit thread is fixed or answered.
+   - Done when CI is green, CodeRabbit has finished reviewing the latest push (or skipped it as above), and every thread is fixed or answered.
 7. **Merge (owner only):** squash with a conventional-commit title ending in `(#<n>)`.
 8. **After merge**
    - Confirm the GitHub issue closed; its Linear issue follows through the sync.
@@ -51,7 +51,7 @@ These steps are for code work, which always has a GitHub issue. Linear-only issu
 
 ## Dependabot PRs
 
-Security-update PRs go through the same CI and ruleset, and the owner merges them. CodeRabbit skips a PR that only changes `analytics/uv.lock`, because `.coderabbit.yaml` excludes that file. For those, the owner reviews the linked advisory and the lock diff before merging.
+Security-update PRs go through the same CI and ruleset, and the owner merges them. A lock-only PR gets no CodeRabbit review (step 6), so the owner reviews the linked advisory and the lock diff before merging.
 
 ## Milestone close
 
