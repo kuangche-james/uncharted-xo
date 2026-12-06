@@ -112,7 +112,8 @@ uncharted-xo/
      - Omarchy-themed linked `mo.ui.altair_chart` panels (Taipei geo-scatter map with brush selection, district rebalancing radar, rolling time-series activating after 3 live snapshots) + `mo.ui.table`, with smoke tests.
 - **Verification Gate (M1):**
   - `uv sync --locked && uv run pytest && uv run ruff check .` passes offline across all 3 PRs.
-  - Live Taipei feeds ingest with zero API keys; Polars LazyFrame queries complete in `< 100 ms` (`collect(engine="streaming")`).
+  - Polars LazyFrame queries complete in `< 100 ms` (`collect(engine="streaming")`).
+  - Live Taipei feeds ingest with zero API keys: **deferred to the M2 gate** (owner decision, 2026-12-06). The target platform is Omarchy on Linux; the analytics package is not supported on Windows, and the agent sandbox cannot reach the Taipei hosts.
   - Brushing stations on the Marimo geo-map reactively filters the downstream bar chart and `mo.ui.table`.
 
 ---
@@ -130,6 +131,7 @@ uncharted-xo/
   - `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json vulkaninfo --summary` reports Lavapipe.
   - Headless Hyprland (`AQ_NO_KMS_REQUIREMENT=1`) launches `HEADLESS-0` and streams over `wayvnc 127.0.0.1 5900` via `--tunnel-through-iap`.
   - Running `stop.sh` drops compute and ephemeral IP charges to `$0.00/hr`.
+  - On the VM, `PulseEngine.open()` captures a live YouBike Pulse Snapshot with zero API keys (`origins == {"YouBike": "live"}`), closing the live-feed check deferred from M1.
 
 ---
 
