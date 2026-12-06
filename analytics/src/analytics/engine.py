@@ -19,6 +19,7 @@ from pathlib import Path
 from threading import Lock
 from typing import Literal, Protocol
 
+import httpx
 import polars as pl
 
 from analytics.theme import ThemePalette, load_theme_palette
@@ -72,6 +73,26 @@ class FixtureLayerSource:
         if layer != "YouBike":
             raise NotImplementedError(f"{layer} Layer arrives with issue #4")
         return RawLayerPayload(layer, (self.fixtures_dir / "youbike_immediate.json").read_bytes())
+
+
+YOUBIKE_URL = "https://tcgbusfs.blob.core.windows.net/dotapp/youbike/v2/youbike_immediate.json"
+FEED_TIMEOUT = httpx.Timeout(10.0, connect=5.0)
+
+
+class HttpxTaipeiSource:
+    """Fetches the live Taipei feeds; raises on network errors and non-2xx responses."""
+
+    origin: SourceOrigin = "live"
+
+    def __init__(self, client: httpx.Client | None = None) -> None:
+        self._client = client or httpx.Client(timeout=FEED_TIMEOUT)
+
+    def fetch_layer(self, layer: Layer) -> RawLayerPayload:
+        if layer != "YouBike":
+            raise NotImplementedError(f"{layer} Layer arrives with issue #4")
+        response = self._client.get(YOUBIKE_URL)
+        response.raise_for_status()
+        return RawLayerPayload(layer, response.content)
 
 
 @dataclass(frozen=True, slots=True)
