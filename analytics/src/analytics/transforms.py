@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from datetime import datetime
 from typing import Literal
 
@@ -78,6 +79,129 @@ def parse_youbike(raw_json: bytes, captured_at: datetime, *, is_fallback: bool =
         pl.lit(None, PULSE_SCHEMA["humidity_pct"]).alias("humidity_pct"),
         pl.lit(is_fallback).alias("is_fallback"),
         pl.lit(False).alias("is_synthetic"),
+    )
+
+
+def parse_parking(
+    avail_json: bytes,
+    meta_json: bytes,
+    captured_at: datetime,
+    *,
+    is_fallback: bool = False,
+) -> pl.DataFrame:
+    """TCMSV availability joined onto TCMSV metadata -> one Pulse Snapshot row per Parking Lot."""
+    avail_parks = json.loads(avail_json)["data"]["park"]
+    meta_parks = json.loads(meta_json)["data"]["park"]
+    if not avail_parks or not meta_parks:
+        return pl.DataFrame(schema=PULSE_SCHEMA)
+    # Pick only the needed keys: the feeds also carry nested, irregular charger lists.
+    availability = pl.DataFrame(
+        {
+            "id": [str(p["id"]) for p in avail_parks],
+            "available": [p["availablecar"] for p in avail_parks],
+        },
+        schema={"id": pl.String, "available": pl.Int32},
+    )
+    metadata = pl.DataFrame(
+        {
+            "id": [str(p["id"]) for p in meta_parks],
+            "district": [p["area"] for p in meta_parks],
+            "name": [p["name"] for p in meta_parks],
+            "capacity": [p["totalcar"] for p in meta_parks],
+            "x": [p["tw97x"] for p in meta_parks],
+            "y": [p["tw97y"] for p in meta_parks],
+        },
+        schema_overrides={"capacity": pl.Int32},
+    ).with_columns(pl.col("x", "y").cast(pl.Float64))
+    lots = (
+        availability.join(metadata, on="id", how="inner")
+        # -9 is TCMSV's "no data" sentinel; any negative count is equally unusable.
+        .filter((pl.col("available") >= 0) & (pl.col("capacity") > 0))
+        .pipe(_project_twd97)
+        .filter(_in_taipei("lat", "lon"))
+    )
+    saturation = (1 - pl.col("available") / pl.col("capacity")).clip(0.0, 1.0)
+    return lots.select(
+        pl.lit(captured_at).cast(PULSE_SCHEMA["captured_at"]).alias("captured_at"),
+        pl.lit("Parking").cast(PULSE_SCHEMA["layer"]).alias("layer"),
+        pl.col("id").alias("entity_id"),
+        pl.col("name").cast(pl.String),
+        pl.col("district").cast(pl.String),
+        pl.col("lat"),
+        pl.col("lon"),
+        pl.col("capacity"),
+        pl.col("available"),
+        pl.lit(None, PULSE_SCHEMA["bike_fill"]).alias("bike_fill"),
+        pl.lit(None, PULSE_SCHEMA["station_stress"]).alias("station_stress"),
+        saturation.alias("parking_saturation"),
+        pl.lit(None, PULSE_SCHEMA["pm25"]).alias("pm25"),
+        pl.lit(None, PULSE_SCHEMA["temp_c"]).alias("temp_c"),
+        pl.lit(None, PULSE_SCHEMA["humidity_pct"]).alias("humidity_pct"),
+        pl.lit(is_fallback).alias("is_fallback"),
+        pl.lit(False).alias("is_synthetic"),
+    )
+
+
+# TWD97 TM2 (EPSG:3826): Transverse Mercator on GRS80, central meridian 121°E.
+_GRS80_A = 6378137.0
+_GRS80_F = 1 / 298.257222101
+_TM2_LON0 = math.radians(121.0)
+_TM2_K0 = 0.9999
+_TM2_FALSE_EASTING = 250000.0
+
+
+def _project_twd97(frame: pl.DataFrame) -> pl.DataFrame:
+    """Add WGS84 `lat`/`lon` from TWD97 TM2 `x`/`y` (Snyder's inverse Transverse Mercator series).
+
+    TWD97 uses GRS80, which matches WGS84 to well under a millimetre, so no datum shift is needed.
+    """
+    a, k0 = _GRS80_A, _TM2_K0
+    e2 = _GRS80_F * (2 - _GRS80_F)
+    ep2 = e2 / (1 - e2)
+    e1 = (1 - math.sqrt(1 - e2)) / (1 + math.sqrt(1 - e2))
+    mu = pl.col("y") / k0 / (a * (1 - e2 / 4 - 3 * e2**2 / 64 - 5 * e2**3 / 256))
+    footpoint = (
+        mu
+        + (3 * e1 / 2 - 27 * e1**3 / 32) * (2 * mu).sin()
+        + (21 * e1**2 / 16 - 55 * e1**4 / 32) * (4 * mu).sin()
+        + (151 * e1**3 / 96) * (6 * mu).sin()
+        + (1097 * e1**4 / 512) * (8 * mu).sin()
+    )
+    phi1, c1, t1, n1, r1, d = (pl.col(c) for c in ("_phi1", "_c1", "_t1", "_n1", "_r1", "_d"))
+    return (
+        frame.with_columns(footpoint.alias("_phi1"))
+        .with_columns(
+            (ep2 * phi1.cos() ** 2).alias("_c1"),
+            (phi1.tan() ** 2).alias("_t1"),
+            (a / (1 - e2 * phi1.sin() ** 2).sqrt()).alias("_n1"),
+            (a * (1 - e2) / (1 - e2 * phi1.sin() ** 2) ** 1.5).alias("_r1"),
+        )
+        .with_columns(((pl.col("x") - _TM2_FALSE_EASTING) / (n1 * k0)).alias("_d"))
+        .with_columns(
+            (
+                phi1
+                - (n1 * phi1.tan() / r1)
+                * (
+                    d**2 / 2
+                    - (5 + 3 * t1 + 10 * c1 - 4 * c1**2 - 9 * ep2) * d**4 / 24
+                    + (61 + 90 * t1 + 298 * c1 + 45 * t1**2 - 252 * ep2 - 3 * c1**2) * d**6 / 720
+                )
+            )
+            .degrees()
+            .alias("lat"),
+            (
+                _TM2_LON0
+                + (
+                    d
+                    - (1 + 2 * t1 + c1) * d**3 / 6
+                    + (5 - 2 * c1 + 28 * t1 - 3 * c1**2 + 8 * ep2 + 24 * t1**2) * d**5 / 120
+                )
+                / phi1.cos()
+            )
+            .degrees()
+            .alias("lon"),
+        )
+        .drop("_phi1", "_c1", "_t1", "_n1", "_r1", "_d")
     )
 
 

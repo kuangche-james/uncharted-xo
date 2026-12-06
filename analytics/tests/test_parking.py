@@ -1,0 +1,125 @@
+"""Parking Layer transforms: TCMSV join, sentinel filtering, TWD97 projection, Parking Saturation."""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from analytics.transforms import parse_parking
+
+FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures"
+CAPTURED_AT = datetime(2026, 12, 6, 8, 0, tzinfo=UTC)
+
+# Expected WGS84 positions from pyproj (EPSG:3826 -> EPSG:4326), computed once outside the
+# project: lots spread from the south (文山區) to the north (士林區) of the city.
+PYPROJ_WGS84 = {
+    "TPE0011": (25.0440407, 121.5105874),  # 中正區, tw97 (301520.743, 2770752.78)
+    "TPE0055": (25.1115267, 121.5317436),  # 士林區, tw97 (303626.137, 2778236.16)
+    "TPE0065": (24.9895490, 121.5696600),  # 文山區, tw97 (307506.9542, 2764740.766)
+}
+# One metre is about 9e-6 degrees here; 1e-6 keeps the projection well under that.
+DEGREE_TOLERANCE = 1e-6
+
+
+def fixture_parking() -> tuple[bytes, bytes]:
+    return (
+        (FIXTURES_DIR / "tcmsv_allavailable.json").read_bytes(),
+        (FIXTURES_DIR / "tcmsv_alldesc.json").read_bytes(),
+    )
+
+
+def test_twd97_lots_project_onto_the_same_wgs84_points_as_pyproj() -> None:
+    frame = parse_parking(*fixture_parking(), CAPTURED_AT)
+
+    for lot_id, (lat, lon) in PYPROJ_WGS84.items():
+        row = frame.filter(entity_id=lot_id).row(0, named=True)
+        assert row["lat"] == pytest.approx(lat, abs=DEGREE_TOLERANCE), lot_id
+        assert row["lon"] == pytest.approx(lon, abs=DEGREE_TOLERANCE), lot_id
+
+
+def test_fixture_lots_join_metadata_and_drop_the_minus_9_sentinel() -> None:
+    frame = parse_parking(*fixture_parking(), CAPTURED_AT)
+
+    # 48 lots in both files; TPE0040 reports availablecar == -9.
+    assert frame.height == 47
+    assert "TPE0040" not in frame["entity_id"].to_list()
+    row = frame.filter(entity_id="TPE0011").row(0, named=True)
+    assert row["layer"] == "Parking"
+    assert row["name"] == "中山堂地下停車場"
+    assert row["district"] == "中正區"
+    assert (row["capacity"], row["available"]) == (441, 4)
+    assert row["parking_saturation"] == pytest.approx(437 / 441)
+    assert row["captured_at"] == CAPTURED_AT
+    assert row["bike_fill"] is None
+    assert row["is_fallback"] is False
+    assert row["is_synthetic"] is False
+
+
+def lot_pair(
+    lot_id: str,
+    *,
+    total: int = 100,
+    available: int = 25,
+    x: str = "301520.743",
+    y: str = "2770752.78",
+) -> tuple[dict[str, object], dict[str, object]]:
+    avail = {"id": lot_id, "availablecar": available, "availablemotor": -9}
+    desc = {
+        "id": lot_id,
+        "area": "中正區",
+        "name": f"lot {lot_id}",
+        "totalcar": total,
+        "tw97x": x,
+        "tw97y": y,
+    }
+    return avail, desc
+
+
+def tcmsv_payloads(
+    pairs: list[tuple[dict[str, object], dict[str, object]]],
+    *,
+    extra_avail: list[dict[str, object]] = (),
+) -> tuple[bytes, bytes]:
+    avail = [a for a, _ in pairs] + list(extra_avail)
+    desc = [d for _, d in pairs]
+
+    def wrap(parks: list[dict[str, object]]) -> bytes:
+        payload = {"data": {"UPDATETIME": "2026-12-06 16:00:00", "park": parks}}
+        return json.dumps(payload, ensure_ascii=False).encode("utf-8")
+
+    return wrap(avail), wrap(desc)
+
+
+def test_lots_without_capacity_metadata_or_outside_taipei_are_dropped() -> None:
+    avail, desc = tcmsv_payloads(
+        [
+            lot_pair("kept", total=100, available=25),
+            lot_pair("zero-capacity", total=0, available=0),
+            lot_pair("negative-capacity", total=-9, available=3),
+            lot_pair("kaohsiung", x="179000.0", y="2502000.0"),  # TWD97 for Kaohsiung
+        ],
+        extra_avail=[{"id": "no-metadata", "availablecar": 10}],
+    )
+
+    frame = parse_parking(avail, desc, CAPTURED_AT, is_fallback=True)
+
+    assert frame["entity_id"].to_list() == ["kept"]
+    assert frame["parking_saturation"].to_list() == [0.75]
+    assert frame["is_fallback"].to_list() == [True]
+
+
+def test_parking_saturation_stays_within_0_and_1_when_a_lot_overreports() -> None:
+    avail, desc = tcmsv_payloads([lot_pair("over", total=50, available=60)])
+
+    frame = parse_parking(avail, desc, CAPTURED_AT)
+
+    assert frame["parking_saturation"].to_list() == [0.0]
+
+
+def test_an_empty_availability_feed_yields_no_rows() -> None:
+    avail, desc = tcmsv_payloads([])
+
+    assert parse_parking(avail, desc, CAPTURED_AT).height == 0
