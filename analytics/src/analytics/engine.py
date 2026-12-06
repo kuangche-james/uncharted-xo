@@ -411,7 +411,8 @@ def _atomic_write(path: Path, write: Callable[[Path], object]) -> None:
     tmp = Path(tmp_name)
     try:
         write(tmp)
-        with tmp.open("rb") as handle:
+        # Windows only fsyncs a handle opened for writing; "rb" fails there with EBADF.
+        with tmp.open("r+b") as handle:
             os.fsync(handle.fileno())
         os.replace(tmp, path)
     finally:
