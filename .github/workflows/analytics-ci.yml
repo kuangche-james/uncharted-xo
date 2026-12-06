@@ -6,10 +6,9 @@ on:
     paths:
       - "analytics/**"
       - ".github/workflows/analytics-ci.yml"
+  # No path filter on PRs: `analytics` is a required check on `main`, so it
+  # must report on every PR or docs-only PRs would wait on it forever.
   pull_request:
-    paths:
-      - "analytics/**"
-      - ".github/workflows/analytics-ci.yml"
   workflow_dispatch:
 
 permissions:
