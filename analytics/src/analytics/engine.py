@@ -22,7 +22,7 @@ from typing import Literal, Protocol
 import httpx
 import polars as pl
 
-from analytics.theme import DEFAULT_THEME_PATH, ThemePalette, load_theme_palette
+from analytics.theme import ThemePalette, load_theme_palette
 from analytics.transforms import (
     LAYERS,
     TAIPEI_DISTRICTS,
@@ -94,7 +94,7 @@ class HttpxTaipeiSource:
 class PulseConfig:
     data_dir: Path = Path("data")
     fixtures_dir: Path = PACKAGE_FIXTURES_DIR
-    theme_path: Path | None = DEFAULT_THEME_PATH
+    theme_path: Path | None = None  # None: Omarchy's active theme, resolved at each load
     retention_hours: int = 24
 
 

@@ -144,7 +144,7 @@ uncharted-xo/
      - **Zone 1 (KPI strip):** Live timestamp, active layer, citywide bikes / open parking / Taipei avg PM2.5 & °C, and `polars_ms` latency badge.
      - **Zone 2 (Visual panel):** Native **Canvas 2D** top-8 district occupancy bars & live availability sparkline (falling back to pure Contract layout percentage bars if Canvas 2D under Lavapipe hits a pre-1.0 snag).
      - **Zone 3 (Controls):** Clickable Taipei district chips (`All`, `大安區`, `信義區`, `中山區`, `內湖區`, `松山區`, `中正區`, etc.), layer toggle (`YouBike` / `Parking` / `AirBox`), and Refresh button.
-     - Palette tokens fetched from `/theme` (backed by `~/.config/omarchy/current/theme/colors.toml`).
+     - Palette tokens fetched from `/theme` (backed by `~/.local/state/omarchy/current/theme/colors.toml`).
 - **Verification Gate (M3):**
   - `bun exact.mjs verify linux` passes cleanly.
   - `exact-app` renders natively in Hyprland with crisp visuals (Canvas 2D or Contract bar fallback) and survives rapid tiling/floating resizes without `wgpu` surface panics.

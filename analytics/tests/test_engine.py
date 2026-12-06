@@ -100,16 +100,19 @@ def test_surface_state_starts_citywide_and_persists_a_district_selection(
     assert reopened.hud_readout().state.layer == "YouBike"
 
 
-GRUVBOX_TOML = "\n".join(
-    [
-        'accent = "#d79921"',
-        'foreground = "#ebdbb2"',
-        'background = "#282828"',
-        'muted = "#928374"',
-        'red = "#cc241d"',
-        *(f'color{i} = "#00000{i}"' for i in range(8)),
-    ]
-)
+GRUVBOX_TOML = """
+accent = "#d79921"
+foreground = "#ebdbb2"
+background = "#282828"
+muted = "#928374"
+red = "#cc241d"
+dark_background = "#1d2021"
+green = "#98971a"
+yellow = "#d79921"
+blue = "#458588"
+magenta = "#b16286"
+cyan = "#689d6a"
+"""
 
 
 def test_theme_reload_rereads_colors_toml_and_bumps_theme_version(

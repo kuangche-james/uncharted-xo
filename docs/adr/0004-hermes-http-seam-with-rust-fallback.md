@@ -2,7 +2,7 @@
 
 Status: accepted
 
-We implement the `expo/exact` HUD data seam in TypeScript/Hermes (`app.ts`) calling `127.0.0.1:8787` (`/kpi`, `/filter`, `/theme`) under a single `net.fetch http://127.0.0.1:8787` capability grant, keeping `analytics/theme.py` as the single parser of `~/.config/omarchy/current/theme/colors.toml`. A Rust data crate remains the explicit fallback only if prebuilt Hermes bundling fails on rolling Arch Linux.
+We implement the `expo/exact` HUD data seam in TypeScript/Hermes (`app.ts`) calling `127.0.0.1:8787` (`/kpi`, `/filter`, `/theme`) under a single `net.fetch http://127.0.0.1:8787` capability grant, keeping `analytics/theme.py` as the single parser of `~/.local/state/omarchy/current/theme/colors.toml`. A Rust data crate remains the explicit fallback only if prebuilt Hermes bundling fails on rolling Arch Linux.
 
 ## Considered Options
 

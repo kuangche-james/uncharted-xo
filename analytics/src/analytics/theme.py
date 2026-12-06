@@ -1,7 +1,8 @@
 """Theme Palette: one semantic color set for both Surfaces (HUD and Workbench).
 
-Reads Omarchy's active `colors.toml`; falls back to Tokyo Night whenever the
-file is missing or unusable, so callers never handle a theme error.
+Reads Omarchy's active `colors.toml` (semantic keys such as `background`, `accent`,
+`red`, `blue`); falls back to Tokyo Night whenever the file is missing or unusable,
+so callers never handle a theme error.
 """
 
 from __future__ import annotations
@@ -42,7 +43,8 @@ class ThemePalette:
             "axis": axis,
             "legend": {"labelColor": self.foreground, "titleColor": self.foreground},
             "mark": {"color": self.accent},
-            "range": {"category": list(self.ansi)},
+            # Skip ANSI black and white: they vanish against the background or foreground.
+            "range": {"category": list(self.ansi[1:7])},
         }
 
         @alt.theme.register(name, enable=True)
@@ -52,40 +54,58 @@ class ThemePalette:
         return name
 
 
+# Omarchy's own tokyo-night colors.toml values, so the fallback matches the real theme.
 TOKYO_NIGHT = ThemePalette(
     name="tokyo-night",
     background="#1a1b26",
-    foreground="#c0caf5",
+    foreground="#a9b1d6",
     accent="#7aa2f7",
-    muted="#565f89",
+    muted="#414868",
     alert="#f7768e",
-    ansi=("#15161e", "#f7768e", "#9ece6a", "#e0af68", "#7aa2f7", "#bb9af7", "#7dcfff", "#a9b1d6"),
+    ansi=("#13141c", "#f7768e", "#9ece6a", "#e0af68", "#7aa2f7", "#ad8ee6", "#449dab", "#a9b1d6"),
     is_fallback=True,
 )
 
 
 HEX_COLOR = re.compile(r"#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")
-DEFAULT_THEME_PATH = Path.home() / ".config/omarchy/current/theme/colors.toml"
+# Omarchy keeps the active theme under ~/.local/state; older installs used ~/.config.
+CURRENT_THEME = ".local/state/omarchy/current/theme/colors.toml"
+LEGACY_CURRENT_THEME = ".config/omarchy/current/theme/colors.toml"
+# Omarchy's semantic keys in ANSI order: black, red, green, yellow, blue, magenta, cyan, white.
+ANSI_KEYS = ("dark_background", "red", "green", "yellow", "blue", "magenta", "cyan", "foreground")
+
+
+def default_theme_path() -> Path:
+    """Omarchy's active colors.toml, preferring the current location over the legacy one."""
+    current = Path.home() / CURRENT_THEME
+    legacy = Path.home() / LEGACY_CURRENT_THEME
+    return current if current.exists() or not legacy.exists() else legacy
 
 
 def load_theme_palette(theme_path: Path | None = None) -> ThemePalette:
-    path = theme_path or DEFAULT_THEME_PATH
+    path = theme_path or default_theme_path()
     try:
         tokens = tomllib.loads(path.read_text(encoding="utf-8"))
         return ThemePalette(
-            # `current/theme` links to the active theme's folder, which carries its name.
-            name=path.resolve().parent.name,
+            name=_theme_name(path),
             background=_color(tokens, "background"),
             foreground=_color(tokens, "foreground"),
             accent=_color(tokens, "accent"),
-            # Omarchy themes may omit muted/red; derive them from the ANSI slots.
-            muted=_color(tokens, "muted" if "muted" in tokens else "color8"),
-            alert=_color(tokens, "red" if "red" in tokens else "color1"),
-            ansi=tuple(_color(tokens, f"color{i}") for i in range(8)),
+            muted=_color(tokens, "muted"),
+            alert=_color(tokens, "red"),
+            ansi=tuple(_color(tokens, key) for key in ANSI_KEYS),
             is_fallback=False,
         )
     except (OSError, UnicodeDecodeError, ValueError, KeyError, TypeError):  # TOMLDecodeError is a ValueError
         return TOKYO_NIGHT
+
+
+def _theme_name(path: Path) -> str:
+    # The active theme folder is a copy; Omarchy writes its name to a sibling theme.name.
+    name_file = path.parent.parent / "theme.name"
+    if path.parent.name == "theme" and name_file.is_file():
+        return name_file.read_text(encoding="utf-8").strip()
+    return path.parent.name
 
 
 def _color(tokens: dict[str, object], key: str) -> str:

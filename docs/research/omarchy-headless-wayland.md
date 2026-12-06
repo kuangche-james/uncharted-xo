@@ -23,7 +23,7 @@ Omarchy derives terminal, compositor, bar, and app themes from a single semantic
   - User custom themes: `~/.config/omarchy/themes/<name>/`
   - Template sources: `/usr/share/omarchy/default/themed/` and user overrides in `~/.config/omarchy/themed/*.tpl`
 - **Core Palette File (`colors.toml`):**
-  Defines semantic tokens (`background`, `foreground`, `accent`, `muted`, `red`, plus ANSI palette slots) that drive all downstream templates.
+  Defines semantic tokens that drive all downstream templates: `background` (plus `dark_`/`darker_`/`lighter_background`), `foreground` (plus `dark_`/`light_`/`bright_foreground`), `accent`, `muted`, `selection`, the colors `red`, `green`, `yellow`, `blue`, `magenta`, `cyan` (and `bright_*` variants, usually `orange` and `brown`), and `mode`. There are no numbered `color0`–`color15` keys. The active theme is a staged copy at `~/.local/state/omarchy/current/theme/` with its name in the sibling `theme.name` file; Omarchy's quattro upgrade migrates the legacy `~/.config/omarchy/current/` location. Verified against `basecamp/omarchy@55c7264` (all 24 built-in themes, `bin/omarchy-theme-set`, `bin/omarchy-hook`).
 - **Activation & Hook Lifecycle (`omarchy-theme-set <name>`):**
   1. Stages generated configs into `~/.local/state/omarchy/current/` (explicit hand-written files in the theme folder override `.tpl` expansion).
   2. **Batch 1 (Synchronous):** Updates active terminals and reloads the Hyprland compositor immediately.
@@ -31,7 +31,7 @@ Omarchy derives terminal, compositor, bar, and app themes from a single semantic
   4. **Post-Theme Hooks:** Executes user scripts matching `~/.config/omarchy/hooks/theme-set*`, passing the active theme name as `$1`.
   5. Writes diagnostic logs to `~/.local/state/omarchy/theme-set.log`.
 
-> **PoC Opportunity:** Both `exact-app` and Marimo's Altair/Vega-Lite theme can read `~/.config/omarchy/current/theme/colors.toml` (falling back to Tokyo Night) and register a `theme-set` hook so switching Omarchy themes restyles the entire data console in lockstep.
+> **PoC Opportunity:** Both `exact-app` and Marimo's Altair/Vega-Lite theme can read `~/.local/state/omarchy/current/theme/colors.toml` (falling back to Tokyo Night) and register a `theme-set` hook so switching Omarchy themes restyles the entire data console in lockstep.
 
 ---
 

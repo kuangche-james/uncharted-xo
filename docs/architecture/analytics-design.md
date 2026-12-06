@@ -90,7 +90,7 @@ class ThemePalette:
     accent: str
     muted: str
     alert: str
-    ansi: tuple[str, ...]  # 8-color categorical palette
+    ansi: tuple[str, ...]  # ANSI order from Omarchy's semantic keys: dark_background, red, green, yellow, blue, magenta, cyan, foreground
     is_fallback: bool
 
     def apply_altair_theme(self) -> str: ...  # registers & enables Altair theme, returns theme name
@@ -173,7 +173,7 @@ class LayerSource(Protocol):
 class PulseConfig:
     data_dir: Path = Path("data")
     fixtures_dir: Path = Path("analytics/fixtures")
-    theme_path: Path = Path.home() / ".config/omarchy/current/theme/colors.toml"
+    theme_path: Path | None = None  # None: Omarchy's active theme (~/.local/state/omarchy/current/theme/colors.toml)
     retention_hours: int = 24
 
 @dataclass(frozen=True, slots=True)
