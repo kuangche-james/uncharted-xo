@@ -35,17 +35,17 @@ These steps are for code work, which always has a GitHub issue. Linear-only issu
    - Standards + Spec review of the branch against `main`, the issue and the design doc.
    - Every finding fixed or answered; re-run step 3 and push. Note the result in the PR description.
 5. **Open the PR** with `.github/PULL_REQUEST_TEMPLATE.md`:
-   - `Closes #<n>` in the Summary.
+   - `Closes #<n>` and `Fixes BUI-<n>` in the Summary. Linear links a PR only through its `BUI-` id, then moves the issue to In Progress, In Review and Done from the PR.
    - Tick the Verification boxes you actually ran.
    - Fill `## AI Disclosure`: name every agent and model, and say what was verified by hand. CodeRabbit flags a missing or placeholder section.
 6. **Respond to automated review**
-   - CodeRabbit reviews on PR open and on later pushes; no comment is needed to start it. It pauses automatic reviews after several reviewed commits (5 by default; `.coderabbit.yaml` does not change this). If its summary says reviews are paused, comment `@coderabbitai resume` or `@coderabbitai review`. It skips PRs that change only excluded paths (`analytics/uv.lock`, `analytics/fixtures/**`); the owner reviews those diffs.
+   - CodeRabbit reviews on PR open and on later pushes; no comment is needed to start it. It pauses automatic reviews after several reviewed commits (5 by default; `.coderabbit.yaml` does not change this). If its summary says reviews are paused, or no review appears for the latest push, post `@coderabbitai review` as its own comment. It skips PRs that change only excluded paths (`analytics/uv.lock`, `analytics/fixtures/**`); the owner reviews those diffs.
    - Verify each CodeRabbit finding against the code. Fix real issues; reply to dismiss nitpicks. Leave security findings open for the owner.
    - Fix red CI or CodeQL at the root cause, keeping every test enabled.
    - Done when CI is green, CodeRabbit has finished reviewing the latest push (or skipped it as above), and every thread is fixed or answered.
 7. **Merge (owner only):** squash with a conventional-commit title ending in `(#<n>)`.
 8. **After merge**
-   - Confirm the GitHub issue closed; its Linear issue follows through the sync.
+   - Confirm the GitHub issue closed and its Linear issue reached Done. If Linear has not moved it within 10 minutes, move it by hand.
    - Bring the working branch up to date with `main`.
    - Wait for the owner before starting the next issue.
 
