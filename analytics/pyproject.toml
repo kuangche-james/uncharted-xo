@@ -30,3 +30,7 @@ testpaths = ["tests"]
 line-length = 100
 target-version = "py312"
 src = ["src", "tests"]
+
+[tool.ruff.lint.per-file-ignores]
+# marimo cells: a bare last expression is the cell's output, and `return` lists its definitions.
+"src/analytics/workbench.py" = ["B018", "PLR1711"]
