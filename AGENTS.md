@@ -5,6 +5,7 @@
 ## Context Pointers
 
 - **Plan & milestones** (`docs/poc-plan.md`): Read before starting, scoping, or signing off any milestone.
+- **SDLC** (`docs/agents/sdlc.md`): Read before picking up an issue, opening or updating a PR, or closing a milestone.
 - **Domain glossary & ADRs** (`CONTEXT.md`, `docs/adr/`): Read before naming domain types, metrics, fields, or changing architecture.
 - **Analytics module design** (`docs/architecture/analytics-design.md`): Read before implementing or reviewing any `analytics/` module, seam, or PR.
 - **GCP cost & Arch VM** (`docs/research/gcp-runtime.md`): Read when working on `infra/gcp/`, Spot VMs, custom images, IAP tunnels, or billing guardrails.
