@@ -11,9 +11,10 @@ import os
 import tempfile
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, timedelta
 from enum import Enum, auto
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock
 from typing import Literal, Protocol
@@ -21,7 +22,14 @@ from typing import Literal, Protocol
 import polars as pl
 
 from analytics.theme import ThemePalette, load_theme_palette
-from analytics.transforms import District, Layer, parse_youbike, summarize_district_pulses
+from analytics.transforms import (
+    LAYERS,
+    TAIPEI_DISTRICTS,
+    District,
+    Layer,
+    parse_youbike,
+    summarize_district_pulses,
+)
 
 type SourceOrigin = Literal["live", "last_good", "fixture", "empty"]
 
@@ -201,6 +209,10 @@ class PulseCockpit:
         layer: Layer | Unset = UNSET,
         reload_theme: bool = False,
     ) -> CockpitUpdate:
+        if district is not UNSET and district is not None and district not in TAIPEI_DISTRICTS:
+            raise ValueError(f"unknown District: {district!r}")
+        if layer is not UNSET and layer not in LAYERS:
+            raise ValueError(f"unknown Layer: {layer!r}")
         with self._state_lock:
             state = self._state
             if district is not UNSET:
@@ -276,6 +288,69 @@ class PulseCockpit:
         if not self._pulse_path.exists():
             return None
         return pl.scan_parquet(self._pulse_path).collect(engine="streaming")
+
+
+@dataclass(frozen=True, slots=True)
+class HttpResponse:
+    status: int
+    body: dict[str, object]
+
+
+def dispatch_http(cockpit: PulseCockpit, method: str, path: str, body: bytes = b"") -> HttpResponse:
+    """In-memory Driving Adapter: one HTTP request against the cockpit, no socket."""
+    if (method, path) == ("GET", "/kpi"):
+        return HttpResponse(200, _jsonable(asdict(cockpit.hud_readout())))
+    if (method, path) == ("POST", "/filter"):
+        try:
+            request = json.loads(body or b"{}")
+            if not isinstance(request, dict):
+                raise TypeError("body must be a JSON object")
+            update = cockpit.set_state(
+                district=request.get("district", UNSET), layer=request.get("layer", UNSET)
+            )
+        except (ValueError, TypeError) as error:  # ValueError includes json.JSONDecodeError
+            return HttpResponse(400, {"error": str(error)})
+        return HttpResponse(200, _jsonable(asdict(update)))
+    if (method, path) == ("GET", "/theme"):
+        return HttpResponse(200, _jsonable(asdict(cockpit.theme())))
+    if (method, path) == ("POST", "/theme/reload"):
+        return HttpResponse(200, _jsonable(asdict(cockpit.set_state(reload_theme=True))))
+    return HttpResponse(404, {"error": f"no route for {method} {path}"})
+
+
+LOOPBACK_HOST = "127.0.0.1"
+
+
+def serve_http(cockpit: PulseCockpit, *, host: str = LOOPBACK_HOST, port: int = 8787) -> None:
+    """Loopback TCP Driving Adapter for the HUD and the theme-set hook. Blocks until stopped."""
+    if host != LOOPBACK_HOST:
+        raise ValueError(f"serve_http binds only to {LOOPBACK_HOST}, not {host!r}")
+
+    class Handler(BaseHTTPRequestHandler):
+        def _respond(self) -> None:
+            length = int(self.headers.get("Content-Length") or 0)
+            response = dispatch_http(cockpit, self.command, self.path, self.rfile.read(length))
+            payload = json.dumps(response.body, ensure_ascii=False).encode("utf-8")
+            self.send_response(response.status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        do_GET = do_POST = _respond
+
+    with ThreadingHTTPServer((host, port), Handler) as server:
+        server.serve_forever()
+
+
+def _jsonable(value: object) -> object:
+    if isinstance(value, dict):
+        return {key: _jsonable(item) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        return [_jsonable(item) for item in value]
+    if isinstance(value, datetime):
+        return value.isoformat()
+    return value
 
 
 def _publish_parquet(frame: pl.DataFrame, path: Path) -> None:
