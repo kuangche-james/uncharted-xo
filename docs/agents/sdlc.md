@@ -39,7 +39,7 @@ These steps are for code work, which always has a GitHub issue. Linear-only issu
    - Tick the Verification boxes you actually ran.
    - Fill `## AI Disclosure`: name every agent and model, and say what was verified by hand. CodeRabbit flags a missing or placeholder section.
 6. **Respond to automated review**
-   - CodeRabbit reviews on PR open and on each push; no `@coderabbitai review` comment is needed.
+   - CodeRabbit reviews on PR open and on later pushes; no comment is needed to start it. It pauses automatic reviews after several reviewed commits (5 by default; `.coderabbit.yaml` does not change this). If its summary says reviews are paused, comment `@coderabbitai resume` or `@coderabbitai review`.
    - Verify each CodeRabbit finding against the code. Fix real issues; reply to dismiss nitpicks. Leave security findings open for the owner.
    - Fix red CI or CodeQL at the root cause. Never skip or disable a test.
 7. **Merge (owner only):** squash with a conventional-commit title ending in `(#<n>)`.
@@ -50,7 +50,7 @@ These steps are for code work, which always has a GitHub issue. Linear-only issu
 
 ## Dependabot PRs
 
-Security-update PRs go through the same CI, CodeRabbit and ruleset. The owner merges them like any other PR.
+Security-update PRs go through the same CI and ruleset, and the owner merges them. CodeRabbit skips a PR that only changes `analytics/uv.lock`, because `.coderabbit.yaml` excludes that file. For those, the owner reviews the linked advisory and the lock diff before merging.
 
 ## Milestone close
 
@@ -61,6 +61,6 @@ Security-update PRs go through the same CI, CodeRabbit and ruleset. The owner me
 
 These run but do not block merging. Change them only on the owner's decision.
 
-- CodeRabbit "AI Disclosure" check is `warning` mode. To block: set `mode: "error"` and add the `CodeRabbit` check to the ruleset.
+- CodeRabbit "AI Disclosure" check is `warning` mode. Setting `mode: "error"` alone may not block a merge: the `CodeRabbit` status check may only report that a review finished, and `request_changes_workflow` is off. Before relying on it, confirm the required CodeRabbit and ruleset settings in CodeRabbit's docs and prove the block with a deliberately failing disclosure.
 - CodeQL results are not a required check.
 - CodeRabbit's PR security review needs the Advanced plan (trial ends around 2026-12-20). Do not rely on it; CodeQL and secret scanning are the lasting controls.
