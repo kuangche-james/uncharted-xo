@@ -83,8 +83,9 @@ def default_theme_path() -> Path:
 
 
 def load_theme_palette(theme_path: Path | None = None) -> ThemePalette:
-    path = theme_path or default_theme_path()
     try:
+        # Resolve inside the try: even probing the default path can raise PermissionError.
+        path = theme_path or default_theme_path()
         tokens = tomllib.loads(path.read_text(encoding="utf-8"))
         return ThemePalette(
             name=_theme_name(path),
