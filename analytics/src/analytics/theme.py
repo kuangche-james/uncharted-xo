@@ -6,6 +6,7 @@ file is missing or unusable, so callers never handle a theme error.
 
 from __future__ import annotations
 
+import re
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -63,6 +64,7 @@ TOKYO_NIGHT = ThemePalette(
 )
 
 
+HEX_COLOR = re.compile(r"#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")
 DEFAULT_THEME_PATH = Path.home() / ".config/omarchy/current/theme/colors.toml"
 
 
@@ -76,12 +78,13 @@ def load_theme_palette(theme_path: Path | None = None) -> ThemePalette:
             background=_color(tokens, "background"),
             foreground=_color(tokens, "foreground"),
             accent=_color(tokens, "accent"),
-            muted=_color(tokens, "muted"),
-            alert=_color(tokens, "red"),
+            # Omarchy themes may omit muted/red; derive them from the ANSI slots.
+            muted=_color(tokens, "muted" if "muted" in tokens else "color8"),
+            alert=_color(tokens, "red" if "red" in tokens else "color1"),
             ansi=tuple(_color(tokens, f"color{i}") for i in range(8)),
             is_fallback=False,
         )
-    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, KeyError, TypeError):
+    except (OSError, UnicodeDecodeError, ValueError, KeyError, TypeError):  # TOMLDecodeError is a ValueError
         return TOKYO_NIGHT
 
 
@@ -89,4 +92,6 @@ def _color(tokens: dict[str, object], key: str) -> str:
     value = tokens[key]
     if not isinstance(value, str):
         raise TypeError(f"{key} must be a color string, got {type(value).__name__}")
+    if not HEX_COLOR.fullmatch(value):
+        raise ValueError(f"{key} must be a hex color like #1a1b26, got {value!r}")
     return value

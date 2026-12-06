@@ -37,7 +37,7 @@ def day_of_snapshots(tmp_path: Path) -> PulseCockpit:
     )
     cockpit.capture_snapshot()
     pulse_path, _ = cockpit.watch_paths
-    one = pl.read_parquet(pulse_path)
+    one = pl.scan_parquet(pulse_path).collect(engine="streaming")
     day = pl.concat(
         one.with_columns(pl.col("captured_at") - timedelta(minutes=minute))
         for minute in range(SNAPSHOTS_PER_DAY)

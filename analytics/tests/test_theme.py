@@ -72,8 +72,9 @@ def test_missing_colors_toml_falls_back_to_tokyo_night(tmp_path: Path) -> None:
         CATPPUCCIN_TOML.replace('accent = "#89b4fa"', "accent = #89b4fa"),
         CATPPUCCIN_TOML.replace('accent = "#89b4fa"', ""),
         CATPPUCCIN_TOML.replace('accent = "#89b4fa"', "accent = 7"),
+        CATPPUCCIN_TOML.replace('accent = "#89b4fa"', 'accent = "not-a-color"'),
     ],
-    ids=["invalid-toml", "missing-accent", "non-string-token"],
+    ids=["invalid-toml", "missing-accent", "non-string-token", "not-a-hex-color"],
 )
 def test_malformed_colors_toml_falls_back_to_tokyo_night(tmp_path: Path, body: str) -> None:
     palette = load_theme_palette(write_theme(tmp_path, "broken", body))
@@ -91,3 +92,15 @@ def test_applying_a_palette_makes_it_the_active_altair_theme(tmp_path: Path) -> 
     config = alt.theme.get()()["config"]
     assert config["background"] == "#1e1e2e"
     assert config["range"]["category"] == list(palette.ansi)
+
+
+def test_muted_and_red_derive_from_ansi_slots_when_absent(tmp_path: Path) -> None:
+    body = (
+        CATPPUCCIN_TOML.replace('muted = "#6c7086"', "").replace('red = "#f38ba8"', "")
+        + 'color8 = "#585b70"\n'
+    )
+
+    palette = load_theme_palette(write_theme(tmp_path, "catppuccin", body))
+
+    assert palette.is_fallback is False
+    assert (palette.muted, palette.alert) == ("#585b70", "#f38ba8")

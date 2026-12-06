@@ -234,17 +234,19 @@ class PulseCockpit:
             raise ValueError(f"unknown Layer: {layer!r}")
         with self._state_lock:
             state = self._state
+            palette = self._palette
             if district is not UNSET:
                 state = replace(state, district=district)
             if layer is not UNSET:
                 state = replace(state, layer=layer)
             if reload_theme:
-                self._palette = load_theme_palette(self._config.theme_path)
+                palette = load_theme_palette(self._config.theme_path)
                 state = replace(state, theme_version=state.theme_version + 1)
             state = replace(state, updated_at=self._clock())
             _publish_text(state.to_json(), self._state_path)
-            self._state = state
-            return CockpitUpdate(state=state, palette=self._palette)
+            # Commit in memory only once the new theme_version is on disk.
+            self._state, self._palette = state, palette
+            return CockpitUpdate(state=state, palette=palette)
 
     def capture_snapshot(self, *, now: datetime | None = None) -> SnapshotReport:
         captured_at = now if now is not None else self._clock()
@@ -253,8 +255,12 @@ class PulseCockpit:
         frame = parse_youbike(payload.primary, captured_at)
         with self._parquet_lock:
             history = self._read_pulse()
+            if history is not None:
+                # A capture at an existing time replaces that Pulse Snapshot.
+                history = history.filter(pl.col("captured_at") != captured_at)
             pulse = frame if history is None else pl.concat([history, frame])
-            cutoff = captured_at - timedelta(hours=self._config.retention_hours)
+            newest = pulse["captured_at"].max()
+            cutoff = newest - timedelta(hours=self._config.retention_hours)
             pulse = pulse.filter(pl.col("captured_at") >= cutoff)
             _publish_parquet(pulse, self._pulse_path)
             snapshot_count = pulse["captured_at"].n_unique()
@@ -280,7 +286,8 @@ class PulseCockpit:
                 top_districts=(),
                 polars_ms=0.0,
             )
-        pulse_lf = pl.scan_parquet(self._pulse_path)
+        # Read the file once, so a capture publishing mid-readout can't mix two versions.
+        pulse_lf = pl.scan_parquet(self._pulse_path).collect(engine="streaming").lazy()
         stats = newest_snapshot(pulse_lf).select(
             pl.col("captured_at").max(),
             pl.col("available").filter(pl.col("layer") == "YouBike").sum().alias("bikes"),
@@ -337,6 +344,8 @@ def dispatch_http(cockpit: PulseCockpit, method: str, path: str, body: bytes = b
 
 
 LOOPBACK_HOST = "127.0.0.1"
+MAX_BODY_BYTES = 16 * 1024  # /filter bodies are a few dozen bytes
+REQUEST_TIMEOUT_SECONDS = 5
 
 
 def serve_http(cockpit: PulseCockpit, *, host: str = LOOPBACK_HOST, port: int = 8787) -> None:
@@ -345,9 +354,17 @@ def serve_http(cockpit: PulseCockpit, *, host: str = LOOPBACK_HOST, port: int = 
         raise ValueError(f"serve_http binds only to {LOOPBACK_HOST}, not {host!r}")
 
     class Handler(BaseHTTPRequestHandler):
+        timeout = REQUEST_TIMEOUT_SECONDS
+
         def _respond(self) -> None:
-            length = int(self.headers.get("Content-Length") or 0)
-            response = dispatch_http(cockpit, self.command, self.path, self.rfile.read(length))
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = -1
+            if not 0 <= length <= MAX_BODY_BYTES:
+                response = HttpResponse(413, {"error": f"body must be 0-{MAX_BODY_BYTES} bytes"})
+            else:
+                response = dispatch_http(cockpit, self.command, self.path, self.rfile.read(length))
             payload = json.dumps(response.body, ensure_ascii=False).encode("utf-8")
             self.send_response(response.status)
             self.send_header("Content-Type", "application/json; charset=utf-8")

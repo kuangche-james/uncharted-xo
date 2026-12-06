@@ -135,7 +135,7 @@ def test_watch_paths_publish_complete_files_with_no_temp_files_left(
     cockpit.set_state(district="信義區")
     pulse_path, state_path = cockpit.watch_paths
 
-    assert pl.read_parquet(pulse_path).height == 72
+    assert pl.scan_parquet(pulse_path).collect(engine="streaming").height == 72
     assert json.loads(state_path.read_text(encoding="utf-8"))["district"] == "信義區"
     assert sorted(p.name for p in (tmp_path / "data").iterdir()) == [
         "cockpit_state.json",
@@ -150,3 +150,24 @@ def test_capture_snapshot_can_be_stamped_with_an_explicit_time(cockpit: PulseCoc
 
     assert report.captured_at == stamped
     assert cockpit.hud_readout().captured_at == stamped
+
+
+def test_recapturing_the_same_time_replaces_that_snapshot(cockpit: PulseCockpit) -> None:
+    cockpit.capture_snapshot()
+    cockpit.capture_snapshot()
+
+    hud = cockpit.hud_readout()
+
+    assert hud.snapshot_count == 1
+    assert hud.citywide_bikes == 936
+
+
+def test_retention_is_measured_from_the_newest_snapshot_even_out_of_order(
+    cockpit: PulseCockpit,
+) -> None:
+    cockpit.capture_snapshot(now=T0 + timedelta(hours=25))
+
+    report = cockpit.capture_snapshot(now=T0)
+
+    assert report.snapshot_count == 1
+    assert cockpit.hud_readout().captured_at == T0 + timedelta(hours=25)
