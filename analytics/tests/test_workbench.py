@@ -50,6 +50,18 @@ def test_snapshot_three_runs_clean_and_shows_the_trend_chart(
     assert isinstance(defs["trend_panel"], alt.TopLevelMixin)
 
 
+def test_opening_the_workbench_leaves_the_surface_state_untouched(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data_dir = captured_data(tmp_path, snapshots=1, monkeypatch=monkeypatch)
+    state_path = data_dir / "surface_state.json"
+    saved = state_path.read_bytes()
+
+    workbench.app.run()
+
+    assert state_path.read_bytes() == saved
+
+
 def test_the_workbench_styles_its_charts_with_the_theme_palette(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

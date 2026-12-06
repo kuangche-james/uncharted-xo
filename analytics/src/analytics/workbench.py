@@ -1,9 +1,9 @@
-"""Taipei Urban Pulse Workbench: reactive Marimo notebook over PulseEngine.
+"""Taipei Urban Pulse Workbench, a reactive Marimo notebook over PulseEngine.
 
-    cd analytics && uv run marimo edit src/analytics/workbench.py
+    cd analytics && uv run marimo edit src/analytics/workbench.py --host 127.0.0.1 --port 2718
 
 Reads `TAIPEI_PULSE_DATA_DIR` (default `data`), the folder the poller writes. Every number
-comes through PulseEngine's interface; the notebook only arranges and draws it.
+comes through PulseEngine's interface; the Workbench only arranges and draws it.
 """
 
 import marimo
@@ -14,22 +14,42 @@ app = marimo.App(width="full", app_title="Taipei Urban Pulse Workbench")
 
 @app.cell
 def _():
+    import math
     import os
     from pathlib import Path
 
     import altair as alt
     import marimo as mo
 
-    from analytics.engine import PulseConfig, PulseEngine
-    from analytics.transforms import SPATIAL_ANOMALY_METRIC
+    from analytics.engine import TEMPORAL_HISTORY_MIN_SNAPSHOTS, PulseConfig, PulseEngine
+    from analytics.transforms import (
+        ENTITY_METRIC,
+        SPATIAL_ANOMALY_METRIC,
+        WGS84_LAT_BOUNDS,
+        WGS84_LON_BOUNDS,
+    )
 
-    return PulseConfig, PulseEngine, SPATIAL_ANOMALY_METRIC, Path, alt, mo, os
+    return (
+        ENTITY_METRIC,
+        PulseConfig,
+        PulseEngine,
+        SPATIAL_ANOMALY_METRIC,
+        TEMPORAL_HISTORY_MIN_SNAPSHOTS,
+        WGS84_LAT_BOUNDS,
+        WGS84_LON_BOUNDS,
+        Path,
+        alt,
+        math,
+        mo,
+        os,
+    )
 
 
 @app.cell
 def _(Path, PulseConfig, PulseEngine, os):
     data_dir = Path(os.environ.get("TAIPEI_PULSE_DATA_DIR", "data"))
-    engine = PulseEngine.open(config=PulseConfig(data_dir=data_dir))
+    # Read-only: opening the Workbench must not rewrite the Surface State the HUD follows.
+    engine = PulseEngine.open(config=PulseConfig(data_dir=data_dir), read_only=True)
     pulse_path, state_path = engine.watch_paths
     return engine, pulse_path, state_path
 
@@ -53,11 +73,9 @@ def _(all_districts, engine, pulse_file, state_file):
 
 
 @app.cell
-def _(SPATIAL_ANOMALY_METRIC, all_districts, base_view, mo):
+def _(ENTITY_METRIC, SPATIAL_ANOMALY_METRIC, all_districts, base_view, mo):
     layer = base_view.state.layer
-    entity_metric = {"YouBike": "bike_fill", "Parking": "parking_saturation", "AirBox": "pm25"}[
-        layer
-    ]
+    entity_metric = ENTITY_METRIC[layer]
     district_metric = SPATIAL_ANOMALY_METRIC[layer]
     metric_titles = {
         "bike_fill": "Bike Fill",
@@ -90,21 +108,30 @@ def _(SPATIAL_ANOMALY_METRIC, all_districts, base_view, mo):
 
 
 @app.cell
-def _(alt, base_view, entity_metric, metric_titles, mo):
+def _(
+    WGS84_LAT_BOUNDS, WGS84_LON_BOUNDS, alt, base_view, entity_metric, math, metric_titles, mo
+):
     _metric_title = metric_titles[entity_metric]
+    # Fixed Taipei bounds keep the map steady; near 25°N a degree of longitude is cos(lat)
+    # of a degree of latitude, so size the plot to keep the city's true shape.
+    _lat_span = WGS84_LAT_BOUNDS[1] - WGS84_LAT_BOUNDS[0]
+    _lon_span = WGS84_LON_BOUNDS[1] - WGS84_LON_BOUNDS[0]
+    _mid_lat = math.radians(sum(WGS84_LAT_BOUNDS) / 2)
+    _width = 460
+    _height = round(_width * _lat_span / (_lon_span * math.cos(_mid_lat)))
     map_chart = mo.ui.altair_chart(
         alt.Chart(base_view.entities, title="Where (brush to select)")
         .mark_circle(size=64, opacity=0.85)
         .encode(
-            x=alt.X("lon:Q", title="Longitude", scale=alt.Scale(zero=False)),
-            y=alt.Y("lat:Q", title="Latitude", scale=alt.Scale(zero=False)),
+            x=alt.X("lon:Q", title="Longitude", scale=alt.Scale(domain=WGS84_LON_BOUNDS)),
+            y=alt.Y("lat:Q", title="Latitude", scale=alt.Scale(domain=WGS84_LAT_BOUNDS)),
             tooltip=[
                 alt.Tooltip("name:N", title="Name"),
                 alt.Tooltip("district:N", title="District"),
                 alt.Tooltip(f"{entity_metric}:Q", title=_metric_title, format=".2f"),
             ],
         )
-        .properties(width=520, height=420),
+        .properties(width=_width, height=_height),
         chart_selection="interval",
         legend_selection=False,
     )
@@ -150,12 +177,13 @@ def _(mo, view):
 
 
 @app.cell
-def _(alt, district_metric, metric_titles, mo, view):
+def _(TEMPORAL_HISTORY_MIN_SNAPSHOTS, alt, district_metric, metric_titles, mo, view):
     if view.history is None:
         trend_panel = mo.callout(
             mo.md(
-                f"**Collecting history:** {view.snapshot_count} of 3 Pulse Snapshots so far. "
-                "The rolling trend appears at the third."
+                f"**Collecting history:** {view.snapshot_count} of "
+                f"{TEMPORAL_HISTORY_MIN_SNAPSHOTS} Pulse Snapshots so far. "
+                "The rolling trend appears once there are enough."
             ),
             kind="info",
         )

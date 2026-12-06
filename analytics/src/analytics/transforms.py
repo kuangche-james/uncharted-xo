@@ -45,6 +45,13 @@ WGS84_LON_BOUNDS: tuple[float, float] = (121.45, 121.67)
 STRESS_LOW = 0.10
 STRESS_HIGH = 0.90
 
+# Pulse Snapshot column that measures one entity of each Layer.
+ENTITY_METRIC: dict[Layer, str] = {
+    "YouBike": "bike_fill",
+    "Parking": "parking_saturation",
+    "AirBox": "pm25",
+}
+
 # District Pulse column each Layer's Spatial Anomaly is scored on.
 SPATIAL_ANOMALY_METRIC: dict[Layer, str] = {
     "YouBike": "rebalancing_urgency",
