@@ -13,6 +13,7 @@ from analytics.transforms import (
     TAIPEI_DISTRICTS,
     Layer,
     parse_youbike,
+    query_temporal_series,
     summarize_district_pulses,
 )
 
@@ -229,3 +230,22 @@ def test_spatial_anomaly_follows_the_active_layers_metric(layer: Layer) -> None:
     # One high District against eleven equal ones: z = sqrt(11) whatever the scale.
     assert z["內湖區"] == pytest.approx(11**0.5)
     assert z["大安區"] == pytest.approx(-(11**-0.5))
+
+
+def test_temporal_series_tracks_the_selected_districts_metric_oldest_first() -> None:
+    later = CAPTURED_AT + timedelta(minutes=1)
+    pulse = pl.DataFrame(
+        [
+            {**pulse_row("Parking", "大安區", "p1", capacity=10, available=5), "captured_at": later},
+            pulse_row("Parking", "大安區", "p1", capacity=10, available=10),
+            pulse_row("Parking", "信義區", "p2", capacity=10, available=0),
+        ],
+        schema=PULSE_SCHEMA,
+    ).lazy()
+
+    citywide = query_temporal_series(pulse, active_layer="Parking")
+    district = query_temporal_series(pulse, active_layer="Parking", selected_district="大安區")
+
+    assert citywide["captured_at"].to_list() == [CAPTURED_AT, later]
+    assert citywide["value"].to_list() == [0.5, 0.5]  # 10 of 20 spaces, then 5 of 10
+    assert district["value"].to_list() == [0.0, 0.5]

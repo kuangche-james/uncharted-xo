@@ -36,7 +36,9 @@ from analytics.transforms import (
     parse_airbox,
     parse_parking,
     parse_youbike,
+    query_temporal_series,
     summarize_district_pulses,
+    synthesize_demo_backfill,
 )
 
 type SourceOrigin = Literal["live", "last_good", "fixture", "empty"]
@@ -44,6 +46,7 @@ type SourceOrigin = Literal["live", "last_good", "fixture", "empty"]
 LOG = logging.getLogger(__name__)
 PACKAGE_FIXTURES_DIR = Path(__file__).resolve().parents[2] / "fixtures"
 TOP_DISTRICTS = 8
+TEMPORAL_HISTORY_MIN_SNAPSHOTS = 3
 
 
 class _Unset(Enum):
@@ -161,12 +164,14 @@ class SnapshotReport:
 class HudReadout:
     captured_at: datetime | None
     snapshot_count: int
+    has_temporal_history: bool  # True once snapshot_count >= 3
     state: SurfaceState
     citywide_bikes: int
     citywide_open_parking: int
     citywide_avg_pm25: float | None
     citywide_avg_temp_c: float | None
     top_districts: tuple[DistrictPulse, ...]  # up to 8, ranked by the active Layer's severity
+    sparkline: tuple[float, ...]  # the active Layer's metric per snapshot; empty while warming up
     degraded_layers: tuple[Layer, ...]
     polars_ms: float
 
@@ -275,7 +280,12 @@ class PulseEngine:
             self._state, self._palette = state, palette
             return StateUpdate(state=state, palette=palette)
 
-    def capture_snapshot(self, *, now: datetime | None = None) -> SnapshotReport:
+    def capture_snapshot(
+        self, *, now: datetime | None = None, backfill_demo: int = 0
+    ) -> SnapshotReport:
+        """Capture all three Layers; `backfill_demo=N` also adds N synthetic earlier snapshots."""
+        if backfill_demo < 0:
+            raise ValueError(f"backfill_demo must be >= 0, got {backfill_demo}")
         captured_at = now if now is not None else self._clock()
         with ThreadPoolExecutor(max_workers=len(LAYERS)) as pool:
             captured = dict(
@@ -288,11 +298,13 @@ class PulseEngine:
             # Reject before touching storage: an empty capture must not replace a stored one.
             raise RuntimeError("every Layer failed live, last-good and fixture sources")
         frame = pl.concat(frames.values())
+        if backfill_demo:
+            frame = pl.concat([synthesize_demo_backfill(frame, snapshots=backfill_demo), frame])
         with self._parquet_lock:
             history = self._read_pulse()
             if history is not None:
                 # A capture at an existing time replaces that Pulse Snapshot.
-                history = history.filter(pl.col("captured_at") != captured_at)
+                history = history.filter(~pl.col("captured_at").is_in(frame["captured_at"].unique().implode()))
             pulse = frame if history is None else pl.concat([history, frame])
             newest = pulse["captured_at"].max()
             cutoff = newest - timedelta(hours=self._config.retention_hours)
@@ -348,12 +360,14 @@ class PulseEngine:
             return HudReadout(
                 captured_at=None,
                 snapshot_count=0,
+                has_temporal_history=False,
                 state=self._state,
                 citywide_bikes=0,
                 citywide_open_parking=0,
                 citywide_avg_pm25=None,
                 citywide_avg_temp_c=None,
                 top_districts=(),
+                sparkline=(),
                 degraded_layers=(),
                 polars_ms=0.0,
             )
@@ -375,12 +389,20 @@ class PulseEngine:
             pulse_lf.select(pl.col("captured_at").n_unique()).collect(engine="streaming").item()
         )
         state = self._state
+        has_temporal_history = snapshot_count >= TEMPORAL_HISTORY_MIN_SNAPSHOTS
+        sparkline = ()
+        if has_temporal_history:
+            series = query_temporal_series(
+                pulse_lf, active_layer=state.layer, selected_district=state.district
+            )
+            sparkline = tuple(series["value"].fill_null(0.0))
         pulses = summarize_district_pulses(pulse_lf, active_layer=state.layer).sort(
             SPATIAL_ANOMALY_METRIC[state.layer], descending=True, nulls_last=True
         )
         return HudReadout(
             captured_at=stats["captured_at"].item(),
             snapshot_count=snapshot_count,
+            has_temporal_history=has_temporal_history,
             state=state,
             citywide_bikes=stats["bikes"].item(),
             citywide_open_parking=stats["open_parking"].item(),
@@ -389,6 +411,7 @@ class PulseEngine:
             top_districts=tuple(
                 DistrictPulse(**row) for row in pulses.head(TOP_DISTRICTS).iter_rows(named=True)
             ),
+            sparkline=sparkline,
             degraded_layers=_degraded_layers(pulse_lf),
             polars_ms=(time.perf_counter() - started) * 1000,
         )

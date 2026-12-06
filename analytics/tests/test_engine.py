@@ -372,3 +372,58 @@ def test_reopening_reloads_the_theme_and_bumps_theme_version(
 
     assert reopened.theme().background == "#282828"
     assert reopened.hud_readout().state.theme_version == 1
+
+
+def two_stations(stressed: int) -> bytes:
+    """Two active Bike Stations, the first `stressed` of them bike-starved."""
+    stations = [
+        {**INACTIVE_STATION, "sno": str(i), "act": "1", "available_rent_bikes": 0 if i < stressed else 5}
+        for i in range(2)
+    ]
+    return json.dumps(stations, ensure_ascii=False).encode("utf-8")
+
+
+def test_temporal_history_activates_at_the_third_pulse_snapshot(
+    tmp_path: Path, clock: Clock
+) -> None:
+    source = FlakySource()
+    engine = live_engine(tmp_path, source, clock)
+    for stressed in (0, 1):
+        source.payloads = {"YouBike": two_stations(stressed)}
+        engine.capture_snapshot()
+        clock.advance(timedelta(minutes=1))
+
+    warming = engine.hud_readout()
+    assert (warming.has_temporal_history, warming.sparkline) == (False, ())
+
+    source.payloads = {"YouBike": two_stations(2)}
+    engine.capture_snapshot()
+
+    hud = engine.hud_readout()
+    assert hud.has_temporal_history is True
+    # Citywide Rebalancing Urgency per Pulse Snapshot, oldest first.
+    assert hud.sparkline == (0.0, 0.5, 1.0)
+
+
+def test_backfill_demo_adds_flagged_synthetic_snapshots_before_the_real_one(
+    engine: PulseEngine,
+) -> None:
+    report = engine.capture_snapshot(backfill_demo=3)
+
+    assert report.snapshot_count == 4
+    hud = engine.hud_readout()
+    assert hud.captured_at == T0
+    assert hud.has_temporal_history is True
+    assert len(hud.sparkline) == 4
+    pulse = pl.scan_parquet(engine.watch_paths[0]).collect(engine="streaming")
+    flags = pulse.group_by("captured_at").agg(pl.col("is_synthetic").all()).sort("captured_at")
+    assert flags["captured_at"].to_list() == [T0 - timedelta(minutes=m) for m in (15, 10, 5, 0)]
+    assert flags["is_synthetic"].to_list() == [True, True, True, False]
+
+
+def test_snapshots_are_authentic_unless_backfill_is_requested(engine: PulseEngine) -> None:
+    engine.capture_snapshot()
+
+    pulse = pl.scan_parquet(engine.watch_paths[0]).collect(engine="streaming")
+
+    assert not pulse["is_synthetic"].any()

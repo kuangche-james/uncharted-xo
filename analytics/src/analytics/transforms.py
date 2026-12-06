@@ -5,7 +5,7 @@ from __future__ import annotations
 import gzip
 import json
 import math
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Literal
 
 import polars as pl
@@ -349,3 +349,70 @@ def summarize_district_pulses(
         # Filter only after scoring, so a selected District keeps its citywide score.
         pulses = pulses.filter(pl.col("district") == selected_district)
     return pulses.collect(engine="streaming")
+
+
+def query_temporal_series(
+    pulse_lf: pl.LazyFrame,
+    *,
+    active_layer: Layer,
+    selected_district: District | None = None,
+) -> pl.DataFrame:
+    """The active Layer's citywide (or selected District's) metric per Pulse Snapshot, oldest first.
+
+    Columns: `captured_at` and `value` (Rebalancing Urgency, Parking Saturation, or mean PM2.5).
+    """
+    rows = pulse_lf.filter(pl.col("layer") == active_layer)
+    if selected_district is not None:
+        rows = rows.filter(pl.col("district") == selected_district)
+    return (
+        rows.group_by("captured_at")
+        .agg(_layer_metric(active_layer).alias("value"))
+        .sort("captured_at")
+        .collect(engine="streaming")
+    )
+
+
+def _layer_metric(layer: Layer) -> pl.Expr:
+    """One Layer's headline metric, aggregated over rows of that Layer only."""
+    if layer == "Parking":
+        return (pl.col("capacity") - pl.col("available")).sum() / pl.col("capacity").sum()
+    if layer == "AirBox":
+        return pl.col("pm25").mean()
+    return pl.col("station_stress").cast(pl.Float64).mean()
+
+
+def synthesize_demo_backfill(
+    base_snapshot: pl.DataFrame,
+    *,
+    snapshots: int = 12,
+    interval_minutes: int = 5,
+) -> pl.DataFrame:
+    """Demo-only Pulse Snapshots before `base_snapshot`, flagged `is_synthetic`.
+
+    Snapshot k (k minutes x interval earlier) scales counts and readings by 1 + 0.2 sin(k),
+    so sparklines have a visible, deterministic shape. Never called without an explicit opt-in.
+    """
+    frames = []
+    for k in range(1, snapshots + 1):
+        factor = 1 + 0.2 * math.sin(k)
+        available = (pl.col("available") * factor).round().cast(pl.Int32).clip(0, pl.col("capacity"))
+        bike_fill = available / pl.col("capacity")
+        youbike = pl.col("layer") == "YouBike"
+        frames.append(
+            base_snapshot.with_columns(
+                (pl.col("captured_at") - timedelta(minutes=k * interval_minutes)).alias("captured_at"),
+                available.alias("available"),
+                pl.when(youbike).then(bike_fill).alias("bike_fill"),
+                pl.when(youbike)
+                .then((bike_fill <= STRESS_LOW) | (bike_fill >= STRESS_HIGH))
+                .alias("station_stress"),
+                pl.when(pl.col("layer") == "Parking")
+                .then((1 - bike_fill).clip(0.0, 1.0))
+                .alias("parking_saturation"),
+                pl.col("pm25", "temp_c") * factor,
+                pl.lit(True).alias("is_synthetic"),
+            )
+        )
+    if not frames:
+        return pl.DataFrame(schema=PULSE_SCHEMA)
+    return pl.concat(frames).select(list(PULSE_SCHEMA)).sort("captured_at")
