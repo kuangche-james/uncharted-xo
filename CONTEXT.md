@@ -22,9 +22,17 @@ _Avoid_: Garage, site, spot
 A street-level micro-climate sensor inside Taipei City bounds reporting particulate matter (PM2.5), temperature, and relative humidity at a geographic coordinate.
 _Avoid_: Weather station, probe, device
 
+**Entity**:
+One Bike Station, Parking Lot, or Air Sensor as observed in a Pulse Snapshot; the unit a Layer counts and the Workbench brushes.
+_Avoid_: Record, item, feature
+
 **Layer**:
 One of the three urban telemetry domains selectable on both Surfaces: YouBike, Parking, or AirBox.
 _Avoid_: Feed, tab, mode, channel
+
+**Feed**:
+A municipal open-data endpoint that a Layer's observations come from; the Parking Layer draws on two (live availability and lot metadata).
+_Avoid_: API, source, stream
 
 ### Metrics & Snapshots
 
@@ -41,7 +49,7 @@ The fraction (`0` to `1`) of active Bike Stations within a District that are cur
 _Avoid_: Pressure score, imbalance index
 
 **Parking Saturation**:
-The occupied fraction (`0` to `1`) of a Parking Lot (`1 - available / total`), where `0` is empty and `1` is full.
+The occupied fraction (`0` to `1`) of a Parking Lot (`1 - available / total`), where `0` is empty and `1` is full; for a District, the occupied share of all its Parking Lots' spaces combined.
 _Avoid_: Parking fill, parking availability
 
 **Spatial Anomaly**:
@@ -53,7 +61,7 @@ A single timestamped point-in-time capture of Taipei's Bike Stations, Parking Lo
 _Avoid_: Dump, batch, tick
 
 **District Pulse**:
-The aggregated three-layer summary for one District at a given Pulse Snapshot, combining Rebalancing Urgency, Parking Saturation, average PM2.5, temperature, and Spatial Anomaly scores.
+The aggregated three-layer summary for one District at a given Pulse Snapshot, combining Rebalancing Urgency, Parking Saturation, average PM2.5, temperature, and humidity, and Spatial Anomaly scores.
 _Avoid_: District summary, district row
 
 ### Surfaces

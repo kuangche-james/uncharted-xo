@@ -54,7 +54,7 @@ gcloud compute ssh omarchy-exact-poc --project=uncharted-xo --zone=us-central1-a
 
 ```text
 uncharted-xo/
-├── AGENTS.md                          # Context pointers, Jules uv commands, mattpocock-skills & invariants
+├── AGENTS.md                          # Context pointers, uv commands, mattpocock-skills & invariants
 ├── CONTEXT.md                         # Domain glossary (via domain-modeling)
 ├── README.md
 ├── docs/
@@ -68,7 +68,7 @@ uncharted-xo/
 │       ├── omarchy-headless-wayland.md
 │       ├── expo-exact-framework.md
 │       └── polars-marimo-taipei-viz.md
-├── analytics/                         # Milestone 1 (uv Python + Polars + Marimo + Google Jules)
+├── analytics/                         # Milestone 1 (uv Python + Polars + Marimo)
 │   ├── pyproject.toml
 │   ├── uv.lock
 │   ├── fixtures/                      # Recorded Taipei JSON snapshots for deterministic offline tests
@@ -90,29 +90,29 @@ uncharted-xo/
 
 ## 3. Four-Milestone Delivery Plan
 
-> *Settled execution order:* **Step C** (reconcile docs & pause for review) → **Step B** (`domain-modeling` for `CONTEXT.md` + `docs/adr/`) → push initial `main` with seeded `analytics/` scaffold + real Taipei fixtures → **Milestone 1** via 3 focused **Google Jules** PRs.
+> *Settled execution order:* **Step C** (reconcile docs & pause for review) → **Step B** (`domain-modeling` for `CONTEXT.md` + `docs/adr/`) → push initial `main` with seeded `analytics/` scaffold + real Taipei fixtures → **Milestone 1** via 3 focused PRs.
 
 ### Milestone 1: Local Taipei Data Engine & Marimo Reactive Workbench
-- **Estimated GCP Spend:** `$0.00` (developed via local seed + Google Jules async GitHub PRs in Jules' managed Linux VM).
+- **Estimated GCP Spend:** `$0.00` (developed offline from the local seed in agent-run GitHub PRs).
 - **Goal:** Prove real-time 3-feed Taipei ingestion, Polars LazyFrame transformations, Omarchy palette theming, and reactive linked charts end-to-end with deterministic offline tests.
-- **Skills (`mattpocock-skills`):** `codebase-design` (PRs 1–3 implement the exact `PulseEngine` **Interfaces** and **Seams** in [docs/architecture/analytics-design.md](architecture/analytics-design.md)), `tdd` (red-green-refactor for `theme.py`, `transforms.py`, `engine.py`), `code-review` (gate on each Jules PR).
-- **Pre-Jules Seed (on `main` before assigning Jules):**
-  - Initialize `analytics/pyproject.toml` + `uv.lock` (`polars`, `marimo`, `altair`, `httpx`, `pytest`, `ruff`) and record real Taipei JSON fixtures under `analytics/fixtures/` so Jules runs `uv sync --locked` and `uv run pytest` 100% offline.
-- **3 Focused Google Jules PRs:**
+- **Skills (`mattpocock-skills`):** `codebase-design` (PRs 1–3 implement the exact `PulseEngine` **Interfaces** and **Seams** in [docs/architecture/analytics-design.md](architecture/analytics-design.md)), `tdd` (red-green-refactor for `theme.py`, `transforms.py`, `engine.py`), `code-review` (gate on each PR).
+- **Seed (on `main` before the first PR):**
+  - Initialize `analytics/pyproject.toml` + `uv.lock` (`polars`, `marimo`, `altair`, `httpx`, `pytest`, `ruff`) and record real Taipei JSON fixtures under `analytics/fixtures/` so `uv sync --locked` and `uv run pytest` run 100% offline.
+- **3 Focused PRs:**
   1. **PR 1 (`theme.py` + `transforms.py`):**
      - Omarchy `colors.toml` parser (Tokyo Night fallback) + Altair/Vega-Lite theme registration.
      - Isolated parsers per feed (YouBike 2.0, TCMSV Parking live+meta with `-9` sentinel filter & TWD97→WGS84 projection, AirBox Taipei `24.95–25.22°N, 121.45–121.67°E` bbox filter).
      - Immediate **cross-district spatial z-scores** & rebalancing urgency on snapshot 1 (authentic live data; no synthetic timestamps), backed by `pytest` against `analytics/fixtures/`.
   2. **PR 2 (`engine.py` + `127.0.0.1:8787` API):**
-     - 60s async poller with per-feed last-good/fixture fallback so one flaky Taipei endpoint never breaks the console.
+     - 60s poller (three Layers fetched on worker threads) with per-Layer last-good/fixture fallback so one flaky Taipei endpoint never breaks the console.
      - Atomic write-and-rename updates to `data/taipei_pulse.parquet` with **24h rolling retention cap**, plus atomic `data/surface_state.json` on `POST /filter` and `POST /theme/reload`.
      - Endpoints: `/kpi`, `/filter`, `/theme`, `/theme/reload`, plus explicit `--backfill-demo` CLI flag for optional demo history, with integration tests.
   3. **PR 3 (`workbench.py`):**
      - Marimo reactive workbook watching **both** `data/taipei_pulse.parquet` and `data/surface_state.json` via `mo.watch.file()`.
-     - Omarchy-themed linked `mo.ui.altair_chart` panels (Taipei geo-scatter map with brush selection, district rebalancing radar, rolling time-series activating after 3 live snapshots) + `mo.ui.table`, with smoke tests.
+     - Omarchy-themed linked `mo.ui.altair_chart` panels (Taipei geo-scatter map with brush selection, District bar chart, rolling time-series activating after 3 snapshots; counting only live snapshots is deferred to M3, [#13](https://github.com/kuangche-james/uncharted-xo/issues/13)) + `mo.ui.table`, with smoke tests.
 - **Verification Gate (M1):**
   - `uv sync --locked && uv run pytest && uv run ruff check .` passes offline across all 3 PRs.
-  - Polars LazyFrame queries complete in `< 100 ms` (`collect(engine="streaming")`).
+  - Polars LazyFrame queries complete in `< 100 ms` (`collect(engine="streaming")`): **met at fixture scale** (HUD readout ~21 ms, Workbench view ~16–18 ms over a full 24h window). At about 20× the fixture rows (live station counts) both readouts measured 100–125 ms, so the live-scale check **moves to the M2 gate** ([#16](https://github.com/kuangche-james/uncharted-xo/issues/16), owner decision, 2026-12-06).
   - Live Taipei feeds ingest with zero API keys: **deferred to the M2 gate** (owner decision, 2026-12-06). The target platform is Omarchy on Linux; the analytics package is not supported on Windows, and the agent sandbox cannot reach the Taipei hosts.
   - Brushing stations on the Marimo geo-map reactively filters the downstream bar chart and `mo.ui.table`.
 
@@ -132,7 +132,8 @@ uncharted-xo/
   - `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json vulkaninfo --summary` reports Lavapipe.
   - Headless Hyprland (`AQ_NO_KMS_REQUIREMENT=1`) launches `HEADLESS-0` and streams over `wayvnc 127.0.0.1 5900` via `--tunnel-through-iap`.
   - Running `stop.sh` drops compute and ephemeral IP charges to `$0.00/hr`.
-  - On the VM, `PulseEngine.open()` captures a live YouBike Pulse Snapshot with zero API keys (`origins == {"YouBike": "live"}`), closing the live-feed check deferred from M1.
+  - On the VM, `PulseEngine.open()` captures a live YouBike Pulse Snapshot with zero API keys (`report.origins["YouBike"] == "live"`), closing the live-feed check deferred from M1.
+  - On the VM against live data, the HUD readout and Workbench view each complete in `< 100 ms` over a full 24h window ([#16](https://github.com/kuangche-james/uncharted-xo/issues/16)), closing the live-scale query check deferred from M1.
 
 ---
 
@@ -177,6 +178,6 @@ uncharted-xo/
 | **`expo/exact` pre-1.0 churn** | Breaking CLI flags or Contract syntax | Pin exact Git commit SHA in setup script; avoid unpinned `exact.mjs update` |
 | **Arch Hermes bundle mismatch** | `app.ts` Hermes AOT fails on rolling Arch | Pivot `exact-app` data seam to a Rust data crate calling `127.0.0.1:8787` |
 | **Canvas 2D / `vello` glitches under Lavapipe** | Render artifacts or high VNC CPU load | Disable Hyprland blur/shadows/animations; verify `tiny-skia` CPU renderer & Contract layout bar fallback |
-| **Jules isolated sandbox network limits** | Unit tests fail trying to reach live Taipei URLs | Commit `analytics/uv.lock` + real offline `analytics/fixtures/` on `main`; test strictly offline |
+| **Agent sandbox network limits** | Unit tests fail trying to reach live Taipei URLs | Commit `analytics/uv.lock` + real offline `analytics/fixtures/` on `main`; test strictly offline |
 | **Taipei endpoint flakiness or `-9` / TWD97 drift** | Broken poller, skewed counts, or off-map pins | Isolate each feed with last-good/fixture fallback; filter `-9` sentinels; validate WGS84 inside `24.95–25.22°N, 121.45–121.67°E` |
 | **Spot preemption or forgotten VM** | Interrupted Cargo build or idle charges | `--instance-termination-action=STOP` preserves disk cache; enforce nightly schedule + 60-min idle `poweroff` + `NTD 100` billing alert + `teardown.sh` |
