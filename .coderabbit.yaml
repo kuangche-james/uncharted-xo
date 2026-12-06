@@ -1,0 +1,45 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# CodeRabbit config: PR review plus one pre-merge check (AI Disclosure).
+# Other features are left at defaults or off; the `code-review` skill stays the merge gate.
+language: en-US
+
+reviews:
+  profile: chill
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  review_status: true
+  auto_review:
+    enabled: true
+    drafts: false
+  path_filters:
+    - "!analytics/uv.lock"
+    - "!analytics/fixtures/**"
+  path_instructions:
+    - path: "analytics/**/*.py"
+      instructions: |
+        Review against docs/architecture/analytics-design.md and CONTEXT.md.
+        - Polars correctness: read Parquet lazily with pl.scan_parquet(...).collect(engine="streaming");
+          check join keys, null handling, dtype casts and Enum/Datetime("us", "UTC") columns match PULSE_SCHEMA.
+        - Spatial Anomaly z-scores are computed across all 12 Districts before any District filter, and are 0.0 when std == 0.
+        - Parking drops -9 sentinels and capacity <= 0 before projection; every Layer enforces WGS84 bounds 24.95-25.22N, 121.45-121.67E.
+        - data/taipei_pulse.parquet and data/cockpit_state.json are published atomically (same-dir temp file, fsync, os.replace).
+        - HTTP servers bind only to 127.0.0.1.
+        - Use CONTEXT.md terms (District, Layer, Bike Fill, Station Stress, Spatial Anomaly, Pulse Snapshot, Cockpit State), not its "Avoid" synonyms.
+        - Dependencies are limited to polars, marimo, altair, httpx (plus pytest, ruff); flag any new import outside these and the stdlib.
+    - path: "analytics/tests/**"
+      instructions: |
+        Tests must run offline: no live HTTP or network calls. Use committed analytics/fixtures/ and pytest tmp_path only.
+        Flag any test that reads or writes the real data/ directory or ~/.config.
+
+  pre_merge_checks:
+    custom_checks:
+      - name: "AI Disclosure"
+        mode: "warning"
+        instructions: |
+          The PR description must contain an "## AI Disclosure" section, as in .github/PULL_REQUEST_TEMPLATE.md,
+          that names every AI agent or model that contributed (or says "none") and summarizes how the change was verified.
+          Fail if the section is missing, empty, or still contains the template's placeholder text.
+
+chat:
+  auto_reply: true
