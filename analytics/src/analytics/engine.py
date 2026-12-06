@@ -559,7 +559,8 @@ class PulseEngine:
                 stored = SurfaceState.from_json(self._state_path.read_text(encoding="utf-8"))
             except (OSError, ValueError, KeyError, TypeError):
                 return self._state, self._palette  # keep the last good state
-            if stored.theme_version != self._state.theme_version:
+            # Retry while on the fallback too: colors.toml may have been unreadable at the bump.
+            if stored.theme_version != self._state.theme_version or self._palette.is_fallback:
                 self._palette = load_theme_palette(self._config.theme_path)
             self._state = stored
             return self._state, self._palette

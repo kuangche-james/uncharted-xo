@@ -202,3 +202,16 @@ def test_a_read_only_engine_refuses_writes(tmp_path: Path, write: object) -> Non
         write(reader)  # type: ignore[operator]
 
     assert not (tmp_path / "data").exists()
+
+
+def test_the_view_recovers_the_theme_once_colors_toml_becomes_readable(tmp_path: Path) -> None:
+    theme_file = tmp_path / "theme" / "colors.toml"
+    config = PulseConfig(data_dir=tmp_path / "data", theme_path=theme_file)
+    PulseEngine.from_fixtures(tmp_path / "data", fixtures_dir=FIXTURES_DIR, theme_path=theme_file)
+    reader = PulseEngine.open(config=config, read_only=True)
+    assert reader.workbench_view().palette.is_fallback is True  # colors.toml unreadable
+
+    theme_file.parent.mkdir()
+    theme_file.write_text(GRUVBOX_TOML, encoding="utf-8")  # repaired, no theme_version bump
+
+    assert reader.workbench_view().palette.background == "#282828"
