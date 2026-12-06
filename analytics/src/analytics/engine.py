@@ -480,7 +480,7 @@ class PulseEngine:
         twelve Districts without changing the saved Surface State.
         """
         started = time.perf_counter()
-        state, palette = self._state, self._palette
+        state, palette = self._sync_surface_state()
         district = None if all_districts else state.district
         if self._pulse_path.exists():
             # Read the file once, so a capture publishing mid-view can't mix two versions.
@@ -521,6 +521,19 @@ class PulseEngine:
             snapshot_count=snapshot_count,
             polars_ms=(time.perf_counter() - started) * 1000,
         )
+
+    def _sync_surface_state(self) -> tuple[SurfaceState, ThemePalette]:
+        """Adopt the Surface State on disk, which another engine (the HUD server) may have
+        changed, and reload the Theme Palette when its theme_version moved. Writes nothing."""
+        with self._state_lock:
+            try:
+                stored = SurfaceState.from_json(self._state_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError, KeyError, TypeError):
+                return self._state, self._palette  # keep the last good state
+            if stored.theme_version != self._state.theme_version:
+                self._palette = load_theme_palette(self._config.theme_path)
+            self._state = stored
+            return self._state, self._palette
 
     def _read_pulse(self) -> pl.DataFrame | None:
         if not self._pulse_path.exists():

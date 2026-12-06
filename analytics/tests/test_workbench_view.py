@@ -115,3 +115,40 @@ def test_zooming_out_to_all_districts_leaves_the_surface_state_untouched(
     assert view.state.district == "中正區"  # the saved selection the HUD still follows
     assert state_path.read_bytes() == saved
     assert engine.workbench_view().entities["district"].unique().to_list() == ["中正區"]
+
+
+GRUVBOX_TOML = """
+accent = "#d79921"
+foreground = "#ebdbb2"
+background = "#282828"
+muted = "#928374"
+red = "#cc241d"
+dark_background = "#1d2021"
+green = "#98971a"
+yellow = "#d79921"
+blue = "#458588"
+magenta = "#b16286"
+cyan = "#689d6a"
+"""
+
+
+def test_the_view_follows_surface_state_changes_made_by_another_engine(tmp_path: Path) -> None:
+    theme_file = tmp_path / "theme" / "colors.toml"
+
+    def open_engine() -> PulseEngine:
+        return PulseEngine.from_fixtures(
+            tmp_path / "data", fixtures_dir=FIXTURES_DIR, theme_path=theme_file, clock=lambda: T0
+        )
+
+    workbench = open_engine()
+    hud = open_engine()  # e.g. the loopback server behind the HUD
+
+    hud.set_state(district="大安區", layer="AirBox")
+    theme_file.parent.mkdir()
+    theme_file.write_text(GRUVBOX_TOML, encoding="utf-8")
+    hud.set_state(reload_theme=True)
+
+    view = workbench.workbench_view()
+    assert (view.state.district, view.state.layer) == ("大安區", "AirBox")
+    assert view.state.theme_version == hud.hud_readout().state.theme_version
+    assert view.palette.background == "#282828"
