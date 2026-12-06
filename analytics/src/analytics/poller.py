@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import argparse
 import logging
+import time
 from collections.abc import Sequence
 from pathlib import Path
-from threading import Event
 
 from analytics.engine import PulseConfig, PulseEngine, SnapshotReport, run_poller
 
@@ -30,15 +30,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(_summary(engine.capture_snapshot(backfill_demo=args.backfill_demo)), flush=True)
     except RuntimeError as error:
         LOG.error("Pulse Snapshot skipped: %s", error)
+        if args.backfill_demo:
+            LOG.warning("--backfill-demo %d dropped with the failed capture", args.backfill_demo)
         if args.once:
             return 1
     if args.once:
         return 0
-    halt = Event()
     try:
         # The first capture just happened, so the loop starts one interval later.
-        if not halt.wait(args.interval):
-            run_poller(engine, interval_seconds=args.interval, halt=halt)
+        time.sleep(args.interval)
+        run_poller(engine, interval_seconds=args.interval)
     except KeyboardInterrupt:
         pass
     return 0

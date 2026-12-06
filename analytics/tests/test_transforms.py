@@ -249,3 +249,30 @@ def test_temporal_series_tracks_the_selected_districts_metric_oldest_first() -> 
     assert citywide["captured_at"].to_list() == [CAPTURED_AT, later]
     assert citywide["value"].to_list() == [0.5, 0.5]  # 10 of 20 spaces, then 5 of 10
     assert district["value"].to_list() == [0.0, 0.5]
+
+
+def test_an_overreporting_lot_cannot_push_saturation_outside_0_and_1() -> None:
+    # 25 free spaces reported for a 10-space lot: it counts as empty, not as -1.5 full.
+    pulse = snapshot(pulse_row("Parking", "大安區", "p1", capacity=10, available=25))
+
+    district = summarize_district_pulses(pulse, active_layer="Parking", selected_district="大安區")
+    series = query_temporal_series(pulse, active_layer="Parking")
+
+    assert district["parking_saturation"].item() == 0.0
+    assert series["value"].to_list() == [0.0]
+
+
+def test_temporal_series_skips_snapshots_without_readings() -> None:
+    later = CAPTURED_AT + timedelta(minutes=1)
+    pulse = pl.DataFrame(
+        [
+            pulse_row("AirBox", "大安區", "a1", pm25=12.0),
+            {**pulse_row("AirBox", "大安區", "a1", pm25=None), "captured_at": later},
+        ],
+        schema=PULSE_SCHEMA,
+    ).lazy()
+
+    series = query_temporal_series(pulse, active_layer="AirBox")
+
+    assert series["captured_at"].to_list() == [CAPTURED_AT]
+    assert series["value"].to_list() == [12.0]

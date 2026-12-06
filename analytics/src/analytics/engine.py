@@ -422,7 +422,7 @@ class PulseEngine:
             series = query_temporal_series(
                 pulse_lf, active_layer=state.layer, selected_district=state.district
             )
-            sparkline = tuple(series["value"].fill_null(0.0))
+            sparkline = tuple(series["value"])
         pulses = summarize_district_pulses(pulse_lf, active_layer=state.layer).sort(
             SPATIAL_ANOMALY_METRIC[state.layer], descending=True, nulls_last=True
         )

@@ -1,6 +1,6 @@
 ## Summary
 
-<!-- What this PR changes and which issue it closes (e.g., Closes #3) -->
+<!-- What this PR changes and which issues it closes (e.g., Closes #3, Fixes BUI-9) -->
 
 ## Verification
 

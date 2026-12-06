@@ -93,7 +93,7 @@ def parse_youbike(raw_json: bytes, captured_at: datetime, *, is_fallback: bool =
         capacity.alias("capacity"),
         available.alias("available"),
         bike_fill.alias("bike_fill"),
-        ((bike_fill <= STRESS_LOW) | (bike_fill >= STRESS_HIGH)).alias("station_stress"),
+        _station_stress(bike_fill).alias("station_stress"),
         pl.lit(None, PULSE_SCHEMA["parking_saturation"]).alias("parking_saturation"),
         pl.lit(None, PULSE_SCHEMA["pm25"]).alias("pm25"),
         pl.lit(None, PULSE_SCHEMA["temp_c"]).alias("temp_c"),
@@ -291,6 +291,22 @@ def _project_twd97(frame: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+def _station_stress(bike_fill: pl.Expr) -> pl.Expr:
+    """Station Stress: a Bike Station that is nearly out of bikes or out of free docks."""
+    return (bike_fill <= STRESS_LOW) | (bike_fill >= STRESS_HIGH)
+
+
+def _weighted_saturation(rows: pl.Expr) -> pl.Expr:
+    """Parking Saturation over the selected Parking Lots: occupied spaces over all spaces.
+
+    A lot reporting more free spaces than it has counts as empty, keeping the result in 0..1.
+    """
+    capacity = pl.col("capacity")
+    occupied = (capacity - pl.min_horizontal(pl.col("available"), capacity)).filter(rows).sum()
+    spaces = capacity.filter(rows).sum()
+    return pl.when(spaces > 0).then(occupied / spaces)
+
+
 def _in_taipei(lat: str, lon: str) -> pl.Expr:
     return pl.col(lat).cast(pl.Float64).is_between(*WGS84_LAT_BOUNDS) & pl.col(lon).cast(
         pl.Float64
@@ -317,14 +333,12 @@ def summarize_district_pulses(
     youbike = layer == "YouBike"
     parking = layer == "Parking"
     airbox = layer == "AirBox"
-    occupied = (pl.col("capacity") - pl.col("available")).filter(parking).sum()
-    spaces = pl.col("capacity").filter(parking).sum()
     aggregates = (
         newest_snapshot(pulse_lf)
         .group_by("district")
         .agg(
             pl.col("station_stress").filter(youbike).cast(pl.Float64).mean().alias("rebalancing_urgency"),
-            pl.when(spaces > 0).then(occupied / spaces).alias("parking_saturation"),
+            _weighted_saturation(parking).alias("parking_saturation"),
             pl.col("pm25").filter(airbox).mean().alias("avg_pm25"),
             pl.col("temp_c").filter(airbox).mean().alias("avg_temp_c"),
             (layer == active_layer).sum().cast(pl.Int64).alias("active_entities"),
@@ -360,6 +374,7 @@ def query_temporal_series(
     """The active Layer's citywide (or selected District's) metric per Pulse Snapshot, oldest first.
 
     Columns: `captured_at` and `value` (Rebalancing Urgency, Parking Saturation, or mean PM2.5).
+    Snapshots without a reading for the metric are left out rather than plotted as zero.
     """
     rows = pulse_lf.filter(pl.col("layer") == active_layer)
     if selected_district is not None:
@@ -367,6 +382,8 @@ def query_temporal_series(
     return (
         rows.group_by("captured_at")
         .agg(_layer_metric(active_layer).alias("value"))
+        # A snapshot with no readings for the metric has no observation to plot.
+        .drop_nulls("value")
         .sort("captured_at")
         .collect(engine="streaming")
     )
@@ -375,7 +392,7 @@ def query_temporal_series(
 def _layer_metric(layer: Layer) -> pl.Expr:
     """One Layer's headline metric, aggregated over rows of that Layer only."""
     if layer == "Parking":
-        return (pl.col("capacity") - pl.col("available")).sum() / pl.col("capacity").sum()
+        return _weighted_saturation(pl.lit(True))
     if layer == "AirBox":
         return pl.col("pm25").mean()
     return pl.col("station_stress").cast(pl.Float64).mean()
@@ -396,18 +413,16 @@ def synthesize_demo_backfill(
     for k in range(1, snapshots + 1):
         factor = 1 + 0.2 * math.sin(k)
         available = (pl.col("available") * factor).round().cast(pl.Int32).clip(0, pl.col("capacity"))
-        bike_fill = available / pl.col("capacity")
+        fill_ratio = available / pl.col("capacity")  # Bike Fill for stations; free share for lots
         youbike = pl.col("layer") == "YouBike"
         frames.append(
             base_snapshot.with_columns(
                 (pl.col("captured_at") - timedelta(minutes=k * interval_minutes)).alias("captured_at"),
                 available.alias("available"),
-                pl.when(youbike).then(bike_fill).alias("bike_fill"),
-                pl.when(youbike)
-                .then((bike_fill <= STRESS_LOW) | (bike_fill >= STRESS_HIGH))
-                .alias("station_stress"),
+                pl.when(youbike).then(fill_ratio).alias("bike_fill"),
+                pl.when(youbike).then(_station_stress(fill_ratio)).alias("station_stress"),
                 pl.when(pl.col("layer") == "Parking")
-                .then((1 - bike_fill).clip(0.0, 1.0))
+                .then((1 - fill_ratio).clip(0.0, 1.0))
                 .alias("parking_saturation"),
                 pl.col("pm25", "temp_c") * factor,
                 pl.lit(True).alias("is_synthetic"),
