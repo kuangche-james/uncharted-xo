@@ -52,7 +52,10 @@ PULSE_SCHEMA: dict[str, pl.DataType] = {
 
 def parse_youbike(raw_json: bytes, captured_at: datetime, *, is_fallback: bool = False) -> pl.DataFrame:
     """YouBike 2.0 payload -> one Pulse Snapshot row per Bike Station."""
-    stations = pl.DataFrame(json.loads(raw_json), infer_schema_length=None)
+    records = json.loads(raw_json)
+    if not records:
+        return pl.DataFrame(schema=PULSE_SCHEMA)
+    stations = pl.DataFrame(records, infer_schema_length=None)
     capacity = pl.col("Quantity").cast(pl.Int32)
     available = pl.col("available_rent_bikes").cast(pl.Int32)
     bike_fill = available / capacity

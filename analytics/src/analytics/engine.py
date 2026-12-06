@@ -169,7 +169,12 @@ class PulseEngine:
         config.data_dir.mkdir(parents=True, exist_ok=True)
         self._palette = load_theme_palette(config.theme_path)
         if self._state_path.exists():
-            self._state = SurfaceState.from_json(self._state_path.read_text(encoding="utf-8"))
+            stored = SurfaceState.from_json(self._state_path.read_text(encoding="utf-8"))
+            # The palette was just re-read; bump the version so watchers restyle to it.
+            self._state = replace(
+                stored, theme_version=stored.theme_version + 1, updated_at=clock()
+            )
+            _publish_text(self._state.to_json(), self._state_path)
         else:
             self._state = SurfaceState(
                 district=None, layer="YouBike", theme_version=0, updated_at=clock()
@@ -253,6 +258,9 @@ class PulseEngine:
         payload = self._source.fetch_layer("YouBike")
         started = time.perf_counter()
         frame = parse_youbike(payload.primary, captured_at)
+        if frame.is_empty():
+            # Reject before touching storage: an empty capture must not replace a stored one.
+            raise ValueError("no usable Bike Stations in the YouBike payload")
         with self._parquet_lock:
             history = self._read_pulse()
             if history is not None:

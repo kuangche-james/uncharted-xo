@@ -171,3 +171,56 @@ def test_retention_is_measured_from_the_newest_snapshot_even_out_of_order(
 
     assert report.snapshot_count == 1
     assert engine.hud_readout().captured_at == T0 + timedelta(hours=25)
+
+
+INACTIVE_STATION = {
+    "sno": "x",
+    "sna": "n",
+    "sarea": "大安區",
+    "Quantity": 10,
+    "available_rent_bikes": 5,
+    "available_return_bikes": 5,
+    "latitude": 25.03,
+    "longitude": 121.54,
+    "mday": "",
+    "act": "0",
+}
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [json.dumps([INACTIVE_STATION], ensure_ascii=False), "[]"],
+    ids=["no-active-station", "empty-list"],
+)
+def test_a_capture_without_usable_stations_is_rejected_and_keeps_stored_data(
+    tmp_path: Path, clock: Clock, payload: str
+) -> None:
+    fixtures = tmp_path / "fixtures"
+    fixtures.mkdir()
+    youbike = fixtures / "youbike_immediate.json"
+    youbike.write_bytes((FIXTURES_DIR / "youbike_immediate.json").read_bytes())
+    engine = PulseEngine.from_fixtures(
+        tmp_path / "data", fixtures_dir=fixtures, theme_path=tmp_path / "none.toml", clock=clock
+    )
+    engine.capture_snapshot()
+
+    youbike.write_text(payload, encoding="utf-8")
+    with pytest.raises(ValueError, match="no usable Bike Stations"):
+        engine.capture_snapshot()
+
+    assert engine.hud_readout().citywide_bikes == 936
+
+
+def test_reopening_reloads_the_theme_and_bumps_theme_version(
+    tmp_path: Path, engine: PulseEngine, clock: Clock
+) -> None:
+    theme_file = tmp_path / "no-theme" / "colors.toml"
+    theme_file.parent.mkdir()
+    theme_file.write_text(GRUVBOX_TOML, encoding="utf-8")
+
+    reopened = PulseEngine.from_fixtures(
+        tmp_path / "data", fixtures_dir=FIXTURES_DIR, theme_path=theme_file, clock=clock
+    )
+
+    assert reopened.theme().background == "#282828"
+    assert reopened.hud_readout().state.theme_version == 1
