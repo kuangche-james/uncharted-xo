@@ -8,7 +8,14 @@ from datetime import UTC, datetime, timedelta
 import polars as pl
 import pytest
 
-from analytics.transforms import TAIPEI_DISTRICTS, parse_youbike, summarize_district_pulses
+from analytics.transforms import (
+    PULSE_SCHEMA,
+    TAIPEI_DISTRICTS,
+    Layer,
+    parse_youbike,
+    query_temporal_series,
+    summarize_district_pulses,
+)
 
 CAPTURED_AT = datetime(2026, 12, 6, 8, 0, tzinfo=UTC)
 
@@ -159,3 +166,113 @@ def test_a_district_without_active_stations_scores_zero_spatial_anomaly() -> Non
     # Only 大安區 (1.0) and 信義區 (0.0) have data: mean 0.5, population std 0.5.
     assert (z["大安區"], z["信義區"]) == (1.0, -1.0)
     assert z["北投區"] == 0.0
+
+
+def pulse_row(layer: Layer, district: str, entity_id: str, **metrics: object) -> dict[str, object]:
+    """A Pulse Snapshot row with only the given metrics set."""
+    row: dict[str, object] = dict.fromkeys(PULSE_SCHEMA)
+    row.update(captured_at=CAPTURED_AT, layer=layer, entity_id=entity_id, district=district)
+    row.update(is_fallback=False, is_synthetic=False, **metrics)
+    return row
+
+
+def snapshot(*rows: dict[str, object]) -> pl.LazyFrame:
+    return pl.DataFrame(list(rows), schema=PULSE_SCHEMA).lazy()
+
+
+def test_district_pulses_combine_parking_saturation_pm25_and_temperature() -> None:
+    pulse = snapshot(
+        pulse_row("Parking", "大安區", "p1", capacity=100, available=25),
+        pulse_row("Parking", "大安區", "p2", capacity=300, available=0),
+        pulse_row("AirBox", "大安區", "a1", pm25=10.0, temp_c=20.0),
+        pulse_row("AirBox", "大安區", "a2", pm25=20.0, temp_c=22.0),
+        pulse_row("AirBox", "信義區", "a3", pm25=40.0, temp_c=25.0),
+    )
+
+    pulses = summarize_district_pulses(pulse, active_layer="Parking")
+    by_district = {row["district"]: row for row in pulses.iter_rows(named=True)}
+
+    # Occupied spaces over all spaces: (75 + 300) / 400, not the mean of 0.75 and 1.0.
+    assert by_district["大安區"]["parking_saturation"] == 0.9375
+    assert (by_district["大安區"]["avg_pm25"], by_district["大安區"]["avg_temp_c"]) == (15.0, 21.0)
+    assert by_district["大安區"]["active_entities"] == 2  # Parking Lots, the active Layer
+    assert by_district["信義區"]["parking_saturation"] is None
+    assert by_district["信義區"]["active_entities"] == 0
+
+
+def test_active_entities_count_the_active_layer() -> None:
+    pulse = snapshot(
+        pulse_row("Parking", "大安區", "p1", capacity=100, available=25),
+        pulse_row("AirBox", "大安區", "a1", pm25=10.0),
+        pulse_row("AirBox", "大安區", "a2", pm25=20.0),
+    )
+
+    pulses = summarize_district_pulses(pulse, active_layer="AirBox", selected_district="大安區")
+
+    assert pulses["active_entities"].item() == 2
+
+
+def one_reading_per_district(layer: Layer, outlier: str) -> pl.LazyFrame:
+    def reading(i: int, district: str) -> dict[str, object]:
+        high = district == outlier
+        if layer == "Parking":
+            return pulse_row(layer, district, f"e{i}", capacity=10, available=0 if high else 10)
+        return pulse_row(layer, district, f"e{i}", pm25=35.0 if high else 5.0)
+
+    return snapshot(*(reading(i, d) for i, d in enumerate(TAIPEI_DISTRICTS)))
+
+
+@pytest.mark.parametrize("layer", ["Parking", "AirBox"])
+def test_spatial_anomaly_follows_the_active_layers_metric(layer: Layer) -> None:
+    pulses = summarize_district_pulses(one_reading_per_district(layer, "內湖區"), active_layer=layer)
+    z = dict(zip(pulses["district"], pulses["spatial_anomaly"], strict=True))
+
+    # One high District against eleven equal ones: z = sqrt(11) whatever the scale.
+    assert z["內湖區"] == pytest.approx(11**0.5)
+    assert z["大安區"] == pytest.approx(-(11**-0.5))
+
+
+def test_temporal_series_tracks_the_selected_districts_metric_oldest_first() -> None:
+    later = CAPTURED_AT + timedelta(minutes=1)
+    pulse = pl.DataFrame(
+        [
+            {**pulse_row("Parking", "大安區", "p1", capacity=10, available=5), "captured_at": later},
+            pulse_row("Parking", "大安區", "p1", capacity=10, available=10),
+            pulse_row("Parking", "信義區", "p2", capacity=10, available=0),
+        ],
+        schema=PULSE_SCHEMA,
+    ).lazy()
+
+    citywide = query_temporal_series(pulse, active_layer="Parking")
+    district = query_temporal_series(pulse, active_layer="Parking", selected_district="大安區")
+
+    assert citywide["captured_at"].to_list() == [CAPTURED_AT, later]
+    assert citywide["value"].to_list() == [0.5, 0.5]  # 10 of 20 spaces, then 5 of 10
+    assert district["value"].to_list() == [0.0, 0.5]
+
+
+def test_an_overreporting_lot_cannot_push_saturation_outside_0_and_1() -> None:
+    # 25 free spaces reported for a 10-space lot: it counts as empty, not as -1.5 full.
+    pulse = snapshot(pulse_row("Parking", "大安區", "p1", capacity=10, available=25))
+
+    district = summarize_district_pulses(pulse, active_layer="Parking", selected_district="大安區")
+    series = query_temporal_series(pulse, active_layer="Parking")
+
+    assert district["parking_saturation"].item() == 0.0
+    assert series["value"].to_list() == [0.0]
+
+
+def test_temporal_series_skips_snapshots_without_readings() -> None:
+    later = CAPTURED_AT + timedelta(minutes=1)
+    pulse = pl.DataFrame(
+        [
+            pulse_row("AirBox", "大安區", "a1", pm25=12.0),
+            {**pulse_row("AirBox", "大安區", "a1", pm25=None), "captured_at": later},
+        ],
+        schema=PULSE_SCHEMA,
+    ).lazy()
+
+    series = query_temporal_series(pulse, active_layer="AirBox")
+
+    assert series["captured_at"].to_list() == [CAPTURED_AT]
+    assert series["value"].to_list() == [12.0]

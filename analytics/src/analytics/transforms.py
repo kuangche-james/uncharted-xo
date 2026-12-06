@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import gzip
 import json
-from datetime import datetime
+import math
+from datetime import datetime, timedelta
 from typing import Literal
 
 import polars as pl
@@ -20,6 +22,22 @@ TAIPEI_DISTRICTS: tuple[District, ...] = (
     "信義區", "士林區", "北投區", "內湖區", "南港區", "文山區",
 )  # fmt: skip
 
+# Static WGS84 (lat, lon) centroids for assigning each Air Sensor to its nearest District.
+TAIPEI_DISTRICT_CENTROIDS: dict[District, tuple[float, float]] = {
+    "中正區": (25.0324, 121.5183),
+    "大同區": (25.0631, 121.5133),
+    "中山區": (25.0697, 121.5382),
+    "松山區": (25.0598, 121.5579),
+    "大安區": (25.0267, 121.5436),
+    "萬華區": (25.0295, 121.4970),
+    "信義區": (25.0306, 121.5720),
+    "士林區": (25.1029, 121.5249),
+    "北投區": (25.1324, 121.5014),
+    "內湖區": (25.0836, 121.5906),
+    "南港區": (25.0553, 121.6170),
+    "文山區": (24.9897, 121.5705),
+}
+
 WGS84_LAT_BOUNDS: tuple[float, float] = (24.95, 25.22)
 WGS84_LON_BOUNDS: tuple[float, float] = (121.45, 121.67)
 
@@ -27,7 +45,11 @@ STRESS_LOW = 0.10
 STRESS_HIGH = 0.90
 
 # District Pulse column each Layer's Spatial Anomaly is scored on.
-SPATIAL_ANOMALY_METRIC: dict[Layer, str] = {"YouBike": "rebalancing_urgency"}
+SPATIAL_ANOMALY_METRIC: dict[Layer, str] = {
+    "YouBike": "rebalancing_urgency",
+    "Parking": "parking_saturation",
+    "AirBox": "avg_pm25",
+}
 
 PULSE_SCHEMA: dict[str, pl.DataType] = {
     "captured_at": pl.Datetime("us", "UTC"),
@@ -71,7 +93,7 @@ def parse_youbike(raw_json: bytes, captured_at: datetime, *, is_fallback: bool =
         capacity.alias("capacity"),
         available.alias("available"),
         bike_fill.alias("bike_fill"),
-        ((bike_fill <= STRESS_LOW) | (bike_fill >= STRESS_HIGH)).alias("station_stress"),
+        _station_stress(bike_fill).alias("station_stress"),
         pl.lit(None, PULSE_SCHEMA["parking_saturation"]).alias("parking_saturation"),
         pl.lit(None, PULSE_SCHEMA["pm25"]).alias("pm25"),
         pl.lit(None, PULSE_SCHEMA["temp_c"]).alias("temp_c"),
@@ -79,6 +101,210 @@ def parse_youbike(raw_json: bytes, captured_at: datetime, *, is_fallback: bool =
         pl.lit(is_fallback).alias("is_fallback"),
         pl.lit(False).alias("is_synthetic"),
     )
+
+
+def parse_parking(
+    avail_json: bytes,
+    meta_json: bytes,
+    captured_at: datetime,
+    *,
+    is_fallback: bool = False,
+) -> pl.DataFrame:
+    """TCMSV availability joined onto TCMSV metadata -> one Pulse Snapshot row per Parking Lot."""
+    avail_parks = json.loads(avail_json)["data"]["park"]
+    meta_parks = json.loads(meta_json)["data"]["park"]
+    if not avail_parks or not meta_parks:
+        return pl.DataFrame(schema=PULSE_SCHEMA)
+    # Pick only the needed keys: the feeds also carry nested, irregular charger lists.
+    availability = pl.DataFrame(
+        {
+            "id": [str(p["id"]) for p in avail_parks],
+            "available": [p["availablecar"] for p in avail_parks],
+        },
+        schema={"id": pl.String, "available": pl.Int32},
+    )
+    metadata = pl.DataFrame(
+        {
+            "id": [str(p["id"]) for p in meta_parks],
+            "district": [p["area"] for p in meta_parks],
+            "name": [p["name"] for p in meta_parks],
+            "capacity": [p["totalcar"] for p in meta_parks],
+            "x": [p["tw97x"] for p in meta_parks],
+            "y": [p["tw97y"] for p in meta_parks],
+        },
+        schema_overrides={"capacity": pl.Int32},
+    ).with_columns(pl.col("x", "y").cast(pl.Float64))
+    lots = (
+        availability.join(metadata, on="id", how="inner")
+        # -9 is TCMSV's "no data" sentinel; any negative count is equally unusable.
+        .filter((pl.col("available") >= 0) & (pl.col("capacity") > 0))
+        .pipe(_project_twd97)
+        .filter(_in_taipei("lat", "lon"))
+    )
+    saturation = (1 - pl.col("available") / pl.col("capacity")).clip(0.0, 1.0)
+    return lots.select(
+        pl.lit(captured_at).cast(PULSE_SCHEMA["captured_at"]).alias("captured_at"),
+        pl.lit("Parking").cast(PULSE_SCHEMA["layer"]).alias("layer"),
+        pl.col("id").alias("entity_id"),
+        pl.col("name").cast(pl.String),
+        pl.col("district").cast(pl.String),
+        pl.col("lat"),
+        pl.col("lon"),
+        pl.col("capacity"),
+        pl.col("available"),
+        pl.lit(None, PULSE_SCHEMA["bike_fill"]).alias("bike_fill"),
+        pl.lit(None, PULSE_SCHEMA["station_stress"]).alias("station_stress"),
+        saturation.alias("parking_saturation"),
+        pl.lit(None, PULSE_SCHEMA["pm25"]).alias("pm25"),
+        pl.lit(None, PULSE_SCHEMA["temp_c"]).alias("temp_c"),
+        pl.lit(None, PULSE_SCHEMA["humidity_pct"]).alias("humidity_pct"),
+        pl.lit(is_fallback).alias("is_fallback"),
+        pl.lit(False).alias("is_synthetic"),
+    )
+
+
+GZIP_MAGIC = b"\x1f\x8b"
+# A degree of longitude is cos(latitude) times a degree of latitude; Taipei sits near 25.08°N.
+_LON_SCALE = math.cos(math.radians(25.08))
+
+
+def parse_airbox(raw: bytes, captured_at: datetime, *, is_fallback: bool = False) -> pl.DataFrame:
+    """AirBox payload (plain or gzipped JSON) -> one Pulse Snapshot row per Air Sensor in Taipei."""
+    feeds = json.loads(gzip.decompress(raw) if raw[:2] == GZIP_MAGIC else raw)["feeds"]
+    sensors = pl.DataFrame(
+        {
+            "entity_id": [str(f["device_id"]) for f in feeds],
+            "name": [f.get("SiteName") for f in feeds],
+            "lat": [f.get("gps_lat") for f in feeds],
+            "lon": [f.get("gps_lon") for f in feeds],
+            "pm25": [f.get("s_d0") for f in feeds],
+            "temp_c": [f.get("s_t0") for f in feeds],
+            "humidity_pct": [f.get("s_h0") for f in feeds],
+        },
+        schema={
+            "entity_id": pl.String,
+            "name": pl.String,
+            "lat": pl.Float64,
+            "lon": pl.Float64,
+            "pm25": pl.Float64,
+            "temp_c": pl.Float64,
+            "humidity_pct": pl.Float64,
+        },
+    ).filter(_in_taipei("lat", "lon"))
+    if sensors.is_empty():
+        return pl.DataFrame(schema=PULSE_SCHEMA)
+    return sensors.with_columns(_nearest_district()).select(
+        pl.lit(captured_at).cast(PULSE_SCHEMA["captured_at"]).alias("captured_at"),
+        pl.lit("AirBox").cast(PULSE_SCHEMA["layer"]).alias("layer"),
+        pl.col("entity_id"),
+        pl.col("name"),
+        pl.col("district"),
+        pl.col("lat"),
+        pl.col("lon"),
+        pl.lit(None, PULSE_SCHEMA["capacity"]).alias("capacity"),
+        pl.lit(None, PULSE_SCHEMA["available"]).alias("available"),
+        pl.lit(None, PULSE_SCHEMA["bike_fill"]).alias("bike_fill"),
+        pl.lit(None, PULSE_SCHEMA["station_stress"]).alias("station_stress"),
+        pl.lit(None, PULSE_SCHEMA["parking_saturation"]).alias("parking_saturation"),
+        pl.col("pm25"),
+        pl.col("temp_c"),
+        pl.col("humidity_pct"),
+        pl.lit(is_fallback).alias("is_fallback"),
+        pl.lit(False).alias("is_synthetic"),
+    )
+
+
+def _nearest_district() -> pl.Expr:
+    """The District whose centroid is closest to (`lat`, `lon`), on a local flat-earth scale."""
+    names = list(TAIPEI_DISTRICT_CENTROIDS)
+    squared_distances = pl.concat_list(
+        (pl.col("lat") - lat) ** 2 + ((pl.col("lon") - lon) * _LON_SCALE) ** 2
+        for lat, lon in TAIPEI_DISTRICT_CENTROIDS.values()
+    )
+    return (
+        squared_distances.list.arg_min()
+        .replace_strict(list(range(len(names))), names, return_dtype=pl.String)
+        .alias("district")
+    )
+
+
+# TWD97 TM2 (EPSG:3826): Transverse Mercator on GRS80, central meridian 121°E.
+_GRS80_A = 6378137.0
+_GRS80_F = 1 / 298.257222101
+_TM2_LON0 = math.radians(121.0)
+_TM2_K0 = 0.9999
+_TM2_FALSE_EASTING = 250000.0
+
+
+def _project_twd97(frame: pl.DataFrame) -> pl.DataFrame:
+    """Add WGS84 `lat`/`lon` from TWD97 TM2 `x`/`y` (Snyder's inverse Transverse Mercator series).
+
+    TWD97 uses GRS80, which matches WGS84 to well under a millimetre, so no datum shift is needed.
+    """
+    a, k0 = _GRS80_A, _TM2_K0
+    e2 = _GRS80_F * (2 - _GRS80_F)
+    ep2 = e2 / (1 - e2)
+    e1 = (1 - math.sqrt(1 - e2)) / (1 + math.sqrt(1 - e2))
+    mu = pl.col("y") / k0 / (a * (1 - e2 / 4 - 3 * e2**2 / 64 - 5 * e2**3 / 256))
+    footpoint = (
+        mu
+        + (3 * e1 / 2 - 27 * e1**3 / 32) * (2 * mu).sin()
+        + (21 * e1**2 / 16 - 55 * e1**4 / 32) * (4 * mu).sin()
+        + (151 * e1**3 / 96) * (6 * mu).sin()
+        + (1097 * e1**4 / 512) * (8 * mu).sin()
+    )
+    phi1, c1, t1, n1, r1, d = (pl.col(c) for c in ("_phi1", "_c1", "_t1", "_n1", "_r1", "_d"))
+    return (
+        frame.with_columns(footpoint.alias("_phi1"))
+        .with_columns(
+            (ep2 * phi1.cos() ** 2).alias("_c1"),
+            (phi1.tan() ** 2).alias("_t1"),
+            (a / (1 - e2 * phi1.sin() ** 2).sqrt()).alias("_n1"),
+            (a * (1 - e2) / (1 - e2 * phi1.sin() ** 2) ** 1.5).alias("_r1"),
+        )
+        .with_columns(((pl.col("x") - _TM2_FALSE_EASTING) / (n1 * k0)).alias("_d"))
+        .with_columns(
+            (
+                phi1
+                - (n1 * phi1.tan() / r1)
+                * (
+                    d**2 / 2
+                    - (5 + 3 * t1 + 10 * c1 - 4 * c1**2 - 9 * ep2) * d**4 / 24
+                    + (61 + 90 * t1 + 298 * c1 + 45 * t1**2 - 252 * ep2 - 3 * c1**2) * d**6 / 720
+                )
+            )
+            .degrees()
+            .alias("lat"),
+            (
+                _TM2_LON0
+                + (
+                    d
+                    - (1 + 2 * t1 + c1) * d**3 / 6
+                    + (5 - 2 * c1 + 28 * t1 - 3 * c1**2 + 8 * ep2 + 24 * t1**2) * d**5 / 120
+                )
+                / phi1.cos()
+            )
+            .degrees()
+            .alias("lon"),
+        )
+        .drop("_phi1", "_c1", "_t1", "_n1", "_r1", "_d")
+    )
+
+
+def _station_stress(bike_fill: pl.Expr) -> pl.Expr:
+    """Station Stress: a Bike Station that is nearly out of bikes or out of free docks."""
+    return (bike_fill <= STRESS_LOW) | (bike_fill >= STRESS_HIGH)
+
+
+def _weighted_saturation(rows: pl.Expr) -> pl.Expr:
+    """Parking Saturation over the selected Parking Lots: occupied spaces over all spaces.
+
+    A lot reporting more free spaces than it has counts as empty, keeping the result in 0..1.
+    """
+    capacity = pl.col("capacity")
+    occupied = (capacity - pl.min_horizontal(pl.col("available"), capacity)).filter(rows).sum()
+    spaces = capacity.filter(rows).sum()
+    return pl.when(spaces > 0).then(occupied / spaces)
 
 
 def _in_taipei(lat: str, lon: str) -> pl.Expr:
@@ -98,19 +324,30 @@ def summarize_district_pulses(
     active_layer: Layer,
     selected_district: District | None = None,
 ) -> pl.DataFrame:
-    """One District Pulse row per Taipei District for the newest Pulse Snapshot."""
-    youbike = (
-        newest_snapshot(pulse_lf).filter(pl.col("layer") == "YouBike")
+    """One District Pulse row per Taipei District for the newest Pulse Snapshot.
+
+    District Parking Saturation is occupied spaces over all spaces, so large lots weigh more.
+    `active_entities` counts the active Layer's Bike Stations, Parking Lots, or Air Sensors.
+    """
+    layer = pl.col("layer")
+    youbike = layer == "YouBike"
+    parking = layer == "Parking"
+    airbox = layer == "AirBox"
+    aggregates = (
+        newest_snapshot(pulse_lf)
         .group_by("district")
         .agg(
-            pl.col("station_stress").cast(pl.Float64).mean().alias("rebalancing_urgency"),
-            pl.len().cast(pl.Int64).alias("active_entities"),
+            pl.col("station_stress").filter(youbike).cast(pl.Float64).mean().alias("rebalancing_urgency"),
+            _weighted_saturation(parking).alias("parking_saturation"),
+            pl.col("pm25").filter(airbox).mean().alias("avg_pm25"),
+            pl.col("temp_c").filter(airbox).mean().alias("avg_temp_c"),
+            (layer == active_layer).sum().cast(pl.Int64).alias("active_entities"),
         )
     )
     metric = pl.col(SPATIAL_ANOMALY_METRIC[active_layer])
     districts = pl.LazyFrame({"district": list(TAIPEI_DISTRICTS)})
     pulses = (
-        districts.join(youbike, on="district", how="left")
+        districts.join(aggregates, on="district", how="left")
         .with_columns(
             pl.col("active_entities").fill_null(0),
             # Population std: the twelve Districts are the whole population being compared.
@@ -126,3 +363,71 @@ def summarize_district_pulses(
         # Filter only after scoring, so a selected District keeps its citywide score.
         pulses = pulses.filter(pl.col("district") == selected_district)
     return pulses.collect(engine="streaming")
+
+
+def query_temporal_series(
+    pulse_lf: pl.LazyFrame,
+    *,
+    active_layer: Layer,
+    selected_district: District | None = None,
+) -> pl.DataFrame:
+    """The active Layer's citywide (or selected District's) metric per Pulse Snapshot, oldest first.
+
+    Columns: `captured_at` and `value` (Rebalancing Urgency, Parking Saturation, or mean PM2.5).
+    Snapshots without a reading for the metric are left out rather than plotted as zero.
+    """
+    rows = pulse_lf.filter(pl.col("layer") == active_layer)
+    if selected_district is not None:
+        rows = rows.filter(pl.col("district") == selected_district)
+    return (
+        rows.group_by("captured_at")
+        .agg(_layer_metric(active_layer).alias("value"))
+        # A snapshot with no readings for the metric has no observation to plot.
+        .drop_nulls("value")
+        .sort("captured_at")
+        .collect(engine="streaming")
+    )
+
+
+def _layer_metric(layer: Layer) -> pl.Expr:
+    """One Layer's headline metric, aggregated over rows of that Layer only."""
+    if layer == "Parking":
+        return _weighted_saturation(pl.lit(True))
+    if layer == "AirBox":
+        return pl.col("pm25").mean()
+    return pl.col("station_stress").cast(pl.Float64).mean()
+
+
+def synthesize_demo_backfill(
+    base_snapshot: pl.DataFrame,
+    *,
+    snapshots: int = 12,
+    interval_minutes: int = 5,
+) -> pl.DataFrame:
+    """Demo-only Pulse Snapshots before `base_snapshot`, flagged `is_synthetic`.
+
+    Snapshot k (k minutes x interval earlier) scales counts and readings by 1 + 0.2 sin(k),
+    so sparklines have a visible, deterministic shape. Never called without an explicit opt-in.
+    """
+    frames = []
+    for k in range(1, snapshots + 1):
+        factor = 1 + 0.2 * math.sin(k)
+        available = (pl.col("available") * factor).round().cast(pl.Int32).clip(0, pl.col("capacity"))
+        fill_ratio = available / pl.col("capacity")  # Bike Fill for stations; free share for lots
+        youbike = pl.col("layer") == "YouBike"
+        frames.append(
+            base_snapshot.with_columns(
+                (pl.col("captured_at") - timedelta(minutes=k * interval_minutes)).alias("captured_at"),
+                available.alias("available"),
+                pl.when(youbike).then(fill_ratio).alias("bike_fill"),
+                pl.when(youbike).then(_station_stress(fill_ratio)).alias("station_stress"),
+                pl.when(pl.col("layer") == "Parking")
+                .then((1 - fill_ratio).clip(0.0, 1.0))
+                .alias("parking_saturation"),
+                pl.col("pm25", "temp_c") * factor,
+                pl.lit(True).alias("is_synthetic"),
+            )
+        )
+    if not frames:
+        return pl.DataFrame(schema=PULSE_SCHEMA)
+    return pl.concat(frames).select(list(PULSE_SCHEMA)).sort("captured_at")

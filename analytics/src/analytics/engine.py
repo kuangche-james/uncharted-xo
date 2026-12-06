@@ -7,16 +7,18 @@ in a separate JSON file (ADR-0002). Both are published by atomic write-and-renam
 from __future__ import annotations
 
 import json
+import logging
 import os
 import tempfile
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, timedelta
 from enum import Enum, auto
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Lock
+from threading import Event, Lock
 from typing import Literal, Protocol
 
 import httpx
@@ -25,18 +27,26 @@ import polars as pl
 from analytics.theme import ThemePalette, load_theme_palette
 from analytics.transforms import (
     LAYERS,
+    PULSE_SCHEMA,
+    SPATIAL_ANOMALY_METRIC,
     TAIPEI_DISTRICTS,
     District,
     Layer,
     newest_snapshot,
+    parse_airbox,
+    parse_parking,
     parse_youbike,
+    query_temporal_series,
     summarize_district_pulses,
+    synthesize_demo_backfill,
 )
 
 type SourceOrigin = Literal["live", "last_good", "fixture", "empty"]
 
+LOG = logging.getLogger(__name__)
 PACKAGE_FIXTURES_DIR = Path(__file__).resolve().parents[2] / "fixtures"
 TOP_DISTRICTS = 8
+TEMPORAL_HISTORY_MIN_SNAPSHOTS = 3
 
 
 class _Unset(Enum):
@@ -67,27 +77,68 @@ class FixtureLayerSource:
         self.fixtures_dir = fixtures_dir
 
     def fetch_layer(self, layer: Layer) -> RawLayerPayload:
-        if layer != "YouBike":
-            raise NotImplementedError(f"{layer} Layer arrives with issue #4")
-        return RawLayerPayload(layer, (self.fixtures_dir / "youbike_immediate.json").read_bytes())
+        def read(name: str) -> bytes:
+            return (self.fixtures_dir / name).read_bytes()
+
+        if layer == "Parking":
+            return RawLayerPayload(layer, read("tcmsv_allavailable.json"), read("tcmsv_alldesc.json"))
+        if layer == "AirBox":
+            return RawLayerPayload(layer, read("airbox_taipei.json.gz"))
+        return RawLayerPayload(layer, read("youbike_immediate.json"))
 
 
 YOUBIKE_URL = "https://tcgbusfs.blob.core.windows.net/dotapp/youbike/v2/youbike_immediate.json"
+TCMSV_AVAILABLE_URL = "https://tcgbusfs.blob.core.windows.net/blobtcmsv/TCMSV_allavailable.json"
+TCMSV_DESC_URL = "https://tcgbusfs.blob.core.windows.net/blobtcmsv/TCMSV_alldesc.json"
+AIRBOX_URL = "https://pm25.lass-net.org/data/last-all-airbox.json"
 HTTP_TIMEOUT = httpx.Timeout(10.0, connect=5.0)
+PARKING_METADATA_TTL = timedelta(hours=1)
+# Fields parse_parking reads from every TCMSV metadata lot.
+PARKING_METADATA_FIELDS = frozenset({"id", "area", "name", "totalcar", "tw97x", "tw97y"})
 
 
 class HttpxTaipeiSource:
-    """Fetches each Layer from Taipei's open-data endpoints; raises on network errors and non-2xx."""
+    """Fetches each Layer from Taipei's open-data endpoints; raises on network errors and non-2xx.
 
-    def __init__(self, client: httpx.Client | None = None) -> None:
+    Parking Lot metadata (names, capacities, positions) changes rarely, so it is cached for an hour.
+    """
+
+    def __init__(
+        self,
+        client: httpx.Client | None = None,
+        *,
+        clock: Callable[[], datetime] | None = None,
+    ) -> None:
         self._client = client or httpx.Client(timeout=HTTP_TIMEOUT)
+        self._clock = clock or (lambda: datetime.now(UTC))
+        self._metadata: tuple[datetime, bytes] | None = None
+        self._metadata_lock = Lock()
 
     def fetch_layer(self, layer: Layer) -> RawLayerPayload:
-        if layer != "YouBike":
-            raise NotImplementedError(f"{layer} Layer arrives with issue #4")
-        response = self._client.get(YOUBIKE_URL)
+        if layer == "Parking":
+            return RawLayerPayload(layer, self._get(TCMSV_AVAILABLE_URL), self._parking_metadata())
+        if layer == "AirBox":
+            return RawLayerPayload(layer, self._get(AIRBOX_URL))
+        return RawLayerPayload(layer, self._get(YOUBIKE_URL))
+
+    def _parking_metadata(self) -> bytes:
+        with self._metadata_lock:
+            now = self._clock()
+            if self._metadata is None or now - self._metadata[0] >= PARKING_METADATA_TTL:
+                body = self._get(TCMSV_DESC_URL)
+                # Cache only metadata parse_parking can use; a bad body is retried next capture.
+                lots = json.loads(body)["data"]["park"]
+                if not lots:
+                    raise ValueError("TCMSV metadata lists no Parking Lots")
+                if any(not PARKING_METADATA_FIELDS <= lot.keys() for lot in lots):
+                    raise ValueError("TCMSV metadata has lots missing required fields")
+                self._metadata = (now, body)
+            return self._metadata[1]
+
+    def _get(self, url: str) -> bytes:
+        response = self._client.get(url)
         response.raise_for_status()
-        return RawLayerPayload(layer, response.content)
+        return response.content
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,6 +180,9 @@ class StateUpdate:
 class DistrictPulse:
     district: District
     rebalancing_urgency: float | None
+    parking_saturation: float | None
+    avg_pm25: float | None
+    avg_temp_c: float | None
     spatial_anomaly: float
     active_entities: int
 
@@ -146,9 +200,15 @@ class SnapshotReport:
 class HudReadout:
     captured_at: datetime | None
     snapshot_count: int
+    has_temporal_history: bool  # True once snapshot_count >= 3
     state: SurfaceState
     citywide_bikes: int
-    top_districts: tuple[DistrictPulse, ...]
+    citywide_open_parking: int
+    citywide_avg_pm25: float | None
+    citywide_avg_temp_c: float | None
+    top_districts: tuple[DistrictPulse, ...]  # up to 8, ranked by the active Layer's severity
+    sparkline: tuple[float, ...]  # the active Layer's metric per snapshot; empty while warming up
+    degraded_layers: tuple[Layer, ...]
     polars_ms: float
 
 
@@ -165,6 +225,9 @@ class PulseEngine:
         self._source_origin = source_origin
         self._clock = clock
         self._parquet_lock = Lock()
+        self._fixtures = FixtureLayerSource(config.fixtures_dir)
+        # Last payload per Layer that parsed to at least one row; in memory for this process.
+        self._last_good: dict[Layer, RawLayerPayload] = {}
         self._state_lock = Lock()
         config.data_dir.mkdir(parents=True, exist_ok=True)
         self._palette = load_theme_palette(config.theme_path)
@@ -253,17 +316,34 @@ class PulseEngine:
             self._state, self._palette = state, palette
             return StateUpdate(state=state, palette=palette)
 
-    def capture_snapshot(self, *, now: datetime | None = None) -> SnapshotReport:
+    def capture_snapshot(
+        self, *, now: datetime | None = None, backfill_demo: int = 0
+    ) -> SnapshotReport:
+        """Capture all three Layers; `backfill_demo=N` also adds N synthetic earlier snapshots."""
+        if backfill_demo < 0:
+            raise ValueError(f"backfill_demo must be >= 0, got {backfill_demo}")
         captured_at = now if now is not None else self._clock()
-        payload = self._source.fetch_layer("YouBike")
+        with ThreadPoolExecutor(max_workers=len(LAYERS)) as pool:
+            captured = dict(
+                zip(LAYERS, pool.map(lambda layer: self._capture_layer(layer, captured_at), LAYERS))
+            )
+        origins = {layer: origin for layer, (origin, _) in captured.items()}
+        frames = {layer: frame for layer, (_, frame) in captured.items()}
         started = time.perf_counter()
-        frame = parse_youbike(payload.primary, captured_at)
-        if frame.is_empty():
+        if all(origin == "empty" for origin in origins.values()):
             # Reject before touching storage: an empty capture must not replace a stored one.
-            raise ValueError("no usable Bike Stations in the YouBike payload")
+            raise RuntimeError("every Layer failed live, last-good and fixture sources")
+        frame = pl.concat(frames.values())
+        if backfill_demo:
+            frame = pl.concat([synthesize_demo_backfill(frame, snapshots=backfill_demo), frame])
         with self._parquet_lock:
             history = self._read_pulse()
             if history is not None:
+                # Demo backfill fills gaps only: it never replaces a stored Pulse Snapshot.
+                stored_times = history["captured_at"].unique().implode()
+                frame = frame.filter(
+                    ~(pl.col("is_synthetic") & pl.col("captured_at").is_in(stored_times))
+                )
                 # A capture at an existing time replaces that Pulse Snapshot.
                 history = history.filter(pl.col("captured_at") != captured_at)
             pulse = frame if history is None else pl.concat([history, frame])
@@ -275,10 +355,42 @@ class PulseEngine:
         return SnapshotReport(
             captured_at=captured_at,
             snapshot_count=snapshot_count,
-            origins={"YouBike": self._source_origin},
-            entity_counts={"YouBike": frame.height},
+            origins=origins,
+            entity_counts={layer: layer_frame.height for layer, layer_frame in frames.items()},
             polars_ms=(time.perf_counter() - started) * 1000,
         )
+
+    def _capture_layer(
+        self, layer: Layer, captured_at: datetime
+    ) -> tuple[SourceOrigin, pl.DataFrame]:
+        """First usable rows from the source, then the last good payload, then the fixture."""
+        primary = self._source_origin
+
+        def last_good() -> RawLayerPayload:
+            if layer not in self._last_good:
+                raise LookupError("no payload has succeeded yet in this process")
+            return self._last_good[layer]
+
+        attempts: list[tuple[SourceOrigin, Callable[[], RawLayerPayload]]] = [
+            (primary, lambda: self._source.fetch_layer(layer)),
+            ("last_good", last_good),
+            ("fixture", lambda: self._fixtures.fetch_layer(layer)),
+        ]
+        for origin, fetch in attempts:
+            try:
+                payload = fetch()
+                frame = _parse_layer(payload, captured_at, is_fallback=origin != primary)
+            except Exception as error:  # noqa: BLE001 - a feed fault degrades one Layer only
+                LOG.warning("%s Layer: %s source failed: %r", layer, origin, error)
+                continue
+            if frame.is_empty():
+                # A payload with no usable rows is as unusable as a failed fetch.
+                LOG.warning("%s Layer: %s source had no usable rows", layer, origin)
+                continue
+            if origin == primary:
+                self._last_good[layer] = payload
+            return origin, frame
+        return "empty", pl.DataFrame(schema=PULSE_SCHEMA)
 
     def theme(self) -> ThemePalette:
         return self._palette
@@ -289,31 +401,59 @@ class PulseEngine:
             return HudReadout(
                 captured_at=None,
                 snapshot_count=0,
+                has_temporal_history=False,
                 state=self._state,
                 citywide_bikes=0,
+                citywide_open_parking=0,
+                citywide_avg_pm25=None,
+                citywide_avg_temp_c=None,
                 top_districts=(),
+                sparkline=(),
+                degraded_layers=(),
                 polars_ms=0.0,
             )
         # Read the file once, so a capture publishing mid-readout can't mix two versions.
         pulse_lf = pl.scan_parquet(self._pulse_path).collect(engine="streaming").lazy()
-        stats = newest_snapshot(pulse_lf).select(
-            pl.col("captured_at").max(),
-            pl.col("available").filter(pl.col("layer") == "YouBike").sum().alias("bikes"),
-        ).collect(engine="streaming")
+        layer = pl.col("layer")
+        stats = (
+            newest_snapshot(pulse_lf)
+            .select(
+                pl.col("captured_at").max(),
+                pl.col("available").filter(layer == "YouBike").sum().alias("bikes"),
+                pl.col("available").filter(layer == "Parking").sum().alias("open_parking"),
+                pl.col("pm25").filter(layer == "AirBox").mean().alias("pm25"),
+                pl.col("temp_c").filter(layer == "AirBox").mean().alias("temp_c"),
+            )
+            .collect(engine="streaming")
+        )
         snapshot_count = (
             pulse_lf.select(pl.col("captured_at").n_unique()).collect(engine="streaming").item()
         )
-        pulses = summarize_district_pulses(pulse_lf, active_layer="YouBike").sort(
-            "rebalancing_urgency", descending=True, nulls_last=True
+        state = self._state
+        has_temporal_history = snapshot_count >= TEMPORAL_HISTORY_MIN_SNAPSHOTS
+        sparkline = ()
+        if has_temporal_history:
+            series = query_temporal_series(
+                pulse_lf, active_layer=state.layer, selected_district=state.district
+            )
+            sparkline = tuple(series["value"])
+        pulses = summarize_district_pulses(pulse_lf, active_layer=state.layer).sort(
+            SPATIAL_ANOMALY_METRIC[state.layer], descending=True, nulls_last=True
         )
         return HudReadout(
             captured_at=stats["captured_at"].item(),
             snapshot_count=snapshot_count,
-            state=self._state,
+            has_temporal_history=has_temporal_history,
+            state=state,
             citywide_bikes=stats["bikes"].item(),
+            citywide_open_parking=stats["open_parking"].item(),
+            citywide_avg_pm25=stats["pm25"].item(),
+            citywide_avg_temp_c=stats["temp_c"].item(),
             top_districts=tuple(
                 DistrictPulse(**row) for row in pulses.head(TOP_DISTRICTS).iter_rows(named=True)
             ),
+            sparkline=sparkline,
+            degraded_layers=_degraded_layers(pulse_lf),
             polars_ms=(time.perf_counter() - started) * 1000,
         )
 
@@ -351,6 +491,24 @@ def dispatch_http(engine: PulseEngine, method: str, path: str, body: bytes = b""
     return HttpResponse(404, {"error": f"no route for {method} {path}"})
 
 
+def run_poller(
+    engine: PulseEngine, *, interval_seconds: float = 60.0, halt: Event | None = None
+) -> None:
+    """Capture a Pulse Snapshot every `interval_seconds` until `halt` is set.
+
+    A capture that fails outright (every Layer empty) is logged and retried next interval.
+    """
+    halt = halt or Event()
+    while not halt.is_set():
+        try:
+            report = engine.capture_snapshot()
+        except RuntimeError as error:
+            LOG.error("Pulse Snapshot skipped: %s", error)
+        else:
+            LOG.info("Pulse Snapshot %s: %s", report.captured_at.isoformat(), report.origins)
+        halt.wait(interval_seconds)
+
+
 LOOPBACK_HOST = "127.0.0.1"
 MAX_BODY_BYTES = 16 * 1024  # /filter bodies are a few dozen bytes
 REQUEST_TIMEOUT_SECONDS = 5
@@ -384,6 +542,28 @@ def serve_http(engine: PulseEngine, *, host: str = LOOPBACK_HOST, port: int = 87
 
     with ThreadingHTTPServer((host, port), Handler) as server:
         server.serve_forever()
+
+
+def _degraded_layers(pulse_lf: pl.LazyFrame) -> tuple[Layer, ...]:
+    """Layers the newest Pulse Snapshot lacks or filled from a fallback payload."""
+    healthy = set(
+        newest_snapshot(pulse_lf)
+        .group_by("layer")
+        .agg(pl.col("is_fallback").any())
+        .filter(~pl.col("is_fallback"))
+        .collect(engine="streaming")["layer"]
+    )
+    return tuple(layer for layer in LAYERS if layer not in healthy)
+
+
+def _parse_layer(payload: RawLayerPayload, captured_at: datetime, *, is_fallback: bool) -> pl.DataFrame:
+    if payload.layer == "Parking":
+        if payload.secondary is None:
+            raise ValueError("Parking payload needs TCMSV metadata")
+        return parse_parking(payload.primary, payload.secondary, captured_at, is_fallback=is_fallback)
+    if payload.layer == "AirBox":
+        return parse_airbox(payload.primary, captured_at, is_fallback=is_fallback)
+    return parse_youbike(payload.primary, captured_at, is_fallback=is_fallback)
 
 
 def _jsonable(value: object) -> object:

@@ -3,13 +3,21 @@
 from __future__ import annotations
 
 import json
+import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import polars as pl
 import pytest
 
-from analytics.engine import PulseEngine
+from analytics.engine import (
+    FixtureLayerSource,
+    LayerSource,
+    PulseConfig,
+    PulseEngine,
+    RawLayerPayload,
+)
+from analytics.transforms import Layer
 
 FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures"
 T0 = datetime(2026, 12, 6, 8, 0, tzinfo=UTC)
@@ -48,7 +56,8 @@ def test_snapshot_one_ranks_districts_from_the_youbike_fixture(engine: PulseEngi
     hud = engine.hud_readout()
 
     assert report.snapshot_count == 1
-    assert report.entity_counts == {"YouBike": 72}
+    assert report.entity_counts == {"YouBike": 72, "Parking": 47, "AirBox": 40}
+    assert report.origins == {"YouBike": "fixture", "Parking": "fixture", "AirBox": "fixture"}
     assert hud.captured_at == T0
     assert hud.citywide_bikes == 936
     assert len(hud.top_districts) == 8
@@ -57,13 +66,40 @@ def test_snapshot_one_ranks_districts_from_the_youbike_fixture(engine: PulseEngi
     assert hud.top_districts[0].spatial_anomaly > 0
 
 
+def test_snapshot_one_reports_citywide_parking_and_air_quality(engine: PulseEngine) -> None:
+    engine.capture_snapshot()
+
+    hud = engine.hud_readout()
+
+    # Plain-Python sums over the fixtures: 47 usable lots, 40 sensors inside Taipei bounds.
+    assert hud.citywide_open_parking == 6242
+    assert hud.citywide_avg_pm25 == pytest.approx(423.0 / 40)
+    assert hud.citywide_avg_temp_c == pytest.approx(1095.49 / 40)
+    assert hud.degraded_layers == ()
+
+
+def test_top_districts_are_ranked_by_the_active_layer(engine: PulseEngine) -> None:
+    engine.capture_snapshot()
+    engine.set_state(layer="Parking")
+
+    top = engine.hud_readout().top_districts
+
+    # Occupied over total spaces: 中正區 726/799, then 大安區 1254/1450.
+    assert [pulse.district for pulse in top[:2]] == ["中正區", "大安區"]
+    assert top[0].parking_saturation == pytest.approx(726 / 799)
+    assert top[0].active_entities == 4  # Parking Lots
+
+
 def test_hud_readout_is_safe_before_the_first_pulse_snapshot(engine: PulseEngine) -> None:
     hud = engine.hud_readout()
 
     assert hud.snapshot_count == 0
     assert hud.captured_at is None
     assert hud.citywide_bikes == 0
+    assert hud.citywide_open_parking == 0
+    assert hud.citywide_avg_pm25 is None
     assert hud.top_districts == ()
+    assert hud.degraded_layers == ()
 
 
 def test_pulse_snapshots_older_than_24h_before_the_newest_are_pruned(
@@ -138,7 +174,8 @@ def test_watch_paths_publish_complete_files_with_no_temp_files_left(
     engine.set_state(district="信義區")
     pulse_path, state_path = engine.watch_paths
 
-    assert pl.scan_parquet(pulse_path).collect(engine="streaming").height == 72
+    # 72 Bike Stations + 47 Parking Lots + 40 Air Sensors.
+    assert pl.scan_parquet(pulse_path).collect(engine="streaming").height == 159
     assert json.loads(state_path.read_text(encoding="utf-8"))["district"] == "信義區"
     assert sorted(p.name for p in (tmp_path / "data").iterdir()) == [
         "surface_state.json",
@@ -190,28 +227,136 @@ INACTIVE_STATION = {
 }
 
 
+class FlakySource:
+    """Serves the fixtures as if live, except for the Layers the test breaks."""
+
+    def __init__(self) -> None:
+        self.failing: set[Layer] = set()
+        self.payloads: dict[Layer, bytes] = {}
+        self._fixtures = FixtureLayerSource(FIXTURES_DIR)
+
+    def fetch_layer(self, layer: Layer) -> RawLayerPayload:
+        if layer in self.failing:
+            raise OSError(f"{layer} feed is down")
+        if layer in self.payloads:
+            return RawLayerPayload(layer, self.payloads[layer])
+        return self._fixtures.fetch_layer(layer)
+
+
+def live_engine(
+    tmp_path: Path, source: LayerSource, clock: Clock, fixtures_dir: Path = FIXTURES_DIR
+) -> PulseEngine:
+    config = PulseConfig(
+        data_dir=tmp_path / "data", fixtures_dir=fixtures_dir, theme_path=tmp_path / "none.toml"
+    )
+    return PulseEngine.open(config=config, source=source, clock=clock)
+
+
+def test_a_failing_layer_falls_back_to_its_last_good_payload(tmp_path: Path, clock: Clock) -> None:
+    source = FlakySource()
+    engine = live_engine(tmp_path, source, clock)
+    engine.capture_snapshot()
+
+    source.failing = {"Parking"}
+    clock.advance(timedelta(minutes=1))
+    report = engine.capture_snapshot()
+
+    assert report.origins == {"YouBike": "live", "Parking": "last_good", "AirBox": "live"}
+    hud = engine.hud_readout()
+    assert hud.captured_at == T0 + timedelta(minutes=1)
+    assert hud.citywide_open_parking == 6242
+    assert hud.degraded_layers == ("Parking",)
+
+    source.failing = set()
+    clock.advance(timedelta(minutes=1))
+    engine.capture_snapshot()
+    assert engine.hud_readout().degraded_layers == ()
+
+
+def test_a_failing_layer_without_last_good_falls_back_to_its_fixture(
+    tmp_path: Path, clock: Clock
+) -> None:
+    source = FlakySource()
+    source.failing = {"AirBox"}
+    engine = live_engine(tmp_path, source, clock)
+
+    report = engine.capture_snapshot()
+
+    assert report.origins["AirBox"] == "fixture"
+    assert report.entity_counts["AirBox"] == 40
+    assert engine.hud_readout().degraded_layers == ("AirBox",)
+
+
+def test_a_layer_that_fails_everywhere_is_left_empty(tmp_path: Path, clock: Clock) -> None:
+    source = FlakySource()
+    source.failing = {"AirBox"}
+    engine = live_engine(tmp_path, source, clock, fixtures_dir=tmp_path / "no-fixtures")
+
+    report = engine.capture_snapshot()
+
+    assert report.origins == {"YouBike": "live", "Parking": "live", "AirBox": "empty"}
+    assert report.entity_counts["AirBox"] == 0
+    hud = engine.hud_readout()
+    assert hud.citywide_avg_pm25 is None
+    assert hud.degraded_layers == ("AirBox",)
+
+
+def test_a_capture_where_every_layer_fails_everywhere_raises_and_keeps_stored_data(
+    tmp_path: Path, clock: Clock
+) -> None:
+    source = FlakySource()
+    engine = live_engine(tmp_path, source, clock, fixtures_dir=tmp_path / "no-fixtures")
+    engine.capture_snapshot()
+
+    # A fresh engine has no last-good payloads to fall back on.
+    reopened = live_engine(tmp_path, source, clock, fixtures_dir=tmp_path / "no-fixtures")
+    source.failing = {"YouBike", "Parking", "AirBox"}
+    clock.advance(timedelta(minutes=1))
+    with pytest.raises(RuntimeError, match="every Layer"):
+        reopened.capture_snapshot()
+
+    hud = reopened.hud_readout()
+    assert (hud.captured_at, hud.citywide_bikes) == (T0, 936)
+
+
 @pytest.mark.parametrize(
     "payload",
     [json.dumps([INACTIVE_STATION], ensure_ascii=False), "[]"],
     ids=["no-active-station", "empty-list"],
 )
-def test_a_capture_without_usable_stations_is_rejected_and_keeps_stored_data(
+def test_a_payload_without_usable_stations_counts_as_a_failure(
     tmp_path: Path, clock: Clock, payload: str
 ) -> None:
-    fixtures = tmp_path / "fixtures"
-    fixtures.mkdir()
-    youbike = fixtures / "youbike_immediate.json"
-    youbike.write_bytes((FIXTURES_DIR / "youbike_immediate.json").read_bytes())
-    engine = PulseEngine.from_fixtures(
-        tmp_path / "data", fixtures_dir=fixtures, theme_path=tmp_path / "none.toml", clock=clock
-    )
+    source = FlakySource()
+    engine = live_engine(tmp_path, source, clock)
     engine.capture_snapshot()
 
-    youbike.write_text(payload, encoding="utf-8")
-    with pytest.raises(ValueError, match="no usable Bike Stations"):
-        engine.capture_snapshot()
+    source.payloads = {"YouBike": payload.encode("utf-8")}
+    clock.advance(timedelta(minutes=1))
+    report = engine.capture_snapshot()
 
+    assert report.origins["YouBike"] == "last_good"
     assert engine.hud_readout().citywide_bikes == 936
+
+
+class RendezvousSource(FlakySource):
+    """Each fetch waits until all three Layers are being fetched at once."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._all_three = threading.Barrier(3, timeout=5)
+
+    def fetch_layer(self, layer: Layer) -> RawLayerPayload:
+        self._all_three.wait()  # BrokenBarrierError if the fetches ran one after another
+        return super().fetch_layer(layer)
+
+
+def test_the_three_layers_are_fetched_concurrently(tmp_path: Path, clock: Clock) -> None:
+    engine = live_engine(tmp_path, RendezvousSource(), clock)
+
+    report = engine.capture_snapshot()
+
+    assert report.origins == {"YouBike": "live", "Parking": "live", "AirBox": "live"}
 
 
 def test_reopening_reloads_the_theme_and_bumps_theme_version(
@@ -227,3 +372,69 @@ def test_reopening_reloads_the_theme_and_bumps_theme_version(
 
     assert reopened.theme().background == "#282828"
     assert reopened.hud_readout().state.theme_version == 1
+
+
+def two_stations(stressed: int) -> bytes:
+    """Two active Bike Stations, the first `stressed` of them bike-starved."""
+    stations = [
+        {**INACTIVE_STATION, "sno": str(i), "act": "1", "available_rent_bikes": 0 if i < stressed else 5}
+        for i in range(2)
+    ]
+    return json.dumps(stations, ensure_ascii=False).encode("utf-8")
+
+
+def test_temporal_history_activates_at_the_third_pulse_snapshot(
+    tmp_path: Path, clock: Clock
+) -> None:
+    source = FlakySource()
+    engine = live_engine(tmp_path, source, clock)
+    for stressed in (0, 1):
+        source.payloads = {"YouBike": two_stations(stressed)}
+        engine.capture_snapshot()
+        clock.advance(timedelta(minutes=1))
+
+    warming = engine.hud_readout()
+    assert (warming.has_temporal_history, warming.sparkline) == (False, ())
+
+    source.payloads = {"YouBike": two_stations(2)}
+    engine.capture_snapshot()
+
+    hud = engine.hud_readout()
+    assert hud.has_temporal_history is True
+    # Citywide Rebalancing Urgency per Pulse Snapshot, oldest first.
+    assert hud.sparkline == (0.0, 0.5, 1.0)
+
+
+def test_backfill_demo_adds_flagged_synthetic_snapshots_before_the_real_one(
+    engine: PulseEngine,
+) -> None:
+    report = engine.capture_snapshot(backfill_demo=3)
+
+    assert report.snapshot_count == 4
+    hud = engine.hud_readout()
+    assert hud.captured_at == T0
+    assert hud.has_temporal_history is True
+    assert len(hud.sparkline) == 4
+    pulse = pl.scan_parquet(engine.watch_paths[0]).collect(engine="streaming")
+    flags = pulse.group_by("captured_at").agg(pl.col("is_synthetic").all()).sort("captured_at")
+    assert flags["captured_at"].to_list() == [T0 - timedelta(minutes=m) for m in (15, 10, 5, 0)]
+    assert flags["is_synthetic"].to_list() == [True, True, True, False]
+
+
+def test_snapshots_are_authentic_unless_backfill_is_requested(engine: PulseEngine) -> None:
+    engine.capture_snapshot()
+
+    pulse = pl.scan_parquet(engine.watch_paths[0]).collect(engine="streaming")
+
+    assert not pulse["is_synthetic"].any()
+
+
+def test_demo_backfill_never_replaces_an_authentic_snapshot(engine: PulseEngine) -> None:
+    engine.capture_snapshot()  # authentic at T0
+
+    engine.capture_snapshot(now=T0 + timedelta(minutes=5), backfill_demo=1)  # synthetic at T0
+
+    pulse = pl.scan_parquet(engine.watch_paths[0]).collect(engine="streaming")
+    at_t0 = pulse.filter(pl.col("captured_at") == T0)
+    assert at_t0.height == 159
+    assert not at_t0["is_synthetic"].any()
