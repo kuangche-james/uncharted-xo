@@ -1,0 +1,66 @@
+# SDLC: Issue to Merge
+
+How one unit of work moves from a GitHub issue to `main`. Agents do the work; the human owner invokes the skills in steps 2 and 4 and merges (step 7).
+
+## Systems and their roles
+
+| System | Role | Blocks merge? |
+| --- | --- | --- |
+| **GitHub Issues** | Source of truth for code work. Specs and slices live here. | |
+| **Linear** (project `uncharted-xo`) | Planning mirror, plus Linear-only issues for non-code work. Rules: `docs/agents/issue-tracker.md` § Linear mirror. | |
+| **GitHub ruleset** on `main` | Requires a pull request and a passing `analytics` check; blocks force-push and deletion. Nobody can bypass it. | Yes |
+| **Analytics CI** (`analytics` check) | Runs the `AGENTS.md` Setup, Lint and Test commands on every PR. | Yes |
+| **CodeRabbit** (`.coderabbit.yaml`) | Automatic PR review and a warning-mode "AI Disclosure" pre-merge check. | No |
+| **CodeQL** (default setup) | Static analysis of Python and Actions on PRs, pushes to `main`, and weekly. | No |
+| **Secret scanning + push protection** | Rejects pushes containing recognised secrets. | At push |
+| **Dependabot** | Alerts on `analytics/uv.lock` and opens security-update PRs. | No |
+| **Skills** (`mattpocock-skills:<name>`) | The owner invokes `tdd` (step 2) and `code-review` (step 4). See `AGENTS.md` § Workflow. | |
+| **Slack** `#p-uncharted-xo` | Linear project updates, GitHub PR/CI events if subscribed, and `@Linear` for Linear-only issues. | |
+
+## Per-issue steps
+
+These steps are for code work, which always has a GitHub issue. Linear-only issues follow the owner's own flow.
+
+1. **Pick up**
+   - Run the `AGENTS.md` Setup, Lint and Test commands on fresh `main`, each from the repo root; all green.
+   - Re-read the live issue and its comments. Assign it in GitHub.
+   - File its Linear issue (`docs/agents/issue-tracker.md` § Linear mirror).
+   - Work on a branch from `main`.
+2. **Build** (owner invokes `tdd`)
+   - Red-green-refactor until every acceptance criterion in the issue has a passing test.
+   - Follow `docs/architecture/analytics-design.md` for names and signatures, the issue for scope, and `CONTEXT.md` for domain terms.
+   - Use only the locked dependencies.
+3. **Verify locally:** Setup, Lint (zero errors) and Test all green.
+4. **Self-review before the PR** (owner invokes `code-review`)
+   - Standards + Spec review of the branch against `main`, the issue and the design doc.
+   - Every finding fixed or answered; re-run step 3 and push. Note the result in the PR description.
+5. **Open the PR** with `.github/PULL_REQUEST_TEMPLATE.md`:
+   - `Closes #<n>` in the Summary.
+   - Tick the Verification boxes you actually ran.
+   - Fill `## AI Disclosure`: name every agent and model, and say what was verified by hand. CodeRabbit flags a missing or placeholder section.
+6. **Respond to automated review**
+   - CodeRabbit reviews on PR open and on later pushes; no comment is needed to start it. It pauses automatic reviews after several reviewed commits (5 by default; `.coderabbit.yaml` does not change this). If its summary says reviews are paused, comment `@coderabbitai resume` or `@coderabbitai review`. It skips PRs that change only excluded paths (`analytics/uv.lock`, `analytics/fixtures/**`); the owner reviews those diffs.
+   - Verify each CodeRabbit finding against the code. Fix real issues; reply to dismiss nitpicks. Leave security findings open for the owner.
+   - Fix red CI or CodeQL at the root cause, keeping every test enabled.
+   - Done when CI is green, CodeRabbit has finished reviewing the latest push (or skipped it as above), and every thread is fixed or answered.
+7. **Merge (owner only):** squash with a conventional-commit title ending in `(#<n>)`.
+8. **After merge**
+   - Confirm the GitHub issue closed; its Linear issue follows through the sync.
+   - Bring the working branch up to date with `main`.
+   - Wait for the owner before starting the next issue.
+
+## Dependabot PRs
+
+Security-update PRs go through the same CI and ruleset, and the owner merges them. A lock-only PR gets no CodeRabbit review (step 6), so the owner reviews the linked advisory and the lock diff before merging.
+
+## Milestone close
+
+- Check the exit gate in `docs/poc-plan.md`.
+- Close the spec issue with a summary comment, then the GitHub milestone. Linear milestone progress follows the synced issues.
+
+## Not enforced yet
+
+These run but do not block merging. Change them only on the owner's decision.
+
+- CodeRabbit "AI Disclosure" check is `warning` mode. Setting `mode: "error"` alone may not block a merge: the `CodeRabbit` status check may only report that a review finished, and `request_changes_workflow` is off. Before relying on it, confirm the required CodeRabbit and ruleset settings in CodeRabbit's docs and prove the block with a deliberately failing disclosure.
+- CodeRabbit's PR security review needs the Advanced plan (trial ends around 2026-12-20). Treat CodeQL and secret scanning as the lasting controls.
