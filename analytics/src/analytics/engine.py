@@ -18,7 +18,7 @@ from datetime import UTC, datetime, timedelta
 from enum import Enum, auto
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Lock
+from threading import Event, Lock
 from typing import Literal, Protocol
 
 import httpx
@@ -475,6 +475,25 @@ def dispatch_http(engine: PulseEngine, method: str, path: str, body: bytes = b""
     if (method, path) == ("POST", "/theme/reload"):
         return HttpResponse(200, _jsonable(asdict(engine.set_state(reload_theme=True))))
     return HttpResponse(404, {"error": f"no route for {method} {path}"})
+
+
+def run_poller(
+    engine: PulseEngine, *, interval_seconds: float = 60.0, halt: Event | None = None
+) -> None:
+    """Capture a Pulse Snapshot every `interval_seconds` until `halt` is set.
+
+    A capture that fails outright (every Layer empty) is logged and retried next interval.
+    """
+    halt = halt or Event()
+    while True:
+        try:
+            report = engine.capture_snapshot()
+        except RuntimeError as error:
+            LOG.error("Pulse Snapshot skipped: %s", error)
+        else:
+            LOG.info("Pulse Snapshot %s: %s", report.captured_at.isoformat(), report.origins)
+        if halt.wait(interval_seconds):
+            return
 
 
 LOOPBACK_HOST = "127.0.0.1"
