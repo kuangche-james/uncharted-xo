@@ -36,6 +36,7 @@ from analytics.transforms import (
     parse_airbox,
     parse_parking,
     parse_youbike,
+    query_latest_entities,
     query_temporal_series,
     summarize_district_pulses,
     synthesize_demo_backfill,
@@ -209,6 +210,18 @@ class HudReadout:
     top_districts: tuple[DistrictPulse, ...]  # up to 8, ranked by the active Layer's severity
     sparkline: tuple[float, ...]  # the active Layer's metric per snapshot; empty while warming up
     degraded_layers: tuple[Layer, ...]
+    polars_ms: float
+
+
+@dataclass(frozen=True, slots=True)
+class WorkbenchView:
+    captured_at: datetime | None
+    state: SurfaceState
+    palette: ThemePalette
+    entities: pl.DataFrame  # the active Layer's newest Pulse Snapshot rows in view
+    district_pulses: pl.DataFrame  # one row per District in view
+    history: pl.DataFrame | None  # captured_at, value; None while snapshot_count < 3
+    snapshot_count: int
     polars_ms: float
 
 
@@ -454,6 +467,45 @@ class PulseEngine:
             ),
             sparkline=sparkline,
             degraded_layers=_degraded_layers(pulse_lf),
+            polars_ms=(time.perf_counter() - started) * 1000,
+        )
+
+    def workbench_view(self) -> WorkbenchView:
+        """Everything the Marimo Workbench draws, following the Surface State."""
+        started = time.perf_counter()
+        state, palette = self._state, self._palette
+        if self._pulse_path.exists():
+            # Read the file once, so a capture publishing mid-view can't mix two versions.
+            pulse_lf = pl.scan_parquet(self._pulse_path).collect(engine="streaming").lazy()
+        else:
+            pulse_lf = pl.LazyFrame(schema=PULSE_SCHEMA)
+        snapshot_count = (
+            pulse_lf.select(pl.col("captured_at").n_unique()).collect(engine="streaming").item()
+        )
+        entities = query_latest_entities(
+            pulse_lf, active_layer=state.layer, selected_district=state.district
+        )
+        district_pulses = summarize_district_pulses(
+            pulse_lf, active_layer=state.layer, selected_district=state.district
+        )
+        if snapshot_count == 0:
+            district_pulses = district_pulses.clear()  # no Districts to describe yet
+        history = None
+        if snapshot_count >= TEMPORAL_HISTORY_MIN_SNAPSHOTS:
+            history = query_temporal_series(
+                pulse_lf, active_layer=state.layer, selected_district=state.district
+            )
+        captured_at = (
+            pulse_lf.select(pl.col("captured_at").max()).collect(engine="streaming").item()
+        )
+        return WorkbenchView(
+            captured_at=captured_at,
+            state=state,
+            palette=palette,
+            entities=entities,
+            district_pulses=district_pulses,
+            history=history,
+            snapshot_count=snapshot_count,
             polars_ms=(time.perf_counter() - started) * 1000,
         )
 
