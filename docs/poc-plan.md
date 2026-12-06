@@ -97,7 +97,7 @@ uncharted-xo/
 - **Goal:** Prove real-time 3-feed Taipei ingestion, Polars LazyFrame transformations, Omarchy palette theming, and reactive linked charts end-to-end with deterministic offline tests.
 - **Skills (`mattpocock-skills`):** `codebase-design` (PRs 1–3 implement the exact `PulseEngine` **Interfaces** and **Seams** in [docs/architecture/analytics-design.md](architecture/analytics-design.md)), `tdd` (red-green-refactor for `theme.py`, `transforms.py`, `engine.py`), `code-review` (gate on each PR).
 - **Seed (on `main` before the first PR):**
-  - Initialize `analytics/pyproject.toml` + `uv.lock` (`polars`, `marimo`, `altair`, `httpx`, `pytest`, `ruff`) and record real Taipei JSON fixtures under `analytics/fixtures/` so `uv sync --locked` and `uv run pytest` run 100% offline.
+  - Initialize `analytics/pyproject.toml` + `uv.lock` (`polars`, `marimo`, `altair`, `httpx`, `pytest`, `ruff`) and record real Taipei JSON fixtures under `analytics/fixtures/`. `uv sync --locked` needs network access once to populate the uv cache. After that, `uv run pytest` runs offline against the fixtures.
 - **3 Focused PRs:**
   1. **PR 1 (`theme.py` + `transforms.py`):**
      - Omarchy `colors.toml` parser (Tokyo Night fallback) + Altair/Vega-Lite theme registration.
