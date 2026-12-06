@@ -31,8 +31,8 @@ def test_live_source_fills_the_youbike_layer_from_the_taipei_url(tmp_path: Path)
     report = engine.capture_snapshot()
 
     assert requested == [YOUBIKE_URL]
-    assert report.origins == {"YouBike": "live"}
-    assert report.entity_counts == {"YouBike": 72}
+    assert report.origins["YouBike"] == "live"
+    assert report.entity_counts["YouBike"] == 72
 
 
 def test_live_source_raises_on_a_non_200_response() -> None:
