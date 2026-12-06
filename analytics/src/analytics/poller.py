@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import math
 import time
 from collections.abc import Sequence
 from pathlib import Path
@@ -63,6 +64,13 @@ def _non_negative(text: str) -> int:
     return value
 
 
+def _positive_seconds(text: str) -> float:
+    value = float(text)
+    if not math.isfinite(value) or value <= 0:
+        raise argparse.ArgumentTypeError(f"must be a finite number of seconds > 0, got {text}")
+    return value
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m analytics.poller", description="Capture a Pulse Snapshot every 60 seconds."
@@ -78,7 +86,9 @@ def _parser() -> argparse.ArgumentParser:
         metavar="N",
         help="demo only: add N synthetic snapshots before the first real one (flagged is_synthetic)",
     )
-    parser.add_argument("--interval", type=float, default=60.0, help="seconds between captures")
+    parser.add_argument(
+        "--interval", type=_positive_seconds, default=60.0, help="seconds between captures"
+    )
     parser.add_argument(
         "--data-dir", type=Path, default=Path("data"), help="where Parquet and state files live"
     )

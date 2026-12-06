@@ -77,3 +77,20 @@ def test_live_source_raises_on_a_non_200_response() -> None:
 
     with pytest.raises(httpx.HTTPStatusError):
         source.fetch_layer("YouBike")
+
+
+@pytest.mark.parametrize(
+    "body", [b"not json", b'{"data": {"park": []}}'], ids=["malformed", "no-lots"]
+)
+def test_unusable_parking_lot_metadata_is_not_cached(body: bytes) -> None:
+    feeds = TaipeiFeeds()
+    good = feeds.bodies[TCMSV_DESC_URL]
+    feeds.bodies[TCMSV_DESC_URL] = body
+    source = HttpxTaipeiSource(client=feeds.client(), clock=lambda: T0)
+
+    with pytest.raises(ValueError):
+        source.fetch_layer("Parking")
+    feeds.bodies[TCMSV_DESC_URL] = good  # the endpoint recovers within the hour
+
+    assert source.fetch_layer("Parking").secondary == good
+    assert feeds.requests[TCMSV_DESC_URL] == 2

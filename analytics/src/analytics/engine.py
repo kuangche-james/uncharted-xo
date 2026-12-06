@@ -123,7 +123,11 @@ class HttpxTaipeiSource:
         with self._metadata_lock:
             now = self._clock()
             if self._metadata is None or now - self._metadata[0] >= PARKING_METADATA_TTL:
-                self._metadata = (now, self._get(TCMSV_DESC_URL))
+                body = self._get(TCMSV_DESC_URL)
+                # Cache only metadata parse_parking can use; a bad body is retried next capture.
+                if not json.loads(body)["data"]["park"]:
+                    raise ValueError("TCMSV metadata lists no Parking Lots")
+                self._metadata = (now, body)
             return self._metadata[1]
 
     def _get(self, url: str) -> bytes:
@@ -330,8 +334,13 @@ class PulseEngine:
         with self._parquet_lock:
             history = self._read_pulse()
             if history is not None:
+                # Demo backfill fills gaps only: it never replaces a stored Pulse Snapshot.
+                stored_times = history["captured_at"].unique().implode()
+                frame = frame.filter(
+                    ~(pl.col("is_synthetic") & pl.col("captured_at").is_in(stored_times))
+                )
                 # A capture at an existing time replaces that Pulse Snapshot.
-                history = history.filter(~pl.col("captured_at").is_in(frame["captured_at"].unique().implode()))
+                history = history.filter(pl.col("captured_at") != captured_at)
             pulse = frame if history is None else pl.concat([history, frame])
             newest = pulse["captured_at"].max()
             cutoff = newest - timedelta(hours=self._config.retention_hours)
@@ -485,15 +494,14 @@ def run_poller(
     A capture that fails outright (every Layer empty) is logged and retried next interval.
     """
     halt = halt or Event()
-    while True:
+    while not halt.is_set():
         try:
             report = engine.capture_snapshot()
         except RuntimeError as error:
             LOG.error("Pulse Snapshot skipped: %s", error)
         else:
             LOG.info("Pulse Snapshot %s: %s", report.captured_at.isoformat(), report.origins)
-        if halt.wait(interval_seconds):
-            return
+        halt.wait(interval_seconds)
 
 
 LOOPBACK_HOST = "127.0.0.1"

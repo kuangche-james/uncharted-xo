@@ -118,3 +118,23 @@ def test_cli_rejects_a_negative_backfill(tmp_path: Path) -> None:
         main(["--fixtures", "--once", "--backfill-demo", "-1", "--data-dir", str(tmp_path)])
 
     assert exited.value.code == 2
+
+
+def test_an_already_halted_poller_captures_nothing(tmp_path: Path) -> None:
+    halt = threading.Event()
+    halt.set()
+    engine = PulseEngine.from_fixtures(tmp_path / "data", theme_path=tmp_path / "none.toml")
+
+    run_poller(engine, interval_seconds=60, halt=halt)
+
+    assert not engine.watch_paths[0].exists()
+
+
+@pytest.mark.parametrize("interval", ["0", "-1", "nan", "inf"])
+def test_cli_rejects_an_interval_that_is_not_a_positive_number(
+    tmp_path: Path, interval: str
+) -> None:
+    with pytest.raises(SystemExit) as exited:
+        main(["--fixtures", "--interval", interval, "--data-dir", str(tmp_path)])
+
+    assert exited.value.code == 2

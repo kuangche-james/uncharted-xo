@@ -427,3 +427,14 @@ def test_snapshots_are_authentic_unless_backfill_is_requested(engine: PulseEngin
     pulse = pl.scan_parquet(engine.watch_paths[0]).collect(engine="streaming")
 
     assert not pulse["is_synthetic"].any()
+
+
+def test_demo_backfill_never_replaces_an_authentic_snapshot(engine: PulseEngine) -> None:
+    engine.capture_snapshot()  # authentic at T0
+
+    engine.capture_snapshot(now=T0 + timedelta(minutes=5), backfill_demo=1)  # synthetic at T0
+
+    pulse = pl.scan_parquet(engine.watch_paths[0]).collect(engine="streaming")
+    at_t0 = pulse.filter(pl.col("captured_at") == T0)
+    assert at_t0.height == 159
+    assert not at_t0["is_synthetic"].any()
