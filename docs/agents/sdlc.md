@@ -6,8 +6,8 @@ How one unit of work moves from a GitHub issue to `main`. Agents do the work; th
 
 | System | Role |
 | --- | --- |
-| **GitHub Issues** | Source of truth for work. Specs and slices live here; create issues here only. |
-| **Linear** (team Builder, project `uncharted-xo`) | Planning mirror: one milestone per plan milestone (M1–M4). One-way sync GitHub → Linear for creation; edits sync both ways. See `docs/agents/issue-tracker.md`. |
+| **GitHub Issues** | Source of truth for code work. Specs and slices live here. |
+| **Linear** (team Builder, project `uncharted-xo`) | Planning mirror of GitHub issues, plus Linear-only issues for non-code work (design, Figma, research). One milestone per plan milestone (M1–M4). One-way sync GitHub → Linear for creation; edits sync both ways. See `docs/agents/issue-tracker.md`. |
 | **GitHub ruleset** on `main` | Requires a pull request and a passing `analytics` check; blocks force-push and deletion. Nobody can bypass it. |
 | **Analytics CI** (`.github/workflows/analytics-ci.yml`) | `uv sync --locked`, `ruff check`, offline `pytest`. Runs on every PR. Required. |
 | **CodeRabbit** (`.coderabbit.yaml`) | Automatic PR review (`chill` profile, `analytics/` path instructions) and an "AI Disclosure" pre-merge check. Not required. |
@@ -15,9 +15,11 @@ How one unit of work moves from a GitHub issue to `main`. Agents do the work; th
 | **Secret scanning + push protection** | Rejects pushes containing recognised secrets. |
 | **Dependabot** | Alerts on `analytics/uv.lock` and opens security-update PRs. |
 | **Matt Pocock skills** (plugin *Skills For Real Engineers*) | `tdd`, `code-review` and the other skills named in `AGENTS.md`. Enable the plugin on your Claude account. Its `code-review` (Standards + Spec) is not Claude Code's built-in `/code-review`. |
-| **Slack** `#p-uncharted-xo` | Notifications: Linear project updates, plus GitHub PR/CI events if the GitHub app is subscribed. Do not create issues here with `@Linear` until a Linear team is linked two-way to this repo; until then they never reach GitHub. |
+| **Slack** `#p-uncharted-xo` | Linear project updates, GitHub PR/CI events if the GitHub app is subscribed, and `@Linear` to create Linear-only issues for non-code work. |
 
 ## Per-issue steps
+
+These steps are for code work, which always has a GitHub issue. Linear-only issues follow the owner's own flow.
 
 1. **Pick up**
    - Run the baseline on fresh `main`: `cd analytics && uv sync --locked && uv run ruff check . && uv run pytest`.

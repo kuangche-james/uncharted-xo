@@ -15,9 +15,11 @@ Infer the repo from `git remote -v`; `gh` does this automatically when run insid
 
 ## Linear mirror
 
-GitHub Issues stay the source of truth. Linear mirrors them for planning: team **Builder** (`BUI`), project **uncharted-xo**, one milestone per plan milestone (M1–M4).
+GitHub Issues are the source of truth for code work. Linear mirrors them for planning: team **Builder** (`BUI`), project **uncharted-xo**, one milestone per plan milestone (M1–M4). Builder's GitHub links are one-way, so an issue created in Linear never opens a GitHub issue.
 
-- **Create issues in GitHub only.** The GitHub → Linear sync is one-way for creation, so an issue created in Linear (or with `@Linear` in Slack) never reaches this repo.
+- **Code work starts as a GitHub issue.** Create it in GitHub; the sync creates its Linear issue.
+- **Non-code work may live only in Linear:** design, Figma, research and similar. Create these in Linear or with `@Linear` in `#p-uncharted-xo`, in project `uncharted-xo`.
+- **When a Linear-only issue turns into code work,** create a GitHub issue for the code. Its synced Linear issue is new, so mark the two as related in Linear.
 - **When you pick up an issue,** after assigning it in GitHub, set its synced Linear issue's project to `uncharted-xo` and its milestone to the current one. The Builder team also holds another project, so nothing files these automatically. Use the Linear MCP tools if you have them; otherwise ask the user.
 - **Link GitHub issues by full URL in Linear text.** Linear can resolve a bare `#n` to an issue in another repo.
 
