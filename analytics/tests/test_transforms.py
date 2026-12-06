@@ -316,3 +316,22 @@ def test_latest_entities_narrow_by_selected_district_and_brushed_ids() -> None:
     assert both["entity_id"].to_list() == ["s2"]
     # An empty brush is a selection of nothing, not the absence of a brush.
     assert nothing_brushed.height == 0
+
+
+def test_bike_fill_stays_within_0_and_1_when_a_station_overreports() -> None:
+    # 12 bikes reported at a 10-dock station: it counts as full, not as 1.2.
+    frame = parse_youbike(youbike_payload(station("over", docks=10, bikes=12)), CAPTURED_AT)
+
+    assert frame["bike_fill"].to_list() == [1.0]
+    assert frame["station_stress"].to_list() == [True]  # a full station is dock-starved
+
+
+def test_district_pulses_average_air_sensor_humidity() -> None:
+    pulse = snapshot(
+        pulse_row("AirBox", "大安區", "a1", pm25=10.0, humidity_pct=60.0),
+        pulse_row("AirBox", "大安區", "a2", pm25=20.0, humidity_pct=80.0),
+    )
+
+    pulses = summarize_district_pulses(pulse, active_layer="AirBox", selected_district="大安區")
+
+    assert pulses["avg_humidity_pct"].item() == 70.0

@@ -191,6 +191,7 @@ class DistrictPulse:
     parking_saturation: float | None
     avg_pm25: float | None
     avg_temp_c: float | None
+    avg_humidity_pct: float | None
     spatial_anomaly: float
     active_entities: int
 
