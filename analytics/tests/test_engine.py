@@ -1,0 +1,138 @@
+"""PulseCockpit: Pulse Snapshots, Cockpit State, and the HUD readout."""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import polars as pl
+import pytest
+
+from analytics.engine import PulseCockpit
+
+FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures"
+T0 = datetime(2026, 12, 6, 8, 0, tzinfo=UTC)
+
+
+class Clock:
+    """Injected clock the tests advance by hand."""
+
+    def __init__(self, now: datetime = T0) -> None:
+        self.now = now
+
+    def __call__(self) -> datetime:
+        return self.now
+
+    def advance(self, delta: timedelta) -> None:
+        self.now += delta
+
+
+@pytest.fixture
+def clock() -> Clock:
+    return Clock()
+
+
+@pytest.fixture
+def cockpit(tmp_path: Path, clock: Clock) -> PulseCockpit:
+    return PulseCockpit.from_fixtures(
+        tmp_path / "data",
+        fixtures_dir=FIXTURES_DIR,
+        theme_path=tmp_path / "no-theme" / "colors.toml",
+        clock=clock,
+    )
+
+
+def test_snapshot_one_ranks_districts_from_the_youbike_fixture(cockpit: PulseCockpit) -> None:
+    report = cockpit.capture_snapshot()
+    hud = cockpit.hud_readout()
+
+    assert report.snapshot_count == 1
+    assert report.entity_counts == {"YouBike": 72}
+    assert hud.captured_at == T0
+    assert hud.citywide_bikes == 936
+    assert len(hud.top_districts) == 8
+    assert hud.top_districts[0].district == "中正區"
+    assert hud.top_districts[0].rebalancing_urgency == pytest.approx(2 / 3)
+    assert hud.top_districts[0].spatial_anomaly > 0
+
+
+def test_hud_readout_is_safe_before_the_first_pulse_snapshot(cockpit: PulseCockpit) -> None:
+    hud = cockpit.hud_readout()
+
+    assert hud.snapshot_count == 0
+    assert hud.captured_at is None
+    assert hud.citywide_bikes == 0
+    assert hud.top_districts == ()
+
+
+def test_pulse_snapshots_older_than_24h_before_the_newest_are_pruned(
+    cockpit: PulseCockpit, clock: Clock
+) -> None:
+    cockpit.capture_snapshot()
+    clock.advance(timedelta(hours=23))
+    assert cockpit.capture_snapshot().snapshot_count == 2
+
+    clock.advance(timedelta(hours=2))
+    report = cockpit.capture_snapshot()
+
+    assert report.snapshot_count == 2
+    assert cockpit.hud_readout().snapshot_count == 2
+
+
+def test_cockpit_state_starts_citywide_and_persists_a_district_selection(
+    tmp_path: Path, cockpit: PulseCockpit, clock: Clock
+) -> None:
+    initial = cockpit.hud_readout().state
+    assert (initial.district, initial.layer, initial.theme_version) == (None, "YouBike", 0)
+
+    update = cockpit.set_state(district="大安區")
+
+    assert update.state.district == "大安區"
+    assert cockpit.hud_readout().state.district == "大安區"
+    reopened = PulseCockpit.from_fixtures(tmp_path / "data", fixtures_dir=FIXTURES_DIR, clock=clock)
+    assert reopened.hud_readout().state.district == "大安區"
+    assert reopened.hud_readout().state.layer == "YouBike"
+
+
+GRUVBOX_TOML = "\n".join(
+    [
+        'accent = "#d79921"',
+        'foreground = "#ebdbb2"',
+        'background = "#282828"',
+        'muted = "#928374"',
+        'red = "#cc241d"',
+        *(f'color{i} = "#00000{i}"' for i in range(8)),
+    ]
+)
+
+
+def test_theme_reload_rereads_colors_toml_and_bumps_theme_version(
+    tmp_path: Path, cockpit: PulseCockpit
+) -> None:
+    assert cockpit.theme().is_fallback is True
+
+    theme_file = tmp_path / "no-theme" / "colors.toml"
+    theme_file.parent.mkdir()
+    theme_file.write_text(GRUVBOX_TOML, encoding="utf-8")
+    update = cockpit.set_state(reload_theme=True)
+
+    assert update.state.theme_version == 1
+    assert update.palette.background == "#282828"
+    assert cockpit.theme().background == "#282828"
+    assert cockpit.hud_readout().state.theme_version == 1
+
+
+def test_watch_paths_publish_complete_files_with_no_temp_files_left(
+    tmp_path: Path, cockpit: PulseCockpit
+) -> None:
+    cockpit.capture_snapshot()
+    cockpit.set_state(district="信義區")
+    pulse_path, state_path = cockpit.watch_paths
+
+    assert pl.read_parquet(pulse_path).height == 72
+    assert json.loads(state_path.read_text(encoding="utf-8"))["district"] == "信義區"
+    assert sorted(p.name for p in (tmp_path / "data").iterdir()) == [
+        "cockpit_state.json",
+        "taipei_pulse.parquet",
+    ]

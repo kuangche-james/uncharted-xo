@@ -1,0 +1,300 @@
+"""PulseCockpit: the deep module behind the HUD control plane and the Workbench.
+
+Captures Pulse Snapshots into a 24h rolling Parquet file and keeps Cockpit State
+in a separate JSON file (ADR-0002). Both are published by atomic write-and-rename.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta
+from enum import Enum, auto
+from pathlib import Path
+from threading import Lock
+from typing import Literal, Protocol
+
+import polars as pl
+
+from analytics.theme import ThemePalette, load_theme_palette
+from analytics.transforms import District, Layer, parse_youbike, summarize_district_pulses
+
+type SourceOrigin = Literal["live", "last_good", "fixture", "empty"]
+
+PACKAGE_FIXTURES_DIR = Path(__file__).resolve().parents[2] / "fixtures"
+TOP_DISTRICTS = 8
+
+
+class _Unset(Enum):
+    UNSET = auto()
+
+
+UNSET = _Unset.UNSET
+type Unset = Literal[_Unset.UNSET]
+
+
+@dataclass(frozen=True, slots=True)
+class RawLayerPayload:
+    layer: Layer
+    primary: bytes
+    secondary: bytes | None = None  # TCMSV Parking metadata JSON; None for YouBike / AirBox
+
+
+class LayerSource(Protocol):
+    """Driven Seam: where a Layer's raw payload comes from."""
+
+    origin: SourceOrigin
+
+    def fetch_layer(self, layer: Layer) -> RawLayerPayload: ...
+
+
+class FixtureLayerSource:
+    """Serves the committed offline fixtures."""
+
+    origin: SourceOrigin = "fixture"
+
+    def __init__(self, fixtures_dir: Path = PACKAGE_FIXTURES_DIR) -> None:
+        self.fixtures_dir = fixtures_dir
+
+    def fetch_layer(self, layer: Layer) -> RawLayerPayload:
+        if layer != "YouBike":
+            raise NotImplementedError(f"{layer} Layer arrives with issue #4")
+        return RawLayerPayload(layer, (self.fixtures_dir / "youbike_immediate.json").read_bytes())
+
+
+@dataclass(frozen=True, slots=True)
+class PulseConfig:
+    data_dir: Path = Path("data")
+    fixtures_dir: Path = PACKAGE_FIXTURES_DIR
+    theme_path: Path | None = None
+    retention_hours: int = 24
+
+
+@dataclass(frozen=True, slots=True)
+class CockpitState:
+    district: District | None
+    layer: Layer
+    theme_version: int
+    updated_at: datetime
+
+    def to_json(self) -> str:
+        return json.dumps(
+            {
+                "district": self.district,
+                "layer": self.layer,
+                "theme_version": self.theme_version,
+                "updated_at": self.updated_at.isoformat(),
+            },
+            ensure_ascii=False,
+        )
+
+    @classmethod
+    def from_json(cls, text: str) -> CockpitState:
+        doc = json.loads(text)
+        return cls(
+            district=doc["district"],
+            layer=doc["layer"],
+            theme_version=int(doc["theme_version"]),
+            updated_at=datetime.fromisoformat(doc["updated_at"]),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class CockpitUpdate:
+    state: CockpitState
+    palette: ThemePalette
+
+
+@dataclass(frozen=True, slots=True)
+class DistrictPulse:
+    district: District
+    rebalancing_urgency: float | None
+    spatial_anomaly: float
+    active_entities: int
+
+
+@dataclass(frozen=True, slots=True)
+class SnapshotReport:
+    captured_at: datetime
+    snapshot_count: int
+    origins: dict[Layer, SourceOrigin]
+    entity_counts: dict[Layer, int]
+    polars_ms: float
+
+
+@dataclass(frozen=True, slots=True)
+class HudReadout:
+    captured_at: datetime | None
+    snapshot_count: int
+    state: CockpitState
+    citywide_bikes: int
+    top_districts: tuple[DistrictPulse, ...]
+    polars_ms: float
+
+
+class PulseCockpit:
+    def __init__(
+        self, config: PulseConfig, source: LayerSource, clock: Callable[[], datetime]
+    ) -> None:
+        self._config = config
+        self._source = source
+        self._clock = clock
+        self._parquet_lock = Lock()
+        self._state_lock = Lock()
+        config.data_dir.mkdir(parents=True, exist_ok=True)
+        self._palette = load_theme_palette(config.theme_path)
+        if self._state_path.exists():
+            self._state = CockpitState.from_json(self._state_path.read_text(encoding="utf-8"))
+        else:
+            self._state = CockpitState(
+                district=None, layer="YouBike", theme_version=0, updated_at=clock()
+            )
+            _publish_text(self._state.to_json(), self._state_path)
+
+    @classmethod
+    def open(
+        cls,
+        *,
+        config: PulseConfig = PulseConfig(),
+        source: LayerSource | None = None,
+        clock: Callable[[], datetime] | None = None,
+    ) -> PulseCockpit:
+        return cls(
+            config,
+            source or FixtureLayerSource(config.fixtures_dir),
+            clock or (lambda: datetime.now(UTC)),
+        )
+
+    @classmethod
+    def from_fixtures(
+        cls,
+        data_dir: Path,
+        *,
+        fixtures_dir: Path = PACKAGE_FIXTURES_DIR,
+        theme_path: Path | None = None,
+        clock: Callable[[], datetime] | None = None,
+    ) -> PulseCockpit:
+        config = PulseConfig(data_dir=data_dir, fixtures_dir=fixtures_dir, theme_path=theme_path)
+        return cls.open(config=config, source=FixtureLayerSource(fixtures_dir), clock=clock)
+
+    @property
+    def watch_paths(self) -> tuple[Path, Path]:
+        """(taipei_pulse.parquet, cockpit_state.json), for the Workbench's file watchers."""
+        return self._pulse_path, self._state_path
+
+    @property
+    def _pulse_path(self) -> Path:
+        return self._config.data_dir / "taipei_pulse.parquet"
+
+    @property
+    def _state_path(self) -> Path:
+        return self._config.data_dir / "cockpit_state.json"
+
+    def set_state(
+        self,
+        *,
+        district: District | None | Unset = UNSET,
+        layer: Layer | Unset = UNSET,
+        reload_theme: bool = False,
+    ) -> CockpitUpdate:
+        with self._state_lock:
+            state = self._state
+            if district is not UNSET:
+                state = replace(state, district=district)
+            if layer is not UNSET:
+                state = replace(state, layer=layer)
+            if reload_theme:
+                self._palette = load_theme_palette(self._config.theme_path)
+                state = replace(state, theme_version=state.theme_version + 1)
+            state = replace(state, updated_at=self._clock())
+            _publish_text(state.to_json(), self._state_path)
+            self._state = state
+            return CockpitUpdate(state=state, palette=self._palette)
+
+    def capture_snapshot(self) -> SnapshotReport:
+        captured_at = self._clock()
+        payload = self._source.fetch_layer("YouBike")
+        started = time.perf_counter()
+        frame = parse_youbike(payload.primary, captured_at)
+        with self._parquet_lock:
+            history = self._read_pulse()
+            pulse = frame if history is None else pl.concat([history, frame])
+            cutoff = captured_at - timedelta(hours=self._config.retention_hours)
+            pulse = pulse.filter(pl.col("captured_at") >= cutoff)
+            _publish_parquet(pulse, self._pulse_path)
+            snapshot_count = pulse["captured_at"].n_unique()
+        return SnapshotReport(
+            captured_at=captured_at,
+            snapshot_count=snapshot_count,
+            origins={"YouBike": self._source.origin},
+            entity_counts={"YouBike": frame.height},
+            polars_ms=(time.perf_counter() - started) * 1000,
+        )
+
+    def theme(self) -> ThemePalette:
+        return self._palette
+
+    def hud_readout(self) -> HudReadout:
+        started = time.perf_counter()
+        if not self._pulse_path.exists():
+            return HudReadout(
+                captured_at=None,
+                snapshot_count=0,
+                state=self._state,
+                citywide_bikes=0,
+                top_districts=(),
+                polars_ms=0.0,
+            )
+        pulse_lf = pl.scan_parquet(self._pulse_path)
+        latest = pulse_lf.filter(pl.col("captured_at") == pl.col("captured_at").max())
+        stats = latest.select(
+            pl.col("captured_at").max(),
+            pl.col("available").filter(pl.col("layer") == "YouBike").sum().alias("bikes"),
+        ).collect(engine="streaming")
+        snapshot_count = (
+            pulse_lf.select(pl.col("captured_at").n_unique()).collect(engine="streaming").item()
+        )
+        pulses = summarize_district_pulses(pulse_lf, active_layer="YouBike").sort(
+            "rebalancing_urgency", descending=True, nulls_last=True
+        )
+        return HudReadout(
+            captured_at=stats["captured_at"].item(),
+            snapshot_count=snapshot_count,
+            state=self._state,
+            citywide_bikes=stats["bikes"].item(),
+            top_districts=tuple(
+                DistrictPulse(**row) for row in pulses.head(TOP_DISTRICTS).iter_rows(named=True)
+            ),
+            polars_ms=(time.perf_counter() - started) * 1000,
+        )
+
+    def _read_pulse(self) -> pl.DataFrame | None:
+        if not self._pulse_path.exists():
+            return None
+        return pl.scan_parquet(self._pulse_path).collect(engine="streaming")
+
+
+def _publish_parquet(frame: pl.DataFrame, path: Path) -> None:
+    _atomic_write(path, frame.write_parquet)
+
+
+def _publish_text(text: str, path: Path) -> None:
+    _atomic_write(path, lambda tmp: tmp.write_text(text, encoding="utf-8"))
+
+
+def _atomic_write(path: Path, write: Callable[[Path], object]) -> None:
+    """Same-directory temp file, fsync, then os.replace: readers never see a torn file."""
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    os.close(fd)
+    tmp = Path(tmp_name)
+    try:
+        write(tmp)
+        with tmp.open("rb") as handle:
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
