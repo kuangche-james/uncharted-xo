@@ -29,7 +29,7 @@ Google Cloud's **Always Free** tier for Compute Engine includes:
 | **Provisioning Model** | **Spot VM** (`--provisioning-model=SPOT`) | 60–91% discount vs. on-demand; 30-second preemption notice. |
 | **Termination Action** | `--instance-termination-action=STOP` | Preserves the 30 GB boot disk and incremental Cargo/uv caches on preemption so builds resume cleanly. |
 | **Architecture** | **x86_64** | Upstream Omarchy (`basecamp/omarchy`) is **x86_64-only**; ARM (`t2a`/`c4a`) requires maintaining manual ports. |
-| **Machine Type (Build & Full Cockpit)** | `e2-standard-4` (4 vCPU, 16 GB RAM) | Comfortably handles Rust/Cargo compilation, Lavapipe rendering, and Polars LazyFrames (`~$0.012–$0.04/hr` Spot in `us-central1` vs. `~$0.134/hr` on-demand). |
+| **Machine Type (Build & Full Console)** | `e2-standard-4` (4 vCPU, 16 GB RAM) | Comfortably handles Rust/Cargo compilation, Lavapipe rendering, and Polars LazyFrames (`~$0.012–$0.04/hr` Spot in `us-central1` vs. `~$0.134/hr` on-demand). |
 | **Optional Post-Build Downsize** | `e2-medium` (2 vCPU, 4 GB RAM) | Once binaries are built, stop the VM and resize for light demo sessions (`~$0.01/hr` Spot). |
 | **GPU Attachment** | **None** | Avoids L4/T4 GPU charges (`$0.35–$0.70/hr`); use Mesa Lavapipe (`vulkan-swrast`) on CPU instead. |
 

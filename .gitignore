@@ -18,7 +18,7 @@ __pycache__/
 
 # Runtime data (analytics/fixtures/ remains tracked)
 data/*.parquet
-data/cockpit_state.json
+data/surface_state.json
 analytics/data/
 
 # Rust / expo/exact

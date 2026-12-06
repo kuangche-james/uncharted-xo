@@ -23,7 +23,7 @@ A street-level micro-climate sensor inside Taipei City bounds reporting particul
 _Avoid_: Weather station, probe, device
 
 **Layer**:
-One of the three urban telemetry domains selectable across the cockpit: YouBike, Parking, or AirBox.
+One of the three urban telemetry domains selectable on both Surfaces: YouBike, Parking, or AirBox.
 _Avoid_: Feed, tab, mode, channel
 
 ### Metrics & Snapshots
@@ -56,14 +56,14 @@ _Avoid_: Dump, batch, tick
 The aggregated three-layer summary for one District at a given Pulse Snapshot, combining Rebalancing Urgency, Parking Saturation, average PM2.5, temperature, and Spatial Anomaly scores.
 _Avoid_: District summary, district row
 
-### Cockpit Surfaces
+### Surfaces
 
-**Cockpit State**:
+**Surface State**:
 The active cross-surface selection shared between the HUD and Workbench, consisting of the selected District (or all of Taipei), active Layer, and active Theme Palette version.
-_Avoid_: UI state, filter payload, session
+_Avoid_: Cockpit State, UI state, filter payload, session
 
 **Theme Palette**:
-A named semantic color set (background, foreground, accent, muted, and alert tones) applied uniformly across both cockpit surfaces.
+A named semantic color set (background, foreground, accent, muted, and alert tones) applied uniformly across both Surfaces.
 _Avoid_: Skin, stylesheet, color scheme
 
 **HUD**:

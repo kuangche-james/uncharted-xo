@@ -24,7 +24,7 @@
   - **`mo.ui.refresh(options=["15s", "1m", "5m"])`:** Optional user-controlled refresh cadence widget.
   - **`mo.ui.altair_chart(chart, chart_selection=True, legend_selection=True)`:** Wraps Altair/Vega-Lite charts so mouse brushes and legend clicks stream selected rows back to Python as `chart.value`—enabling linked geo-map → bar chart → `mo.ui.table` filtering without callback boilerplate.
   - **`mo.ui.table()`:** Interactive, paginated, searchable table bound directly to the brushed Polars DataFrame.
-- **Unified Omarchy Theme Integration:** Read `~/.config/omarchy/current/theme/colors.toml` (with Tokyo Night fallback) at startup and register a matching custom theme via `alt.themes.register(...)` / `alt.themes.enable(...)`.
+- **Unified Omarchy Theme Integration:** Read `~/.local/state/omarchy/current/theme/colors.toml` (with Tokyo Night fallback) at startup and register a matching custom theme via `alt.theme.register(name, enable=True)` (Altair ≥ 5.5; the older `alt.themes` API is deprecated).
 - **Headless Server Mode (GCP / Hyprland):**
   ```bash
   uv run marimo run analytics/workbench.py --headless --host 127.0.0.1 --port 2718 --watch

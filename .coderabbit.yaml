@@ -23,9 +23,9 @@ reviews:
           check join keys, null handling, dtype casts and Enum/Datetime("us", "UTC") columns match PULSE_SCHEMA.
         - Spatial Anomaly z-scores are computed across all 12 Districts before any District filter, and are 0.0 when std == 0.
         - Parking drops -9 sentinels and capacity <= 0 before projection; every Layer enforces WGS84 bounds 24.95-25.22N, 121.45-121.67E.
-        - data/taipei_pulse.parquet and data/cockpit_state.json are published atomically (same-dir temp file, fsync, os.replace).
+        - data/taipei_pulse.parquet and data/surface_state.json are published atomically (same-dir temp file, fsync, os.replace).
         - HTTP servers bind only to 127.0.0.1.
-        - Use CONTEXT.md terms (District, Layer, Bike Fill, Station Stress, Spatial Anomaly, Pulse Snapshot, Cockpit State), not its "Avoid" synonyms.
+        - Use CONTEXT.md terms (District, Layer, Bike Fill, Station Stress, Spatial Anomaly, Pulse Snapshot, Surface State), not its "Avoid" synonyms.
         - Dependencies are limited to polars, marimo, altair, httpx (plus pytest, ruff); flag any new import outside these and the stdlib.
     - path: "analytics/tests/**"
       instructions: |
