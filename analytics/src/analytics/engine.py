@@ -129,6 +129,9 @@ class StateUpdate:
 class DistrictPulse:
     district: District
     rebalancing_urgency: float | None
+    parking_saturation: float | None
+    avg_pm25: float | None
+    avg_temp_c: float | None
     spatial_anomaly: float
     active_entities: int
 

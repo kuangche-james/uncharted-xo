@@ -45,7 +45,11 @@ STRESS_LOW = 0.10
 STRESS_HIGH = 0.90
 
 # District Pulse column each Layer's Spatial Anomaly is scored on.
-SPATIAL_ANOMALY_METRIC: dict[Layer, str] = {"YouBike": "rebalancing_urgency"}
+SPATIAL_ANOMALY_METRIC: dict[Layer, str] = {
+    "YouBike": "rebalancing_urgency",
+    "Parking": "parking_saturation",
+    "AirBox": "avg_pm25",
+}
 
 PULSE_SCHEMA: dict[str, pl.DataType] = {
     "captured_at": pl.Datetime("us", "UTC"),
@@ -304,19 +308,32 @@ def summarize_district_pulses(
     active_layer: Layer,
     selected_district: District | None = None,
 ) -> pl.DataFrame:
-    """One District Pulse row per Taipei District for the newest Pulse Snapshot."""
-    youbike = (
-        newest_snapshot(pulse_lf).filter(pl.col("layer") == "YouBike")
+    """One District Pulse row per Taipei District for the newest Pulse Snapshot.
+
+    District Parking Saturation is occupied spaces over all spaces, so large lots weigh more.
+    `active_entities` counts the active Layer's Bike Stations, Parking Lots, or Air Sensors.
+    """
+    layer = pl.col("layer")
+    youbike = layer == "YouBike"
+    parking = layer == "Parking"
+    airbox = layer == "AirBox"
+    occupied = (pl.col("capacity") - pl.col("available")).filter(parking).sum()
+    spaces = pl.col("capacity").filter(parking).sum()
+    aggregates = (
+        newest_snapshot(pulse_lf)
         .group_by("district")
         .agg(
-            pl.col("station_stress").cast(pl.Float64).mean().alias("rebalancing_urgency"),
-            pl.len().cast(pl.Int64).alias("active_entities"),
+            pl.col("station_stress").filter(youbike).cast(pl.Float64).mean().alias("rebalancing_urgency"),
+            pl.when(spaces > 0).then(occupied / spaces).alias("parking_saturation"),
+            pl.col("pm25").filter(airbox).mean().alias("avg_pm25"),
+            pl.col("temp_c").filter(airbox).mean().alias("avg_temp_c"),
+            (layer == active_layer).sum().cast(pl.Int64).alias("active_entities"),
         )
     )
     metric = pl.col(SPATIAL_ANOMALY_METRIC[active_layer])
     districts = pl.LazyFrame({"district": list(TAIPEI_DISTRICTS)})
     pulses = (
-        districts.join(youbike, on="district", how="left")
+        districts.join(aggregates, on="district", how="left")
         .with_columns(
             pl.col("active_entities").fill_null(0),
             # Population std: the twelve Districts are the whole population being compared.
