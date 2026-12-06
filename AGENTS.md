@@ -6,13 +6,13 @@
 
 - **Plan & milestones** (`docs/poc-plan.md`): Read before starting, scoping, or signing off any milestone.
 - **Domain glossary & ADRs** (`CONTEXT.md`, `docs/adr/`): Read before naming domain types, metrics, fields, or changing architecture.
-- **Analytics module design** (`docs/architecture/analytics-design.md`): Read before implementing or reviewing any `analytics/` module, seam, or Jules PR.
+- **Analytics module design** (`docs/architecture/analytics-design.md`): Read before implementing or reviewing any `analytics/` module, seam, or PR.
 - **GCP cost & Arch VM** (`docs/research/gcp-runtime.md`): Read when working on `infra/gcp/`, Spot VMs, custom images, IAP tunnels, or billing guardrails.
 - **Omarchy & headless Wayland** (`docs/research/omarchy-headless-wayland.md`): Read when working on `omarchy/`, Hyprland configs, Lavapipe, `colors.toml` theming, or `wayvnc`.
 - **Exact runtime & Contract** (`docs/research/expo-exact-framework.md`): Read when working on `exact-app/`, `app.contract`, capability `grants`, or `host/linux` builds.
 - **Polars, Marimo & Taipei feeds** (`docs/research/polars-marimo-taipei-viz.md`): Read when working on `analytics/`, Taipei JSON ingestion, Parquet schemas, or Altair charts.
 
-## Python / Google Jules (`analytics/`)
+## Python (`analytics/`)
 
 - **Setup:** `cd analytics && uv sync --locked`
 - **Test (offline):** `cd analytics && uv run pytest` — run unit tests strictly against committed `analytics/fixtures/` (keep live network calls out of unit tests).
