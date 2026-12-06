@@ -14,7 +14,7 @@ FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures"
 YOUBIKE_URL = "https://tcgbusfs.blob.core.windows.net/dotapp/youbike/v2/youbike_immediate.json"
 
 
-def test_live_source_feeds_the_youbike_layer_from_the_taipei_url(tmp_path: Path) -> None:
+def test_live_source_fills_the_youbike_layer_from_the_taipei_url(tmp_path: Path) -> None:
     requested: list[str] = []
 
     def taipei(request: httpx.Request) -> httpx.Response:
@@ -35,7 +35,7 @@ def test_live_source_feeds_the_youbike_layer_from_the_taipei_url(tmp_path: Path)
     assert report.entity_counts == {"YouBike": 72}
 
 
-def test_live_source_raises_on_a_non_200_feed() -> None:
+def test_live_source_raises_on_a_non_200_response() -> None:
     unavailable = httpx.MockTransport(lambda request: httpx.Response(503))
     source = HttpxTaipeiSource(client=httpx.Client(transport=unavailable))
 

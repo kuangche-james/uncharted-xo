@@ -145,3 +145,17 @@ def test_district_pulses_describe_only_the_newest_pulse_snapshot() -> None:
     )
 
     assert pulses["rebalancing_urgency"].item() == 0.0
+
+
+def test_a_district_without_active_stations_scores_zero_spatial_anomaly() -> None:
+    snapshot = parse_youbike(
+        youbike_payload(station("a1", "大安區", bikes=0), station("x1", "信義區", bikes=5)),
+        CAPTURED_AT,
+    )
+
+    pulses = summarize_district_pulses(snapshot.lazy(), active_layer="YouBike")
+    z = dict(zip(pulses["district"], pulses["spatial_anomaly"], strict=True))
+
+    # Only 大安區 (1.0) and 信義區 (0.0) have data: mean 0.5, population std 0.5.
+    assert (z["大安區"], z["信義區"]) == (1.0, -1.0)
+    assert z["北投區"] == 0.0

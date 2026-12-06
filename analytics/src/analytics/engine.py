@@ -22,12 +22,13 @@ from typing import Literal, Protocol
 import httpx
 import polars as pl
 
-from analytics.theme import ThemePalette, load_theme_palette
+from analytics.theme import DEFAULT_THEME_PATH, ThemePalette, load_theme_palette
 from analytics.transforms import (
     LAYERS,
     TAIPEI_DISTRICTS,
     District,
     Layer,
+    newest_snapshot,
     parse_youbike,
     summarize_district_pulses,
 )
@@ -56,15 +57,11 @@ class RawLayerPayload:
 class LayerSource(Protocol):
     """Driven Seam: where a Layer's raw payload comes from."""
 
-    origin: SourceOrigin
-
     def fetch_layer(self, layer: Layer) -> RawLayerPayload: ...
 
 
 class FixtureLayerSource:
     """Serves the committed offline fixtures."""
-
-    origin: SourceOrigin = "fixture"
 
     def __init__(self, fixtures_dir: Path = PACKAGE_FIXTURES_DIR) -> None:
         self.fixtures_dir = fixtures_dir
@@ -76,16 +73,14 @@ class FixtureLayerSource:
 
 
 YOUBIKE_URL = "https://tcgbusfs.blob.core.windows.net/dotapp/youbike/v2/youbike_immediate.json"
-FEED_TIMEOUT = httpx.Timeout(10.0, connect=5.0)
+HTTP_TIMEOUT = httpx.Timeout(10.0, connect=5.0)
 
 
 class HttpxTaipeiSource:
-    """Fetches the live Taipei feeds; raises on network errors and non-2xx responses."""
-
-    origin: SourceOrigin = "live"
+    """Fetches each Layer from Taipei's open-data endpoints; raises on network errors and non-2xx."""
 
     def __init__(self, client: httpx.Client | None = None) -> None:
-        self._client = client or httpx.Client(timeout=FEED_TIMEOUT)
+        self._client = client or httpx.Client(timeout=HTTP_TIMEOUT)
 
     def fetch_layer(self, layer: Layer) -> RawLayerPayload:
         if layer != "YouBike":
@@ -99,7 +94,7 @@ class HttpxTaipeiSource:
 class PulseConfig:
     data_dir: Path = Path("data")
     fixtures_dir: Path = PACKAGE_FIXTURES_DIR
-    theme_path: Path | None = None
+    theme_path: Path | None = DEFAULT_THEME_PATH
     retention_hours: int = 24
 
 
@@ -111,15 +106,7 @@ class CockpitState:
     updated_at: datetime
 
     def to_json(self) -> str:
-        return json.dumps(
-            {
-                "district": self.district,
-                "layer": self.layer,
-                "theme_version": self.theme_version,
-                "updated_at": self.updated_at.isoformat(),
-            },
-            ensure_ascii=False,
-        )
+        return json.dumps(_jsonable(asdict(self)), ensure_ascii=False)
 
     @classmethod
     def from_json(cls, text: str) -> CockpitState:
@@ -167,10 +154,15 @@ class HudReadout:
 
 class PulseCockpit:
     def __init__(
-        self, config: PulseConfig, source: LayerSource, clock: Callable[[], datetime]
+        self,
+        config: PulseConfig,
+        source: LayerSource,
+        clock: Callable[[], datetime],
+        source_origin: SourceOrigin,
     ) -> None:
         self._config = config
         self._source = source
+        self._source_origin = source_origin
         self._clock = clock
         self._parquet_lock = Lock()
         self._state_lock = Lock()
@@ -194,8 +186,9 @@ class PulseCockpit:
     ) -> PulseCockpit:
         return cls(
             config,
-            source or FixtureLayerSource(config.fixtures_dir),
+            source or HttpxTaipeiSource(),
             clock or (lambda: datetime.now(UTC)),
+            source_origin="live",
         )
 
     @classmethod
@@ -208,7 +201,12 @@ class PulseCockpit:
         clock: Callable[[], datetime] | None = None,
     ) -> PulseCockpit:
         config = PulseConfig(data_dir=data_dir, fixtures_dir=fixtures_dir, theme_path=theme_path)
-        return cls.open(config=config, source=FixtureLayerSource(fixtures_dir), clock=clock)
+        return cls(
+            config,
+            FixtureLayerSource(fixtures_dir),
+            clock or (lambda: datetime.now(UTC)),
+            source_origin="fixture",
+        )
 
     @property
     def watch_paths(self) -> tuple[Path, Path]:
@@ -248,8 +246,8 @@ class PulseCockpit:
             self._state = state
             return CockpitUpdate(state=state, palette=self._palette)
 
-    def capture_snapshot(self) -> SnapshotReport:
-        captured_at = self._clock()
+    def capture_snapshot(self, *, now: datetime | None = None) -> SnapshotReport:
+        captured_at = now if now is not None else self._clock()
         payload = self._source.fetch_layer("YouBike")
         started = time.perf_counter()
         frame = parse_youbike(payload.primary, captured_at)
@@ -263,7 +261,7 @@ class PulseCockpit:
         return SnapshotReport(
             captured_at=captured_at,
             snapshot_count=snapshot_count,
-            origins={"YouBike": self._source.origin},
+            origins={"YouBike": self._source_origin},
             entity_counts={"YouBike": frame.height},
             polars_ms=(time.perf_counter() - started) * 1000,
         )
@@ -283,8 +281,7 @@ class PulseCockpit:
                 polars_ms=0.0,
             )
         pulse_lf = pl.scan_parquet(self._pulse_path)
-        latest = pulse_lf.filter(pl.col("captured_at") == pl.col("captured_at").max())
-        stats = latest.select(
+        stats = newest_snapshot(pulse_lf).select(
             pl.col("captured_at").max(),
             pl.col("available").filter(pl.col("layer") == "YouBike").sum().alias("bikes"),
         ).collect(engine="streaming")

@@ -84,6 +84,11 @@ def _in_taipei(lat: str, lon: str) -> pl.Expr:
     ).is_between(*WGS84_LON_BOUNDS)
 
 
+def newest_snapshot(pulse_lf: pl.LazyFrame) -> pl.LazyFrame:
+    """Rows of the newest Pulse Snapshot only."""
+    return pulse_lf.filter(pl.col("captured_at") == pl.col("captured_at").max())
+
+
 def summarize_district_pulses(
     pulse_lf: pl.LazyFrame,
     *,
@@ -91,9 +96,8 @@ def summarize_district_pulses(
     selected_district: District | None = None,
 ) -> pl.DataFrame:
     """One District Pulse row per Taipei District for the newest Pulse Snapshot."""
-    latest = pulse_lf.filter(pl.col("captured_at") == pl.col("captured_at").max())
     youbike = (
-        latest.filter(pl.col("layer") == "YouBike")
+        newest_snapshot(pulse_lf).filter(pl.col("layer") == "YouBike")
         .group_by("district")
         .agg(
             pl.col("station_stress").cast(pl.Float64).mean().alias("rebalancing_urgency"),
@@ -110,6 +114,8 @@ def summarize_district_pulses(
             pl.when(metric.std(ddof=0) > 0)
             .then((metric - metric.mean()) / metric.std(ddof=0))
             .otherwise(0.0)
+            # A District with no data for the Layer is not anomalous: score it neutral.
+            .fill_null(0.0)
             .alias("spatial_anomaly"),
         )
     )

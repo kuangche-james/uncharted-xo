@@ -90,7 +90,12 @@ def test_cockpit_state_starts_citywide_and_persists_a_district_selection(
 
     assert update.state.district == "大安區"
     assert cockpit.hud_readout().state.district == "大安區"
-    reopened = PulseCockpit.from_fixtures(tmp_path / "data", fixtures_dir=FIXTURES_DIR, clock=clock)
+    reopened = PulseCockpit.from_fixtures(
+        tmp_path / "data",
+        fixtures_dir=FIXTURES_DIR,
+        theme_path=tmp_path / "no-theme" / "colors.toml",
+        clock=clock,
+    )
     assert reopened.hud_readout().state.district == "大安區"
     assert reopened.hud_readout().state.layer == "YouBike"
 
@@ -136,3 +141,12 @@ def test_watch_paths_publish_complete_files_with_no_temp_files_left(
         "cockpit_state.json",
         "taipei_pulse.parquet",
     ]
+
+
+def test_capture_snapshot_can_be_stamped_with_an_explicit_time(cockpit: PulseCockpit) -> None:
+    stamped = T0 + timedelta(minutes=7)
+
+    report = cockpit.capture_snapshot(now=stamped)
+
+    assert report.captured_at == stamped
+    assert cockpit.hud_readout().captured_at == stamped
