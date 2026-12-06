@@ -93,6 +93,8 @@ TCMSV_DESC_URL = "https://tcgbusfs.blob.core.windows.net/blobtcmsv/TCMSV_alldesc
 AIRBOX_URL = "https://pm25.lass-net.org/data/last-all-airbox.json"
 HTTP_TIMEOUT = httpx.Timeout(10.0, connect=5.0)
 PARKING_METADATA_TTL = timedelta(hours=1)
+# Fields parse_parking reads from every TCMSV metadata lot.
+PARKING_METADATA_FIELDS = frozenset({"id", "area", "name", "totalcar", "tw97x", "tw97y"})
 
 
 class HttpxTaipeiSource:
@@ -125,8 +127,11 @@ class HttpxTaipeiSource:
             if self._metadata is None or now - self._metadata[0] >= PARKING_METADATA_TTL:
                 body = self._get(TCMSV_DESC_URL)
                 # Cache only metadata parse_parking can use; a bad body is retried next capture.
-                if not json.loads(body)["data"]["park"]:
+                lots = json.loads(body)["data"]["park"]
+                if not lots:
                     raise ValueError("TCMSV metadata lists no Parking Lots")
+                if any(not PARKING_METADATA_FIELDS <= lot.keys() for lot in lots):
+                    raise ValueError("TCMSV metadata has lots missing required fields")
                 self._metadata = (now, body)
             return self._metadata[1]
 
