@@ -88,7 +88,8 @@ def parse_youbike(raw_json: bytes, captured_at: datetime, *, is_fallback: bool =
     stations = pl.DataFrame(records, infer_schema_length=None)
     capacity = pl.col("Quantity").cast(pl.Int32)
     available = pl.col("available_rent_bikes").cast(pl.Int32)
-    bike_fill = available / capacity
+    # A station reporting more bikes than docks counts as full, keeping Bike Fill in 0..1.
+    bike_fill = (available / capacity).clip(0.0, 1.0)
     active = (pl.col("act").cast(pl.String) == "1") & (capacity > 0)
     return stations.filter(active & _in_taipei("latitude", "longitude")).select(
         pl.lit(captured_at).cast(PULSE_SCHEMA["captured_at"]).alias("captured_at"),
@@ -349,6 +350,7 @@ def summarize_district_pulses(
             _weighted_saturation(parking).alias("parking_saturation"),
             pl.col("pm25").filter(airbox).mean().alias("avg_pm25"),
             pl.col("temp_c").filter(airbox).mean().alias("avg_temp_c"),
+            pl.col("humidity_pct").filter(airbox).mean().alias("avg_humidity_pct"),
             (layer == active_layer).sum().cast(pl.Int64).alias("active_entities"),
         )
     )

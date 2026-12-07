@@ -76,6 +76,11 @@ PULSE_SCHEMA: dict[str, pl.DataType] = {
     "is_fallback": pl.Boolean,
     "is_synthetic": pl.Boolean,
 }
+
+LAYERS: tuple[Layer, ...] = ("YouBike", "Parking", "AirBox")
+# Pulse Snapshot column measuring one Entity, and District Pulse column scored for Spatial Anomaly, per Layer
+ENTITY_METRIC: dict[Layer, str] = {"YouBike": "bike_fill", "Parking": "parking_saturation", "AirBox": "pm25"}
+SPATIAL_ANOMALY_METRIC: dict[Layer, str] = {"YouBike": "rebalancing_urgency", "Parking": "parking_saturation", "AirBox": "avg_pm25"}
 ```
 
 ### Pure In-Process Interfaces (PR 1)
@@ -165,14 +170,15 @@ class RawLayerPayload:
     secondary: bytes | None = None  # TCMSV Parking metadata JSON; None for YouBike / AirBox
 
 class LayerSource(Protocol):
-    """Driven Seam backed by two real Adapters: HttpxTaipeiSource and FixtureLayerSource."""
+    """Driven Seam backed by two real Adapters, HttpxTaipeiSource and FixtureLayerSource;
+    a read-only engine holds a no-op source that refuses to fetch."""
 
     def fetch_layer(self, layer: Layer) -> RawLayerPayload: ...
 
 @dataclass(frozen=True, slots=True)
 class PulseConfig:
     data_dir: Path = Path("data")
-    fixtures_dir: Path = Path("analytics/fixtures")
+    fixtures_dir: Path = PACKAGE_FIXTURES_DIR  # the package's committed fixtures
     theme_path: Path | None = None  # None: Omarchy's active theme (~/.local/state/omarchy/current/theme/colors.toml)
     retention_hours: int = 24
 
@@ -190,6 +196,7 @@ class DistrictPulse:
     parking_saturation: float | None
     avg_pm25: float | None
     avg_temp_c: float | None
+    avg_humidity_pct: float | None
     spatial_anomaly: float
     active_entities: int
 
@@ -257,7 +264,7 @@ class PulseEngine:
         cls,
         data_dir: Path,
         *,
-        fixtures_dir: Path = Path("analytics/fixtures"),
+        fixtures_dir: Path = PACKAGE_FIXTURES_DIR,
         theme_path: Path | None = None,
         clock: Callable[[], datetime] | None = None,
     ) -> PulseEngine: ...
@@ -296,6 +303,8 @@ class PulseEngine:
 def dispatch_http(engine: PulseEngine, method: str, path: str, body: bytes = b"") -> HttpResponse: ...
 def serve_http(engine: PulseEngine, *, host: str = "127.0.0.1", port: int = 8787) -> None: ...
 def run_poller(engine: PulseEngine, *, interval_seconds: float = 60.0, halt: Event | None = None) -> None: ...
+# History activates at TEMPORAL_HISTORY_MIN_SNAPSHOTS = 3. CLI: `python -m analytics.poller`
+# (analytics/poller.py: --once, --fixtures, --interval, --data-dir, --backfill-demo).
 ```
 
 ### Driving Adapter Route Mapping (`dispatch_http` / `serve_http`)
@@ -311,7 +320,7 @@ def run_poller(engine: PulseEngine, *, interval_seconds: float = 60.0, halt: Eve
 
 ## 4. Thin Marimo Workbench Caller (PR 3 — `analytics/workbench.py`)
 
-`workbench.py` crosses only `PulseEngine`'s public **Interface**—zero raw Parquet reads, zero TOML parsing, and zero Polars transform logic:
+`workbench.py` crosses only `PulseEngine`'s public **Interface**—zero raw Parquet reads, zero TOML parsing, and zero Polars transform logic. It reads its data folder from `TAIPEI_PULSE_DATA_DIR` (default `data`). Until [#18](https://github.com/kuangche-james/uncharted-xo/issues/18), it also imports display constants (`ENTITY_METRIC`, `SPATIAL_ANOMALY_METRIC`, the WGS84 bounds) from `transforms`:
 
 ```python
 engine = PulseEngine.open(read_only=True)  # never rewrites the shared Surface State
@@ -349,7 +358,7 @@ view.palette.apply_altair_theme()
 | **Remote but owned** | Loopback HTTP (`127.0.0.1:8787`) for **HUD** & `theme-set` hook | **Yes (Driving)** | `dispatch_http` (in-memory `pytest` **Adapter**) + `serve_http` (`ThreadingHTTPServer` **Adapter**). |
 | **True external** | 3 municipal HTTP sources (YouBike, TCMSV Parking live+meta, AirBox gzip) | **Yes (`LayerSource`)** | `HttpxTaipeiSource` (live `httpx.Client` + 1h `TCMSV_alldesc.json` cache) + `FixtureLayerSource` (offline `pytest` & runtime fallback). |
 
-### Jules PR Test Responsibilities
+### PR Test Responsibilities
 - **PR 1 (`theme.py` + `transforms.py`):** Narrow mathematical and parser invariant tests against `analytics/fixtures/` (TWD97 accuracy, `-9` exclusion, Taipei WGS84 bounds, nearest-centroid **District**, zero-variance **Spatial Anomaly**, malformed `colors.toml`).
 - **PR 2 (`engine.py`):** Tests at `PulseEngine`'s **Interface** (`from_fixtures(tmp_path)`) + `dispatch_http` covering Snapshot 1 spatial rankings, `snapshot_count >= 3` warmup, 24h retention pruning, per-**Layer** fault fallback, `--backfill-demo`, atomic JSON state updates, and `/theme/reload` (`theme_version` bump).
 - **PR 3 (`workbench.py`):** Offline smoke test verifying Marimo cells execute cleanly against a fixture-populated `tmp_path`.

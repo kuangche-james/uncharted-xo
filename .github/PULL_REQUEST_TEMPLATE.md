@@ -10,5 +10,5 @@
 
 ## AI Disclosure
 
-- **AI-assisted:** State which AI agent(s) or model(s) contributed to this PR (e.g., Google Jules, Antigravity, Codex, or none).
+- **AI-assisted:** State which AI agent(s) or model(s) contributed to this PR (e.g., Claude Code with its model, or none).
 - **Human review & verification:** Summarize how the changes were tested and reviewed before merge.

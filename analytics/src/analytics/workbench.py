@@ -1,4 +1,4 @@
-"""Taipei Urban Pulse Workbench, a reactive Marimo notebook over PulseEngine.
+"""Taipei Urban Pulse Workbench, built with Marimo on top of PulseEngine.
 
     cd analytics && uv run marimo edit src/analytics/workbench.py --host 127.0.0.1 --port 2718
 
