@@ -30,9 +30,10 @@ These steps are for code work, which always has a GitHub issue. Linear-only issu
    - Red-green-refactor until every acceptance criterion in the issue has a passing test.
    - Follow `docs/architecture/analytics-design.md` for names and signatures, the issue for scope, and `CONTEXT.md` for domain terms.
    - Use only the locked dependencies.
+   - Test every time budget in an acceptance criterion or exit gate at live-like scale (about 20× the fixture rows) as well as at fixture scale.
 3. **Verify locally:** Setup, Lint (zero errors) and Test all green.
 4. **Self-review before the PR** (owner invokes `code-review`)
-   - Standards + Spec review of the branch against `main`, the issue and the design doc.
+   - Standards + Spec review of the branch against `main`, the issue and the design doc. Standards also checks the diff against `docs/poc-plan.md`, `docs/architecture/analytics-design.md` and `CONTEXT.md`; fix any drift in the same PR.
    - Every finding fixed or answered; re-run step 3 and push. Note the result in the PR description.
 5. **Open the PR** with `.github/PULL_REQUEST_TEMPLATE.md`:
    - `Closes #<n>` and `Fixes BUI-<n>` in the Summary. Linear links a PR only through its `BUI-` id, then moves the issue to In Progress, In Review and Done from the PR.
@@ -40,7 +41,7 @@ These steps are for code work, which always has a GitHub issue. Linear-only issu
    - Fill `## AI Disclosure`: name every agent and model, and say what was verified by hand. CodeRabbit flags a missing or placeholder section.
 6. **Respond to automated review**
    - CodeRabbit reviews on PR open and on later pushes; no comment is needed to start it. It pauses automatic reviews after several reviewed commits (5 by default; `.coderabbit.yaml` does not change this). If its summary says reviews are paused, or no review appears for the latest push, post `@coderabbitai review` as its own comment. It skips PRs that change only excluded paths (`analytics/uv.lock`, `analytics/fixtures/**`); the owner reviews those diffs.
-   - Verify each CodeRabbit finding against the code. Fix real issues; reply to dismiss nitpicks. Leave security findings open for the owner.
+   - Verify each CodeRabbit finding against the code. Push a fix for a Major finding, or for an inline Minor that is a real bug in this PR's scope. Answer architecture notes and Trivial or out-of-scope Minor findings once on the PR, and file an issue if the point is real; these alone never start a push. Leave security findings open for the owner.
    - Fix red CI or CodeQL at the root cause, keeping every test enabled.
    - Done when CI is green, CodeRabbit has finished reviewing the latest push (or skipped it as above), and every thread is fixed or answered.
 7. **Merge (owner only):** squash with a conventional-commit title ending in `(#<n>)`.
@@ -56,7 +57,8 @@ Security-update PRs go through the same CI and ruleset, and the owner merges the
 ## Milestone close
 
 - Check the exit gate in `docs/poc-plan.md`.
-- Close the spec issue with a summary comment, then the GitHub milestone. Linear milestone progress follows the synced issues.
+- Close the spec issue with a summary comment, then the GitHub milestone. Set the spec's Linear issue to Done by hand: closing a GitHub issue does not reach Linear, while title and body edits do, so mirror nothing else.
+- Write a short retro as `docs/retros/m<n>.md`: what went well, what did not, and the changes agreed with the owner.
 
 ## Not enforced yet
 
