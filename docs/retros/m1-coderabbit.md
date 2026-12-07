@@ -57,10 +57,10 @@ Caveats:
 | Hallucinated | 0 | 0 |
 | Out of scope or low value | 2: fixtures path in an installed wheel, unbounded `Content-Length` on a loopback-only port | 2, both rated Major: Layer fallback and the Altair theme, which slice 1 left to slices 2 and 3 |
 | Severity labels | All P2 | Majors went to the out-of-scope items; the backfill overwrite (Major in M1) came back Minor |
-| M1 catches found again (13 present at the replayed heads) | 4 | 7 |
+| M1 catches found again (13 present at the replayed heads: 12 inline, 1 review-body note) | 3 | 7 |
 | The 7 M1 misses | None (one writer: a partial symptom) | One writer per data folder (review-body note on #23) |
 
-- **CodeRabbit varies from run to run.** It found again only 7 of its own 13 M1 catches. cubic found 3 of the 6 it dropped (`--interval 0`, invalid colour strings, two engines on one data folder), so together they cover 10 of 13.
+- **CodeRabbit varies from run to run.** It found again only 7 of its own 13 M1 catches. cubic found 2 of the 6 it dropped (`--interval 0` and invalid colour strings), so together they cover 9 of 13. A third dropped catch, the review-body note that two engines on one data folder erase each other's writes, cubic touched only as a symptom: one engine reading stale state.
 - **Neither covers CodeRabbit's blind spots:** spec gaps (humidity, per-Layer origins), behaviour at scale (CodeRabbit suggested the eager read behind #16 again), docs against code, and module boundaries. These stay with the self-review and the path instructions.
 - **Four new real bugs still on `main`,** filed as #25: a brush covering no entities shows every entity, and one Parking Lot missing a count drops the whole live Parking Layer (both CodeRabbit); the trend chart ignores the brush its subtitle promises, and capture `polars_ms` leaves out parsing (both cubic).
 
