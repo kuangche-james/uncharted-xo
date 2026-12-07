@@ -122,6 +122,7 @@ uncharted-xo/
 - **Estimated GCP Spend:** `~$0.50`
 - **Goal:** Stand up a reproducible, budget-capped Arch Linux Spot VM in `uncharted-xo` (`us-central1`) running headless **Omarchy-Lite** (Hyprland + Lavapipe + `colors.toml` theme engine + loopback `wayvnc`) using `gcloud` CLI + `wizard` scripts (no Terraform).
 - **Skills (`mattpocock-skills`):** `wizard` (interactive bash scripts for human-only GCP auth, budget alert, image build, and VNC tunnel), `diagnosing-bugs` (Lavapipe/Hyprland issues), `code-review` (M2 gate).
+- **Before the first M2 issue:** run `grilling` on a table of every process (poller and HUD API writer, Workbench reader, HUD, `theme-set` hook) and the files each writes ([M1 retro](retros/m1.md)).
 - **Deliverables (`infra/gcp/` + `omarchy/`):**
   1. Enable `compute.googleapis.com`, `storage.googleapis.com`, and `iap.googleapis.com`; configure an **NTD 100 (`100TWD`)** GCP Billing Budget alert on `uncharted-xo` (alerts at 50%, 90%, and 100% — reaching NTD 100).
   2. `infra/gcp/build-image.sh`: Spin up an ephemeral ~10-minute Debian Spot builder VM to convert official Arch `arch-boxes` (or run `compute-archlinux-image-builder`), upload to temporary `us-central1` GCS, import `arch-base-xo` (`--storage-location=us-central1`), and immediately delete both the builder VM and temp GCS bucket.
