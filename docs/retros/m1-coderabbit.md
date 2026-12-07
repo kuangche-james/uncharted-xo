@@ -42,6 +42,28 @@ Two of its suggestions caused later problems: "readout can mix versions" led to 
 - Every summary repeats a walkthrough table, sequence diagram, related issues and PRs, suggested reviewers, an effort estimate, pre-merge checks and merge risk.
 - After the first review of a PR, later rounds produced almost only review-body notes: #12 had 3 rounds and 8 such notes, 2 worth acting on.
 
+## Replay: cubic and CodeRabbit on M1 code
+
+On 2026-12-07, #22, #23 and #24 reopened #11, #12 and #14 as draft PRs at the head CodeRabbit first reviewed in M1. Both reviewers were started by comment at the same time. The PRs were closed unmerged after one round of review.
+
+Caveats:
+- CodeRabbit read the M1-era `.coderabbit.yaml` from each head, and it still carries account-level Learnings from M1, which some findings cite. cubic started with no history.
+- cubic ran on its trial's paid tier; the free Starter plan is slower.
+
+| | cubic | CodeRabbit |
+| :--- | :--- | :--- |
+| Time to review | 2.5–3.8 min | 11.6–16.7 min |
+| Findings | 9; 7 real | 13 inline, 11 real; 8 review-body notes, 2 unique and actionable |
+| Hallucinated | 0 | 0 |
+| Out of scope or low value | 2: fixtures path in an installed wheel, unbounded `Content-Length` on a loopback-only port | 2, both rated Major: Layer fallback and the Altair theme, which slice 1 left to slices 2 and 3 |
+| Severity labels | All P2 | Majors went to the out-of-scope items; the backfill overwrite (Major in M1) came back Minor |
+| M1 catches found again (13 present at the replayed heads: 12 inline, 1 review-body note) | 3 | 7 |
+| The 7 M1 misses | None (one writer: a partial symptom) | One writer per data folder (review-body note on #23) |
+
+- **CodeRabbit varies from run to run.** It found again only 7 of its own 13 M1 catches. cubic found 2 of the 6 it dropped (`--interval 0` and invalid colour strings), so together they cover 9 of 13. A third dropped catch, the review-body note that two engines on one data folder erase each other's writes, cubic touched only as a symptom: one engine reading stale state.
+- **Neither covers CodeRabbit's blind spots:** spec gaps (humidity, per-Layer origins), behaviour at scale (CodeRabbit suggested the eager read behind #16 again), docs against code, and module boundaries. These stay with the self-review and the path instructions.
+- **Four new real bugs still on `main`,** filed as #25: a brush covering no entities shows every entity, and one Parking Lot missing a count drops the whole live Parking Layer (both CodeRabbit); the trend chart ignores the brush its subtitle promises, and capture `polars_ms` leaves out parsing (both cubic).
+
 ## Changes made for M2
 
 - `.coderabbit.yaml`: path instructions for the Workbench boundary, the engine (single writer, 0..1 ratios, query budget) and docs-vs-code claims; eager Parquet reads allowed in tests; summary decoration switched off; `tone_instructions` asking for diff-reachable findings with a concrete failing scenario; `assess_linked_issues` on.
