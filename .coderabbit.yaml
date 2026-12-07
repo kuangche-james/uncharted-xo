@@ -2,6 +2,8 @@
 # CodeRabbit config: PR review plus one pre-merge check (AI Disclosure).
 # Other features are left at defaults or off; the `code-review` skill stays the merge gate.
 language: en-US
+# Steers the review-body notes toward findings reachable from the diff (M1 review: most of them were noise).
+tone_instructions: "Report only issues reachable from this diff with a concrete failing scenario; skip speculative architecture notes and points already answered on this PR."
 
 reviews:
   profile: chill
@@ -9,6 +11,15 @@ reviews:
   high_level_summary: true
   poem: false
   review_status: true
+  # Summary decoration the owner does not use (M1 review).
+  sequence_diagrams: false
+  related_issues: false
+  related_prs: false
+  suggested_reviewers: false
+  estimate_code_review_effort: false
+  collapse_walkthrough: true
+  # Check the PR against its linked issue's acceptance criteria (M1 missed two story gaps).
+  assess_linked_issues: true
   auto_review:
     enabled: true
     drafts: false
@@ -31,6 +42,21 @@ reviews:
       instructions: |
         Tests must run offline: no live HTTP or network calls. Use committed analytics/fixtures/ and pytest tmp_path only.
         Flag any test that reads or writes the real data/ directory or ~/.config.
+        Eager Parquet reads are fine in tests.
+    - path: "analytics/src/analytics/workbench.py"
+      instructions: |
+        The Workbench crosses only PulseEngine's public API (design doc §4): flag imports from
+        analytics.transforms or analytics.theme, raw Parquet or TOML access, and any write to data/.
+    - path: "analytics/src/analytics/engine.py"
+      instructions: |
+        One writer process per data directory (docs/poc-plan.md M2 item 5); read-only engines never write.
+        Flag new writes to surface_state.json or taipei_pulse.parquet outside capture_snapshot and set_state.
+        Ratios (Bike Fill, Parking Saturation) must stay within 0..1.
+        Hot-path reads have a < 100 ms budget at ~20x fixture rows: flag full-file reads before filtering.
+    - path: "docs/**"
+      instructions: |
+        Check every concrete claim against the code in this PR: function and CLI names, flags,
+        and gate checks in docs/poc-plan.md must still run against current code.
 
   pre_merge_checks:
     custom_checks:

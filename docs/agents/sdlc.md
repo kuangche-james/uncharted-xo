@@ -11,6 +11,7 @@ How one unit of work moves from a GitHub issue to `main`. Agents do the work; th
 | **GitHub ruleset** on `main` | Requires a pull request and a passing `analytics` check; blocks force-push and deletion. Nobody can bypass it. | Yes |
 | **Analytics CI** (`analytics` check) | Runs the `AGENTS.md` Setup, Lint and Test commands on every PR. | Yes |
 | **CodeRabbit** (`.coderabbit.yaml`) | Automatic PR review and a warning-mode "AI Disclosure" pre-merge check. | No |
+| **cubic** (from M2) | Second automatic PR review, on trial against CodeRabbit. | No |
 | **CodeQL** (default setup) | Static analysis of Python and Actions on PRs, pushes to `main`, and weekly. | No |
 | **Secret scanning + push protection** | Rejects pushes containing recognised secrets. | At push |
 | **Dependabot** | Alerts on `analytics/uv.lock` and opens security-update PRs. | No |
@@ -41,9 +42,10 @@ These steps are for code work, which always has a GitHub issue. Linear-only issu
    - Fill `## AI Disclosure`: name every agent and model, and say what was verified by hand. CodeRabbit flags a missing or placeholder section.
 6. **Respond to automated review**
    - CodeRabbit reviews on PR open and on later pushes; no comment is needed to start it. It pauses automatic reviews after several reviewed commits (5 by default; `.coderabbit.yaml` does not change this). If its summary says reviews are paused, or no review appears for the latest push, post `@coderabbitai review` as its own comment. It skips PRs that change only excluded paths (`analytics/uv.lock`, `analytics/fixtures/**`); the owner reviews those diffs.
-   - Verify each CodeRabbit finding against the code. Push a fix for a Major finding you can reproduce with a failing test (for a race, force the interleaving, e.g. with a barrier; for memory or time, test a bound at scale; for a doc change, show it contradicts the code or an agreed rule), or for an inline Minor that is a real bug in this PR's scope. If a Major does not reproduce, answer with what you traced and leave the thread open for the owner. Answer every other finding once on the PR (architecture notes, Trivial findings, out-of-scope Minors, and Minors raised only in the review body), and file an issue if the point is real; these alone never start a push. Leave security findings open for the owner.
+   - Verify each automated-review finding (CodeRabbit, and cubic from M2) against the code. Push a fix for a Major finding you can reproduce with a failing test (for a race, force the interleaving, e.g. with a barrier; for memory or time, test a bound at scale; for a doc change, show it contradicts the code or an agreed rule), or for an inline Minor that is a real bug in this PR's scope. If a Major does not reproduce, answer with what you traced and leave the thread open for the owner. Answer every other finding once on the PR (architecture notes, Trivial findings, out-of-scope Minors, and Minors raised only in the review body), and file an issue if the point is real; these alone never start a push. Leave security findings open for the owner.
    - Fix red CI or CodeQL at the root cause, keeping every test enabled.
-   - Done when CI is green, CodeRabbit has finished reviewing the latest push (or skipped it as above), and every thread is fixed or answered.
+   - In M2, note per reviewer in the PR description how many findings were real, real and caught by that reviewer alone, and noise (buckets in `docs/retros/m1-coderabbit.md`), for the M2 retro.
+   - Done when CI is green, every automated reviewer has finished reviewing the latest push (or skipped it as above), and every thread is fixed or answered.
 7. **Merge (owner only):** squash with a conventional-commit title ending in `(#<n>)`.
 8. **After merge**
    - Confirm the GitHub issue closed and its Linear issue reached Done. If Linear has not moved it within 10 minutes, move it by hand.
