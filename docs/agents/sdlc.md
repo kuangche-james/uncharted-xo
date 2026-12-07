@@ -45,7 +45,7 @@ These steps are for code work, which always has a GitHub issue. Linear-only issu
    - Verify each automated-review finding (CodeRabbit, and cubic from M2) against the code. Push a fix for a Major finding you can reproduce with a failing test (for a race, force the interleaving, e.g. with a barrier; for memory or time, test a bound at scale; for a doc change, show it contradicts the code or an agreed rule), or for an inline Minor that is a real bug in this PR's scope. If a Major does not reproduce, answer with what you traced and leave the thread open for the owner. Answer every other finding once on the PR (architecture notes, Trivial findings, out-of-scope Minors, and Minors raised only in the review body), and file an issue if the point is real; these alone never start a push. Leave security findings open for the owner.
    - Fix red CI or CodeQL at the root cause, keeping every test enabled.
    - In M2, note per reviewer in the PR description how many findings were real, real and caught by that reviewer alone, and noise (buckets in `docs/retros/m1-coderabbit.md`), for the M2 retro.
-   - Done when CI is green, every automated reviewer has finished reviewing the latest push (or skipped it as above), and every thread is fixed or answered.
+   - Done when CI is green, CodeRabbit has finished reviewing the latest push (or skipped it as above), and every thread is fixed or answered. cubic never blocks: if it has not reviewed the latest push, say so in the PR description and go on.
 7. **Merge (owner only):** squash with a conventional-commit title ending in `(#<n>)`.
 8. **After merge**
    - Confirm the GitHub issue closed and its Linear issue reached Done. If Linear has not moved it within 10 minutes, move it by hand.
