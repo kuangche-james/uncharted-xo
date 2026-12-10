@@ -308,6 +308,8 @@ class PulseEngine:
     @property
     def watch_paths(self) -> tuple[Path, Path]: ...  # (taipei_pulse.parquet, surface_state.json)
 
+    def close(self) -> None: ...  # releases the writer lock (a writer holds it until then)
+
     # 5 public entry points
     def capture_snapshot(
         self,
@@ -335,12 +337,22 @@ class PulseEngine:
 
     def theme(self) -> ThemePalette: ...
 
+    # Writer only: while on the Tokyo Night fallback, re-read colors.toml and, once it loads,
+    # publish a theme_version bump. run_poller calls it every interval.
+    def retry_fallback_theme(self) -> StateUpdate | None: ...
+
+# A writer engine (not read_only) raises WriterLockedError if another process holds
+# <data_dir>/.writer.lock; see §7.
+
 # Driving Seam: 2 real Adapters (in-memory dispatcher for pytest, loopback TCP server for HUD)
 def dispatch_http(engine: PulseEngine, method: str, path: str, body: bytes = b"") -> HttpResponse: ...
-def serve_http(engine: PulseEngine, *, host: str = "127.0.0.1", port: int = 8787) -> None: ...
+def serve_http(
+    engine: PulseEngine, *, host: str = "127.0.0.1", port: int = 8787, halt: Event | None = None
+) -> None: ...  # blocks until halt is set
 def run_poller(engine: PulseEngine, *, interval_seconds: float = 60.0, halt: Event | None = None) -> None: ...
 # History activates at TEMPORAL_HISTORY_MIN_SNAPSHOTS = 3. CLI: `python -m analytics.poller`
-# (analytics/poller.py: --once, --fixtures, --interval, --data-dir, --backfill-demo).
+# (analytics/poller.py: --serve, --port, --once, --fixtures, --interval, --data-dir, --backfill-demo;
+# --data-dir defaults to $TAIPEI_PULSE_DATA_DIR, else data).
 ```
 
 ### Driving Adapter Route Mapping (`dispatch_http` / `serve_http`)
@@ -401,3 +413,31 @@ view.palette.apply_altair_theme()
 - **PR 1 (`theme.py` + `transforms.py`):** Narrow mathematical and parser invariant tests against `analytics/fixtures/` (TWD97 accuracy, `-9` exclusion, Taipei WGS84 bounds, nearest-centroid **District**, zero-variance **Spatial Anomaly**, malformed `colors.toml`).
 - **PR 2 (`engine.py`):** Tests at `PulseEngine`'s **Interface** (`from_fixtures(tmp_path)`) + `dispatch_http` covering Snapshot 1 spatial rankings, `snapshot_count >= 3` warmup, 24h retention pruning, per-**Layer** fault fallback, `--backfill-demo`, atomic JSON state updates, and `/theme/reload` (`theme_version` bump).
 - **PR 3 (`workbench.py`):** Offline smoke test verifying Marimo cells execute cleanly against a fixture-populated `tmp_path`.
+
+---
+
+## 7. Processes and files
+
+Exactly one process, the **Writer** (`python -m analytics.poller --serve`), writes `data/`. It runs the poller on a background thread and `serve_http` on its main thread, both on one `PulseEngine` (#15). Settled in [Process sketch: which process writes which file on the VM](https://github.com/kuangche-james/uncharted-xo/issues/28).
+
+| Process | Started by | Writes | Reads | Keeps in memory |
+| :--- | :--- | :--- | :--- | :--- |
+| **Writer**: `poller --serve` (poller + HUD API, one `PulseEngine`) | systemd user unit for `arch`, linger on | `data/taipei_pulse.parquet` (whole 24h file, atomic rename every 60 s); `data/surface_state.json`; `.…tmp` temp files; holds `data/.writer.lock` | Taipei feeds, fixtures, `colors.toml` | last good (lost on restart), Surface State, Theme Palette, both locks |
+| **Workbench**: `marimo run`, `127.0.0.1:2718` only, `read_only=True` | `workbench.service`, a systemd user unit ([#38](https://github.com/kuangche-james/uncharted-xo/issues/38)) | nothing | both data files (`mo.watch.file`), `colors.toml` | synced copy of the Surface State and palette |
+| **HUD**: `exact-app` (M3) | Hyprland launcher | nothing on disk | HTTP only: `/kpi`, `/theme`, `POST /filter` | none |
+| **`theme-set` hook** | `omarchy-theme-set` | nothing | — | sends `POST /theme/reload` |
+| **Omarchy** | the owner | `~/.local/state/omarchy/current/theme/colors.toml`, `theme.name` | — | — |
+| **One-off CLI**: `poller --once` / `--fixtures` / `--backfill-demo` | a person | same files as the Writer | same as the Writer | its own last good and state |
+| **Stoppers**: idle `poweroff`, nightly instance schedule, Spot preemption, `stop.sh` | systemd / GCP | nothing | — | send SIGTERM to the Writer at any moment |
+
+Footnotes: `pytest` writes only `tmp_path`. `uv sync` and `git pull` touch `analytics/.venv` and the code, not `data/`. `git clean -fdx` deletes `data/`; that loses at most 24h of history, and Spatial Anomaly works again from the next Pulse Snapshot (ADR-0003).
+
+Rules:
+
+- **One writer per data folder.** Every engine opened for writing holds an advisory `fcntl.flock` on `<data>/.writer.lock` for its whole life; the kernel drops it however the process ends. A second writer exits at once, naming the holder's PID and the steps: stop the writer unit, run once, start it again. The read-only Workbench never takes the lock.
+- **One data folder for everyone.** The Writer, the Workbench and interactive shells read `TAIPEI_PULSE_DATA_DIR`, set to the absolute path of the checkout's `data/` in one shared env file; the poller's `--data-dir` still overrides it.
+- **Clean stops.** SIGTERM and SIGINT only set the poller's `halt` Event. The HTTP server then shuts down, and the Writer waits for a capture already publishing before it exits. At start, the Writer deletes leftover `.taipei_pulse.parquet.*.tmp` and `.surface_state.json.*.tmp` files, which a power-off that doesn't wait can still leave.
+- **Theme recovery.** While its Theme Palette is the Tokyo Night fallback, the Writer retries `colors.toml` every poll interval and publishes a `theme_version` bump once it loads, so `GET /theme` and the Workbench agree again.
+- **Journal contract.** Each capture logs exactly one line `Pulse Snapshot <ISO time>: {origins}`. The M2 gate report script reads the latest one ([#39](https://github.com/kuangche-james/uncharted-xo/issues/39)), so change the format only together with that script.
+- **Disk contract.** Exactly one published `data/taipei_pulse.parquet`, always replaced whole. Partitions or versioned files need a new ADR first.
+- **Last good is memory only.** Every VM session starts with none; a Layer whose first live fetch fails shows fixture rows, flagged `is_fallback`, until the next good fetch.
