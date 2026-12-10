@@ -215,3 +215,29 @@ def test_the_view_recovers_the_theme_once_colors_toml_becomes_readable(tmp_path:
     theme_file.write_text(GRUVBOX_TOML, encoding="utf-8")  # repaired, no theme_version bump
 
     assert reader.workbench_view().palette.background == "#282828"
+
+
+def test_the_view_names_the_active_layers_metrics_and_chart_titles(engine: PulseEngine) -> None:
+    engine.set_state(layer="Parking")
+
+    view = engine.workbench_view()
+
+    display = view.layer_display
+    assert (display.entity_metric, display.entity_title) == (
+        "parking_saturation",
+        "Parking Saturation",
+    )
+    assert (display.district_metric, display.district_title) == (
+        "parking_saturation",
+        "Parking Saturation",
+    )
+    engine.set_state(layer="AirBox")
+    display = engine.workbench_view().layer_display
+    assert (display.entity_title, display.district_title) == (
+        "PM2.5 (µg/m³)",
+        "Average PM2.5 (µg/m³)",
+    )
+
+
+def test_the_view_carries_taipeis_map_bounds(engine: PulseEngine) -> None:
+    assert engine.workbench_view().map_bounds == ((24.95, 25.22), (121.45, 121.67))

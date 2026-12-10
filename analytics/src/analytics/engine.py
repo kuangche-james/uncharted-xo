@@ -26,16 +26,15 @@ import polars as pl
 
 from analytics.theme import ThemePalette, load_theme_palette
 from analytics.transforms import (
+    LAYER_TABLE,
     LAYERS,
     PULSE_SCHEMA,
-    SPATIAL_ANOMALY_METRIC,
     TAIPEI_DISTRICTS,
+    WGS84_LAT_BOUNDS,
+    WGS84_LON_BOUNDS,
     District,
     Layer,
     newest_snapshot,
-    parse_airbox,
-    parse_parking,
-    parse_youbike,
     query_latest_entities,
     query_temporal_series,
     summarize_district_pulses,
@@ -78,14 +77,13 @@ class FixtureLayerSource:
         self.fixtures_dir = fixtures_dir
 
     def fetch_layer(self, layer: Layer) -> RawLayerPayload:
-        def read(name: str) -> bytes:
-            return (self.fixtures_dir / name).read_bytes()
-
-        if layer == "Parking":
-            return RawLayerPayload(layer, read("tcmsv_allavailable.json"), read("tcmsv_alldesc.json"))
-        if layer == "AirBox":
-            return RawLayerPayload(layer, read("airbox_taipei.json.gz"))
-        return RawLayerPayload(layer, read("youbike_immediate.json"))
+        spec = LAYER_TABLE[layer]
+        secondary = spec.secondary_fixture
+        return RawLayerPayload(
+            layer,
+            (self.fixtures_dir / spec.fixture).read_bytes(),
+            None if secondary is None else (self.fixtures_dir / secondary).read_bytes(),
+        )
 
 
 class _NoLayerSource:
@@ -95,10 +93,6 @@ class _NoLayerSource:
         raise RuntimeError(f"a read-only PulseEngine fetches no {layer} payload")
 
 
-YOUBIKE_URL = "https://tcgbusfs.blob.core.windows.net/dotapp/youbike/v2/youbike_immediate.json"
-TCMSV_AVAILABLE_URL = "https://tcgbusfs.blob.core.windows.net/blobtcmsv/TCMSV_allavailable.json"
-TCMSV_DESC_URL = "https://tcgbusfs.blob.core.windows.net/blobtcmsv/TCMSV_alldesc.json"
-AIRBOX_URL = "https://pm25.lass-net.org/data/last-all-airbox.json"
 HTTP_TIMEOUT = httpx.Timeout(10.0, connect=5.0)
 PARKING_METADATA_TTL = timedelta(hours=1)
 # Fields parse_parking reads from every TCMSV metadata lot.
@@ -123,17 +117,19 @@ class HttpxTaipeiSource:
         self._metadata_lock = Lock()
 
     def fetch_layer(self, layer: Layer) -> RawLayerPayload:
-        if layer == "Parking":
-            return RawLayerPayload(layer, self._get(TCMSV_AVAILABLE_URL), self._parking_metadata())
-        if layer == "AirBox":
-            return RawLayerPayload(layer, self._get(AIRBOX_URL))
-        return RawLayerPayload(layer, self._get(YOUBIKE_URL))
+        spec = LAYER_TABLE[layer]
+        secondary = spec.secondary_url
+        return RawLayerPayload(
+            layer,
+            self._get(spec.url),
+            None if secondary is None else self._parking_metadata(secondary),
+        )
 
-    def _parking_metadata(self) -> bytes:
+    def _parking_metadata(self, url: str) -> bytes:
         with self._metadata_lock:
             now = self._clock()
             if self._metadata is None or now - self._metadata[0] >= PARKING_METADATA_TTL:
-                body = self._get(TCMSV_DESC_URL)
+                body = self._get(url)
                 # Cache only metadata parse_parking can use; a bad body is retried next capture.
                 lots = json.loads(body)["data"]["park"]
                 if not lots:
@@ -222,6 +218,25 @@ class HudReadout:
 
 
 @dataclass(frozen=True, slots=True)
+class LayerDisplay:
+    """How the Workbench labels one Layer's charts."""
+
+    entity_metric: str  # entities column the map and table measure
+    entity_title: str
+    district_metric: str  # district_pulses column the bar and trend charts plot
+    district_title: str
+
+    @classmethod
+    def of(cls, layer: Layer) -> LayerDisplay:
+        spec = LAYER_TABLE[layer]
+        return cls(spec.entity_metric, spec.entity_title, spec.district_metric, spec.district_title)
+
+
+type Bounds = tuple[float, float]
+MAP_BOUNDS: tuple[Bounds, Bounds] = (WGS84_LAT_BOUNDS, WGS84_LON_BOUNDS)
+
+
+@dataclass(frozen=True, slots=True)
 class WorkbenchView:
     captured_at: datetime | None
     state: SurfaceState
@@ -231,6 +246,8 @@ class WorkbenchView:
     history: pl.DataFrame | None  # captured_at, value; None while snapshot_count < 3
     snapshot_count: int
     polars_ms: float
+    layer_display: LayerDisplay  # metric columns and chart titles for state.layer
+    map_bounds: tuple[Bounds, Bounds]  # ((lat_min, lat_max), (lon_min, lon_max)): Taipei City
 
 
 class PulseEngine:
@@ -418,7 +435,9 @@ class PulseEngine:
         for origin, fetch in attempts:
             try:
                 payload = fetch()
-                frame = _parse_layer(payload, captured_at, is_fallback=origin != primary)
+                frame = LAYER_TABLE[layer].parse(
+                    payload.primary, payload.secondary, captured_at, origin != primary
+                )
             except Exception as error:  # noqa: BLE001 - a feed fault degrades one Layer only
                 LOG.warning("%s Layer: %s source failed: %r", layer, origin, error)
                 continue
@@ -475,7 +494,7 @@ class PulseEngine:
             )
             sparkline = tuple(series["value"])
         pulses = summarize_district_pulses(pulse_lf, active_layer=state.layer).sort(
-            SPATIAL_ANOMALY_METRIC[state.layer], descending=True, nulls_last=True
+            LAYER_TABLE[state.layer].district_metric, descending=True, nulls_last=True
         )
         return HudReadout(
             captured_at=stats["captured_at"].item(),
@@ -539,6 +558,8 @@ class PulseEngine:
             history=history,
             snapshot_count=snapshot_count,
             polars_ms=(time.perf_counter() - started) * 1000,
+            layer_display=LayerDisplay.of(state.layer),
+            map_bounds=MAP_BOUNDS,
         )
 
     def _refuse_if_read_only(self, method: str) -> None:
@@ -667,16 +688,6 @@ def _degraded_layers(pulse_lf: pl.LazyFrame) -> tuple[Layer, ...]:
         .collect(engine="streaming")["layer"]
     )
     return tuple(layer for layer in LAYERS if layer not in healthy)
-
-
-def _parse_layer(payload: RawLayerPayload, captured_at: datetime, *, is_fallback: bool) -> pl.DataFrame:
-    if payload.layer == "Parking":
-        if payload.secondary is None:
-            raise ValueError("Parking payload needs TCMSV metadata")
-        return parse_parking(payload.primary, payload.secondary, captured_at, is_fallback=is_fallback)
-    if payload.layer == "AirBox":
-        return parse_airbox(payload.primary, captured_at, is_fallback=is_fallback)
-    return parse_youbike(payload.primary, captured_at, is_fallback=is_fallback)
 
 
 def _jsonable(value: object) -> object:

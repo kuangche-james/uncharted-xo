@@ -22,21 +22,11 @@ def _():
     import marimo as mo
 
     from analytics.engine import TEMPORAL_HISTORY_MIN_SNAPSHOTS, PulseConfig, PulseEngine
-    from analytics.transforms import (
-        ENTITY_METRIC,
-        SPATIAL_ANOMALY_METRIC,
-        WGS84_LAT_BOUNDS,
-        WGS84_LON_BOUNDS,
-    )
 
     return (
-        ENTITY_METRIC,
         PulseConfig,
         PulseEngine,
-        SPATIAL_ANOMALY_METRIC,
         TEMPORAL_HISTORY_MIN_SNAPSHOTS,
-        WGS84_LAT_BOUNDS,
-        WGS84_LON_BOUNDS,
         Path,
         alt,
         math,
@@ -73,17 +63,9 @@ def _(all_districts, engine, pulse_file, state_file):
 
 
 @app.cell
-def _(ENTITY_METRIC, SPATIAL_ANOMALY_METRIC, all_districts, base_view, mo):
+def _(all_districts, base_view, mo):
     layer = base_view.state.layer
-    entity_metric = ENTITY_METRIC[layer]
-    district_metric = SPATIAL_ANOMALY_METRIC[layer]
-    metric_titles = {
-        "bike_fill": "Bike Fill",
-        "parking_saturation": "Parking Saturation",
-        "pm25": "PM2.5 (µg/m³)",
-        "rebalancing_urgency": "Rebalancing Urgency",
-        "avg_pm25": "Average PM2.5 (µg/m³)",
-    }
+    display = base_view.layer_display
     scope = (
         "all of Taipei"
         if all_districts.value or base_view.state.district is None
@@ -104,31 +86,31 @@ def _(ENTITY_METRIC, SPATIAL_ANOMALY_METRIC, all_districts, base_view, mo):
             all_districts,
         ]
     )
-    return district_metric, entity_metric, layer, metric_titles
+    return display, layer
 
 
 @app.cell
-def _(
-    WGS84_LAT_BOUNDS, WGS84_LON_BOUNDS, alt, base_view, entity_metric, math, metric_titles, mo
-):
-    _metric_title = metric_titles[entity_metric]
+def _(alt, base_view, display, math, mo):
+    _metric = display.entity_metric
+    _metric_title = display.entity_title
+    _lat_bounds, _lon_bounds = base_view.map_bounds
     # Fixed Taipei bounds keep the map steady; near 25°N a degree of longitude is cos(lat)
     # of a degree of latitude, so size the plot to keep the city's true shape.
-    _lat_span = WGS84_LAT_BOUNDS[1] - WGS84_LAT_BOUNDS[0]
-    _lon_span = WGS84_LON_BOUNDS[1] - WGS84_LON_BOUNDS[0]
-    _mid_lat = math.radians(sum(WGS84_LAT_BOUNDS) / 2)
+    _lat_span = _lat_bounds[1] - _lat_bounds[0]
+    _lon_span = _lon_bounds[1] - _lon_bounds[0]
+    _mid_lat = math.radians(sum(_lat_bounds) / 2)
     _width = 460
     _height = round(_width * _lat_span / (_lon_span * math.cos(_mid_lat)))
     map_chart = mo.ui.altair_chart(
         alt.Chart(base_view.entities, title="Where (brush to select)")
         .mark_circle(size=64, opacity=0.85)
         .encode(
-            x=alt.X("lon:Q", title="Longitude", scale=alt.Scale(domain=WGS84_LON_BOUNDS)),
-            y=alt.Y("lat:Q", title="Latitude", scale=alt.Scale(domain=WGS84_LAT_BOUNDS)),
+            x=alt.X("lon:Q", title="Longitude", scale=alt.Scale(domain=_lon_bounds)),
+            y=alt.Y("lat:Q", title="Latitude", scale=alt.Scale(domain=_lat_bounds)),
             tooltip=[
                 alt.Tooltip("name:N", title="Name"),
                 alt.Tooltip("district:N", title="District"),
-                alt.Tooltip(f"{entity_metric}:Q", title=_metric_title, format=".2f"),
+                alt.Tooltip(f"{_metric}:Q", title=_metric_title, format=".2f"),
             ],
         )
         .properties(width=_width, height=_height),
@@ -149,20 +131,21 @@ def _(all_districts, engine, map_chart):
 
 
 @app.cell
-def _(alt, district_metric, metric_titles, view):
-    _metric_title = metric_titles[district_metric]
+def _(alt, display, view):
+    _district_metric = display.district_metric
+    _metric_title = display.district_title
     alt.Chart(view.district_pulses, title=f"{_metric_title} by District").mark_bar(
         cornerRadiusEnd=4
     ).encode(
         x=alt.X(
-            f"{district_metric}:Q",
+            f"{_district_metric}:Q",
             title=_metric_title,
             axis=alt.Axis(format=".2f", tickCount=5),
         ),
         y=alt.Y("district:N", title=None, sort="-x"),
         tooltip=[
             alt.Tooltip("district:N", title="District"),
-            alt.Tooltip(f"{district_metric}:Q", title=_metric_title, format=".2f"),
+            alt.Tooltip(f"{_district_metric}:Q", title=_metric_title, format=".2f"),
             alt.Tooltip("spatial_anomaly:Q", title="Spatial Anomaly (z)", format="+.2f"),
             alt.Tooltip("active_entities:Q", title="Entities"),
         ],
@@ -177,7 +160,7 @@ def _(mo, view):
 
 
 @app.cell
-def _(TEMPORAL_HISTORY_MIN_SNAPSHOTS, alt, district_metric, metric_titles, mo, view):
+def _(TEMPORAL_HISTORY_MIN_SNAPSHOTS, alt, display, mo, view):
     if view.history is None:
         trend_panel = mo.callout(
             mo.md(
@@ -188,7 +171,7 @@ def _(TEMPORAL_HISTORY_MIN_SNAPSHOTS, alt, district_metric, metric_titles, mo, v
             kind="info",
         )
     else:
-        _metric_title = metric_titles[district_metric]
+        _metric_title = display.district_title
         trend_panel = (
             alt.Chart(view.history, title=f"{_metric_title} over time")
             .mark_line(strokeWidth=2, point=alt.OverlayMarkDef(size=64))

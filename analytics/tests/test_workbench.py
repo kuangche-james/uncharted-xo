@@ -77,3 +77,7 @@ def test_the_workbench_styles_its_charts_with_the_theme_palette(
 )
 def test_the_workbench_reads_data_only_through_pulse_engine(raw_access: str) -> None:
     assert raw_access not in WORKBENCH_SOURCE
+
+
+def test_the_workbench_imports_nothing_from_transforms() -> None:
+    assert "analytics.transforms" not in WORKBENCH_SOURCE
