@@ -10,6 +10,7 @@ How one unit of work moves from a GitHub issue to `main`. Agents do the work; th
 | **Linear** (project `uncharted-xo`) | Planning mirror, plus Linear-only issues for non-code work. Rules: `docs/agents/issue-tracker.md` § Linear mirror. | |
 | **GitHub ruleset** on `main` | Requires a pull request and a passing `analytics` check; blocks force-push and deletion. Nobody can bypass it. | Yes |
 | **Analytics CI** (`analytics` check) | Runs the `AGENTS.md` Setup, Lint and Test commands on every PR. | Yes |
+| **Infra CI** (`infra` check) | Runs the `AGENTS.md` Shell Lint and Test commands on PRs that change `infra/**`. | No |
 | **CodeRabbit** (`.coderabbit.yaml`) | Automatic PR review and a warning-mode "AI Disclosure" pre-merge check. | No |
 | **cubic** (from M2) | Second automatic PR review, on trial against CodeRabbit. | No |
 | **CodeQL** (default setup) | Static analysis of Python and Actions on PRs, pushes to `main`, and weekly. | No |

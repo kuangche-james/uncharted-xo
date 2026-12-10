@@ -69,6 +69,7 @@ called() {
 
   [ "$status" -ne 0 ]
   [[ "$output" == *"USD equivalent of NTD 100, rounded down"* ]]
+  [[ "$output" == *"about 3USD"* ]]
   [[ "$output" == *"docs/research/gcp-runtime.md"* ]]
   [[ "$(gcloud_calls)" != *"services enable"* ]]
   [[ "$(gcloud_calls)" != *"budgets"* ]]
@@ -119,4 +120,25 @@ called() {
   [[ "$output$stderr" == *"PERMISSION_DENIED: The caller does not have permission"* ]]
   [[ "$output" == *"Billing Account Administrator or Billing Account Costs Manager"* ]]
   [[ "$output" == *"on billing account $ACCOUNT"* ]]
+}
+
+@test "on a EUR account, asks for the EUR equivalent, not USD" {
+  given_billing_currency EUR
+
+  run_wizard
+
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"EUR equivalent of NTD 100, rounded down"* ]]
+  [[ "$(gcloud_calls)" != *"services enable"* ]]
+}
+
+@test "when the project has no billing account, says to link one and changes nothing" {
+  expect_gcloud --stdout "" -- \
+    billing projects describe uncharted-xo "--format=value(billingAccountName)"
+
+  run_wizard
+
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"has no billing account linked"* ]]
+  [[ "$(gcloud_calls)" == "billing projects describe uncharted-xo --format=value(billingAccountName)" ]]
 }

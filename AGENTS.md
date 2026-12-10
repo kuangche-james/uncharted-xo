@@ -19,6 +19,11 @@
 - **Test (offline):** `cd analytics && uv run pytest` — tests read only committed `analytics/fixtures/` and `tmp_path`.
 - **Lint:** `cd analytics && uv run ruff check .`
 
+## Shell (`infra/gcp/`)
+
+- **Lint:** `shellcheck infra/gcp/*.sh`
+- **Test (offline):** `infra/gcp/test/run.sh` (bats) — every test runs against the fake `gcloud` in `infra/gcp/test/bin/`; how to declare commands: `infra/gcp/README.md`.
+
 ## Workflow (`mattpocock-skills`)
 
 Invoke as `mattpocock-skills:<name>`. `code-review` is the plugin's Standards + Spec review, distinct from the built-in `/code-review`.

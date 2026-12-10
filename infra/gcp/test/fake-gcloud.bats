@@ -25,3 +25,11 @@ load helpers
   # Don't let the shared teardown fail this test for the call it provoked.
   : > "$FAKE_GCLOUD_DIR/unexpected.log"
 }
+
+@test "declaring the same command twice is refused, so answers are never picked by chance" {
+  expect_gcloud --stdout "TWD" -- billing accounts describe X
+  run expect_gcloud --stdout "USD" -- billing accounts describe X
+
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"already declared: billing accounts describe X"* ]]
+}

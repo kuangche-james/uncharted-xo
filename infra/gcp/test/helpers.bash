@@ -42,9 +42,14 @@ expect_gcloud() {
     esac
   done
   shift # the --
-  local dir
+  local key dir
+  key="$(printf '%q ' "$@")"
+  if grep -qxF -- "$key" "$FAKE_GCLOUD_DIR"/expect/*/argv 2>/dev/null; then
+    printf 'expect_gcloud: already declared: %s\n' "$*" >&2
+    return 2
+  fi
   dir="$(mktemp -d "$FAKE_GCLOUD_DIR/expect/XXXXXX")"
-  printf '%q ' "$@" > "$dir/argv"
+  printf '%s' "$key" > "$dir/argv"
   printf '%s' "$code" > "$dir/exit"
   printf '%s' "$out" > "$dir/stdout"
   printf '%s' "$err" > "$dir/stderr"

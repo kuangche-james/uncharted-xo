@@ -196,8 +196,8 @@ APIS=(compute.googleapis.com iap.googleapis.com billingbudgets.googleapis.com)
 
 TOTAL_STAGES=3
 
-# fail "..." prints a line saying why the wizard stopped.
-fail() { printf '  %s✗ %s%s\n' "$RED" "$1" "$RESET"; }
+# fail "..." prints why the wizard stopped, then exits non-zero.
+fail() { printf '  %s✗ %s%s\n' "$RED" "$1" "$RESET"; exit 1; }
 
 # billing_gcloud ARG... runs a gcloud billing-budgets command. gcloud's own
 # errors are always shown; on a permission error it also names the roles the
@@ -207,7 +207,7 @@ billing_gcloud() {
   err=$(mktemp)
   gcloud "$@" 2>"$err" || status=$?
   cat "$err" >&2
-  if (( status )) && grep -qiE 'PERMISSION_DENIED|permission' "$err"; then
+  if (( status )) && grep -qi 'permission' "$err"; then
     warn "You need Billing Account Administrator or Billing Account Costs Manager"
     warn "on billing account $billing_account (a role on the billing account, not"
     warn "on project $PROJECT). Grant it in the console under Billing → Account"
@@ -217,24 +217,34 @@ billing_gcloud() {
   return "$status"
 }
 
-banner "uncharted-xo: APIs and NTD 100 budget"
+# The library's banner() talks about browsers and saved values; this wizard
+# has neither, so it opens with its own frame.
+_clear
+printf '\n%s%s  uncharted-xo: APIs and NTD 100 budget%s\n' "$BOLD" "$BLUE" "$RESET"
+printf '%s  %s stages%s\n\n' "$DIM" "$TOTAL_STAGES" "$RESET"
+note "Runs gcloud as the account you signed in with (gcloud auth login)."
+note "Safe to stop with Ctrl-C and rerun: it skips what already exists."
+pause "Ready to start?"
 
 stage "Check the billing account"
 billing_account=$(gcloud billing projects describe "$PROJECT" \
   --format='value(billingAccountName)')
 billing_account=${billing_account#billingAccounts/}
+if [[ -z "$billing_account" ]]; then
+  say "Link one in the console under Billing → My projects, then rerun."
+  fail "Project $PROJECT has no billing account linked. Nothing was changed."
+fi
 say "Project $PROJECT bills to billing account $billing_account."
 currency=$(gcloud billing accounts describe "$billing_account" \
   --format='value(currencyCode)')
 say "Its currency is $currency."
 if [[ "$currency" != TWD ]]; then
-  fail "The billing account bills in $currency, not TWD. Nothing was changed."
   say "This script only creates a 100TWD budget, and a budget must be in the"
   say "billing account's currency. Google doesn't convert it."
-  say "On a $currency account, use the USD equivalent of NTD 100, rounded down"
-  say "(about 3USD on a USD account). See docs/research/gcp-runtime.md § 5,"
-  say "Cost Guardrails. Ask an agent to support $currency before rerunning."
-  exit 1
+  say "Use the $currency equivalent of NTD 100, rounded down (about 3USD on a"
+  say "USD account); see docs/research/gcp-runtime.md § 5, Cost Guardrails."
+  say "Ask an agent to add $currency support before rerunning."
+  fail "The billing account bills in $currency, not TWD. Nothing was changed."
 fi
 pause
 

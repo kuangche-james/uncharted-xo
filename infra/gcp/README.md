@@ -28,6 +28,6 @@ Every test runs with the fake `gcloud` in `test/bin/` first on `PATH`, so no tes
 
 - declare each command the script may run, with its exact arguments: `expect_gcloud [--exit N] [--stdout TEXT] [--stderr TEXT] -- ARG...`;
 - run the script, then check `gcloud_calls` (every command received, one per line);
-- any command no test declared exits 97 and fails the test in teardown.
+- any command no test declared exits 97 and fails the test in teardown; declaring the same command twice is refused.
 
 See `test/setup-project.bats` for a worked example.
