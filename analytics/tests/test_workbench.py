@@ -86,3 +86,4 @@ def test_the_workbench_imports_nothing_from_transforms() -> None:
         elif isinstance(node, ast.ImportFrom):
             imported |= {f"{node.module}.{alias.name}" for alias in node.names}
     assert not {name for name in imported if "transforms" in name}
+    assert "transforms" not in WORKBENCH_SOURCE  # also catches dynamic imports
