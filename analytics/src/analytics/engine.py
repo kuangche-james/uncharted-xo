@@ -100,8 +100,9 @@ class _NoLayerSource:
 
 HTTP_TIMEOUT = httpx.Timeout(10.0, connect=5.0)
 PARKING_METADATA_TTL = timedelta(hours=1)
-# Fields parse_parking reads from every TCMSV metadata lot.
-PARKING_METADATA_FIELDS = frozenset({"id", "area", "name", "totalcar", "tw97x", "tw97y"})
+# Fields parse_parking needs on every TCMSV metadata lot; a lot without `totalcar` is dropped
+# by parse_parking alone, so the rest of the live metadata stays usable.
+PARKING_METADATA_FIELDS = frozenset({"id", "area", "name", "tw97x", "tw97y"})
 
 
 class HttpxTaipeiSource:

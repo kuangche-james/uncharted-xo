@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gzip
+import json
 from collections import Counter
 from datetime import timedelta
 from pathlib import Path
@@ -95,3 +96,26 @@ def test_unusable_parking_lot_metadata_is_not_cached(body: bytes) -> None:
 
     assert source.fetch_layer("Parking").secondary == good
     assert feeds.requests[TCMSV_DESC_URL] == 2
+
+
+def test_a_lot_missing_a_car_count_leaves_the_live_parking_layer_live(tmp_path: Path) -> None:
+    feeds = TaipeiFeeds()
+    for url, lot_id, count in (
+        (TCMSV_DESC_URL, "TPE0011", "totalcar"),
+        (TCMSV_AVAILABLE_URL, "TPE0055", "availablecar"),
+    ):
+        payload = json.loads(feeds.bodies[url])
+        for lot in payload["data"]["park"]:
+            if lot["id"] == lot_id:
+                del lot[count]
+        feeds.bodies[url] = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    engine = PulseEngine.open(
+        config=PulseConfig(data_dir=tmp_path / "data"),
+        source=HttpxTaipeiSource(client=feeds.client()),
+        clock=lambda: T0,
+    )
+
+    report = engine.capture_snapshot()
+
+    assert report.origins["Parking"] == "live"
+    assert report.entity_counts["Parking"] == 45  # the fixture's 47 kept lots, less those two
