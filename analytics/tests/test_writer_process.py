@@ -9,6 +9,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from collections.abc import Iterator
@@ -119,3 +120,30 @@ def test_each_capture_logs_one_pulse_snapshot_line_for_the_gate_report(writer: W
     assert lines == [
         (kpi["captured_at"], "{'YouBike': 'fixture', 'Parking': 'fixture', 'AirBox': 'fixture'}")
     ]
+
+
+def test_a_trickling_client_cannot_hold_up_a_stop(writer: Writer) -> None:
+    writer.first_snapshot()
+    stop_trickling = threading.Event()
+    client = socket.create_connection(("127.0.0.1", writer.port))
+    client.sendall(b"POST /filter HTTP/1.1\r\nHost: x\r\nContent-Length: 16384\r\n\r\n{")
+
+    def trickle() -> None:
+        # One byte a second stays under the 5 s socket timeout and never finishes the body.
+        while not stop_trickling.wait(1):
+            try:
+                client.sendall(b" ")
+            except OSError:
+                return
+
+    trickler = threading.Thread(target=trickle)
+    trickler.start()
+    try:
+        started = time.monotonic()
+        exit_code, journal = writer.stop(signal.SIGTERM)
+        assert exit_code == 0, journal
+        assert time.monotonic() - started < 10
+    finally:
+        stop_trickling.set()
+        trickler.join()
+        client.close()

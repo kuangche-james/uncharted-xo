@@ -20,7 +20,7 @@ from datetime import UTC, datetime, timedelta
 from enum import Enum, auto
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Event, Lock, Thread
+from threading import Condition, Event, Lock, Thread
 from typing import Literal, NamedTuple, Protocol
 
 import httpx
@@ -402,8 +402,10 @@ class PulseEngine:
         lock = self._writer_lock
         if lock is not None:
             self._writer_lock = None
-            os.ftruncate(lock, 0)  # a later contender must not name this PID
-            os.close(lock)
+            try:
+                os.ftruncate(lock, 0)  # a later contender must not name this PID
+            finally:
+                os.close(lock)
 
     @property
     def watch_paths(self) -> tuple[Path, Path]:
@@ -695,7 +697,9 @@ class PulseEngine:
             except (OSError, ValueError, KeyError, TypeError):
                 return self._state, self._palette  # keep the last good state
             # Retry while on the fallback too: colors.toml may have been unreadable at the bump.
-            if stored.theme_version != self._state.theme_version or self._palette.is_fallback:
+            # A writer leaves fallback recovery to retry_fallback_theme, which bumps the version.
+            retry = self._palette.is_fallback and self._read_only
+            if stored.theme_version != self._state.theme_version or retry:
                 self._palette = load_theme_palette(self._config.theme_path)
             self._state = stored
             return self._state, self._palette
@@ -753,6 +757,7 @@ def run_poller(
 LOOPBACK_HOST = "127.0.0.1"
 MAX_BODY_BYTES = 16 * 1024  # /filter bodies are a few dozen bytes
 REQUEST_TIMEOUT_SECONDS = 5
+DRAIN_SECONDS = 5  # how long a stop waits for requests already dispatched to the engine
 
 
 def serve_http(
@@ -763,7 +768,11 @@ def serve_http(
     halt: Event | None = None,
 ) -> None:
     """Loopback TCP Driving Adapter for the HUD and the theme-set hook. Blocks until `halt`
-    is set (forever without one), then lets requests in progress finish."""
+    is set (forever without one), then waits up to DRAIN_SECONDS for requests already
+    dispatched to the engine, so a Surface State publish finishes. Requests still sending
+    their body are dropped: a slow client can't hold the writer lock."""
+    in_flight = Condition()
+    dispatching = 0
     if host != LOOPBACK_HOST:
         raise ValueError(f"serve_http binds only to {LOOPBACK_HOST}, not {host!r}")
 
@@ -778,7 +787,8 @@ def serve_http(
             if not 0 <= length <= MAX_BODY_BYTES:
                 response = HttpResponse(413, {"error": f"body must be 0-{MAX_BODY_BYTES} bytes"})
             else:
-                response = dispatch_http(engine, self.command, self.path, self.rfile.read(length))
+                body = self.rfile.read(length)
+                response = self._dispatch(body)
             payload = json.dumps(response.body, ensure_ascii=False).encode("utf-8")
             self.send_response(response.status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -786,14 +796,27 @@ def serve_http(
             self.end_headers()
             self.wfile.write(payload)
 
+        def _dispatch(self, body: bytes) -> HttpResponse:
+            nonlocal dispatching
+            with in_flight:
+                dispatching += 1
+            try:
+                return dispatch_http(engine, self.command, self.path, body)
+            finally:
+                with in_flight:
+                    dispatching -= 1
+                    in_flight.notify_all()
+
         do_GET = do_POST = _respond
 
     with ThreadingHTTPServer((host, port), Handler) as server:
-        server.daemon_threads = False  # server_close() joins requests still being answered
+        server.block_on_close = False  # never join handlers; the drain below waits instead
         if halt is not None:
             # shutdown() blocks until serve_forever returns, so it can't run on this thread.
             Thread(target=lambda: (halt.wait(), server.shutdown()), daemon=True).start()
         server.serve_forever()
+        with in_flight:
+            in_flight.wait_for(lambda: dispatching == 0, timeout=DRAIN_SECONDS)
 
 
 def _degraded_layers(pulse_lf: pl.LazyFrame) -> tuple[Layer, ...]:
