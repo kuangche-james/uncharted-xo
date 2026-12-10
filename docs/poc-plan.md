@@ -78,6 +78,8 @@ uncharted-xo/
 │   ├── workbench.py                   # Marimo reactive dashboard
 │   └── tests/                         # Offline pytest suite (TDD)
 ├── infra/gcp/                         # Milestone 2 (gcloud + wizard scripts, no Terraform)
+│   ├── setup-project.sh               # Wizard: enable APIs, NTD 100 budget (owner runs once)
+│   ├── test/                          # Offline bats tests against a fake gcloud
 │   ├── build-image.sh                 # Ephemeral Debian Spot builder -> arch-base-xo
 │   ├── up.sh                          # IAP firewall, Spot VM, nightly schedule, budget reminder
 │   ├── stop.sh                        # Stop VM cleanly ($0/hr compute & IP)
@@ -124,7 +126,7 @@ uncharted-xo/
 - **Skills (`mattpocock-skills`):** `wizard` (interactive bash scripts for human-only GCP auth, budget alert, image build, and VNC tunnel), `diagnosing-bugs` (Lavapipe/Hyprland issues), `code-review` (M2 gate).
 - **Before the first M2 issue:** run `grilling` on a table of every process (poller and HUD API writer, Workbench reader, HUD, `theme-set` hook) and the files each writes ([M1 retro](retros/m1.md)).
 - **Deliverables (`infra/gcp/` + `omarchy/`):**
-  1. Enable `compute.googleapis.com`, `storage.googleapis.com`, and `iap.googleapis.com`; configure an **NTD 100 (`100TWD`)** GCP Billing Budget alert on `uncharted-xo` (alerts at 50%, 90%, and 100% — reaching NTD 100).
+  1. `infra/gcp/setup-project.sh` (owner-run wizard, [#41](https://github.com/kuangche-james/uncharted-xo/issues/41)): enable `compute.googleapis.com`, `iap.googleapis.com`, and `billingbudgets.googleapis.com` (`storage.googleapis.com` dropped in [#37](https://github.com/kuangche-james/uncharted-xo/issues/37)); configure an **NTD 100 (`100TWD`)** GCP Billing Budget alert on `uncharted-xo` (alerts at 50%, 90%, and 100% — reaching NTD 100), with `--credit-types-treatment=exclude-all-credits`. On a non-TWD billing account it stops and points to the equivalent-amount rule in [gcp-runtime.md § 5](research/gcp-runtime.md). Offline tests in `infra/gcp/test/` (bats + a fake `gcloud`, reused by later infra scripts) and `shellcheck` run in the `infra` CI workflow.
   2. `infra/gcp/build-image.sh`: Spin up an ephemeral ~10-minute Debian Spot builder VM to convert official Arch `arch-boxes` (or run `compute-archlinux-image-builder`), upload to temporary `us-central1` GCS, import `arch-base-xo` (`--storage-location=us-central1`), and immediately delete both the builder VM and temp GCS bucket.
   3. `infra/gcp/up.sh` / `stop.sh` / `teardown.sh`: Provision Spot `e2-standard-4` (`--provisioning-model=SPOT --instance-termination-action=STOP`) with **`30 GB pd-standard`** (`~$1.20/mo`, `~$0.04/day` at standard rate — Always Free disk applies only to non-preemptible `e2-micro`), ephemeral IPv4, IAP-only SSH firewall (`35.235.240.0/20`, zero public port 22), nightly GCE Instance Schedule, and systemd 60-min idle `poweroff` timer.
   4. **Omarchy-Lite** setup (clean Arch, no LUKS): install `hyprland`, `mesa`, `vulkan-swrast`, `vulkan-tools`, `wayvnc`, `wayland`, `libxkbcommon`, `fontconfig`, `rustup`, `bun`, `uv`, plus Omarchy's `colors.toml` theme engine (`omarchy-theme-set`, `~/.config/omarchy/hooks/theme-set`).

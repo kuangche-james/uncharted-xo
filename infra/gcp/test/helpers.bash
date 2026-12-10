@@ -1,0 +1,57 @@
+# shellcheck shell=bash
+# Shared bats helpers for infra/gcp tests.
+#
+# Every test runs with the fake gcloud (test/bin/gcloud) first on PATH, so no
+# test can reach real GCP. A test declares each command it expects with
+# expect_gcloud; any other command fails, and teardown fails the test for it.
+
+TEST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck disable=SC2034 # used by the .bats files
+GCP_DIR="$(dirname "$TEST_DIR")"
+
+setup() {
+  FAKE_GCLOUD_DIR="$(mktemp -d)"
+  export FAKE_GCLOUD_DIR
+  mkdir -p "$FAKE_GCLOUD_DIR/expect"
+  : > "$FAKE_GCLOUD_DIR/calls.log"
+  : > "$FAKE_GCLOUD_DIR/unexpected.log"
+  PATH="$TEST_DIR/bin:$PATH"
+}
+
+teardown() {
+  local unexpected
+  unexpected="$(gcloud_unexpected)"
+  rm -rf "$FAKE_GCLOUD_DIR"
+  if [[ -n "$unexpected" ]]; then
+    printf 'fake gcloud got undeclared commands:\n%s\n' "$unexpected" >&2
+    return 1
+  fi
+}
+
+# expect_gcloud [--exit N] [--stdout TEXT] [--stderr TEXT] -- ARG...
+# Declares that `gcloud ARG...` (exact arguments) may be called. Every call
+# with those arguments prints TEXT and exits N (default 0).
+expect_gcloud() {
+  local code=0 out="" err=""
+  while [[ $# -gt 0 && "$1" != "--" ]]; do
+    case "$1" in
+      --exit) code="$2"; shift 2 ;;
+      --stdout) out="$2"; shift 2 ;;
+      --stderr) err="$2"; shift 2 ;;
+      *) printf 'expect_gcloud: unknown option %s\n' "$1" >&2; return 2 ;;
+    esac
+  done
+  shift # the --
+  local dir
+  dir="$(mktemp -d "$FAKE_GCLOUD_DIR/expect/XXXXXX")"
+  printf '%q ' "$@" > "$dir/argv"
+  printf '%s' "$code" > "$dir/exit"
+  printf '%s' "$out" > "$dir/stdout"
+  printf '%s' "$err" > "$dir/stderr"
+}
+
+# gcloud_calls prints every gcloud command received, one per line, in order.
+gcloud_calls() { cat "$FAKE_GCLOUD_DIR/calls.log"; }
+
+# gcloud_unexpected prints the received commands no test declared.
+gcloud_unexpected() { cat "$FAKE_GCLOUD_DIR/unexpected.log"; }
