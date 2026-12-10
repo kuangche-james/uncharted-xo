@@ -441,7 +441,30 @@ def test_the_capture_report_times_layer_parsing(tmp_path: Path, clock: Clock) ->
     assert report.polars_ms >= 0.8 * parse_ms
 
 
+def test_the_capture_report_times_a_parse_that_fails(tmp_path: Path, clock: Clock) -> None:
+    stations = json.loads((FIXTURES_DIR / "youbike_immediate.json").read_bytes())
+    # Every station lacks Quantity, so parsing fails only after reading the whole payload.
+    broken = [
+        {key: value for key, value in station.items() if key != "Quantity"}
+        | {"sno": f"{copy:03d}{station['sno']}"}
+        for copy in range(200)
+        for station in stations
+    ]
+    payload = json.dumps(broken, ensure_ascii=False).encode("utf-8")
+    parse_ms = min(_parse_ms(payload) for _ in range(3))
+    source = FlakySource()
+    source.payloads["YouBike"] = payload
+
+    report = live_engine(tmp_path, source, clock).capture_snapshot()
+
+    assert report.origins["YouBike"] == "fixture"
+    assert report.polars_ms >= 0.8 * parse_ms
+
+
 def _parse_ms(payload: bytes) -> float:
     started = time.perf_counter()
-    parse_youbike(payload, T0)
+    try:
+        parse_youbike(payload, T0)
+    except pl.exceptions.PolarsError:
+        pass  # a broken payload still costs its parse time
     return (time.perf_counter() - started) * 1000

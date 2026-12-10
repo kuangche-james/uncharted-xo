@@ -205,7 +205,7 @@ class DistrictPulse:
 class _LayerCapture(NamedTuple):
     origin: SourceOrigin
     frame: pl.DataFrame
-    parse_ms: float  # spent in parses that did not raise, over every attempt
+    parse_ms: float  # spent parsing, over every attempt, failed ones included
 
 
 @dataclass(frozen=True, slots=True)
@@ -450,10 +450,13 @@ class PulseEngine:
             try:
                 payload = fetch()
                 started = time.perf_counter()
-                frame = LAYER_TABLE[layer].parse(
-                    payload.primary, payload.secondary, captured_at, origin != primary
-                )
-                parse_ms += (time.perf_counter() - started) * 1000
+                try:
+                    frame = LAYER_TABLE[layer].parse(
+                        payload.primary, payload.secondary, captured_at, origin != primary
+                    )
+                finally:
+                    # A parse that raises still cost its time.
+                    parse_ms += (time.perf_counter() - started) * 1000
             except Exception as error:  # noqa: BLE001 - a feed fault degrades one Layer only
                 LOG.warning("%s Layer: %s source failed: %r", layer, origin, error)
                 continue
