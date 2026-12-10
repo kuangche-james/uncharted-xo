@@ -112,10 +112,11 @@ def parse_parking(
     if not avail_parks or not meta_parks:
         return pl.DataFrame(schema=PULSE_SCHEMA)
     # Pick only the needed keys: the feeds also carry nested, irregular charger lists.
+    # A missing count reads as null, and the count filter below drops that lot alone.
     availability = pl.DataFrame(
         {
             "id": [str(p["id"]) for p in avail_parks],
-            "available": [p["availablecar"] for p in avail_parks],
+            "available": [p.get("availablecar") for p in avail_parks],
         },
         schema={"id": pl.String, "available": pl.Int32},
     )
@@ -124,7 +125,7 @@ def parse_parking(
             "id": [str(p["id"]) for p in meta_parks],
             "district": [p["area"] for p in meta_parks],
             "name": [p["name"] for p in meta_parks],
-            "capacity": [p["totalcar"] for p in meta_parks],
+            "capacity": [p.get("totalcar") for p in meta_parks],
             "x": [p["tw97x"] for p in meta_parks],
             "y": [p["tw97y"] for p in meta_parks],
         },
