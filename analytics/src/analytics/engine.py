@@ -49,6 +49,11 @@ TOP_DISTRICTS = 8
 TEMPORAL_HISTORY_MIN_SNAPSHOTS = 3
 
 
+def utc_now() -> datetime:
+    """The default clock of PulseEngine and HttpxTaipeiSource."""
+    return datetime.now(UTC)
+
+
 class _Unset(Enum):
     UNSET = auto()
 
@@ -112,7 +117,7 @@ class HttpxTaipeiSource:
         clock: Callable[[], datetime] | None = None,
     ) -> None:
         self._client = client or httpx.Client(timeout=HTTP_TIMEOUT)
-        self._clock = clock or (lambda: datetime.now(UTC))
+        self._clock = clock or utc_now
         self._metadata: tuple[datetime, bytes] | None = None
         self._metadata_lock = Lock()
 
@@ -159,6 +164,11 @@ class SurfaceState:
     layer: Layer
     theme_version: int
     updated_at: datetime
+
+    @classmethod
+    def default(cls, updated_at: datetime) -> SurfaceState:
+        """All of Taipei on the YouBike Layer, before any Theme Palette reload."""
+        return cls(district=None, layer="YouBike", theme_version=0, updated_at=updated_at)
 
     def to_json(self) -> str:
         return json.dumps(_jsonable(asdict(self)), ensure_ascii=False)
@@ -273,9 +283,7 @@ class PulseEngine:
         self._palette = load_theme_palette(config.theme_path)
         if read_only:
             # A reader (the Workbench) adopts the shared Surface State as it is and writes nothing.
-            self._state = SurfaceState(
-                district=None, layer="YouBike", theme_version=0, updated_at=clock()
-            )
+            self._state = SurfaceState.default(clock())
             self._state, self._palette = self._sync_surface_state()
             return
         config.data_dir.mkdir(parents=True, exist_ok=True)
@@ -287,9 +295,7 @@ class PulseEngine:
             )
             _publish_text(self._state.to_json(), self._state_path)
         else:
-            self._state = SurfaceState(
-                district=None, layer="YouBike", theme_version=0, updated_at=clock()
-            )
+            self._state = SurfaceState.default(clock())
             _publish_text(self._state.to_json(), self._state_path)
 
     @classmethod
@@ -308,7 +314,7 @@ class PulseEngine:
         return cls(
             config,
             source,
-            clock or (lambda: datetime.now(UTC)),
+            clock or utc_now,
             source_origin="live",
             read_only=read_only,
         )
@@ -326,7 +332,7 @@ class PulseEngine:
         return cls(
             config,
             FixtureLayerSource(fixtures_dir),
-            clock or (lambda: datetime.now(UTC)),
+            clock or utc_now,
             source_origin="fixture",
         )
 
@@ -393,16 +399,15 @@ class PulseEngine:
         if backfill_demo:
             frame = pl.concat([synthesize_demo_backfill(frame, snapshots=backfill_demo), frame])
         with self._parquet_lock:
-            history = self._read_pulse()
-            if history is not None:
-                # Demo backfill fills gaps only: it never replaces a stored Pulse Snapshot.
-                stored_times = history["captured_at"].unique().implode()
-                frame = frame.filter(
-                    ~(pl.col("is_synthetic") & pl.col("captured_at").is_in(stored_times))
-                )
-                # A capture at an existing time replaces that Pulse Snapshot.
-                history = history.filter(pl.col("captured_at") != captured_at)
-            pulse = frame if history is None else pl.concat([history, frame])
+            history = self._load_pulse_lf().collect()
+            # Demo backfill fills gaps only: it never replaces a stored Pulse Snapshot.
+            stored_times = history["captured_at"].unique().implode()
+            frame = frame.filter(
+                ~(pl.col("is_synthetic") & pl.col("captured_at").is_in(stored_times))
+            )
+            # A capture at an existing time replaces that Pulse Snapshot.
+            history = history.filter(pl.col("captured_at") != captured_at)
+            pulse = pl.concat([history, frame])
             newest = pulse["captured_at"].max()
             cutoff = newest - timedelta(hours=self._config.retention_hours)
             pulse = pulse.filter(pl.col("captured_at") >= cutoff)
@@ -586,11 +591,6 @@ class PulseEngine:
                 self._palette = load_theme_palette(self._config.theme_path)
             self._state = stored
             return self._state, self._palette
-
-    def _read_pulse(self) -> pl.DataFrame | None:
-        if not self._pulse_path.exists():
-            return None
-        return pl.scan_parquet(self._pulse_path).collect(engine="streaming")
 
 
 @dataclass(frozen=True, slots=True)
