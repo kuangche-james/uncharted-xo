@@ -397,15 +397,17 @@ class PulseEngine:
         )
 
     def close(self) -> None:
-        """Release the writer lock, so another writer may open this data folder."""
-        self._closed = True  # another writer may own the folder from here on
-        lock = self._writer_lock
-        if lock is not None:
-            self._writer_lock = None
-            try:
-                os.ftruncate(lock, 0)  # a later contender must not name this PID
-            finally:
-                os.close(lock)
+        """Release the writer lock, so another writer may open this data folder. Waits for a
+        capture or Surface State publish in progress; every later write raises."""
+        with self._parquet_lock, self._state_lock:
+            self._closed = True  # another writer may own the folder from here on
+            lock = self._writer_lock
+            if lock is not None:
+                self._writer_lock = None
+                try:
+                    os.ftruncate(lock, 0)  # a later contender must not name this PID
+                finally:
+                    os.close(lock)
 
     @property
     def watch_paths(self) -> tuple[Path, Path]:
@@ -433,6 +435,7 @@ class PulseEngine:
         if layer is not UNSET and layer not in LAYERS:
             raise ValueError(f"unknown Layer: {layer!r}")
         with self._state_lock:
+            self._refuse_if_read_only("set_state")  # again: close() may have won the lock
             state = self._state
             palette = self._palette
             if district is not UNSET:
@@ -457,6 +460,7 @@ class PulseEngine:
         when the palette never fell back."""
         self._refuse_if_read_only("retry_fallback_theme")
         with self._state_lock:
+            self._refuse_if_read_only("retry_fallback_theme")
             if not self._palette.is_fallback:
                 return None
             palette = load_theme_palette(self._config.theme_path)
@@ -493,6 +497,7 @@ class PulseEngine:
         if backfill_demo:
             frame = pl.concat([synthesize_demo_backfill(frame, snapshots=backfill_demo), frame])
         with self._parquet_lock:
+            self._refuse_if_read_only("capture_snapshot")  # again: close() may have won the lock
             with self._pinned_pulse() as stored:
                 history = stored.all.collect(engine="streaming")
             # Demo backfill fills gaps only: it never replaces a stored Pulse Snapshot.
@@ -817,11 +822,14 @@ def serve_http(
         if halt is not None:
             # shutdown() blocks until serve_forever returns, so it can't run on this thread.
             Thread(target=lambda: (halt.wait(), server.shutdown()), daemon=True).start()
-        server.serve_forever()
-        with in_flight:
-            closing = True
-            # Engine calls are local and short (no network), so this wait is bounded.
-            in_flight.wait_for(lambda: dispatching == 0)
+        try:
+            server.serve_forever()
+        finally:
+            # Also when serving fails: no dispatch may outlive this call and the writer lock.
+            with in_flight:
+                closing = True
+                # Engine calls are local and short (no network), so this wait is bounded.
+                in_flight.wait_for(lambda: dispatching == 0)
 
 
 def _degraded_layers(pulse_lf: pl.LazyFrame) -> tuple[Layer, ...]:
