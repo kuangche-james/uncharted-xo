@@ -117,13 +117,14 @@ def test_zooming_out_to_all_districts_leaves_the_surface_state_untouched(
 def test_the_view_follows_surface_state_changes_made_by_another_engine(tmp_path: Path) -> None:
     theme_file = tmp_path / "theme" / "colors.toml"
 
-    def open_engine() -> PulseEngine:
-        return PulseEngine.from_fixtures(
-            tmp_path / "data", fixtures_dir=FIXTURES_DIR, theme_path=theme_file, clock=lambda: T0
-        )
-
-    workbench = open_engine()
-    hud = open_engine()  # e.g. the loopback server behind the HUD
+    hud = PulseEngine.from_fixtures(  # e.g. the Writer behind the HUD
+        tmp_path / "data", fixtures_dir=FIXTURES_DIR, theme_path=theme_file, clock=lambda: T0
+    )
+    workbench = PulseEngine.open(
+        config=PulseConfig(data_dir=tmp_path / "data", theme_path=theme_file),
+        clock=lambda: T0,
+        read_only=True,
+    )
 
     hud.set_state(district="大安區", layer="AirBox")
     theme_file.parent.mkdir()

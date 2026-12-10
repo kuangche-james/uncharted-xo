@@ -6,6 +6,7 @@ in a separate JSON file (ADR-0002). Both are published by atomic write-and-renam
 
 from __future__ import annotations
 
+import fcntl
 import json
 import logging
 import os
@@ -19,7 +20,7 @@ from datetime import UTC, datetime, timedelta
 from enum import Enum, auto
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Event, Lock
+from threading import Condition, Event, Lock, Thread
 from typing import Literal, NamedTuple, Protocol
 
 import httpx
@@ -49,6 +50,11 @@ PACKAGE_FIXTURES_DIR = Path(__file__).resolve().parents[2] / "fixtures"
 TOP_DISTRICTS = 8
 TEMPORAL_HISTORY_MIN_SNAPSHOTS = 3
 PULSE_FILENAME = "taipei_pulse.parquet"
+WRITER_LOCK_FILENAME = ".writer.lock"
+
+
+class WriterLockedError(RuntimeError):
+    """Another process already writes this data folder."""
 
 
 def utc_now() -> datetime:
@@ -319,12 +325,28 @@ class PulseEngine:
         self._last_good: dict[Layer, RawLayerPayload] = {}
         self._state_lock = Lock()
         self._palette = load_theme_palette(config.theme_path)
+        self._writer_lock: int | None = None
+        self._closed = False
         if read_only:
             # A reader (the Workbench) adopts the shared Surface State as it is and writes nothing.
             self._state = SurfaceState.default(clock())
             self._state, self._palette = self._sync_surface_state()
             return
         config.data_dir.mkdir(parents=True, exist_ok=True)
+        # Held for this engine's whole life; the OS drops it when the process ends.
+        self._writer_lock = _take_writer_lock(config.data_dir / WRITER_LOCK_FILENAME)
+        try:
+            self._open_as_writer()
+        except BaseException:
+            self.close()  # a writer that failed to open must not keep the folder locked
+            raise
+
+    def _open_as_writer(self) -> None:
+        # Only the lock holder publishes, so any temp file now is a dead publish's leftover.
+        for published in (self._pulse_path, self._state_path):
+            for stray in self._config.data_dir.glob(f".{published.name}.*.tmp"):
+                stray.unlink(missing_ok=True)
+        clock = self._clock
         if self._state_path.exists():
             stored = SurfaceState.from_json(self._state_path.read_text(encoding="utf-8"))
             # The palette was just re-read; bump the version so watchers restyle to it.
@@ -374,6 +396,19 @@ class PulseEngine:
             source_origin="fixture",
         )
 
+    def close(self) -> None:
+        """Release the writer lock, so another writer may open this data folder. Waits for a
+        capture or Surface State publish in progress; every later write raises."""
+        with self._parquet_lock, self._state_lock:
+            self._closed = True  # another writer may own the folder from here on
+            lock = self._writer_lock
+            if lock is not None:
+                self._writer_lock = None
+                try:
+                    os.ftruncate(lock, 0)  # a later contender must not name this PID
+                finally:
+                    os.close(lock)
+
     @property
     def watch_paths(self) -> tuple[Path, Path]:
         """(taipei_pulse.parquet, surface_state.json), for the Workbench's file watchers."""
@@ -400,6 +435,7 @@ class PulseEngine:
         if layer is not UNSET and layer not in LAYERS:
             raise ValueError(f"unknown Layer: {layer!r}")
         with self._state_lock:
+            self._refuse_if_read_only("set_state")  # again: close() may have won the lock
             state = self._state
             palette = self._palette
             if district is not UNSET:
@@ -409,11 +445,33 @@ class PulseEngine:
             if reload_theme:
                 palette = load_theme_palette(self._config.theme_path)
                 state = replace(state, theme_version=state.theme_version + 1)
-            state = replace(state, updated_at=self._clock())
-            _publish_text(state.to_json(), self._state_path)
-            # Commit in memory only once the new theme_version is on disk.
-            self._state, self._palette = state, palette
-            return StateUpdate(state=state, palette=palette)
+            return self._commit_state(replace(state, updated_at=self._clock()), palette)
+
+    def _commit_state(self, state: SurfaceState, palette: ThemePalette) -> StateUpdate:
+        """Publish `state`, then adopt it in memory; the caller holds _state_lock."""
+        _publish_text(state.to_json(), self._state_path)
+        # Commit in memory only once the new theme_version is on disk.
+        self._state, self._palette = state, palette
+        return StateUpdate(state=state, palette=palette)
+
+    def retry_fallback_theme(self) -> StateUpdate | None:
+        """While on the Tokyo Night fallback, re-read colors.toml; once it loads, publish a
+        theme_version bump so every Surface restyles. None while still on the fallback, or
+        when the palette never fell back."""
+        self._refuse_if_read_only("retry_fallback_theme")
+        with self._state_lock:
+            self._refuse_if_read_only("retry_fallback_theme")
+            if not self._palette.is_fallback:
+                return None
+            palette = load_theme_palette(self._config.theme_path)
+            if palette.is_fallback:
+                return None
+            state = replace(
+                self._state,
+                theme_version=self._state.theme_version + 1,
+                updated_at=self._clock(),
+            )
+            return self._commit_state(state, palette)
 
     def capture_snapshot(
         self, *, now: datetime | None = None, backfill_demo: int = 0
@@ -439,6 +497,7 @@ class PulseEngine:
         if backfill_demo:
             frame = pl.concat([synthesize_demo_backfill(frame, snapshots=backfill_demo), frame])
         with self._parquet_lock:
+            self._refuse_if_read_only("capture_snapshot")  # again: close() may have won the lock
             with self._pinned_pulse() as stored:
                 history = stored.all.collect(engine="streaming")
             # Demo backfill fills gaps only: it never replaces a stored Pulse Snapshot.
@@ -615,6 +674,8 @@ class PulseEngine:
     def _refuse_if_read_only(self, method: str) -> None:
         if self._read_only:
             raise RuntimeError(f"{method} needs a writer; this PulseEngine is read-only")
+        if self._closed:
+            raise RuntimeError(f"{method} needs a writer; this PulseEngine is closed")
 
     @contextmanager
     def _pinned_pulse(self) -> Iterator[_PulseRead]:
@@ -641,7 +702,9 @@ class PulseEngine:
             except (OSError, ValueError, KeyError, TypeError):
                 return self._state, self._palette  # keep the last good state
             # Retry while on the fallback too: colors.toml may have been unreadable at the bump.
-            if stored.theme_version != self._state.theme_version or self._palette.is_fallback:
+            # A writer leaves fallback recovery to retry_fallback_theme, which bumps the version.
+            retry = self._palette.is_fallback and self._read_only
+            if stored.theme_version != self._state.theme_version or retry:
                 self._palette = load_theme_palette(self._config.theme_path)
             self._state = stored
             return self._state, self._palette
@@ -678,7 +741,8 @@ def dispatch_http(engine: PulseEngine, method: str, path: str, body: bytes = b""
 def run_poller(
     engine: PulseEngine, *, interval_seconds: float = 60.0, halt: Event | None = None
 ) -> None:
-    """Capture a Pulse Snapshot every `interval_seconds` until `halt` is set.
+    """Capture a Pulse Snapshot every `interval_seconds` until `halt` is set, and retry
+    colors.toml each interval while the Theme Palette is the fallback.
 
     A capture that fails outright (every Layer empty) is logged and retried next interval.
     """
@@ -690,6 +754,8 @@ def run_poller(
             LOG.error("Pulse Snapshot skipped: %s", error)
         else:
             LOG.info("Pulse Snapshot %s: %s", report.captured_at.isoformat(), report.origins)
+        if engine.retry_fallback_theme() is not None:
+            LOG.info("Theme Palette recovered from the Tokyo Night fallback")
         halt.wait(interval_seconds)
 
 
@@ -698,8 +764,21 @@ MAX_BODY_BYTES = 16 * 1024  # /filter bodies are a few dozen bytes
 REQUEST_TIMEOUT_SECONDS = 5
 
 
-def serve_http(engine: PulseEngine, *, host: str = LOOPBACK_HOST, port: int = 8787) -> None:
-    """Loopback TCP Driving Adapter for the HUD and the theme-set hook. Blocks until stopped."""
+def serve_http(
+    engine: PulseEngine,
+    *,
+    host: str = LOOPBACK_HOST,
+    port: int = 8787,
+    halt: Event | None = None,
+) -> None:
+    """Loopback TCP Driving Adapter for the HUD and the theme-set hook. Blocks until `halt`
+    is set (forever without one). It then refuses any further dispatch with 503 and waits for
+    requests already dispatched to the engine, so a Surface State publish finishes before the
+    caller releases the writer lock. Requests still sending their body are never waited for:
+    a slow client can't hold the lock."""
+    in_flight = Condition()  # guards dispatching and closing
+    dispatching = 0
+    closing = False
     if host != LOOPBACK_HOST:
         raise ValueError(f"serve_http binds only to {LOOPBACK_HOST}, not {host!r}")
 
@@ -714,7 +793,8 @@ def serve_http(engine: PulseEngine, *, host: str = LOOPBACK_HOST, port: int = 87
             if not 0 <= length <= MAX_BODY_BYTES:
                 response = HttpResponse(413, {"error": f"body must be 0-{MAX_BODY_BYTES} bytes"})
             else:
-                response = dispatch_http(engine, self.command, self.path, self.rfile.read(length))
+                body = self.rfile.read(length)
+                response = self._dispatch(body)
             payload = json.dumps(response.body, ensure_ascii=False).encode("utf-8")
             self.send_response(response.status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -722,10 +802,34 @@ def serve_http(engine: PulseEngine, *, host: str = LOOPBACK_HOST, port: int = 87
             self.end_headers()
             self.wfile.write(payload)
 
+        def _dispatch(self, body: bytes) -> HttpResponse:
+            nonlocal dispatching
+            with in_flight:
+                if closing:
+                    return HttpResponse(503, {"error": "the Writer is stopping"})
+                dispatching += 1
+            try:
+                return dispatch_http(engine, self.command, self.path, body)
+            finally:
+                with in_flight:
+                    dispatching -= 1
+                    in_flight.notify_all()
+
         do_GET = do_POST = _respond
 
     with ThreadingHTTPServer((host, port), Handler) as server:
-        server.serve_forever()
+        server.block_on_close = False  # never join handlers; the drain below waits instead
+        if halt is not None:
+            # shutdown() blocks until serve_forever returns, so it can't run on this thread.
+            Thread(target=lambda: (halt.wait(), server.shutdown()), daemon=True).start()
+        try:
+            server.serve_forever()
+        finally:
+            # Also when serving fails: no dispatch may outlive this call and the writer lock.
+            with in_flight:
+                closing = True
+                # Engine calls are local and short (no network), so this wait is bounded.
+                in_flight.wait_for(lambda: dispatching == 0)
 
 
 def _degraded_layers(pulse_lf: pl.LazyFrame) -> tuple[Layer, ...]:
@@ -748,6 +852,27 @@ def _jsonable(value: object) -> object:
     if isinstance(value, datetime):
         return value.isoformat()
     return value
+
+
+def _take_writer_lock(path: Path) -> int:
+    """An advisory flock on `path`, stamped with this PID; WriterLockedError if held."""
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        holder = os.read(fd, 32).decode("ascii", "replace").strip() or "unknown"
+        os.close(fd)
+        raise WriterLockedError(
+            f"{path.parent} already has a writer (PID {holder}). To run a one-off capture: "
+            "stop the writer unit, run once, then start it again."
+        ) from None
+    try:
+        os.ftruncate(fd, 0)
+        os.write(fd, f"{os.getpid()}\n".encode("ascii"))
+    except BaseException:
+        os.close(fd)  # never keep a lock the caller can't release
+        raise
+    return fd
 
 
 @contextmanager

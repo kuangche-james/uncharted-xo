@@ -20,6 +20,8 @@ __marimo__/
 # Runtime data (analytics/fixtures/ remains tracked)
 data/*.parquet
 data/surface_state.json
+data/.writer.lock
+data/.*.tmp
 analytics/data/
 
 # Rust / expo/exact
