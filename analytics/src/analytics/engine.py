@@ -47,6 +47,7 @@ LOG = logging.getLogger(__name__)
 PACKAGE_FIXTURES_DIR = Path(__file__).resolve().parents[2] / "fixtures"
 TOP_DISTRICTS = 8
 TEMPORAL_HISTORY_MIN_SNAPSHOTS = 3
+PULSE_FILENAME = "taipei_pulse.parquet"
 
 
 def utc_now() -> datetime:
@@ -356,7 +357,7 @@ class PulseEngine:
 
     @property
     def _pulse_path(self) -> Path:
-        return self._config.data_dir / "taipei_pulse.parquet"
+        return self._config.data_dir / PULSE_FILENAME
 
     @property
     def _state_path(self) -> Path:
@@ -426,7 +427,7 @@ class PulseEngine:
             newest = pulse["captured_at"].max()
             cutoff = newest - timedelta(hours=self._config.retention_hours)
             pulse = pulse.filter(pl.col("captured_at") >= cutoff)
-            _publish_parquet(pulse, self._pulse_path)
+            publish_pulse(pulse, self._pulse_path)
             snapshot_count = pulse["captured_at"].n_unique()
         return SnapshotReport(
             captured_at=captured_at,
@@ -721,7 +722,8 @@ def _jsonable(value: object) -> object:
     return value
 
 
-def _publish_parquet(frame: pl.DataFrame, path: Path) -> None:
+def publish_pulse(frame: pl.DataFrame, path: Path) -> None:
+    """Publish Pulse Snapshots to `path` whole, by atomic write-and-rename."""
     _atomic_write(path, frame.write_parquet)
 
 
