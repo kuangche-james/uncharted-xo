@@ -3,6 +3,9 @@
     python -m analytics.poller                     # live feeds, forever
     python -m analytics.poller --fixtures --once   # one offline capture
     python -m analytics.poller --backfill-demo 12  # demo only: 12 synthetic earlier snapshots
+    python -m analytics.poller --serve             # the Writer: poller + HUD HTTP API on :8787
+
+Every process that writes a data folder holds its writer lock, so only one runs at a time.
 """
 
 from __future__ import annotations
@@ -11,9 +14,11 @@ import argparse
 import logging
 import math
 import os
+import signal
 import time
 from collections.abc import Sequence
 from pathlib import Path
+from threading import Event, Thread
 
 from analytics.engine import (
     PulseConfig,
@@ -21,13 +26,17 @@ from analytics.engine import (
     SnapshotReport,
     WriterLockedError,
     run_poller,
+    serve_http,
 )
 
 LOG = logging.getLogger("analytics.poller")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    args = _parser().parse_args(argv)
+    parser = _parser()
+    args = parser.parse_args(argv)
+    if args.serve and (args.once or args.backfill_demo):
+        parser.error("--serve runs until stopped; run --once or --backfill-demo before it")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     try:
         if args.fixtures:
@@ -37,6 +46,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     except WriterLockedError as error:
         LOG.error("%s", error)
         return 1
+    if args.serve:
+        return _serve(engine, args)
     # Only this first capture carries the demo backfill; the loop captures authentic data only.
     try:
         print(_summary(engine.capture_snapshot(backfill_demo=args.backfill_demo)), flush=True)
@@ -55,6 +66,39 @@ def main(argv: Sequence[str] | None = None) -> int:
     except KeyboardInterrupt:
         pass
     return 0
+
+
+def _serve(engine: PulseEngine, args: argparse.Namespace) -> int:
+    """The Writer: one engine, the poller on a background thread, the HTTP API on this one."""
+    halt = Event()
+
+    def stop(signum: int, _frame: object) -> None:
+        LOG.info("%s: stopping the poller and the HTTP API", signal.Signals(signum).name)
+        halt.set()
+
+    previous = {signum: signal.signal(signum, stop) for signum in (signal.SIGINT, signal.SIGTERM)}
+    crashed = Event()
+
+    def poll() -> None:
+        try:
+            run_poller(engine, interval_seconds=args.interval, halt=halt)
+        except Exception:
+            LOG.exception("the poller crashed; stopping the Writer so systemd restarts it")
+            crashed.set()
+        finally:
+            halt.set()  # never serve a Surface whose poller is gone
+
+    poller = Thread(target=poll, name="poller")
+    poller.start()
+    try:
+        serve_http(engine, port=args.port, halt=halt)
+    finally:
+        halt.set()
+        poller.join()  # a capture in progress publishes before the process exits
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+        engine.close()
+    return 1 if crashed.is_set() else 0
 
 
 def _summary(report: SnapshotReport) -> str:
@@ -99,6 +143,14 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--interval", type=_positive_seconds, default=60.0, help="seconds between captures"
+    )
+    parser.add_argument(
+        "--serve",
+        action="store_true",
+        help="run as the Writer: poll and serve the HUD HTTP API on 127.0.0.1 until stopped",
+    )
+    parser.add_argument(
+        "--port", type=int, default=8787, help="HTTP API port on 127.0.0.1 (with --serve)"
     )
     parser.add_argument(
         "--data-dir",

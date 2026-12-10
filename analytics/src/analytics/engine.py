@@ -20,7 +20,7 @@ from datetime import UTC, datetime, timedelta
 from enum import Enum, auto
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Event, Lock
+from threading import Event, Lock, Thread
 from typing import Literal, NamedTuple, Protocol
 
 import httpx
@@ -732,8 +732,15 @@ MAX_BODY_BYTES = 16 * 1024  # /filter bodies are a few dozen bytes
 REQUEST_TIMEOUT_SECONDS = 5
 
 
-def serve_http(engine: PulseEngine, *, host: str = LOOPBACK_HOST, port: int = 8787) -> None:
-    """Loopback TCP Driving Adapter for the HUD and the theme-set hook. Blocks until stopped."""
+def serve_http(
+    engine: PulseEngine,
+    *,
+    host: str = LOOPBACK_HOST,
+    port: int = 8787,
+    halt: Event | None = None,
+) -> None:
+    """Loopback TCP Driving Adapter for the HUD and the theme-set hook. Blocks until `halt`
+    is set (forever without one), then lets requests in progress finish."""
     if host != LOOPBACK_HOST:
         raise ValueError(f"serve_http binds only to {LOOPBACK_HOST}, not {host!r}")
 
@@ -759,6 +766,10 @@ def serve_http(engine: PulseEngine, *, host: str = LOOPBACK_HOST, port: int = 87
         do_GET = do_POST = _respond
 
     with ThreadingHTTPServer((host, port), Handler) as server:
+        server.daemon_threads = False  # server_close() joins requests still being answered
+        if halt is not None:
+            # shutdown() blocks until serve_forever returns, so it can't run on this thread.
+            Thread(target=lambda: (halt.wait(), server.shutdown()), daemon=True).start()
         server.serve_forever()
 
 
