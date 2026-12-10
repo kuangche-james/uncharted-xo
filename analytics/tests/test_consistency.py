@@ -122,3 +122,16 @@ def test_a_workbench_view_never_mixes_two_published_versions(
         )
 
     assert_never_mixed(versions, tmp_path / "data", fingerprint)
+
+
+def test_the_scale_builder_reads_one_published_version_of_live_data(
+    versions: tuple[Path, Path], tmp_path: Path
+) -> None:
+    live = tmp_path / "data"
+    live.mkdir()
+    source = live / "taipei_pulse.parquet"
+    shutil.copyfile(versions[0], source)
+
+    with publishing(versions, source):
+        for run in range(READOUTS // 5):
+            build_scale_folder(source, tmp_path / f"scratch-{run}", snapshots=2)

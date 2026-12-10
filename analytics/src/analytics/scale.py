@@ -11,7 +11,7 @@ from pathlib import Path
 
 import polars as pl
 
-from analytics.engine import PULSE_FILENAME, publish_pulse
+from analytics.engine import PULSE_FILENAME, pinned_scan, publish_pulse
 from analytics.transforms import newest_snapshot
 
 SNAPSHOT_SPACING = timedelta(seconds=60)
@@ -38,7 +38,8 @@ def build_scale_folder(
         raise ValueError(f"snapshots must be >= 1, got {snapshots}")
     if scratch_dir.exists() and any(scratch_dir.iterdir()):
         raise FileExistsError(f"{scratch_dir} is not empty; build_scale_folder needs a fresh one")
-    newest = newest_snapshot(pl.scan_parquet(source)).collect(engine="streaming")
+    with pinned_scan(source) as stored:  # `source` may be live data/, mid-publish
+        newest = newest_snapshot(stored).collect(engine="streaming")
     newest = pl.concat(
         [
             newest,

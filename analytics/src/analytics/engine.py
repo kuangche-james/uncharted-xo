@@ -13,7 +13,7 @@ import tempfile
 import time
 from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, timedelta
 from enum import Enum, auto
@@ -623,18 +623,14 @@ class PulseEngine:
         The file is opened once and every scan goes through that open file (`/dev/fd/N`), so
         a capture that atomically renames a new version over the path mid-readout can't mix
         two versions: the rename swaps the path, not the file already open. Scans stay lazy,
-        so each query reads only the columns and row groups it needs. `/dev/fd/N` assumes
-        Linux (the Arch VM) or macOS; Windows has no such path.
+        so each query reads only the columns and row groups it needs.
         """
-        try:
-            fd = os.open(self._pulse_path, os.O_RDONLY)
-        except FileNotFoundError:
-            yield _PulseRead.of(pl.LazyFrame(schema=PULSE_SCHEMA))
-            return
-        try:
-            yield _PulseRead.of(pl.scan_parquet(f"/dev/fd/{fd}"))
-        finally:
-            os.close(fd)
+        with ExitStack() as stack:
+            try:
+                pulse_lf = stack.enter_context(pinned_scan(self._pulse_path))
+            except FileNotFoundError:
+                pulse_lf = pl.LazyFrame(schema=PULSE_SCHEMA)
+            yield _PulseRead.of(pulse_lf)
 
     def _sync_surface_state(self) -> tuple[SurfaceState, ThemePalette]:
         """Adopt the Surface State on disk, which another engine (the HUD server) may have
@@ -752,6 +748,19 @@ def _jsonable(value: object) -> object:
     if isinstance(value, datetime):
         return value.isoformat()
     return value
+
+
+@contextmanager
+def pinned_scan(path: Path) -> Iterator[pl.LazyFrame]:
+    """A lazy scan of the Parquet file at `path` as it is now, for every query collected
+    inside the block: the file is opened once and scanned through `/dev/fd/N`, so an atomic
+    rename over `path` mid-read can't mix two published versions. Raises FileNotFoundError
+    if `path` is missing. `/dev/fd/N` assumes Linux (the Arch VM) or macOS."""
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        yield pl.scan_parquet(f"/dev/fd/{fd}")
+    finally:
+        os.close(fd)
 
 
 def publish_pulse(frame: pl.DataFrame, path: Path) -> None:
