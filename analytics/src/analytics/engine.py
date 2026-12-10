@@ -757,7 +757,6 @@ def run_poller(
 LOOPBACK_HOST = "127.0.0.1"
 MAX_BODY_BYTES = 16 * 1024  # /filter bodies are a few dozen bytes
 REQUEST_TIMEOUT_SECONDS = 5
-DRAIN_SECONDS = 5  # how long a stop waits for requests already dispatched to the engine
 
 
 def serve_http(
@@ -768,11 +767,13 @@ def serve_http(
     halt: Event | None = None,
 ) -> None:
     """Loopback TCP Driving Adapter for the HUD and the theme-set hook. Blocks until `halt`
-    is set (forever without one), then waits up to DRAIN_SECONDS for requests already
-    dispatched to the engine, so a Surface State publish finishes. Requests still sending
-    their body are dropped: a slow client can't hold the writer lock."""
-    in_flight = Condition()
+    is set (forever without one). It then refuses any further dispatch with 503 and waits for
+    requests already dispatched to the engine, so a Surface State publish finishes before the
+    caller releases the writer lock. Requests still sending their body are never waited for:
+    a slow client can't hold the lock."""
+    in_flight = Condition()  # guards dispatching and closing
     dispatching = 0
+    closing = False
     if host != LOOPBACK_HOST:
         raise ValueError(f"serve_http binds only to {LOOPBACK_HOST}, not {host!r}")
 
@@ -799,6 +800,8 @@ def serve_http(
         def _dispatch(self, body: bytes) -> HttpResponse:
             nonlocal dispatching
             with in_flight:
+                if closing:
+                    return HttpResponse(503, {"error": "the Writer is stopping"})
                 dispatching += 1
             try:
                 return dispatch_http(engine, self.command, self.path, body)
@@ -816,7 +819,9 @@ def serve_http(
             Thread(target=lambda: (halt.wait(), server.shutdown()), daemon=True).start()
         server.serve_forever()
         with in_flight:
-            in_flight.wait_for(lambda: dispatching == 0, timeout=DRAIN_SECONDS)
+            closing = True
+            # Engine calls are local and short (no network), so this wait is bounded.
+            in_flight.wait_for(lambda: dispatching == 0)
 
 
 def _degraded_layers(pulse_lf: pl.LazyFrame) -> tuple[Layer, ...]:

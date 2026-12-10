@@ -138,6 +138,8 @@ def test_a_trickling_client_cannot_hold_up_a_stop(writer: Writer) -> None:
 
     trickler = threading.Thread(target=trickle)
     trickler.start()
+    # Let the server accept the connection (its loop polls every 0.5 s) and block on the body.
+    time.sleep(1.5)
     try:
         started = time.monotonic()
         exit_code, journal = writer.stop(signal.SIGTERM)
