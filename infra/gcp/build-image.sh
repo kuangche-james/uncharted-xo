@@ -88,8 +88,22 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
+# Disks left by an earlier run (the target, or the builder's boot disk) would
+# make the creates below fail. Refuse up front, so that from here on this run
+# owns both names and cleanup may delete them even after an ambiguous create.
+leftovers=$(gcloud compute disks list "${P[@]}" \
+  --filter="name~^($BUILDER|$DISK)\$" --format='value(name)')
+if [[ -n "$leftovers" ]]; then
+  for d in $leftovers; do
+    warn "Disk $d is left over from an earlier run."
+  done
+  warn "If it is a kept verified disk, finish that run with the retry commands it printed."
+  warn "Otherwise delete it (gcloud compute disks delete $DISK ${PZ[*]}, or gcloud compute instances delete $BUILDER ${PZ[*]}) and rerun."
+  exit 1
+fi
+
+disk_up=yes # set before the call: create can fail after the disk exists
 gcloud compute disks create "$DISK" "${PZ[@]}" --size=10GB --type=pd-balanced
-disk_up=yes
 # Set before the call: create can fail (a timeout, say) after the VM exists.
 builder_up=yes
 gcloud compute instances create "$BUILDER" "${PZ[@]}" \
@@ -99,7 +113,7 @@ gcloud compute instances create "$BUILDER" "${PZ[@]}" \
   --image-family=debian-13 --image-project=debian-cloud \
   --boot-disk-size=10GB --boot-disk-type=pd-balanced --boot-disk-auto-delete \
   "--disk=name=$DISK,device-name=target,auto-delete=yes" \
-  "--metadata=enable-guest-attributes=TRUE,arch-boxes-mirror=$ARCH_BOXES_MIRROR,arch-boxes-build=$ARCH_BOXES_BUILD,arch-boxes-sha256=$ARCH_BOXES_SHA256,arch-boxes-fingerprint=$ARCH_BOXES_FINGERPRINT" \
+  "--metadata=enable-guest-attributes=TRUE,block-project-ssh-keys=TRUE,arch-boxes-mirror=$ARCH_BOXES_MIRROR,arch-boxes-build=$ARCH_BOXES_BUILD,arch-boxes-sha256=$ARCH_BOXES_SHA256,arch-boxes-fingerprint=$ARCH_BOXES_FINGERPRINT" \
   "--metadata-from-file=startup-script=$GCP_DIR/builder-startup.sh,arch-boxes-keyring=$GCP_DIR/arch-boxes.asc"
 
 result=""

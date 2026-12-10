@@ -21,7 +21,7 @@ BUILDER_CREATE=(compute instances create "$BUILDER" "$P" "$Z"
   --image-family=debian-13 --image-project=debian-cloud
   --boot-disk-size=10GB --boot-disk-type=pd-balanced --boot-disk-auto-delete
   "--disk=name=$DISK,device-name=target,auto-delete=yes"
-  "--metadata=enable-guest-attributes=TRUE,arch-boxes-mirror=$ARCH_BOXES_MIRROR,arch-boxes-build=$ARCH_BOXES_BUILD,arch-boxes-sha256=$ARCH_BOXES_SHA256,arch-boxes-fingerprint=$ARCH_BOXES_FINGERPRINT"
+  "--metadata=enable-guest-attributes=TRUE,block-project-ssh-keys=TRUE,arch-boxes-mirror=$ARCH_BOXES_MIRROR,arch-boxes-build=$ARCH_BOXES_BUILD,arch-boxes-sha256=$ARCH_BOXES_SHA256,arch-boxes-fingerprint=$ARCH_BOXES_FINGERPRINT"
   "--metadata-from-file=startup-script=$GCP_DIR/builder-startup.sh,arch-boxes-keyring=$GCP_DIR/arch-boxes.asc")
 RESULT=(compute instances get-guest-attributes "$BUILDER" "$P" "$Z"
   --query-path=xo/result "--format=value(value)")
@@ -30,6 +30,7 @@ DETACH=(compute instances detach-disk "$BUILDER" "$P" "$Z" "--disk=$DISK")
 BUILDER_DELETE=(compute instances delete "$BUILDER" "$P" "$Z" --quiet)
 DISK_DELETE=(compute disks delete "$DISK" "$P" "$Z" --quiet)
 IMAGE_LIST=(compute images list "$P" --filter=name=arch-base-xo "--format=value(name)")
+LEFTOVERS=(compute disks list "$P" "--filter=name~^($BUILDER|$DISK)\$" "--format=value(name)")
 IMAGE_DELETE=(compute images delete arch-base-xo "$P" --quiet)
 IMAGE_CREATE=(compute images create arch-base-xo "$P"
   "--source-disk=$DISK" --source-disk-zone=us-central1-a
@@ -48,6 +49,7 @@ given_image() {
 
 # The builder starts and reports $1 in its xo/result guest attribute.
 given_builder_reports() {
+  expect_gcloud -- "${LEFTOVERS[@]}"
   expect_gcloud -- "${DISK_CREATE[@]}"
   expect_gcloud -- "${BUILDER_CREATE[@]}"
   expect_gcloud --stdout "$1" -- "${RESULT[@]}"
@@ -191,6 +193,7 @@ calls_in_order() {
 
 @test "when the build fails before the builder exists, deletes the target disk" {
   given_image no
+  expect_gcloud -- "${LEFTOVERS[@]}"
   expect_gcloud -- "${DISK_CREATE[@]}"
   expect_gcloud --exit 1 --stderr "ERROR: (gcloud.compute.instances.create) ZONE_RESOURCE_POOL_EXHAUSTED" \
     -- "${BUILDER_CREATE[@]}"
@@ -263,4 +266,29 @@ calls_in_order() {
   [ "$status" -ne 0 ]
   calls_in_order DETACH BUILDER_DELETE DISK_DELETE
   [[ "$(gcloud_calls)" != *"images create"* ]]
+}
+
+@test "when a disk from an earlier run is left over, stops before creating anything and says how to clear it" {
+  given_image no
+  expect_gcloud --stdout "$DISK" -- "${LEFTOVERS[@]}"
+
+  run_script
+
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"$DISK"*"left over"* ]]
+  [[ "$stderr" == *"gcloud compute disks delete $DISK"* ]]
+  [[ "$(gcloud_calls)" != *"create"* ]]
+  [[ "$(gcloud_calls)" != *"delete"* ]]
+}
+
+@test "when creating the target disk fails, still tries to delete it, since this run owns that name" {
+  given_image no
+  expect_gcloud -- "${LEFTOVERS[@]}"
+  expect_gcloud --exit 1 --stderr "ERROR: (gcloud.compute.disks.create) timed out" -- "${DISK_CREATE[@]}"
+  expect_gcloud -- "${DISK_DELETE[@]}"
+
+  run_script
+
+  [ "$status" -ne 0 ]
+  calls_in_order DISK_CREATE DISK_DELETE
 }
