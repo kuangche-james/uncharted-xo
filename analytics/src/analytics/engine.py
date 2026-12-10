@@ -19,7 +19,7 @@ from enum import Enum, auto
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Event, Lock
-from typing import Literal, Protocol
+from typing import Literal, NamedTuple, Protocol
 
 import httpx
 import polars as pl
@@ -202,13 +202,19 @@ class DistrictPulse:
     active_entities: int
 
 
+class _LayerCapture(NamedTuple):
+    origin: SourceOrigin
+    frame: pl.DataFrame
+    parse_ms: float  # spent in parses that did not raise, over every attempt
+
+
 @dataclass(frozen=True, slots=True)
 class SnapshotReport:
     captured_at: datetime
     snapshot_count: int
     origins: dict[Layer, SourceOrigin]
     entity_counts: dict[Layer, int]
-    polars_ms: float  # parsing every Layer plus storing the snapshot; fetch time excluded
+    polars_ms: float  # each Layer's parse time, summed, plus storing; fetch time excluded
 
 
 @dataclass(frozen=True, slots=True)
@@ -389,10 +395,10 @@ class PulseEngine:
             captured = dict(
                 zip(LAYERS, pool.map(lambda layer: self._capture_layer(layer, captured_at), LAYERS))
             )
-        origins = {layer: origin for layer, (origin, _, _) in captured.items()}
-        frames = {layer: frame for layer, (_, frame, _) in captured.items()}
-        # Parsing ran on the fetch threads; count its time, but not the fetches'.
-        parse_ms = sum(layer_parse_ms for _, _, layer_parse_ms in captured.values())
+        origins = {layer: capture.origin for layer, capture in captured.items()}
+        frames = {layer: capture.frame for layer, capture in captured.items()}
+        # Parsing ran on the fetch threads; sum its time per Layer, but leave the fetches out.
+        parse_ms = sum(capture.parse_ms for capture in captured.values())
         started = time.perf_counter()
         if all(origin == "empty" for origin in origins.values()):
             # Reject before touching storage: an empty capture must not replace a stored one.
@@ -425,11 +431,8 @@ class PulseEngine:
 
     def _capture_layer(
         self, layer: Layer, captured_at: datetime
-    ) -> tuple[SourceOrigin, pl.DataFrame, float]:
-        """First usable rows from the source, then the last good payload, then the fixture.
-
-        Also returns the milliseconds spent in parses that did not raise.
-        """
+    ) -> _LayerCapture:
+        """First usable rows from the source, then the last good payload, then the fixture."""
         primary = self._source_origin
 
         def last_good() -> RawLayerPayload:
@@ -460,8 +463,8 @@ class PulseEngine:
                 continue
             if origin == primary:
                 self._last_good[layer] = payload
-            return origin, frame, parse_ms
-        return "empty", pl.DataFrame(schema=PULSE_SCHEMA), parse_ms
+            return _LayerCapture(origin, frame, parse_ms)
+        return _LayerCapture("empty", pl.DataFrame(schema=PULSE_SCHEMA), parse_ms)
 
     def theme(self) -> ThemePalette:
         return self._palette

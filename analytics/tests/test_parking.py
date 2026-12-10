@@ -122,16 +122,12 @@ def test_an_empty_availability_feed_yields_no_rows() -> None:
 
 
 def test_lots_missing_a_car_count_are_dropped_and_the_rest_kept() -> None:
-    no_available, _ = lot_pair("no-availablecar")
-    _, no_total = lot_pair("no-totalcar")
-    del no_available["availablecar"]
-    del no_total["totalcar"]
+    no_available = lot_pair("no-availablecar")
+    no_total = lot_pair("no-totalcar")
+    del no_available[0]["availablecar"]
+    del no_total[1]["totalcar"]
     avail, desc = tcmsv_payloads(
-        [
-            lot_pair("kept", total=100, available=25),
-            (no_available, lot_pair("no-availablecar")[1]),
-            (lot_pair("no-totalcar")[0], no_total),
-        ]
+        [lot_pair("kept", total=100, available=25), no_available, no_total]
     )
 
     frame = parse_parking(avail, desc, T0)

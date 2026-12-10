@@ -6,7 +6,7 @@
 
 ## 1. Design Summary
 
-- **Deep Module (`PulseEngine`):** Hides Polars LazyFrame execution, TWD97→WGS84 projection, `-9` sentinel filtering, nearest-centroid **District** mapping, cross-district **Spatial Anomaly** z-scores, 24h rolling Parquet compaction, atomic `os.replace()` swaps, per-**Layer** fallback, and Omarchy `Theme Palette` loading behind a compact, synchronous **Interface**.
+- **Deep Module (`PulseEngine`):** Hides Polars LazyFrame execution, TWD97→WGS84 projection, missing and `-9` sentinel count filtering, nearest-centroid **District** mapping, cross-district **Spatial Anomaly** z-scores, 24h rolling Parquet compaction, atomic `os.replace()` swaps, per-**Layer** fallback, and Omarchy `Theme Palette` loading behind a compact, synchronous **Interface**.
 - **Zero `async` coloring & minimal dependencies:** Concurrency across the 3 municipal feeds is hidden inside `HttpxTaipeiSource` / `capture_snapshot`, and the loopback HTTP **Adapter** uses stdlib `ThreadingHTTPServer`. Dependencies stay strictly `polars`, `marimo`, `altair`, `httpx`, `pytest`, and `ruff`.
 - **Two real Seams, zero speculative ports:** Every **Seam** in `analytics/` has at least two real **Adapters**. Local files (`taipei_pulse.parquet`, `surface_state.json`, `colors.toml`) are parameterized via `PulseConfig` paths and verified against real files in `pytest` `tmp_path`.
 
@@ -227,7 +227,7 @@ class SnapshotReport:
     snapshot_count: int
     origins: dict[Layer, SourceOrigin]
     entity_counts: dict[Layer, int]
-    polars_ms: float                         # parsing every Layer plus storing the snapshot; fetch time excluded
+    polars_ms: float                         # each Layer's parse time, summed, plus storing; fetch time excluded
 
 @dataclass(frozen=True, slots=True)
 class HudReadout:
