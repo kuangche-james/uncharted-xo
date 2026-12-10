@@ -109,3 +109,13 @@ def test_a_brush_selects_the_entities_it_covers() -> None:
     brush = {"select_interval": {"lon": [121.50, 121.55], "lat": [25.03, 25.06]}}
 
     assert workbench.brushed_entity_ids(brush, BRUSHED) == ["500101001", "500101002"]
+
+
+def test_the_header_promises_the_brush_filters_only_the_bar_chart_and_table(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured_data(tmp_path, snapshots=3, monkeypatch=monkeypatch)
+
+    _, defs = workbench.app.run()
+
+    assert "brush the map to filter the bar chart and table below" in defs["header"].text

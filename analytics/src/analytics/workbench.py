@@ -88,17 +88,14 @@ def _(all_districts, base_view, mo):
         if base_view.captured_at
         else "no Pulse Snapshot yet"
     )
-    mo.vstack(
-        [
-            mo.md(
-                f"# Taipei Urban Pulse · {layer} · {scope}\n\n"
-                f"{captured} · {base_view.snapshot_count} Pulse Snapshots · "
-                f"brush the map to filter the charts and table below"
-            ),
-            all_districts,
-        ]
+    # The M1 gate has the brush filter the bar chart and table; the trend follows the District.
+    header = mo.md(
+        f"# Taipei Urban Pulse · {layer} · {scope}\n\n"
+        f"{captured} · {base_view.snapshot_count} Pulse Snapshots · "
+        f"brush the map to filter the bar chart and table below"
     )
-    return display, layer
+    mo.vstack([header, all_districts])
+    return display, header, layer
 
 
 @app.cell
