@@ -4,20 +4,19 @@ from __future__ import annotations
 
 import gzip
 from collections import Counter
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 import httpx
 import pytest
 
 from analytics.engine import HttpxTaipeiSource, PulseConfig, PulseEngine
+from conftest import FIXTURES_DIR, T0
 
-FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures"
 YOUBIKE_URL = "https://tcgbusfs.blob.core.windows.net/dotapp/youbike/v2/youbike_immediate.json"
 TCMSV_AVAILABLE_URL = "https://tcgbusfs.blob.core.windows.net/blobtcmsv/TCMSV_allavailable.json"
 TCMSV_DESC_URL = "https://tcgbusfs.blob.core.windows.net/blobtcmsv/TCMSV_alldesc.json"
 AIRBOX_URL = "https://pm25.lass-net.org/data/last-all-airbox.json"
-T0 = datetime(2026, 12, 6, 8, 0, tzinfo=UTC)
 
 
 class TaipeiFeeds:
@@ -45,7 +44,7 @@ class TaipeiFeeds:
 def test_live_source_fills_all_three_layers_from_the_taipei_urls(tmp_path: Path) -> None:
     feeds = TaipeiFeeds()
     engine = PulseEngine.open(
-        config=PulseConfig(data_dir=tmp_path / "data", theme_path=tmp_path / "none.toml"),
+        config=PulseConfig(data_dir=tmp_path / "data"),
         source=HttpxTaipeiSource(client=feeds.client()),
         clock=lambda: T0,
     )

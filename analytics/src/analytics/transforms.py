@@ -5,7 +5,8 @@ from __future__ import annotations
 import gzip
 import json
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal
 
@@ -44,20 +45,6 @@ WGS84_LON_BOUNDS: tuple[float, float] = (121.45, 121.67)
 
 STRESS_LOW = 0.10
 STRESS_HIGH = 0.90
-
-# Pulse Snapshot column that measures one entity of each Layer.
-ENTITY_METRIC: dict[Layer, str] = {
-    "YouBike": "bike_fill",
-    "Parking": "parking_saturation",
-    "AirBox": "pm25",
-}
-
-# District Pulse column each Layer's Spatial Anomaly is scored on.
-SPATIAL_ANOMALY_METRIC: dict[Layer, str] = {
-    "YouBike": "rebalancing_urgency",
-    "Parking": "parking_saturation",
-    "AirBox": "avg_pm25",
-}
 
 PULSE_SCHEMA: dict[str, pl.DataType] = {
     "captured_at": pl.Datetime("us", "UTC"),
@@ -354,7 +341,7 @@ def summarize_district_pulses(
             (layer == active_layer).sum().cast(pl.Int64).alias("active_entities"),
         )
     )
-    metric = pl.col(SPATIAL_ANOMALY_METRIC[active_layer])
+    metric = pl.col(LAYER_TABLE[active_layer].district_metric)
     districts = pl.LazyFrame({"district": list(TAIPEI_DISTRICTS)})
     pulses = (
         districts.join(aggregates, on="district", how="left")
@@ -410,21 +397,12 @@ def query_temporal_series(
         rows = rows.filter(pl.col("district") == selected_district)
     return (
         rows.group_by("captured_at")
-        .agg(_layer_metric(active_layer).alias("value"))
+        .agg(LAYER_TABLE[active_layer].history_metric.alias("value"))
         # A snapshot with no readings for the metric has no observation to plot.
         .drop_nulls("value")
         .sort("captured_at")
         .collect(engine="streaming")
     )
-
-
-def _layer_metric(layer: Layer) -> pl.Expr:
-    """One Layer's headline metric, aggregated over rows of that Layer only."""
-    if layer == "Parking":
-        return _weighted_saturation(pl.lit(True))
-    if layer == "AirBox":
-        return pl.col("pm25").mean()
-    return pl.col("station_stress").cast(pl.Float64).mean()
 
 
 def synthesize_demo_backfill(
@@ -460,3 +438,70 @@ def synthesize_demo_backfill(
     if not frames:
         return pl.DataFrame(schema=PULSE_SCHEMA)
     return pl.concat(frames).select(list(PULSE_SCHEMA)).sort("captured_at")
+
+
+type LayerParser = Callable[[bytes, bytes | None, datetime, bool], pl.DataFrame]
+
+
+def _parse_parking_payload(
+    primary: bytes, secondary: bytes | None, captured_at: datetime, is_fallback: bool
+) -> pl.DataFrame:
+    if secondary is None:
+        raise ValueError("Parking payload needs TCMSV metadata")
+    return parse_parking(primary, secondary, captured_at, is_fallback=is_fallback)
+
+
+@dataclass(frozen=True, slots=True)
+class LayerSpec:
+    """Everything that differs between Layers, from Feed to chart title."""
+
+    fixture: str
+    url: str
+    parse: LayerParser  # (primary, secondary, captured_at, is_fallback) -> Pulse Snapshot rows
+    entity_metric: str  # Pulse Snapshot column that measures one Entity
+    entity_title: str
+    district_metric: str  # District Pulse column the Spatial Anomaly is scored on
+    district_title: str
+    history_metric: pl.Expr  # the District metric, aggregated over rows of this Layer only
+    secondary_fixture: str | None = None  # TCMSV Parking metadata; None for YouBike / AirBox
+    secondary_url: str | None = None
+
+
+LAYER_TABLE: dict[Layer, LayerSpec] = {
+    "YouBike": LayerSpec(
+        fixture="youbike_immediate.json",
+        url="https://tcgbusfs.blob.core.windows.net/dotapp/youbike/v2/youbike_immediate.json",
+        parse=lambda primary, _, captured_at, is_fallback: parse_youbike(
+            primary, captured_at, is_fallback=is_fallback
+        ),
+        entity_metric="bike_fill",
+        entity_title="Bike Fill",
+        district_metric="rebalancing_urgency",
+        district_title="Rebalancing Urgency",
+        history_metric=pl.col("station_stress").cast(pl.Float64).mean(),
+    ),
+    "Parking": LayerSpec(
+        fixture="tcmsv_allavailable.json",
+        url="https://tcgbusfs.blob.core.windows.net/blobtcmsv/TCMSV_allavailable.json",
+        parse=_parse_parking_payload,
+        entity_metric="parking_saturation",
+        entity_title="Parking Saturation",
+        district_metric="parking_saturation",
+        district_title="Parking Saturation",
+        history_metric=_weighted_saturation(pl.lit(True)),
+        secondary_fixture="tcmsv_alldesc.json",
+        secondary_url="https://tcgbusfs.blob.core.windows.net/blobtcmsv/TCMSV_alldesc.json",
+    ),
+    "AirBox": LayerSpec(
+        fixture="airbox_taipei.json.gz",
+        url="https://pm25.lass-net.org/data/last-all-airbox.json",
+        parse=lambda primary, _, captured_at, is_fallback: parse_airbox(
+            primary, captured_at, is_fallback=is_fallback
+        ),
+        entity_metric="pm25",
+        entity_title="PM2.5 (µg/m³)",
+        district_metric="avg_pm25",
+        district_title="Average PM2.5 (µg/m³)",
+        history_metric=pl.col("pm25").mean(),
+    ),
+}

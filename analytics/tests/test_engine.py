@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import polars as pl
@@ -18,9 +18,7 @@ from analytics.engine import (
     RawLayerPayload,
 )
 from analytics.transforms import Layer
-
-FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures"
-T0 = datetime(2026, 12, 6, 8, 0, tzinfo=UTC)
+from conftest import FIXTURES_DIR, GRUVBOX_TOML, T0
 
 
 class Clock:
@@ -46,7 +44,6 @@ def engine(tmp_path: Path, clock: Clock) -> PulseEngine:
     return PulseEngine.from_fixtures(
         tmp_path / "data",
         fixtures_dir=FIXTURES_DIR,
-        theme_path=tmp_path / "no-theme" / "colors.toml",
         clock=clock,
     )
 
@@ -129,35 +126,20 @@ def test_surface_state_starts_citywide_and_persists_a_district_selection(
     reopened = PulseEngine.from_fixtures(
         tmp_path / "data",
         fixtures_dir=FIXTURES_DIR,
-        theme_path=tmp_path / "no-theme" / "colors.toml",
         clock=clock,
     )
     assert reopened.hud_readout().state.district == "大安區"
     assert reopened.hud_readout().state.layer == "YouBike"
 
 
-GRUVBOX_TOML = """
-accent = "#d79921"
-foreground = "#ebdbb2"
-background = "#282828"
-muted = "#928374"
-red = "#cc241d"
-dark_background = "#1d2021"
-green = "#98971a"
-yellow = "#d79921"
-blue = "#458588"
-magenta = "#b16286"
-cyan = "#689d6a"
-"""
-
 
 def test_theme_reload_rereads_colors_toml_and_bumps_theme_version(
-    tmp_path: Path, engine: PulseEngine
+    home: Path, engine: PulseEngine
 ) -> None:
     assert engine.theme().is_fallback is True
 
-    theme_file = tmp_path / "no-theme" / "colors.toml"
-    theme_file.parent.mkdir()
+    theme_file = home / ".local/state/omarchy/current/theme/colors.toml"  # Omarchy's active theme
+    theme_file.parent.mkdir(parents=True)
     theme_file.write_text(GRUVBOX_TOML, encoding="utf-8")
     update = engine.set_state(reload_theme=True)
 
@@ -247,7 +229,7 @@ def live_engine(
     tmp_path: Path, source: LayerSource, clock: Clock, fixtures_dir: Path = FIXTURES_DIR
 ) -> PulseEngine:
     config = PulseConfig(
-        data_dir=tmp_path / "data", fixtures_dir=fixtures_dir, theme_path=tmp_path / "none.toml"
+        data_dir=tmp_path / "data", fixtures_dir=fixtures_dir
     )
     return PulseEngine.open(config=config, source=source, clock=clock)
 

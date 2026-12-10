@@ -2,16 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 import polars as pl
 import pytest
 
 from analytics.engine import PulseConfig, PulseEngine
-
-FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures"
-T0 = datetime(2026, 12, 6, 8, 0, tzinfo=UTC)
+from conftest import FIXTURES_DIR, GRUVBOX_TOML, T0
 
 
 @pytest.fixture
@@ -19,7 +17,6 @@ def engine(tmp_path: Path) -> PulseEngine:
     return PulseEngine.from_fixtures(
         tmp_path / "data",
         fixtures_dir=FIXTURES_DIR,
-        theme_path=tmp_path / "no-theme" / "colors.toml",
         clock=lambda: T0,
     )
 
@@ -117,21 +114,6 @@ def test_zooming_out_to_all_districts_leaves_the_surface_state_untouched(
     assert engine.workbench_view().entities["district"].unique().to_list() == ["中正區"]
 
 
-GRUVBOX_TOML = """
-accent = "#d79921"
-foreground = "#ebdbb2"
-background = "#282828"
-muted = "#928374"
-red = "#cc241d"
-dark_background = "#1d2021"
-green = "#98971a"
-yellow = "#d79921"
-blue = "#458588"
-magenta = "#b16286"
-cyan = "#689d6a"
-"""
-
-
 def test_the_view_follows_surface_state_changes_made_by_another_engine(tmp_path: Path) -> None:
     theme_file = tmp_path / "theme" / "colors.toml"
 
@@ -155,15 +137,13 @@ def test_the_view_follows_surface_state_changes_made_by_another_engine(tmp_path:
 
 
 def test_a_read_only_engine_never_writes_the_surface_state(tmp_path: Path) -> None:
-    writer = PulseEngine.from_fixtures(
-        tmp_path / "data", fixtures_dir=FIXTURES_DIR, theme_path=tmp_path / "none.toml"
-    )
+    writer = PulseEngine.from_fixtures(tmp_path / "data", fixtures_dir=FIXTURES_DIR)
     writer.set_state(district="中正區")
     _, state_path = writer.watch_paths
     saved = state_path.read_bytes()
 
     reader = PulseEngine.open(
-        config=PulseConfig(data_dir=tmp_path / "data", theme_path=tmp_path / "none.toml"),
+        config=PulseConfig(data_dir=tmp_path / "data"),
         read_only=True,
     )
 
@@ -175,9 +155,7 @@ def test_a_read_only_engine_never_writes_the_surface_state(tmp_path: Path) -> No
 def test_a_read_only_engine_on_an_empty_folder_writes_nothing(tmp_path: Path) -> None:
     data_dir = tmp_path / "data"
 
-    reader = PulseEngine.open(
-        config=PulseConfig(data_dir=data_dir, theme_path=tmp_path / "none.toml"), read_only=True
-    )
+    reader = PulseEngine.open(config=PulseConfig(data_dir=data_dir), read_only=True)
 
     assert reader.workbench_view().snapshot_count == 0
     assert not data_dir.exists()
@@ -194,7 +172,7 @@ def test_a_read_only_engine_on_an_empty_folder_writes_nothing(tmp_path: Path) ->
 )
 def test_a_read_only_engine_refuses_writes(tmp_path: Path, write: object) -> None:
     reader = PulseEngine.open(
-        config=PulseConfig(data_dir=tmp_path / "data", theme_path=tmp_path / "none.toml"),
+        config=PulseConfig(data_dir=tmp_path / "data"),
         read_only=True,
     )
 
@@ -215,3 +193,29 @@ def test_the_view_recovers_the_theme_once_colors_toml_becomes_readable(tmp_path:
     theme_file.write_text(GRUVBOX_TOML, encoding="utf-8")  # repaired, no theme_version bump
 
     assert reader.workbench_view().palette.background == "#282828"
+
+
+def test_the_view_names_the_active_layers_metrics_and_chart_titles(engine: PulseEngine) -> None:
+    engine.set_state(layer="Parking")
+
+    view = engine.workbench_view()
+
+    display = view.layer_display
+    assert (display.entity_metric, display.entity_title) == (
+        "parking_saturation",
+        "Parking Saturation",
+    )
+    assert (display.district_metric, display.district_title) == (
+        "parking_saturation",
+        "Parking Saturation",
+    )
+    engine.set_state(layer="AirBox")
+    display = engine.workbench_view().layer_display
+    assert (display.entity_title, display.district_title) == (
+        "PM2.5 (µg/m³)",
+        "Average PM2.5 (µg/m³)",
+    )
+
+
+def test_the_view_carries_taipeis_map_bounds(engine: PulseEngine) -> None:
+    assert engine.workbench_view().map_bounds == ((24.95, 25.22), (121.45, 121.67))

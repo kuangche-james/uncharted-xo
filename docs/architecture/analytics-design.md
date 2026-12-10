@@ -19,7 +19,7 @@
 ```python
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -78,9 +78,25 @@ PULSE_SCHEMA: dict[str, pl.DataType] = {
 }
 
 LAYERS: tuple[Layer, ...] = ("YouBike", "Parking", "AirBox")
-# Pulse Snapshot column measuring one Entity, and District Pulse column scored for Spatial Anomaly, per Layer
-ENTITY_METRIC: dict[Layer, str] = {"YouBike": "bike_fill", "Parking": "parking_saturation", "AirBox": "pm25"}
-SPATIAL_ANOMALY_METRIC: dict[Layer, str] = {"YouBike": "rebalancing_urgency", "Parking": "parking_saturation", "AirBox": "avg_pm25"}
+
+# The one Layer table: everything that differs between Layers, from Feed to chart title. It lives here,
+# beside the parsers it names, so the engine's LayerSources and the Workbench read one source (#18).
+type LayerParser = Callable[[bytes, bytes | None, datetime, bool], pl.DataFrame]  # (primary, secondary, captured_at, is_fallback)
+
+@dataclass(frozen=True, slots=True)
+class LayerSpec:
+    fixture: str                       # e.g. "youbike_immediate.json"
+    url: str                           # live Feed
+    parse: LayerParser                 # (primary, secondary, captured_at, is_fallback) -> Pulse Snapshot rows
+    entity_metric: str                 # Pulse Snapshot column measuring one Entity: bike_fill / parking_saturation / pm25
+    entity_title: str
+    district_metric: str               # District Pulse column scored for Spatial Anomaly: rebalancing_urgency / parking_saturation / avg_pm25
+    district_title: str
+    history_metric: pl.Expr            # the District metric, aggregated over rows of this Layer only
+    secondary_fixture: str | None = None  # TCMSV Parking metadata; None for YouBike / AirBox
+    secondary_url: str | None = None
+
+LAYER_TABLE: dict[Layer, LayerSpec] = {...}  # one entry per Layer
 ```
 
 ### Pure In-Process Interfaces (PR 1)
@@ -189,6 +205,11 @@ class SurfaceState:
     theme_version: int
     updated_at: datetime
 
+    @classmethod
+    def default(cls, updated_at: datetime) -> SurfaceState: ...  # all of Taipei, YouBike, theme_version 0
+
+def utc_now() -> datetime: ...  # the default clock of PulseEngine and HttpxTaipeiSource
+
 @dataclass(frozen=True, slots=True)
 class DistrictPulse:
     district: District
@@ -233,6 +254,21 @@ class WorkbenchView:
     history: pl.DataFrame | None             # None while snapshot_count < 3
     snapshot_count: int
     polars_ms: float
+    layer_display: LayerDisplay              # entity/district metric columns and chart titles for state.layer
+    map_bounds: tuple[Bounds, Bounds]        # ((lat_min, lat_max), (lon_min, lon_max)): Taipei City
+
+@dataclass(frozen=True, slots=True)
+class LayerDisplay:
+    entity_metric: str
+    entity_title: str
+    district_metric: str
+    district_title: str
+
+    @classmethod
+    def of(cls, layer: Layer) -> LayerDisplay: ...  # copied from LAYER_TABLE[layer]
+
+type Bounds = tuple[float, float]
+MAP_BOUNDS: tuple[Bounds, Bounds] = (WGS84_LAT_BOUNDS, WGS84_LON_BOUNDS)
 
 @dataclass(frozen=True, slots=True)
 class StateUpdate:
@@ -320,7 +356,7 @@ def run_poller(engine: PulseEngine, *, interval_seconds: float = 60.0, halt: Eve
 
 ## 4. Thin Marimo Workbench Caller (PR 3 — `analytics/workbench.py`)
 
-`workbench.py` crosses only `PulseEngine`'s public **Interface**—zero raw Parquet reads, zero TOML parsing, and zero Polars transform logic. It reads its data folder from `TAIPEI_PULSE_DATA_DIR` (default `data`). Until [#18](https://github.com/kuangche-james/uncharted-xo/issues/18), it also imports display constants (`ENTITY_METRIC`, `SPATIAL_ANOMALY_METRIC`, the WGS84 bounds) from `transforms`:
+`workbench.py` crosses only `PulseEngine`'s public **Interface**—zero raw Parquet reads, zero TOML parsing, and zero Polars transform logic. It reads its data folder from `TAIPEI_PULSE_DATA_DIR` (default `data`), and takes each chart's metric column, title and the map bounds from `WorkbenchView.layer_display` and `map_bounds` rather than importing from `transforms`:
 
 ```python
 engine = PulseEngine.open(read_only=True)  # never rewrites the shared Surface State

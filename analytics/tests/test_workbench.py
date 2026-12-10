@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+import ast
+from datetime import timedelta
 from pathlib import Path
 
 import altair as alt
@@ -10,15 +11,13 @@ import pytest
 
 from analytics import workbench
 from analytics.engine import PulseEngine
+from conftest import FIXTURES_DIR, T0
 
-FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures"
-T0 = datetime(2026, 12, 6, 8, 0, tzinfo=UTC)
 WORKBENCH_SOURCE = Path(workbench.__file__).read_text(encoding="utf-8")
 
 
 def captured_data(tmp_path: Path, snapshots: int, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A fixture-filled data folder the Workbench is pointed at, with no Omarchy theme."""
-    monkeypatch.setenv("HOME", str(tmp_path))
     data_dir = tmp_path / "data"
     engine = PulseEngine.from_fixtures(data_dir, fixtures_dir=FIXTURES_DIR, clock=lambda: T0)
     for minute in range(snapshots):
@@ -77,3 +76,14 @@ def test_the_workbench_styles_its_charts_with_the_theme_palette(
 )
 def test_the_workbench_reads_data_only_through_pulse_engine(raw_access: str) -> None:
     assert raw_access not in WORKBENCH_SOURCE
+
+
+def test_the_workbench_imports_nothing_from_transforms() -> None:
+    imported = set()
+    for node in ast.walk(ast.parse(WORKBENCH_SOURCE)):
+        if isinstance(node, ast.Import):
+            imported |= {alias.name for alias in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            imported |= {f"{node.module}.{alias.name}" for alias in node.names}
+    assert not {name for name in imported if "transforms" in name}
+    assert "transforms" not in WORKBENCH_SOURCE  # also catches dynamic imports

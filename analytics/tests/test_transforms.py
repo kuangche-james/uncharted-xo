@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 import polars as pl
 import pytest
@@ -17,8 +17,7 @@ from analytics.transforms import (
     query_temporal_series,
     summarize_district_pulses,
 )
-
-CAPTURED_AT = datetime(2026, 12, 6, 8, 0, tzinfo=UTC)
+from conftest import T0
 
 
 def station(
@@ -58,7 +57,7 @@ def test_bike_fill_and_station_stress_at_both_starved_boundaries() -> None:
             station("d", docks=10, bikes=8),  # 0.80
             station("e", docks=10, bikes=9),  # 0.90: dock-starved
         ),
-        CAPTURED_AT,
+        T0,
     ).sort("entity_id")
 
     assert frame["bike_fill"].to_list() == [0.1, 0.2, 0.5, 0.8, 0.9]
@@ -74,7 +73,7 @@ def test_only_active_bike_stations_inside_taipei_bounds_are_kept() -> None:
             station("south-of-taipei", lat=24.90),
             station("east-of-taipei", lon=121.70),
         ),
-        CAPTURED_AT,
+        T0,
     )
 
     assert frame["entity_id"].to_list() == ["kept"]
@@ -89,7 +88,7 @@ def test_rebalancing_urgency_is_the_stressed_share_of_each_district() -> None:
             station("a4", "大安區", bikes=9),  # stressed
             station("x1", "信義區", bikes=0),  # stressed
         ),
-        CAPTURED_AT,
+        T0,
     )
 
     pulses = summarize_district_pulses(snapshot.lazy(), active_layer="YouBike")
@@ -113,7 +112,7 @@ def one_station_per_district(stressed: set[str]) -> bytes:
 
 
 def test_spatial_anomaly_scores_each_district_against_all_twelve() -> None:
-    snapshot = parse_youbike(one_station_per_district({"萬華區"}), CAPTURED_AT)
+    snapshot = parse_youbike(one_station_per_district({"萬華區"}), T0)
 
     pulses = summarize_district_pulses(snapshot.lazy(), active_layer="YouBike")
     z = dict(zip(pulses["district"], pulses["spatial_anomaly"], strict=True))
@@ -124,7 +123,7 @@ def test_spatial_anomaly_scores_each_district_against_all_twelve() -> None:
 
 
 def test_spatial_anomaly_is_zero_when_all_districts_are_equal() -> None:
-    snapshot = parse_youbike(one_station_per_district(set()), CAPTURED_AT)
+    snapshot = parse_youbike(one_station_per_district(set()), T0)
 
     pulses = summarize_district_pulses(snapshot.lazy(), active_layer="YouBike")
 
@@ -132,7 +131,7 @@ def test_spatial_anomaly_is_zero_when_all_districts_are_equal() -> None:
 
 
 def test_selecting_a_district_keeps_its_citywide_spatial_anomaly() -> None:
-    snapshot = parse_youbike(one_station_per_district({"萬華區"}), CAPTURED_AT)
+    snapshot = parse_youbike(one_station_per_district({"萬華區"}), T0)
 
     pulses = summarize_district_pulses(
         snapshot.lazy(), active_layer="YouBike", selected_district="萬華區"
@@ -143,9 +142,9 @@ def test_selecting_a_district_keeps_its_citywide_spatial_anomaly() -> None:
 
 
 def test_district_pulses_describe_only_the_newest_pulse_snapshot() -> None:
-    older = parse_youbike(youbike_payload(station("a1", bikes=0)), CAPTURED_AT)
+    older = parse_youbike(youbike_payload(station("a1", bikes=0)), T0)
     newer = parse_youbike(
-        youbike_payload(station("a1", bikes=5)), CAPTURED_AT + timedelta(minutes=1)
+        youbike_payload(station("a1", bikes=5)), T0 + timedelta(minutes=1)
     )
 
     pulses = summarize_district_pulses(
@@ -158,7 +157,7 @@ def test_district_pulses_describe_only_the_newest_pulse_snapshot() -> None:
 def test_a_district_without_active_stations_scores_zero_spatial_anomaly() -> None:
     snapshot = parse_youbike(
         youbike_payload(station("a1", "大安區", bikes=0), station("x1", "信義區", bikes=5)),
-        CAPTURED_AT,
+        T0,
     )
 
     pulses = summarize_district_pulses(snapshot.lazy(), active_layer="YouBike")
@@ -172,7 +171,7 @@ def test_a_district_without_active_stations_scores_zero_spatial_anomaly() -> Non
 def pulse_row(layer: Layer, district: str, entity_id: str, **metrics: object) -> dict[str, object]:
     """A Pulse Snapshot row with only the given metrics set."""
     row: dict[str, object] = dict.fromkeys(PULSE_SCHEMA)
-    row.update(captured_at=CAPTURED_AT, layer=layer, entity_id=entity_id, district=district)
+    row.update(captured_at=T0, layer=layer, entity_id=entity_id, district=district)
     row.update(is_fallback=False, is_synthetic=False, **metrics)
     return row
 
@@ -234,7 +233,7 @@ def test_spatial_anomaly_follows_the_active_layers_metric(layer: Layer) -> None:
 
 
 def test_temporal_series_tracks_the_selected_districts_metric_oldest_first() -> None:
-    later = CAPTURED_AT + timedelta(minutes=1)
+    later = T0 + timedelta(minutes=1)
     pulse = pl.DataFrame(
         [
             {**pulse_row("Parking", "大安區", "p1", capacity=10, available=5), "captured_at": later},
@@ -247,7 +246,7 @@ def test_temporal_series_tracks_the_selected_districts_metric_oldest_first() -> 
     citywide = query_temporal_series(pulse, active_layer="Parking")
     district = query_temporal_series(pulse, active_layer="Parking", selected_district="大安區")
 
-    assert citywide["captured_at"].to_list() == [CAPTURED_AT, later]
+    assert citywide["captured_at"].to_list() == [T0, later]
     assert citywide["value"].to_list() == [0.5, 0.5]  # 10 of 20 spaces, then 5 of 10
     assert district["value"].to_list() == [0.0, 0.5]
 
@@ -264,7 +263,7 @@ def test_an_overreporting_lot_cannot_push_saturation_outside_0_and_1() -> None:
 
 
 def test_temporal_series_skips_snapshots_without_readings() -> None:
-    later = CAPTURED_AT + timedelta(minutes=1)
+    later = T0 + timedelta(minutes=1)
     pulse = pl.DataFrame(
         [
             pulse_row("AirBox", "大安區", "a1", pm25=12.0),
@@ -275,12 +274,12 @@ def test_temporal_series_skips_snapshots_without_readings() -> None:
 
     series = query_temporal_series(pulse, active_layer="AirBox")
 
-    assert series["captured_at"].to_list() == [CAPTURED_AT]
+    assert series["captured_at"].to_list() == [T0]
     assert series["value"].to_list() == [12.0]
 
 
 def test_latest_entities_are_the_newest_snapshot_rows_of_the_active_layer() -> None:
-    later = CAPTURED_AT + timedelta(minutes=1)
+    later = T0 + timedelta(minutes=1)
     pulse = pl.DataFrame(
         [
             pulse_row("Parking", "大安區", "old", capacity=10, available=1),
@@ -320,7 +319,7 @@ def test_latest_entities_narrow_by_selected_district_and_brushed_ids() -> None:
 
 def test_bike_fill_stays_within_0_and_1_when_a_station_overreports() -> None:
     # 12 bikes reported at a 10-dock station: it counts as full, not as 1.2.
-    frame = parse_youbike(youbike_payload(station("over", docks=10, bikes=12)), CAPTURED_AT)
+    frame = parse_youbike(youbike_payload(station("over", docks=10, bikes=12)), T0)
 
     assert frame["bike_fill"].to_list() == [1.0]
     assert frame["station_stress"].to_list() == [True]  # a full station is dock-starved

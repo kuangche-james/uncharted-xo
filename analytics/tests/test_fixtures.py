@@ -5,9 +5,8 @@ from __future__ import annotations
 import gzip
 import importlib
 import json
-from pathlib import Path
 
-FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures"
+from conftest import FIXTURES_DIR
 
 TAIPEI_DISTRICTS = {
     "中正區",

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import threading
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import polars as pl
@@ -18,9 +18,7 @@ from analytics.engine import (
 )
 from analytics.poller import main
 from analytics.transforms import Layer
-
-FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures"
-T0 = datetime(2026, 12, 6, 8, 0, tzinfo=UTC)
+from conftest import FIXTURES_DIR, T0
 
 
 class Ticks(threading.Event):
@@ -47,9 +45,7 @@ def snapshot_times(engine: PulseEngine) -> list[datetime]:
 
 def test_the_poller_captures_once_per_interval_until_halted(tmp_path: Path) -> None:
     ticks = Ticks(limit=3)
-    engine = PulseEngine.from_fixtures(
-        tmp_path / "data", theme_path=tmp_path / "none.toml", clock=lambda: ticks.now
-    )
+    engine = PulseEngine.from_fixtures(tmp_path / "data", clock=lambda: ticks.now)
 
     run_poller(engine, interval_seconds=60, halt=ticks)
 
@@ -88,7 +84,6 @@ def test_the_poller_keeps_polling_through_a_total_outage(tmp_path: Path) -> None
     config = PulseConfig(
         data_dir=tmp_path / "data",
         fixtures_dir=tmp_path / "no-fixtures",
-        theme_path=tmp_path / "none.toml",
     )
     engine = PulseEngine.open(config=config, source=source, clock=lambda: ticks.now)
 
@@ -98,10 +93,8 @@ def test_the_poller_keeps_polling_through_a_total_outage(tmp_path: Path) -> None
 
 
 def test_cli_once_with_fixtures_and_demo_backfill(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setenv("HOME", str(tmp_path))  # no Omarchy theme: Tokyo Night
-
     exit_code = main(
         ["--fixtures", "--once", "--backfill-demo", "3", "--data-dir", str(tmp_path / "data")]
     )
@@ -123,7 +116,7 @@ def test_cli_rejects_a_negative_backfill(tmp_path: Path) -> None:
 def test_an_already_halted_poller_captures_nothing(tmp_path: Path) -> None:
     halt = threading.Event()
     halt.set()
-    engine = PulseEngine.from_fixtures(tmp_path / "data", theme_path=tmp_path / "none.toml")
+    engine = PulseEngine.from_fixtures(tmp_path / "data")
 
     run_poller(engine, interval_seconds=60, halt=halt)
 

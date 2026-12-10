@@ -3,15 +3,11 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
-from pathlib import Path
 
 import pytest
 
 from analytics.transforms import parse_parking
-
-FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures"
-CAPTURED_AT = datetime(2026, 12, 6, 8, 0, tzinfo=UTC)
+from conftest import FIXTURES_DIR, T0
 
 # Expected WGS84 positions from pyproj (EPSG:3826 -> EPSG:4326), computed once outside the
 # project: lots spread from the south (文山區) to the north (士林區) of the city.
@@ -32,7 +28,7 @@ def fixture_parking() -> tuple[bytes, bytes]:
 
 
 def test_twd97_lots_project_onto_the_same_wgs84_points_as_pyproj() -> None:
-    frame = parse_parking(*fixture_parking(), CAPTURED_AT)
+    frame = parse_parking(*fixture_parking(), T0)
 
     for lot_id, (lat, lon) in PYPROJ_WGS84.items():
         row = frame.filter(entity_id=lot_id).row(0, named=True)
@@ -41,7 +37,7 @@ def test_twd97_lots_project_onto_the_same_wgs84_points_as_pyproj() -> None:
 
 
 def test_fixture_lots_join_metadata_and_drop_the_minus_9_sentinel() -> None:
-    frame = parse_parking(*fixture_parking(), CAPTURED_AT)
+    frame = parse_parking(*fixture_parking(), T0)
 
     # 48 lots in both files; TPE0040 reports availablecar == -9.
     assert frame.height == 47
@@ -52,7 +48,7 @@ def test_fixture_lots_join_metadata_and_drop_the_minus_9_sentinel() -> None:
     assert row["district"] == "中正區"
     assert (row["capacity"], row["available"]) == (441, 4)
     assert row["parking_saturation"] == pytest.approx(437 / 441)
-    assert row["captured_at"] == CAPTURED_AT
+    assert row["captured_at"] == T0
     assert row["bike_fill"] is None
     assert row["is_fallback"] is False
     assert row["is_synthetic"] is False
@@ -104,7 +100,7 @@ def test_lots_without_capacity_metadata_or_outside_taipei_are_dropped() -> None:
         extra_avail=[{"id": "no-metadata", "availablecar": 10}],
     )
 
-    frame = parse_parking(avail, desc, CAPTURED_AT, is_fallback=True)
+    frame = parse_parking(avail, desc, T0, is_fallback=True)
 
     assert frame["entity_id"].to_list() == ["kept"]
     assert frame["parking_saturation"].to_list() == [0.75]
@@ -114,7 +110,7 @@ def test_lots_without_capacity_metadata_or_outside_taipei_are_dropped() -> None:
 def test_parking_saturation_stays_within_0_and_1_when_a_lot_overreports() -> None:
     avail, desc = tcmsv_payloads([lot_pair("over", total=50, available=60)])
 
-    frame = parse_parking(avail, desc, CAPTURED_AT)
+    frame = parse_parking(avail, desc, T0)
 
     assert frame["parking_saturation"].to_list() == [0.0]
 
@@ -122,4 +118,4 @@ def test_parking_saturation_stays_within_0_and_1_when_a_lot_overreports() -> Non
 def test_an_empty_availability_feed_yields_no_rows() -> None:
     avail, desc = tcmsv_payloads([])
 
-    assert parse_parking(avail, desc, CAPTURED_AT).height == 0
+    assert parse_parking(avail, desc, T0).height == 0

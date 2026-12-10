@@ -92,22 +92,20 @@ def test_the_active_theme_is_named_by_omarchys_theme_name_file(tmp_path: Path) -
     assert palette.name == "catppuccin"
 
 
-def test_default_path_is_omarchys_current_theme_with_legacy_fallback(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("HOME", str(tmp_path))
-    legacy = tmp_path / ".config/omarchy/current/theme"
+def test_default_path_is_omarchys_current_theme(home: Path) -> None:
+    current = home / ".local/state/omarchy/current/theme"
+    current.mkdir(parents=True)
+    (current / "colors.toml").write_text(CATPPUCCIN_TOML, encoding="utf-8")
+
+    assert load_theme_palette().background == "#1e1e2e"
+
+
+def test_the_legacy_config_theme_folder_is_not_read(home: Path) -> None:
+    legacy = home / ".config/omarchy/current/theme"
     legacy.mkdir(parents=True)
     (legacy / "colors.toml").write_text(CATPPUCCIN_TOML, encoding="utf-8")
-    assert load_theme_palette().background == "#1e1e2e"  # pre-2026 Omarchy layout
 
-    current = tmp_path / ".local/state/omarchy/current/theme"
-    current.mkdir(parents=True)
-    (current / "colors.toml").write_text(
-        CATPPUCCIN_TOML.replace('background = "#1e1e2e"', 'background = "#000000"'),
-        encoding="utf-8",
-    )
-    assert load_theme_palette().background == "#000000"
+    assert load_theme_palette().is_fallback is True
 
 
 def test_missing_colors_toml_falls_back_to_tokyo_night(tmp_path: Path) -> None:

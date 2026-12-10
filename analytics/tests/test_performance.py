@@ -4,16 +4,15 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 import polars as pl
 import pytest
 
 from analytics.engine import PulseEngine
+from conftest import FIXTURES_DIR, T0
 
-FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures"
-T0 = datetime(2026, 12, 6, 8, 0, tzinfo=UTC)
 SNAPSHOTS_PER_DAY = 24 * 60  # the 60s poller over the full 24h retention window
 
 
@@ -32,7 +31,6 @@ def day_of_snapshots(tmp_path: Path) -> PulseEngine:
     engine = PulseEngine.from_fixtures(
         tmp_path / "data",
         fixtures_dir=FIXTURES_DIR,
-        theme_path=tmp_path / "none.toml",
         clock=lambda: T0,
     )
     engine.capture_snapshot()

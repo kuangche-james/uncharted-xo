@@ -68,18 +68,16 @@ TOKYO_NIGHT = ThemePalette(
 
 
 HEX_COLOR = re.compile(r"#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")
-# Omarchy keeps the active theme under ~/.local/state; older installs used ~/.config.
+# Omarchy's active theme. The pre-2026 ~/.config/omarchy/current location is not read:
+# the VM gets a fresh Omarchy install, and Omarchy's own upgrade migrates the old folder.
 CURRENT_THEME = ".local/state/omarchy/current/theme/colors.toml"
-LEGACY_CURRENT_THEME = ".config/omarchy/current/theme/colors.toml"
 # Omarchy's semantic keys in ANSI order: black, red, green, yellow, blue, magenta, cyan, white.
 ANSI_KEYS = ("dark_background", "red", "green", "yellow", "blue", "magenta", "cyan", "foreground")
 
 
 def default_theme_path() -> Path:
-    """Omarchy's active colors.toml, preferring the current location over the legacy one."""
-    current = Path.home() / CURRENT_THEME
-    legacy = Path.home() / LEGACY_CURRENT_THEME
-    return current if current.exists() or not legacy.exists() else legacy
+    """Omarchy's active colors.toml."""
+    return Path.home() / CURRENT_THEME
 
 
 def load_theme_palette(theme_path: Path | None = None) -> ThemePalette:
