@@ -79,7 +79,10 @@ PULSE_SCHEMA: dict[str, pl.DataType] = {
 
 LAYERS: tuple[Layer, ...] = ("YouBike", "Parking", "AirBox")
 
-# The one Layer table: everything that differs between Layers, from Feed to chart title.
+# The one Layer table: everything that differs between Layers, from Feed to chart title. It lives here,
+# beside the parsers it names, so the engine's LayerSources and the Workbench read one source (#18).
+type LayerParser = Callable[[bytes, bytes | None, datetime, bool], pl.DataFrame]  # (primary, secondary, captured_at, is_fallback)
+
 @dataclass(frozen=True, slots=True)
 class LayerSpec:
     fixture: str                       # e.g. "youbike_immediate.json"
@@ -202,6 +205,11 @@ class SurfaceState:
     theme_version: int
     updated_at: datetime
 
+    @classmethod
+    def default(cls, updated_at: datetime) -> SurfaceState: ...  # all of Taipei, YouBike, theme_version 0
+
+def utc_now() -> datetime: ...  # the default clock of PulseEngine and HttpxTaipeiSource
+
 @dataclass(frozen=True, slots=True)
 class DistrictPulse:
     district: District
@@ -255,6 +263,12 @@ class LayerDisplay:
     entity_title: str
     district_metric: str
     district_title: str
+
+    @classmethod
+    def of(cls, layer: Layer) -> LayerDisplay: ...  # copied from LAYER_TABLE[layer]
+
+type Bounds = tuple[float, float]
+MAP_BOUNDS: tuple[Bounds, Bounds] = (WGS84_LAT_BOUNDS, WGS84_LON_BOUNDS)
 
 @dataclass(frozen=True, slots=True)
 class StateUpdate:

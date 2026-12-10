@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 from datetime import timedelta
 from pathlib import Path
 
@@ -78,4 +79,10 @@ def test_the_workbench_reads_data_only_through_pulse_engine(raw_access: str) -> 
 
 
 def test_the_workbench_imports_nothing_from_transforms() -> None:
-    assert "analytics.transforms" not in WORKBENCH_SOURCE
+    imported = set()
+    for node in ast.walk(ast.parse(WORKBENCH_SOURCE)):
+        if isinstance(node, ast.Import):
+            imported |= {alias.name for alias in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            imported |= {f"{node.module}.{alias.name}" for alias in node.names}
+    assert not {name for name in imported if "transforms" in name}
