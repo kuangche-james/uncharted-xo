@@ -208,7 +208,7 @@ class SnapshotReport:
     snapshot_count: int
     origins: dict[Layer, SourceOrigin]
     entity_counts: dict[Layer, int]
-    polars_ms: float
+    polars_ms: float  # parsing every Layer plus storing the snapshot; fetch time excluded
 
 
 @dataclass(frozen=True, slots=True)
@@ -389,8 +389,10 @@ class PulseEngine:
             captured = dict(
                 zip(LAYERS, pool.map(lambda layer: self._capture_layer(layer, captured_at), LAYERS))
             )
-        origins = {layer: origin for layer, (origin, _) in captured.items()}
-        frames = {layer: frame for layer, (_, frame) in captured.items()}
+        origins = {layer: origin for layer, (origin, _, _) in captured.items()}
+        frames = {layer: frame for layer, (_, frame, _) in captured.items()}
+        # Parsing ran on the fetch threads; count its time, but not the fetches'.
+        parse_ms = sum(layer_parse_ms for _, _, layer_parse_ms in captured.values())
         started = time.perf_counter()
         if all(origin == "empty" for origin in origins.values()):
             # Reject before touching storage: an empty capture must not replace a stored one.
@@ -418,13 +420,16 @@ class PulseEngine:
             snapshot_count=snapshot_count,
             origins=origins,
             entity_counts={layer: layer_frame.height for layer, layer_frame in frames.items()},
-            polars_ms=(time.perf_counter() - started) * 1000,
+            polars_ms=parse_ms + (time.perf_counter() - started) * 1000,
         )
 
     def _capture_layer(
         self, layer: Layer, captured_at: datetime
-    ) -> tuple[SourceOrigin, pl.DataFrame]:
-        """First usable rows from the source, then the last good payload, then the fixture."""
+    ) -> tuple[SourceOrigin, pl.DataFrame, float]:
+        """First usable rows from the source, then the last good payload, then the fixture.
+
+        Also returns the milliseconds spent in parses that did not raise.
+        """
         primary = self._source_origin
 
         def last_good() -> RawLayerPayload:
@@ -437,12 +442,15 @@ class PulseEngine:
             ("last_good", last_good),
             ("fixture", lambda: self._fixtures.fetch_layer(layer)),
         ]
+        parse_ms = 0.0
         for origin, fetch in attempts:
             try:
                 payload = fetch()
+                started = time.perf_counter()
                 frame = LAYER_TABLE[layer].parse(
                     payload.primary, payload.secondary, captured_at, origin != primary
                 )
+                parse_ms += (time.perf_counter() - started) * 1000
             except Exception as error:  # noqa: BLE001 - a feed fault degrades one Layer only
                 LOG.warning("%s Layer: %s source failed: %r", layer, origin, error)
                 continue
@@ -452,8 +460,8 @@ class PulseEngine:
                 continue
             if origin == primary:
                 self._last_good[layer] = payload
-            return origin, frame
-        return "empty", pl.DataFrame(schema=PULSE_SCHEMA)
+            return origin, frame, parse_ms
+        return "empty", pl.DataFrame(schema=PULSE_SCHEMA), parse_ms
 
     def theme(self) -> ThemePalette:
         return self._palette
