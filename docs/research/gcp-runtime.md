@@ -74,7 +74,7 @@ Google Cloud's **Always Free** tier for Compute Engine includes:
 
 ## 5. Cost Guardrails & Monthly PoC Estimate
 
-1. **Billing Budget Alert (NTD 100):** Configure an **NTD 100 (`100TWD`)** monthly budget alert on `uncharted-xo` triggering at 50%, 90%, and 100% (reaching NTD 100). `infra/gcp/setup-project.sh` runs this for the owner ([#41](https://github.com/kuangche-james/uncharted-xo/issues/41)):
+1. **Billing Budget Alert (NTD 100):** Configure an **NTD 100 (`100TWD`)** monthly budget alert on `uncharted-xo` triggering at 50%, 90%, and 100% (reaching NTD 100). On a TWD billing account, `infra/gcp/setup-project.sh` runs this for the owner ([#41](https://github.com/kuangche-james/uncharted-xo/issues/41)):
    ```bash
    gcloud billing budgets create \
      --billing-account=<BILLING_ACCOUNT_ID> \

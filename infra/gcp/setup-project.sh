@@ -207,11 +207,14 @@ billing_gcloud() {
   err=$(mktemp)
   gcloud "$@" 2>"$err" || status=$?
   cat "$err" >&2
+  # The guidance goes to stderr: callers capture this function's stdout.
   if (( status )) && grep -qi 'permission' "$err"; then
-    warn "You need Billing Account Administrator or Billing Account Costs Manager"
-    warn "on billing account $billing_account (a role on the billing account, not"
-    warn "on project $PROJECT). Grant it in the console under Billing → Account"
-    warn "management, then rerun this script."
+    {
+      warn "You need Billing Account Administrator or Billing Account Costs Manager"
+      warn "on billing account $billing_account (a role on the billing account, not"
+      warn "on project $PROJECT). Grant it in the console under Billing → Account"
+      warn "management, then rerun this script."
+    } >&2
   fi
   rm -f "$err"
   return "$status"

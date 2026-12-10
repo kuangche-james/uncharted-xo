@@ -118,8 +118,8 @@ called() {
 
   [ "$status" -ne 0 ]
   [[ "$output$stderr" == *"PERMISSION_DENIED: The caller does not have permission"* ]]
-  [[ "$output" == *"Billing Account Administrator or Billing Account Costs Manager"* ]]
-  [[ "$output" == *"on billing account $ACCOUNT"* ]]
+  [[ "$output$stderr" == *"Billing Account Administrator or Billing Account Costs Manager"* ]]
+  [[ "$output$stderr" == *"on billing account $ACCOUNT"* ]]
 }
 
 @test "on a EUR account, asks for the EUR equivalent, not USD" {
@@ -141,4 +141,21 @@ called() {
   [ "$status" -ne 0 ]
   [[ "$output" == *"has no billing account linked"* ]]
   [[ "$(gcloud_calls)" == "billing projects describe uncharted-xo --format=value(billingAccountName)" ]]
+}
+
+@test "when listing budgets is denied, still names the billing-account roles" {
+  given_billing_currency TWD
+  given_enabled_apis compute.googleapis.com iap.googleapis.com \
+    billingbudgets.googleapis.com
+  expect_gcloud --exit 1 \
+    --stderr "ERROR: (gcloud.billing.budgets.list) PERMISSION_DENIED: The caller does not have permission" \
+    -- billing budgets list "--billing-account=$ACCOUNT" \
+    "--format=value(displayName)" --billing-project=uncharted-xo
+
+  run_wizard
+
+  [ "$status" -ne 0 ]
+  [[ "$output$stderr" == *"PERMISSION_DENIED"* ]]
+  [[ "$output$stderr" == *"Billing Account Administrator or Billing Account Costs Manager"* ]]
+  [[ "$(gcloud_calls)" != *"budgets create"* ]]
 }
