@@ -1,4 +1,4 @@
-"""Performance targets from issue #3, measured as the best of several runs."""
+"""Performance targets from issues #3 and #16, measured as the best of several runs."""
 
 from __future__ import annotations
 
@@ -10,10 +10,12 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from analytics.engine import PulseEngine
+from analytics.engine import PulseConfig, PulseEngine
+from analytics.scale import build_scale_folder
 from conftest import FIXTURES_DIR, T0
 
 SNAPSHOTS_PER_DAY = 24 * 60  # the 60s poller over the full 24h retention window
+LIVE_SCALE = 20  # live Taipei has about 20x the fixture's Entities (1,400+ Bike Stations)
 
 
 def best_ms(action: Callable[[], object], runs: int = 5) -> float:
@@ -56,3 +58,32 @@ def test_set_state_takes_under_5ms(day_of_snapshots: PulseEngine) -> None:
     districts = iter(["大安區", "信義區"] * 5)
 
     assert best_ms(lambda: day_of_snapshots.set_state(district=next(districts))) < 5
+
+
+@pytest.fixture
+def live_scale_day(day_of_snapshots: PulseEngine, tmp_path: Path) -> PulseEngine:
+    """A reader over 24h of one-minute Pulse Snapshots at about 20x the fixture's Entities."""
+    pulse_path, _ = day_of_snapshots.watch_paths
+    scratch = tmp_path / "scratch"
+    build_scale_folder(pulse_path, scratch, entity_multiplier=LIVE_SCALE)
+    return PulseEngine.open(config=PulseConfig(data_dir=scratch), read_only=True)
+
+
+def test_hud_readout_at_live_scale_takes_under_100ms(live_scale_day: PulseEngine) -> None:
+    assert live_scale_day.hud_readout().snapshot_count == SNAPSHOTS_PER_DAY
+
+    assert best_ms(live_scale_day.hud_readout) < 100
+
+
+def test_workbench_view_at_live_scale_takes_under_100ms(live_scale_day: PulseEngine) -> None:
+    assert live_scale_day.workbench_view().history is not None
+
+    assert best_ms(live_scale_day.workbench_view) < 100
+
+
+def test_brushed_workbench_view_at_live_scale_takes_under_100ms(
+    live_scale_day: PulseEngine,
+) -> None:
+    brushed = live_scale_day.workbench_view().entities["entity_id"].head(200).to_list()
+
+    assert best_ms(lambda: live_scale_day.workbench_view(brushed_ids=brushed)) < 100
