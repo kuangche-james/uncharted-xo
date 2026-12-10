@@ -16,6 +16,7 @@ while [[ $# -gt 0 ]]; do
     -o) out="$2"; shift 2 ;;
     -w) write_out="$2"; shift 2 ;;
     -H) shift 2 ;;
+    --max-time|--connect-timeout) shift 2 ;;
     --data) data="$2"; shift 2 ;;
     -f|-fsS|-fsSL) fail=yes; shift ;;
     -s|-S|-sS|-L|-sSL) shift ;;

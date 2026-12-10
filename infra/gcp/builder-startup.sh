@@ -57,7 +57,7 @@ fingerprint=$(metadata arch-boxes-fingerprint)
 name="Arch-Linux-x86_64-cloudimg-$build.qcow2"
 
 for file in "$name" "$name.sig"; do
-  code=$(curl -sS -L -o "$WORK/$file" -w '%{http_code}' "$mirror/v$build/$file")
+  code=$(curl -sS -L --connect-timeout 30 -o "$WORK/$file" -w '%{http_code}' "$mirror/v$build/$file")
   if [[ "$code" == 404 ]]; then
     report pin-gone
     exit 1

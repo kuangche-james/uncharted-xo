@@ -111,7 +111,8 @@ calls_in_order() {
   run_script --replace
 
   [ "$status" -eq 0 ]
-  calls_in_order IMAGE_LIST BUILDER_CREATE RESULT IMAGE_DELETE IMAGE_CREATE DISK_DELETE
+  calls_in_order IMAGE_LIST BUILDER_CREATE RESULT DETACH \
+    BUILDER_DELETE IMAGE_DELETE IMAGE_CREATE DISK_DELETE
 }
 
 @test "when the pinned build is gone from the mirror, says to bump ARCH_BOXES_BUILD and cleans up" {
@@ -217,4 +218,49 @@ calls_in_order() {
   [[ "$output$stderr" == *"builder $BUILDER is gone"* ]]
   [ "$(grep -cxF -- "${RESULT[*]}" <(gcloud_calls))" -eq 1 ]
   [[ "$(gcloud_calls)" != *"images delete"* ]]
+}
+
+@test "with --replace, when deleting the old image fails, the retry steps start with that delete" {
+  given_image yes
+  given_builder_reports "ok $ARCH_BOXES_SHA256"
+  expect_gcloud -- "${DETACH[@]}"
+  expect_gcloud -- "${BUILDER_DELETE[@]}"
+  expect_gcloud --exit 1 --stderr "ERROR: (gcloud.compute.images.delete) PERMISSION_DENIED" \
+    -- "${IMAGE_DELETE[@]}"
+
+  run_script --replace
+
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"Kept the verified disk $DISK"* ]]
+  [[ "$stderr" == *"gcloud compute images delete arch-base-xo"*"gcloud compute images create arch-base-xo"* ]]
+}
+
+@test "when the image is created but deleting the disk fails, reports the image ready and says to delete the disk" {
+  given_image no
+  given_builder_reports "ok $ARCH_BOXES_SHA256"
+  expect_gcloud -- "${DETACH[@]}"
+  expect_gcloud -- "${BUILDER_DELETE[@]}"
+  expect_gcloud -- "${IMAGE_CREATE[@]}"
+  expect_gcloud --exit 1 --stderr "ERROR: (gcloud.compute.disks.delete) backendError" -- "${DISK_DELETE[@]}"
+
+  run_script
+
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"arch-base-xo is ready"* ]]
+  [[ "$stderr" == *"gcloud compute disks delete $DISK"* ]]
+  [[ "$stderr" != *"retry"* ]]
+}
+
+@test "when detaching the disk fails, deletes the builder and then the disk explicitly" {
+  given_image no
+  given_builder_reports "ok $ARCH_BOXES_SHA256"
+  expect_gcloud --exit 1 --stderr "ERROR: (gcloud.compute.instances.detach-disk) timeout" -- "${DETACH[@]}"
+  expect_gcloud -- "${BUILDER_DELETE[@]}"
+  expect_gcloud -- "${DISK_DELETE[@]}"
+
+  run_script
+
+  [ "$status" -ne 0 ]
+  calls_in_order DETACH BUILDER_DELETE DISK_DELETE
+  [[ "$(gcloud_calls)" != *"images create"* ]]
 }
