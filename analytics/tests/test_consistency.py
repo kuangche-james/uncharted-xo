@@ -41,10 +41,15 @@ def versions(tmp_path: Path) -> tuple[Path, Path]:
 
 
 @contextmanager
-def publishing(versions: tuple[Path, Path], target: Path) -> Iterator[None]:
-    """Keep replacing `target` with each version in turn, by atomic rename, like the writer."""
+def publishing(versions: tuple[Path, Path], target: Path) -> Iterator[Callable[[], None]]:
+    """Keep replacing `target` with each version in turn, by atomic rename, like the writer.
+
+    Yields `await_replacement`: the body calls it mid-run to block until the publisher lands
+    a fresh replacement, so the publisher provably runs while the body does, however the
+    threads are scheduled.
+    """
     halt = Event()
-    racing = Event()  # set once the first replacement has landed
+    racing = Event()  # set after each replacement lands
     staging = target.with_name(".staging.parquet")
     published = 0
     errors: list[BaseException] = []
@@ -66,8 +71,13 @@ def publishing(versions: tuple[Path, Path], target: Path) -> Iterator[None]:
     thread.start()
     assert racing.wait(timeout=10), "the publisher never replaced the file"
     before = published
+
+    def await_replacement() -> None:
+        racing.clear()
+        assert racing.wait(timeout=10), "the publisher stopped while the body ran"
+
     try:
-        yield
+        yield await_replacement
         after = published  # before halt, so replacements during shutdown don't count
     finally:
         halt.set()
@@ -93,8 +103,10 @@ def assert_never_mixed(
     expected.add(fingerprint(engine))
     assert len(expected) == 2  # the two versions are told apart
 
-    with publishing(versions, data_dir / "taipei_pulse.parquet"):
-        seen = [fingerprint(engine) for _ in range(READOUTS)]
+    with publishing(versions, data_dir / "taipei_pulse.parquet") as await_replacement:
+        seen = [fingerprint(engine) for _ in range(READOUTS // 2)]
+        await_replacement()
+        seen += [fingerprint(engine) for _ in range(READOUTS // 2)]
 
     assert set(seen) <= expected
 
@@ -139,6 +151,8 @@ def test_the_scale_builder_reads_one_published_version_of_live_data(
     source = live / "taipei_pulse.parquet"
     shutil.copyfile(versions[0], source)
 
-    with publishing(versions, source):
+    with publishing(versions, source) as await_replacement:
         for run in range(READOUTS // 5):
+            if run == READOUTS // 10:
+                await_replacement()
             build_scale_folder(source, tmp_path / f"scratch-{run}", snapshots=2)
