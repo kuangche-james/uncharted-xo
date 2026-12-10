@@ -1,6 +1,6 @@
 # Analytics Module Design (`analytics/`)
 
-> **Pattern:** Recommended Hybrid — synchronous deep **Module** (`PulseEngine`) with 2 smart constructors, `watch_paths`, and 5 entry points, flanked by exactly 2 real **Seams** (`LayerSource` and HTTP transport).
+> **Pattern:** Recommended Hybrid — synchronous deep **Module** (`PulseEngine`) with 2 smart constructors, `watch_paths`, 5 entry points, and the Writer's `retry_fallback_theme` and `close`, flanked by exactly 2 real **Seams** (`LayerSource` and HTTP transport).
 
 ---
 

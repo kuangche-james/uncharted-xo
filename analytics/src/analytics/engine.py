@@ -334,10 +334,18 @@ class PulseEngine:
         config.data_dir.mkdir(parents=True, exist_ok=True)
         # Held for this engine's whole life; the OS drops it when the process ends.
         self._writer_lock = _take_writer_lock(config.data_dir / WRITER_LOCK_FILENAME)
+        try:
+            self._open_as_writer()
+        except BaseException:
+            self.close()  # a writer that failed to open must not keep the folder locked
+            raise
+
+    def _open_as_writer(self) -> None:
         # Only the lock holder publishes, so any temp file now is a dead publish's leftover.
         for published in (self._pulse_path, self._state_path):
-            for stray in config.data_dir.glob(f".{published.name}.*.tmp"):
+            for stray in self._config.data_dir.glob(f".{published.name}.*.tmp"):
                 stray.unlink(missing_ok=True)
+        clock = self._clock
         if self._state_path.exists():
             stored = SurfaceState.from_json(self._state_path.read_text(encoding="utf-8"))
             # The palette was just re-read; bump the version so watchers restyle to it.
@@ -392,6 +400,7 @@ class PulseEngine:
         lock = self._writer_lock
         if lock is not None:
             self._writer_lock = None
+            os.ftruncate(lock, 0)  # a later contender must not name this PID
             os.close(lock)
 
     @property
@@ -429,22 +438,32 @@ class PulseEngine:
             if reload_theme:
                 palette = load_theme_palette(self._config.theme_path)
                 state = replace(state, theme_version=state.theme_version + 1)
-            state = replace(state, updated_at=self._clock())
-            _publish_text(state.to_json(), self._state_path)
-            # Commit in memory only once the new theme_version is on disk.
-            self._state, self._palette = state, palette
-            return StateUpdate(state=state, palette=palette)
+            return self._commit_state(replace(state, updated_at=self._clock()), palette)
+
+    def _commit_state(self, state: SurfaceState, palette: ThemePalette) -> StateUpdate:
+        """Publish `state`, then adopt it in memory; the caller holds _state_lock."""
+        _publish_text(state.to_json(), self._state_path)
+        # Commit in memory only once the new theme_version is on disk.
+        self._state, self._palette = state, palette
+        return StateUpdate(state=state, palette=palette)
 
     def retry_fallback_theme(self) -> StateUpdate | None:
         """While on the Tokyo Night fallback, re-read colors.toml; once it loads, publish a
         theme_version bump so every Surface restyles. None while still on the fallback, or
         when the palette never fell back."""
         self._refuse_if_read_only("retry_fallback_theme")
-        if not self._palette.is_fallback:
-            return None
-        if load_theme_palette(self._config.theme_path).is_fallback:
-            return None
-        return self.set_state(reload_theme=True)
+        with self._state_lock:
+            if not self._palette.is_fallback:
+                return None
+            palette = load_theme_palette(self._config.theme_path)
+            if palette.is_fallback:
+                return None
+            state = replace(
+                self._state,
+                theme_version=self._state.theme_version + 1,
+                updated_at=self._clock(),
+            )
+            return self._commit_state(state, palette)
 
     def capture_snapshot(
         self, *, now: datetime | None = None, backfill_demo: int = 0

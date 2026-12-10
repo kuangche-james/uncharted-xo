@@ -30,6 +30,22 @@ def test_a_second_writer_on_the_same_folder_is_refused_naming_the_holder(tmp_pat
     assert f"PID {os.getpid()}" in message
     assert "stop the writer unit" in message
     assert holder.watch_paths[1].exists()
+    holder.close()
+
+
+def test_a_writer_that_fails_to_open_leaves_the_folder_unlocked(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    data.mkdir()
+    state = data / "surface_state.json"
+    state.write_text("not json", encoding="utf-8")
+    with pytest.raises(ValueError):
+        PulseEngine.from_fixtures(data)
+
+    state.unlink()
+    writer = PulseEngine.from_fixtures(data)
+
+    assert state.exists()
+    writer.close()
 
 
 def test_a_one_off_capture_while_the_writer_runs_exits_with_the_steps(

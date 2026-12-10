@@ -46,8 +46,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     except WriterLockedError as error:
         LOG.error("%s", error)
         return 1
-    if args.serve:
-        return _serve(engine, args)
+    try:
+        return _serve(engine, args) if args.serve else _poll(engine, args)
+    finally:
+        engine.close()  # release the writer lock
+
+
+def _poll(engine: PulseEngine, args: argparse.Namespace) -> int:
     # Only this first capture carries the demo backfill; the loop captures authentic data only.
     try:
         print(_summary(engine.capture_snapshot(backfill_demo=args.backfill_demo)), flush=True)
@@ -97,7 +102,6 @@ def _serve(engine: PulseEngine, args: argparse.Namespace) -> int:
         poller.join()  # a capture in progress publishes before the process exits
         for signum, handler in previous.items():
             signal.signal(signum, handler)
-        engine.close()
     return 1 if crashed.is_set() else 0
 
 
@@ -126,6 +130,13 @@ def _positive_seconds(text: str) -> float:
     return value
 
 
+def _port(text: str) -> int:
+    value = int(text)
+    if not 1 <= value <= 65535:
+        raise argparse.ArgumentTypeError(f"must be a TCP port 1-65535, got {value}")
+    return value
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m analytics.poller", description="Capture a Pulse Snapshot every 60 seconds."
@@ -150,12 +161,12 @@ def _parser() -> argparse.ArgumentParser:
         help="run as the Writer: poll and serve the HUD HTTP API on 127.0.0.1 until stopped",
     )
     parser.add_argument(
-        "--port", type=int, default=8787, help="HTTP API port on 127.0.0.1 (with --serve)"
+        "--port", type=_port, default=8787, help="HTTP API port on 127.0.0.1 (with --serve)"
     )
     parser.add_argument(
         "--data-dir",
         type=Path,
-        default=Path(os.environ.get("TAIPEI_PULSE_DATA_DIR", "data")),
+        default=Path(os.environ.get("TAIPEI_PULSE_DATA_DIR") or "data"),
         help="where Parquet and state files live (default: $TAIPEI_PULSE_DATA_DIR, else data)",
     )
     return parser
