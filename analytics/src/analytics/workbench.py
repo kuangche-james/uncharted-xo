@@ -12,6 +12,18 @@ __generated_with = "0.26.0"
 app = marimo.App(width="full", app_title="Taipei Urban Pulse Workbench")
 
 
+@app.function
+def brushed_entity_ids(selections, selected):
+    """Entity ids under the map brush: None with no brush, [] for a brush that covers none.
+
+    marimo reports both cases as an empty `selected` frame; only `selections`, the brush
+    bounds by selection name, tells them apart.
+    """
+    if not any(selections.values()):
+        return None
+    return list(selected["entity_id"])
+
+
 @app.cell
 def _():
     import math
@@ -76,17 +88,14 @@ def _(all_districts, base_view, mo):
         if base_view.captured_at
         else "no Pulse Snapshot yet"
     )
-    mo.vstack(
-        [
-            mo.md(
-                f"# Taipei Urban Pulse · {layer} · {scope}\n\n"
-                f"{captured} · {base_view.snapshot_count} Pulse Snapshots · "
-                f"brush the map to filter the charts and table below"
-            ),
-            all_districts,
-        ]
+    # The M1 gate has the brush filter the bar chart and table; the trend follows the District.
+    header = mo.md(
+        f"# Taipei Urban Pulse · {layer} · {scope}\n\n"
+        f"{captured} · {base_view.snapshot_count} Pulse Snapshots · "
+        f"brush the map to filter the bar chart and table below"
     )
-    return display, layer
+    mo.vstack([header, all_districts])
+    return display, header, layer
 
 
 @app.cell
@@ -123,9 +132,7 @@ def _(alt, base_view, display, math, mo):
 
 @app.cell
 def _(all_districts, engine, map_chart):
-    _selected = map_chart.value
-    # No brush shows everything; marimo reports an unbrushed chart as an empty selection.
-    brushed_ids = list(_selected["entity_id"]) if len(_selected) else None
+    brushed_ids = brushed_entity_ids(map_chart.selections, map_chart.value)
     view = engine.workbench_view(brushed_ids=brushed_ids, all_districts=all_districts.value)
     return (view,)
 

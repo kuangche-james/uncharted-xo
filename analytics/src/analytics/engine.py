@@ -19,7 +19,7 @@ from enum import Enum, auto
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Event, Lock
-from typing import Literal, Protocol
+from typing import Literal, NamedTuple, Protocol
 
 import httpx
 import polars as pl
@@ -100,8 +100,13 @@ class _NoLayerSource:
 
 HTTP_TIMEOUT = httpx.Timeout(10.0, connect=5.0)
 PARKING_METADATA_TTL = timedelta(hours=1)
-# Fields parse_parking reads from every TCMSV metadata lot.
-PARKING_METADATA_FIELDS = frozenset({"id", "area", "name", "totalcar", "tw97x", "tw97y"})
+# Fields parse_parking needs on every TCMSV metadata lot; a lot without `totalcar` is dropped
+# by parse_parking alone, so the rest of the live metadata stays usable.
+PARKING_METADATA_FIELDS = frozenset({"id", "area", "name", "tw97x", "tw97y"})
+
+
+def _positive_count(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
 
 
 class HttpxTaipeiSource:
@@ -141,6 +146,8 @@ class HttpxTaipeiSource:
                     raise ValueError("TCMSV metadata lists no Parking Lots")
                 if any(not PARKING_METADATA_FIELDS <= lot.keys() for lot in lots):
                     raise ValueError("TCMSV metadata has lots missing required fields")
+                if not any(_positive_count(lot.get("totalcar")) for lot in lots):
+                    raise ValueError("TCMSV metadata gives no lot a usable capacity")
                 self._metadata = (now, body)
             return self._metadata[1]
 
@@ -202,13 +209,19 @@ class DistrictPulse:
     active_entities: int
 
 
+class _LayerCapture(NamedTuple):
+    origin: SourceOrigin
+    frame: pl.DataFrame
+    parse_ms: float  # spent parsing, over every attempt, failed ones included
+
+
 @dataclass(frozen=True, slots=True)
 class SnapshotReport:
     captured_at: datetime
     snapshot_count: int
     origins: dict[Layer, SourceOrigin]
     entity_counts: dict[Layer, int]
-    polars_ms: float
+    polars_ms: float  # each Layer's parse time, summed, plus storing; fetch time excluded
 
 
 @dataclass(frozen=True, slots=True)
@@ -389,8 +402,10 @@ class PulseEngine:
             captured = dict(
                 zip(LAYERS, pool.map(lambda layer: self._capture_layer(layer, captured_at), LAYERS))
             )
-        origins = {layer: origin for layer, (origin, _) in captured.items()}
-        frames = {layer: frame for layer, (_, frame) in captured.items()}
+        origins = {layer: capture.origin for layer, capture in captured.items()}
+        frames = {layer: capture.frame for layer, capture in captured.items()}
+        # Parsing ran on the fetch threads; sum its time per Layer, but leave the fetches out.
+        parse_ms = sum(capture.parse_ms for capture in captured.values())
         started = time.perf_counter()
         if all(origin == "empty" for origin in origins.values()):
             # Reject before touching storage: an empty capture must not replace a stored one.
@@ -418,12 +433,12 @@ class PulseEngine:
             snapshot_count=snapshot_count,
             origins=origins,
             entity_counts={layer: layer_frame.height for layer, layer_frame in frames.items()},
-            polars_ms=(time.perf_counter() - started) * 1000,
+            polars_ms=parse_ms + (time.perf_counter() - started) * 1000,
         )
 
     def _capture_layer(
         self, layer: Layer, captured_at: datetime
-    ) -> tuple[SourceOrigin, pl.DataFrame]:
+    ) -> _LayerCapture:
         """First usable rows from the source, then the last good payload, then the fixture."""
         primary = self._source_origin
 
@@ -437,12 +452,18 @@ class PulseEngine:
             ("last_good", last_good),
             ("fixture", lambda: self._fixtures.fetch_layer(layer)),
         ]
+        parse_ms = 0.0
         for origin, fetch in attempts:
             try:
                 payload = fetch()
-                frame = LAYER_TABLE[layer].parse(
-                    payload.primary, payload.secondary, captured_at, origin != primary
-                )
+                started = time.perf_counter()
+                try:
+                    frame = LAYER_TABLE[layer].parse(
+                        payload.primary, payload.secondary, captured_at, origin != primary
+                    )
+                finally:
+                    # A parse that raises still cost its time.
+                    parse_ms += (time.perf_counter() - started) * 1000
             except Exception as error:  # noqa: BLE001 - a feed fault degrades one Layer only
                 LOG.warning("%s Layer: %s source failed: %r", layer, origin, error)
                 continue
@@ -452,8 +473,8 @@ class PulseEngine:
                 continue
             if origin == primary:
                 self._last_good[layer] = payload
-            return origin, frame
-        return "empty", pl.DataFrame(schema=PULSE_SCHEMA)
+            return _LayerCapture(origin, frame, parse_ms)
+        return _LayerCapture("empty", pl.DataFrame(schema=PULSE_SCHEMA), parse_ms)
 
     def theme(self) -> ThemePalette:
         return self._palette

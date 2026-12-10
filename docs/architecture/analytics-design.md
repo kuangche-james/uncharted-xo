@@ -6,7 +6,7 @@
 
 ## 1. Design Summary
 
-- **Deep Module (`PulseEngine`):** Hides Polars LazyFrame execution, TWD97→WGS84 projection, `-9` sentinel filtering, nearest-centroid **District** mapping, cross-district **Spatial Anomaly** z-scores, 24h rolling Parquet compaction, atomic `os.replace()` swaps, per-**Layer** fallback, and Omarchy `Theme Palette` loading behind a compact, synchronous **Interface**.
+- **Deep Module (`PulseEngine`):** Hides Polars LazyFrame execution, TWD97→WGS84 projection, missing and `-9` sentinel count filtering, nearest-centroid **District** mapping, cross-district **Spatial Anomaly** z-scores, 24h rolling Parquet compaction, atomic `os.replace()` swaps, per-**Layer** fallback, and Omarchy `Theme Palette` loading behind a compact, synchronous **Interface**.
 - **Zero `async` coloring & minimal dependencies:** Concurrency across the 3 municipal feeds is hidden inside `HttpxTaipeiSource` / `capture_snapshot`, and the loopback HTTP **Adapter** uses stdlib `ThreadingHTTPServer`. Dependencies stay strictly `polars`, `marimo`, `altair`, `httpx`, `pytest`, and `ruff`.
 - **Two real Seams, zero speculative ports:** Every **Seam** in `analytics/` has at least two real **Adapters**. Local files (`taipei_pulse.parquet`, `surface_state.json`, `colors.toml`) are parameterized via `PulseConfig` paths and verified against real files in `pytest` `tmp_path`.
 
@@ -227,7 +227,7 @@ class SnapshotReport:
     snapshot_count: int
     origins: dict[Layer, SourceOrigin]
     entity_counts: dict[Layer, int]
-    polars_ms: float
+    polars_ms: float                         # each Layer's parse time, summed, plus storing; fetch time excluded
 
 @dataclass(frozen=True, slots=True)
 class HudReadout:
@@ -367,7 +367,8 @@ _st_watch = mo.watch.file(state_path)
 view = engine.workbench_view()
 view.palette.apply_altair_theme()
 # Render linked mo.ui.altair_chart geo-scatter + Rebalancing Urgency bar chart,
-# pass brushed_ids -> engine.workbench_view(brushed_ids=brushed_ids) -> mo.ui.table,
+# brushed_ids = brushed_entity_ids(map.selections, map.value)  # None: no brush; []: brush over nothing
+# -> engine.workbench_view(brushed_ids=brushed_ids) -> bar chart + mo.ui.table,
 # and render temporal line chart when view.history is not None (else collecting-history notice).
 ```
 
@@ -377,7 +378,7 @@ view.palette.apply_altair_theme()
 
 - **Atomic dual-file publication:** Both `data/taipei_pulse.parquet` and `data/surface_state.json` write to a same-directory temp file, `fsync`, and `os.replace()`. Independent Parquet and state locks keep `set_state()` (`< 5 ms`) unblocked during `capture_snapshot()`.
 - **Streaming & retention:** `taipei_pulse.parquet` retains at most `retention_hours` (24h) relative to newest `captured_at`. All Parquet reads use `pl.scan_parquet(...).collect(engine="streaming")` and complete in `< 100 ms` across a full 24h window.
-- **Spatial invariants:** Parking excludes `-9` sentinel counts and non-positive capacities (`<= 0`) before converting TWD97 TM2 (`EPSG:3826`) → WGS84; all three **Layers** enforce `WGS84_LAT_BOUNDS` and `WGS84_LON_BOUNDS`; **Air Sensors** map to nearest `TAIPEI_DISTRICT_CENTROIDS`.
+- **Spatial invariants:** Parking excludes lots with a missing or `-9` sentinel count and non-positive capacities (`<= 0`) before converting TWD97 TM2 (`EPSG:3826`) → WGS84; all three **Layers** enforce `WGS84_LAT_BOUNDS` and `WGS84_LON_BOUNDS`; **Air Sensors** map to nearest `TAIPEI_DISTRICT_CENTROIDS`.
 - **Cross-district `Spatial Anomaly`:** Computed across all 12 **Districts** *prior* to any **District** filter (`0.0` when cross-district `std == 0`). Authentic live observations only (`is_synthetic=False` unless `backfill_demo > 0`).
 - **Cold start & warmup:** All read/state methods are safe when `taipei_pulse.parquet` does not exist yet (`snapshot_count=0`, `has_temporal_history=False`, `history=None`). Temporal sparklines and history activate automatically at `snapshot_count >= 3`.
 - **Per-Layer fault isolation:** `capture_snapshot` fetches all 3 **Layers** concurrently across 3 worker threads; a failing **Layer** falls back `live -> last_good -> fixture` and appears in `degraded_layers` / `origins`. Only if live, last-good, and fixture all fail for every **Layer** does `capture_snapshot` raise `RuntimeError`.

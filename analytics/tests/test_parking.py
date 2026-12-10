@@ -119,3 +119,18 @@ def test_an_empty_availability_feed_yields_no_rows() -> None:
     avail, desc = tcmsv_payloads([])
 
     assert parse_parking(avail, desc, T0).height == 0
+
+
+def test_lots_missing_a_car_count_are_dropped_and_the_rest_kept() -> None:
+    no_available = lot_pair("no-availablecar")
+    no_total = lot_pair("no-totalcar")
+    del no_available[0]["availablecar"]
+    del no_total[1]["totalcar"]
+    avail, desc = tcmsv_payloads(
+        [lot_pair("kept", total=100, available=25), no_available, no_total]
+    )
+
+    frame = parse_parking(avail, desc, T0)
+
+    assert frame["entity_id"].to_list() == ["kept"]
+    assert frame["parking_saturation"].to_list() == [0.75]

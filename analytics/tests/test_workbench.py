@@ -7,6 +7,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import altair as alt
+import polars as pl
 import pytest
 
 from analytics import workbench
@@ -87,3 +88,34 @@ def test_the_workbench_imports_nothing_from_transforms() -> None:
             imported |= {f"{node.module}.{alias.name}" for alias in node.names}
     assert not {name for name in imported if "transforms" in name}
     assert "transforms" not in WORKBENCH_SOURCE  # also catches dynamic imports
+
+
+BRUSHED = pl.DataFrame({"entity_id": ["500101001", "500101002"], "lat": [25.04, 25.05]})
+NOTHING_BRUSHED = BRUSHED.clear()
+
+
+@pytest.mark.parametrize("selections", [{}, {"select_interval": {}}])
+def test_no_brush_on_the_map_selects_everything(selections: dict) -> None:
+    assert workbench.brushed_entity_ids(selections, NOTHING_BRUSHED) is None
+
+
+def test_a_brush_over_an_empty_area_selects_nothing() -> None:
+    brush = {"select_interval": {"lon": [121.46, 121.47], "lat": [24.96, 24.97]}}
+
+    assert workbench.brushed_entity_ids(brush, NOTHING_BRUSHED) == []
+
+
+def test_a_brush_selects_the_entities_it_covers() -> None:
+    brush = {"select_interval": {"lon": [121.50, 121.55], "lat": [25.03, 25.06]}}
+
+    assert workbench.brushed_entity_ids(brush, BRUSHED) == ["500101001", "500101002"]
+
+
+def test_the_header_promises_the_brush_filters_only_the_bar_chart_and_table(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured_data(tmp_path, snapshots=3, monkeypatch=monkeypatch)
+
+    _, defs = workbench.app.run()
+
+    assert "brush the map to filter the bar chart and table below" in defs["header"].text

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -17,7 +18,7 @@ from analytics.engine import (
     PulseEngine,
     RawLayerPayload,
 )
-from analytics.transforms import Layer
+from analytics.transforms import Layer, parse_youbike
 from conftest import FIXTURES_DIR, GRUVBOX_TOML, T0
 
 
@@ -420,3 +421,50 @@ def test_demo_backfill_never_replaces_an_authentic_snapshot(engine: PulseEngine)
     at_t0 = pulse.filter(pl.col("captured_at") == T0)
     assert at_t0.height == 159
     assert not at_t0["is_synthetic"].any()
+
+
+def test_the_capture_report_times_layer_parsing(tmp_path: Path, clock: Clock) -> None:
+    stations = json.loads((FIXTURES_DIR / "youbike_immediate.json").read_bytes())
+    # About 100x the fixture's stations, so parsing clearly outweighs the timer's noise.
+    big = [
+        {**station, "sno": f"{copy:03d}{station['sno']}"}
+        for copy in range(100)
+        for station in stations
+    ]
+    payload = json.dumps(big, ensure_ascii=False).encode("utf-8")
+    parse_ms = min(_parse_ms(payload) for _ in range(3))
+    source = FlakySource()
+    source.payloads["YouBike"] = payload
+
+    report = live_engine(tmp_path, source, clock).capture_snapshot()
+
+    assert report.polars_ms >= 0.8 * parse_ms
+
+
+def test_the_capture_report_times_a_parse_that_fails(tmp_path: Path, clock: Clock) -> None:
+    stations = json.loads((FIXTURES_DIR / "youbike_immediate.json").read_bytes())
+    # Every station lacks Quantity, so parsing fails only after reading the whole payload.
+    broken = [
+        {key: value for key, value in station.items() if key != "Quantity"}
+        | {"sno": f"{copy:03d}{station['sno']}"}
+        for copy in range(200)
+        for station in stations
+    ]
+    payload = json.dumps(broken, ensure_ascii=False).encode("utf-8")
+    parse_ms = min(_parse_ms(payload) for _ in range(3))
+    source = FlakySource()
+    source.payloads["YouBike"] = payload
+
+    report = live_engine(tmp_path, source, clock).capture_snapshot()
+
+    assert report.origins["YouBike"] == "fixture"
+    assert report.polars_ms >= 0.8 * parse_ms
+
+
+def _parse_ms(payload: bytes) -> float:
+    started = time.perf_counter()
+    try:
+        parse_youbike(payload, T0)
+    except pl.exceptions.PolarsError:
+        pass  # a broken payload still costs its parse time
+    return (time.perf_counter() - started) * 1000
