@@ -84,3 +84,13 @@ def test_refuses_a_folder_that_already_holds_a_pulse_file(live_data: Path) -> No
         build_scale_folder(real, live_data, snapshots=3)
 
     assert real.read_bytes() == before
+
+
+def test_refuses_a_data_folder_before_its_first_capture(tmp_path: Path, live_data: Path) -> None:
+    fresh = tmp_path / "fresh"
+    PulseEngine.from_fixtures(fresh, fixtures_dir=FIXTURES_DIR, clock=lambda: T0)
+
+    with pytest.raises(FileExistsError):
+        build_scale_folder(live_data / "taipei_pulse.parquet", fresh, snapshots=3)
+
+    assert not (fresh / "taipei_pulse.parquet").exists()

@@ -440,7 +440,7 @@ class PulseEngine:
             frame = pl.concat([synthesize_demo_backfill(frame, snapshots=backfill_demo), frame])
         with self._parquet_lock:
             with self._pinned_pulse() as stored:
-                history = stored.all.collect()
+                history = stored.all.collect(engine="streaming")
             # Demo backfill fills gaps only: it never replaces a stored Pulse Snapshot.
             stored_times = history["captured_at"].unique().implode()
             frame = frame.filter(
@@ -528,7 +528,6 @@ class PulseEngine:
             layer = pl.col("layer")
             stats = (
                 pulse.newest.select(
-                    pl.col("captured_at").max(),
                     pl.col("available").filter(layer == "YouBike").sum().alias("bikes"),
                     pl.col("available").filter(layer == "Parking").sum().alias("open_parking"),
                     pl.col("pm25").filter(layer == "AirBox").mean().alias("pm25"),
@@ -548,7 +547,7 @@ class PulseEngine:
                 LAYER_TABLE[state.layer].district_metric, descending=True, nulls_last=True
             )
             return HudReadout(
-                captured_at=stats["captured_at"].item(),
+                captured_at=pulse.captured_at,
                 snapshot_count=snapshot_count,
                 has_temporal_history=has_temporal_history,
                 state=state,
@@ -624,7 +623,8 @@ class PulseEngine:
         The file is opened once and every scan goes through that open file (`/dev/fd/N`), so
         a capture that atomically renames a new version over the path mid-readout can't mix
         two versions: the rename swaps the path, not the file already open. Scans stay lazy,
-        so each query reads only the columns and row groups it needs.
+        so each query reads only the columns and row groups it needs. `/dev/fd/N` assumes
+        Linux (the Arch VM) or macOS; Windows has no such path.
         """
         try:
             fd = os.open(self._pulse_path, os.O_RDONLY)

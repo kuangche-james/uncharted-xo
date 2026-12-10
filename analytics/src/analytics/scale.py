@@ -14,28 +14,28 @@ import polars as pl
 from analytics.engine import PULSE_FILENAME, publish_pulse
 from analytics.transforms import newest_snapshot
 
+SNAPSHOT_SPACING = timedelta(seconds=60)
+
 
 def build_scale_folder(
     source: Path,
     scratch_dir: Path,
     *,
     snapshots: int = 24 * 60,
-    spacing: timedelta = timedelta(seconds=60),
     entity_multiplier: int = 1,
 ) -> Path:
     """Write `scratch_dir/taipei_pulse.parquet`: the newest Pulse Snapshot in `source` plus
-    `snapshots - 1` copies of it, `spacing` apart, before it, each labelled `is_synthetic`.
+    `snapshots - 1` copies of it, one minute apart (the poller's interval), before it, each labelled `is_synthetic`.
 
     `entity_multiplier=N` also adds N - 1 synthetic copies of every Entity to each snapshot,
     with distinct entity_ids, to stand in for a larger city.
 
-    Raises FileExistsError, before reading anything, if `scratch_dir` already holds a Pulse
-    file, so it can never overwrite the real `data/`.
+    Raises FileExistsError, before reading anything, unless `scratch_dir` is new or empty, so
+    it never writes the real `data/`, even before its first capture.
     """
-    target = scratch_dir / PULSE_FILENAME
-    if target.exists():
-        raise FileExistsError(f"{target} exists; build_scale_folder needs a fresh scratch folder")
-    newest = newest_snapshot(pl.scan_parquet(source)).collect()
+    if scratch_dir.exists() and any(scratch_dir.iterdir()):
+        raise FileExistsError(f"{scratch_dir} is not empty; build_scale_folder needs a fresh one")
+    newest = newest_snapshot(pl.scan_parquet(source)).collect(engine="streaming")
     newest = pl.concat(
         [
             newest,
@@ -48,10 +48,11 @@ def build_scale_folder(
         ]
     )
     copies = [
-        newest.with_columns(pl.col("captured_at") - spacing * k, is_synthetic=pl.lit(True))
+        newest.with_columns(pl.col("captured_at") - SNAPSHOT_SPACING * k, is_synthetic=pl.lit(True))
         for k in reversed(range(1, snapshots))
     ]
     pulse = pl.concat([*copies, newest])
     scratch_dir.mkdir(parents=True, exist_ok=True)
+    target = scratch_dir / PULSE_FILENAME
     publish_pulse(pulse, target)
     return target
