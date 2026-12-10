@@ -10,11 +10,18 @@ from __future__ import annotations
 import argparse
 import logging
 import math
+import os
 import time
 from collections.abc import Sequence
 from pathlib import Path
 
-from analytics.engine import PulseConfig, PulseEngine, SnapshotReport, run_poller
+from analytics.engine import (
+    PulseConfig,
+    PulseEngine,
+    SnapshotReport,
+    WriterLockedError,
+    run_poller,
+)
 
 LOG = logging.getLogger("analytics.poller")
 
@@ -22,10 +29,14 @@ LOG = logging.getLogger("analytics.poller")
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    if args.fixtures:
-        engine = PulseEngine.from_fixtures(args.data_dir)
-    else:
-        engine = PulseEngine.open(config=PulseConfig(data_dir=args.data_dir))
+    try:
+        if args.fixtures:
+            engine = PulseEngine.from_fixtures(args.data_dir)
+        else:
+            engine = PulseEngine.open(config=PulseConfig(data_dir=args.data_dir))
+    except WriterLockedError as error:
+        LOG.error("%s", error)
+        return 1
     # Only this first capture carries the demo backfill; the loop captures authentic data only.
     try:
         print(_summary(engine.capture_snapshot(backfill_demo=args.backfill_demo)), flush=True)
@@ -90,7 +101,10 @@ def _parser() -> argparse.ArgumentParser:
         "--interval", type=_positive_seconds, default=60.0, help="seconds between captures"
     )
     parser.add_argument(
-        "--data-dir", type=Path, default=Path("data"), help="where Parquet and state files live"
+        "--data-dir",
+        type=Path,
+        default=Path(os.environ.get("TAIPEI_PULSE_DATA_DIR", "data")),
+        help="where Parquet and state files live (default: $TAIPEI_PULSE_DATA_DIR, else data)",
     )
     return parser
 

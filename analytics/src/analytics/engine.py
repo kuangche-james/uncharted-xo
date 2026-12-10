@@ -334,6 +334,10 @@ class PulseEngine:
         config.data_dir.mkdir(parents=True, exist_ok=True)
         # Held for this engine's whole life; the OS drops it when the process ends.
         self._writer_lock = _take_writer_lock(config.data_dir / WRITER_LOCK_FILENAME)
+        # Only the lock holder publishes, so any temp file now is a dead publish's leftover.
+        for published in (self._pulse_path, self._state_path):
+            for stray in config.data_dir.glob(f".{published.name}.*.tmp"):
+                stray.unlink(missing_ok=True)
         if self._state_path.exists():
             stored = SurfaceState.from_json(self._state_path.read_text(encoding="utf-8"))
             # The palette was just re-read; bump the version so watchers restyle to it.

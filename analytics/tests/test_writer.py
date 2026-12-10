@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from analytics.engine import PulseConfig, PulseEngine, WriterLockedError
+from analytics.poller import main
 
 
 def test_a_second_writer_on_the_same_folder_is_refused_naming_the_holder(tmp_path: Path) -> None:
@@ -21,3 +22,56 @@ def test_a_second_writer_on_the_same_folder_is_refused_naming_the_holder(tmp_pat
     assert f"PID {os.getpid()}" in message
     assert "stop the writer unit" in message
     assert holder.watch_paths[1].exists()
+
+
+def test_a_one_off_capture_while_the_writer_runs_exits_with_the_steps(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    data = tmp_path / "data"
+    writer = PulseEngine.from_fixtures(data)  # the running Writer
+
+    exit_code = main(["--fixtures", "--once", "--data-dir", str(data)])
+
+    assert exit_code == 1
+    assert f"PID {os.getpid()}" in caplog.text
+    assert "run once" in caplog.text
+    writer.close()
+
+
+def test_the_poller_reads_its_data_folder_from_taipei_pulse_data_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TAIPEI_PULSE_DATA_DIR", str(tmp_path / "shared"))
+
+    assert main(["--fixtures", "--once"]) == 0
+    assert main(["--fixtures", "--once", "--data-dir", str(tmp_path / "override")]) == 0
+
+    assert (tmp_path / "shared" / "taipei_pulse.parquet").exists()
+    assert (tmp_path / "override" / "taipei_pulse.parquet").exists()
+
+
+def test_a_writer_clears_temp_files_a_power_off_left_behind(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    data.mkdir()
+    stray = [data / ".taipei_pulse.parquet.k3j9.tmp", data / ".surface_state.json.x81q.tmp"]
+    for path in stray:
+        path.write_bytes(b"torn")
+    keep = data / "notes.tmp"
+    keep.write_text("not ours", encoding="utf-8")
+
+    writer = PulseEngine.from_fixtures(data)
+
+    assert not any(path.exists() for path in stray)
+    assert keep.exists()
+    writer.close()
+
+
+def test_a_reader_leaves_temp_files_alone(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    data.mkdir()
+    in_flight = data / ".surface_state.json.x81q.tmp"  # maybe the Writer's publish in progress
+    in_flight.write_bytes(b"half")
+
+    PulseEngine.open(config=PulseConfig(data_dir=data), read_only=True)
+
+    assert in_flight.exists()
