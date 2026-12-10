@@ -124,6 +124,7 @@ def test_surface_state_starts_citywide_and_persists_a_district_selection(
 
     assert update.state.district == "大安區"
     assert engine.hud_readout().state.district == "大安區"
+    engine.close()
     reopened = PulseEngine.from_fixtures(
         tmp_path / "data",
         fixtures_dir=FIXTURES_DIR,
@@ -161,6 +162,7 @@ def test_watch_paths_publish_complete_files_with_no_temp_files_left(
     assert pl.scan_parquet(pulse_path).collect(engine="streaming").height == 159
     assert json.loads(state_path.read_text(encoding="utf-8"))["district"] == "信義區"
     assert sorted(p.name for p in (tmp_path / "data").iterdir()) == [
+        ".writer.lock",
         "surface_state.json",
         "taipei_pulse.parquet",
     ]
@@ -292,6 +294,7 @@ def test_a_capture_where_every_layer_fails_everywhere_raises_and_keeps_stored_da
     engine.capture_snapshot()
 
     # A fresh engine has no last-good payloads to fall back on.
+    engine.close()
     reopened = live_engine(tmp_path, source, clock, fixtures_dir=tmp_path / "no-fixtures")
     source.failing = {"YouBike", "Parking", "AirBox"}
     clock.advance(timedelta(minutes=1))
@@ -349,6 +352,7 @@ def test_reopening_reloads_the_theme_and_bumps_theme_version(
     theme_file.parent.mkdir()
     theme_file.write_text(GRUVBOX_TOML, encoding="utf-8")
 
+    engine.close()
     reopened = PulseEngine.from_fixtures(
         tmp_path / "data", fixtures_dir=FIXTURES_DIR, theme_path=theme_file, clock=clock
     )

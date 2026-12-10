@@ -6,6 +6,7 @@ in a separate JSON file (ADR-0002). Both are published by atomic write-and-renam
 
 from __future__ import annotations
 
+import fcntl
 import json
 import logging
 import os
@@ -49,6 +50,11 @@ PACKAGE_FIXTURES_DIR = Path(__file__).resolve().parents[2] / "fixtures"
 TOP_DISTRICTS = 8
 TEMPORAL_HISTORY_MIN_SNAPSHOTS = 3
 PULSE_FILENAME = "taipei_pulse.parquet"
+WRITER_LOCK_FILENAME = ".writer.lock"
+
+
+class WriterLockedError(RuntimeError):
+    """Another process already writes this data folder."""
 
 
 def utc_now() -> datetime:
@@ -319,12 +325,15 @@ class PulseEngine:
         self._last_good: dict[Layer, RawLayerPayload] = {}
         self._state_lock = Lock()
         self._palette = load_theme_palette(config.theme_path)
+        self._writer_lock: int | None = None
         if read_only:
             # A reader (the Workbench) adopts the shared Surface State as it is and writes nothing.
             self._state = SurfaceState.default(clock())
             self._state, self._palette = self._sync_surface_state()
             return
         config.data_dir.mkdir(parents=True, exist_ok=True)
+        # Held for this engine's whole life; the OS drops it when the process ends.
+        self._writer_lock = _take_writer_lock(config.data_dir / WRITER_LOCK_FILENAME)
         if self._state_path.exists():
             stored = SurfaceState.from_json(self._state_path.read_text(encoding="utf-8"))
             # The palette was just re-read; bump the version so watchers restyle to it.
@@ -373,6 +382,13 @@ class PulseEngine:
             clock or utc_now,
             source_origin="fixture",
         )
+
+    def close(self) -> None:
+        """Release the writer lock, so another writer may open this data folder."""
+        lock = self._writer_lock
+        if lock is not None:
+            self._writer_lock = None
+            os.close(lock)
 
     @property
     def watch_paths(self) -> tuple[Path, Path]:
@@ -748,6 +764,23 @@ def _jsonable(value: object) -> object:
     if isinstance(value, datetime):
         return value.isoformat()
     return value
+
+
+def _take_writer_lock(path: Path) -> int:
+    """An advisory flock on `path`, stamped with this PID; WriterLockedError if held."""
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        holder = os.read(fd, 32).decode("ascii", "replace").strip() or "unknown"
+        os.close(fd)
+        raise WriterLockedError(
+            f"{path.parent} already has a writer (PID {holder}). To run a one-off capture: "
+            "stop the writer unit, run once, then start it again."
+        ) from None
+    os.ftruncate(fd, 0)
+    os.write(fd, f"{os.getpid()}\n".encode("ascii"))
+    return fd
 
 
 @contextmanager
