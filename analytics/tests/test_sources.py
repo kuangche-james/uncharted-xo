@@ -81,8 +81,21 @@ def test_live_source_raises_on_a_non_200_response() -> None:
 
 @pytest.mark.parametrize(
     "body",
-    [b"not json", b'{"data": {"park": []}}', b'{"data": {"park": [{"id": "TPE0011"}]}}'],
-    ids=["malformed", "no-lots", "lot-without-fields"],
+    [
+        b"not json",
+        b'{"data": {"park": []}}',
+        b'{"data": {"park": [{"id": "TPE0011"}]}}',
+        json.dumps(
+            {
+                "data": {
+                    "park": [
+                        {"id": "TPE0011", "area": "中正區", "name": "lot", "tw97x": "1", "tw97y": "2"}
+                    ]
+                }
+            }
+        ).encode(),
+    ],
+    ids=["malformed", "no-lots", "lot-without-fields", "no-lot-with-totalcar"],
 )
 def test_unusable_parking_lot_metadata_is_not_cached(body: bytes) -> None:
     feeds = TaipeiFeeds()

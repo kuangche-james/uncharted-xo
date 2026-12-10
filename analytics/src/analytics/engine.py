@@ -142,6 +142,8 @@ class HttpxTaipeiSource:
                     raise ValueError("TCMSV metadata lists no Parking Lots")
                 if any(not PARKING_METADATA_FIELDS <= lot.keys() for lot in lots):
                     raise ValueError("TCMSV metadata has lots missing required fields")
+                if not any("totalcar" in lot for lot in lots):
+                    raise ValueError("TCMSV metadata gives no lot a capacity")
                 self._metadata = (now, body)
             return self._metadata[1]
 
