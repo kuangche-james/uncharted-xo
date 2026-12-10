@@ -68,13 +68,14 @@ def publishing(versions: tuple[Path, Path], target: Path) -> Iterator[None]:
     before = published
     try:
         yield
+        after = published  # before halt, so replacements during shutdown don't count
     finally:
         halt.set()
         thread.join()
     if errors:
         raise errors[0]
     # Overlap, not throughput: the publisher was still replacing the file during the body.
-    assert published > before, "the publisher stopped before the body ran"
+    assert after > before, "the publisher stopped before the body ran"
 
 
 def reader_on(data_dir: Path, version: Path) -> PulseEngine:
