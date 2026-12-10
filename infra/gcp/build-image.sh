@@ -91,14 +91,15 @@ trap 'exit 130' INT TERM
 # Disks left by an earlier run (the target, or the builder's boot disk) would
 # make the creates below fail. Refuse up front, so that from here on this run
 # owns both names and cleanup may delete them even after an ambiguous create.
-leftovers=$(gcloud compute disks list "${P[@]}" \
+leftovers=$(gcloud compute disks list "${P[@]}" --zones="$ZONE" \
   --filter="name~^($BUILDER|$DISK)\$" --format='value(name)')
 if [[ -n "$leftovers" ]]; then
   for d in $leftovers; do
-    warn "Disk $d is left over from an earlier run."
+    warn "Disk $d in $ZONE is left over from an earlier run. Delete it with:"
+    warn "  gcloud compute disks delete $d ${PZ[*]}"
   done
-  warn "If it is a kept verified disk, finish that run with the retry commands it printed."
-  warn "Otherwise delete it (gcloud compute disks delete $DISK ${PZ[*]}, or gcloud compute instances delete $BUILDER ${PZ[*]}) and rerun."
+  warn "If the builder VM still exists, delete it first: gcloud compute instances delete $BUILDER ${PZ[*]}"
+  warn "If $DISK is a kept verified disk, you can instead finish that run with the retry commands it printed."
   exit 1
 fi
 

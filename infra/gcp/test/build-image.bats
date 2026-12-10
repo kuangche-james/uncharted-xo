@@ -30,7 +30,7 @@ DETACH=(compute instances detach-disk "$BUILDER" "$P" "$Z" "--disk=$DISK")
 BUILDER_DELETE=(compute instances delete "$BUILDER" "$P" "$Z" --quiet)
 DISK_DELETE=(compute disks delete "$DISK" "$P" "$Z" --quiet)
 IMAGE_LIST=(compute images list "$P" --filter=name=arch-base-xo "--format=value(name)")
-LEFTOVERS=(compute disks list "$P" "--filter=name~^($BUILDER|$DISK)\$" "--format=value(name)")
+LEFTOVERS=(compute disks list "$P" --zones=us-central1-a "--filter=name~^($BUILDER|$DISK)\$" "--format=value(name)")
 IMAGE_DELETE=(compute images delete arch-base-xo "$P" --quiet)
 IMAGE_CREATE=(compute images create arch-base-xo "$P"
   "--source-disk=$DISK" --source-disk-zone=us-central1-a
@@ -277,6 +277,17 @@ calls_in_order() {
   [ "$status" -ne 0 ]
   [[ "$stderr" == *"$DISK"*"left over"* ]]
   [[ "$stderr" == *"gcloud compute disks delete $DISK"* ]]
+  [[ "$(gcloud_calls)" != *"create"* ]]
+}
+
+@test "a left-over builder boot disk gets its own delete command" {
+  given_image no
+  expect_gcloud --stdout "$BUILDER" -- "${LEFTOVERS[@]}"
+
+  run_script
+
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"gcloud compute disks delete $BUILDER"* ]]
   [[ "$(gcloud_calls)" != *"create"* ]]
   [[ "$(gcloud_calls)" != *"delete"* ]]
 }
