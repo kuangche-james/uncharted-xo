@@ -31,8 +31,11 @@ def build_scale_folder(
     with distinct entity_ids, to stand in for a larger city.
 
     Raises FileExistsError, before reading anything, unless `scratch_dir` is new or empty, so
-    it never writes the real `data/`, even before its first capture.
+    it never overwrites a `data/` an engine has opened. Callers still pass a path separate
+    from `data/`: an empty `data/` that no engine has opened yet is accepted.
     """
+    if snapshots < 1:
+        raise ValueError(f"snapshots must be >= 1, got {snapshots}")
     if scratch_dir.exists() and any(scratch_dir.iterdir()):
         raise FileExistsError(f"{scratch_dir} is not empty; build_scale_folder needs a fresh one")
     newest = newest_snapshot(pl.scan_parquet(source)).collect(engine="streaming")

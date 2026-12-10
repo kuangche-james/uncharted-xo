@@ -94,3 +94,8 @@ def test_refuses_a_data_folder_before_its_first_capture(tmp_path: Path, live_dat
         build_scale_folder(live_data / "taipei_pulse.parquet", fresh, snapshots=3)
 
     assert not (fresh / "taipei_pulse.parquet").exists()
+
+
+def test_refuses_a_window_of_no_snapshots(live_data: Path, tmp_path: Path) -> None:
+    with pytest.raises(ValueError):
+        build_scale_folder(live_data / "taipei_pulse.parquet", tmp_path / "scratch", snapshots=0)

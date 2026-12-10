@@ -45,12 +45,19 @@ def publishing(versions: tuple[Path, Path], target: Path) -> Iterator[None]:
     """Keep replacing `target` with each version in turn, by atomic rename, like the writer."""
     halt = Event()
     staging = target.with_name(".staging.parquet")
+    published = 0
+    errors: list[BaseException] = []
 
     def publish() -> None:
-        while not halt.is_set():
-            for version in versions:
-                shutil.copyfile(version, staging)
-                os.replace(staging, target)
+        nonlocal published
+        try:
+            while not halt.is_set():
+                for version in versions:
+                    shutil.copyfile(version, staging)
+                    os.replace(staging, target)
+                    published += 1
+        except BaseException as error:  # noqa: BLE001 - re-raised on the test's thread
+            errors.append(error)
 
     thread = Thread(target=publish, daemon=True)
     thread.start()
@@ -59,6 +66,9 @@ def publishing(versions: tuple[Path, Path], target: Path) -> Iterator[None]:
     finally:
         halt.set()
         thread.join()
+    if errors:
+        raise errors[0]
+    assert published > READOUTS, "the publisher must race the readouts, not stop early"
 
 
 def reader_on(data_dir: Path, version: Path) -> PulseEngine:
