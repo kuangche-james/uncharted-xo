@@ -74,7 +74,7 @@ Google Cloud's **Always Free** tier for Compute Engine includes:
 
 ## 5. Cost Guardrails & Monthly PoC Estimate
 
-1. **Billing Budget Alert (NTD 100):** Configure an **NTD 100 (`100TWD`)** monthly budget alert on `uncharted-xo` triggering at 50%, 90%, and 100% (reaching NTD 100):
+1. **Billing Budget Alert (NTD 100):** Configure an **NTD 100 (`100TWD`)** monthly budget alert on `uncharted-xo` triggering at 50%, 90%, and 100% (reaching NTD 100). On a TWD billing account, `infra/gcp/setup-project.sh` runs this for the owner ([#41](https://github.com/kuangche-james/uncharted-xo/issues/41)):
    ```bash
    gcloud billing budgets create \
      --billing-account=<BILLING_ACCOUNT_ID> \
@@ -84,9 +84,13 @@ Google Cloud's **Always Free** tier for Compute Engine includes:
      --budget-amount=100TWD \
      --threshold-rule=percent=0.5 \
      --threshold-rule=percent=0.9 \
-     --threshold-rule=percent=1.0
+     --threshold-rule=percent=1.0 \
+     --credit-types-treatment=exclude-all-credits
    ```
-   *(Caveats: `--budget-amount=100TWD` requires your Cloud Billing account currency to be `TWD`, and budgets are **alerts-only** — they do not automatically stop VMs.)*
+   - **Currency:** a budget must be in the billing account's currency, which is fixed when the account is created; Google doesn't convert it. Check `gcloud billing accounts describe <BILLING_ACCOUNT_ID> --format='value(currencyCode)'` first. On a TWD account use `100TWD`; on any other account use the equivalent of NTD 100 in that currency, rounded down (about `3USD` on a USD account) ([#30](https://github.com/kuangche-james/uncharted-xo/issues/30)).
+   - **Credits:** `--credit-types-treatment=exclude-all-credits` is required. The billing account has an active one-time credit, so without it net spend stays at zero and no alert fires ([#32](https://github.com/kuangche-james/uncharted-xo/issues/32)).
+   - **Rights:** creating a budget needs Billing Account Administrator or Billing Account Costs Manager on the **billing account**, not a project role ([#33](https://github.com/kuangche-james/uncharted-xo/issues/33)).
+   - Budgets are **alerts-only**: they do not stop VMs.
 2. **GCE Instance Schedule:** Attach a nightly stop schedule in `us-central1` so forgotten sessions never run overnight.
 3. **VM Idle Auto-Shutdown:** Add a lightweight `systemd` timer inside Arch to `poweroff` after 60 minutes with no active SSH or VNC session.
 

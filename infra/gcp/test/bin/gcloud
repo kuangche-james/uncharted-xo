@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Fake gcloud for offline tests. See ../helpers.bash for how tests drive it.
+# Logs every call; answers only the commands declared under
+# $FAKE_GCLOUD_DIR/expect; fails loudly on anything else.
+set -euo pipefail
+
+: "${FAKE_GCLOUD_DIR:?fake gcloud: FAKE_GCLOUD_DIR is not set; run it through the bats helpers}"
+
+printf '%s\n' "$*" >> "$FAKE_GCLOUD_DIR/calls.log"
+key="$(printf '%q ' "$@")"
+
+for dir in "$FAKE_GCLOUD_DIR"/expect/*/; do
+  [[ -f "$dir/argv" ]] || continue
+  if [[ "$(cat "$dir/argv")" == "$key" ]]; then
+    cat "$dir/stdout"
+    [[ -s "$dir/stdout" ]] && printf '\n'
+    cat "$dir/stderr" >&2
+    [[ -s "$dir/stderr" ]] && printf '\n' >&2
+    exit "$(cat "$dir/exit")"
+  fi
+done
+
+printf '%s\n' "$*" >> "$FAKE_GCLOUD_DIR/unexpected.log"
+printf 'fake gcloud: unexpected command: %s\n' "$*" >&2
+exit 97
