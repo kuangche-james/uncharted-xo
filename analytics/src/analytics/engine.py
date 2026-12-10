@@ -105,6 +105,10 @@ PARKING_METADATA_TTL = timedelta(hours=1)
 PARKING_METADATA_FIELDS = frozenset({"id", "area", "name", "tw97x", "tw97y"})
 
 
+def _positive_count(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
 class HttpxTaipeiSource:
     """Fetches each Layer from Taipei's open-data endpoints; raises on network errors and non-2xx.
 
@@ -142,8 +146,8 @@ class HttpxTaipeiSource:
                     raise ValueError("TCMSV metadata lists no Parking Lots")
                 if any(not PARKING_METADATA_FIELDS <= lot.keys() for lot in lots):
                     raise ValueError("TCMSV metadata has lots missing required fields")
-                if not any("totalcar" in lot for lot in lots):
-                    raise ValueError("TCMSV metadata gives no lot a capacity")
+                if not any(_positive_count(lot.get("totalcar")) for lot in lots):
+                    raise ValueError("TCMSV metadata gives no lot a usable capacity")
                 self._metadata = (now, body)
             return self._metadata[1]
 

@@ -94,8 +94,25 @@ def test_live_source_raises_on_a_non_200_response() -> None:
                 }
             }
         ).encode(),
+        json.dumps(
+            {
+                "data": {
+                    "park": [
+                        {"id": "A", "area": "中正區", "name": "a", "tw97x": "1", "tw97y": "2"},
+                        {"id": "B", "area": "中正區", "name": "b", "tw97x": "1", "tw97y": "2", "totalcar": 0},
+                        {"id": "C", "area": "中正區", "name": "c", "tw97x": "1", "tw97y": "2", "totalcar": -9},
+                    ]
+                }
+            }
+        ).encode(),
     ],
-    ids=["malformed", "no-lots", "lot-without-fields", "no-lot-with-totalcar"],
+    ids=[
+        "malformed",
+        "no-lots",
+        "lot-without-fields",
+        "no-lot-with-totalcar",
+        "no-lot-with-a-positive-totalcar",
+    ],
 )
 def test_unusable_parking_lot_metadata_is_not_cached(body: bytes) -> None:
     feeds = TaipeiFeeds()
