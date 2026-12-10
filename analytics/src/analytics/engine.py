@@ -11,8 +11,9 @@ import logging
 import os
 import tempfile
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, contextmanager
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, timedelta
 from enum import Enum, auto
@@ -47,6 +48,7 @@ LOG = logging.getLogger(__name__)
 PACKAGE_FIXTURES_DIR = Path(__file__).resolve().parents[2] / "fixtures"
 TOP_DISTRICTS = 8
 TEMPORAL_HISTORY_MIN_SNAPSHOTS = 3
+PULSE_FILENAME = "taipei_pulse.parquet"
 
 
 def utc_now() -> datetime:
@@ -273,6 +275,29 @@ class WorkbenchView:
     map_bounds: tuple[Bounds, Bounds]  # ((lat_min, lat_max), (lon_min, lon_max)): Taipei City
 
 
+class _PulseRead(NamedTuple):
+    """One published version of the Pulse file, as lazy scans for a readout's queries."""
+
+    all: pl.LazyFrame  # every stored Pulse Snapshot
+    newest: pl.LazyFrame  # the newest Pulse Snapshot only, by its literal time
+    captured_at: datetime | None
+    snapshot_count: int
+
+    @classmethod
+    def of(cls, pulse_lf: pl.LazyFrame) -> _PulseRead:
+        # One pass over captured_at alone; the literal newest time then lets the newest-
+        # snapshot queries skip every other row group of the time-sorted file.
+        times = pulse_lf.select(
+            pl.col("captured_at").max().alias("newest"),
+            pl.col("captured_at").n_unique().alias("count"),
+        ).collect(engine="streaming")
+        newest = times["newest"].item()
+        newest_lf = pulse_lf.filter(
+            pl.col("captured_at") == pl.lit(newest, dtype=PULSE_SCHEMA["captured_at"])
+        )
+        return cls(pulse_lf, newest_lf, newest, times["count"].item())
+
+
 class PulseEngine:
     def __init__(
         self,
@@ -356,7 +381,7 @@ class PulseEngine:
 
     @property
     def _pulse_path(self) -> Path:
-        return self._config.data_dir / "taipei_pulse.parquet"
+        return self._config.data_dir / PULSE_FILENAME
 
     @property
     def _state_path(self) -> Path:
@@ -414,7 +439,8 @@ class PulseEngine:
         if backfill_demo:
             frame = pl.concat([synthesize_demo_backfill(frame, snapshots=backfill_demo), frame])
         with self._parquet_lock:
-            history = self._load_pulse_lf().collect()
+            with self._pinned_pulse() as stored:
+                history = stored.all.collect(engine="streaming")
             # Demo backfill fills gaps only: it never replaces a stored Pulse Snapshot.
             stored_times = history["captured_at"].unique().implode()
             frame = frame.filter(
@@ -426,7 +452,7 @@ class PulseEngine:
             newest = pulse["captured_at"].max()
             cutoff = newest - timedelta(hours=self._config.retention_hours)
             pulse = pulse.filter(pl.col("captured_at") >= cutoff)
-            _publish_parquet(pulse, self._pulse_path)
+            publish_pulse(pulse, self._pulse_path)
             snapshot_count = pulse["captured_at"].n_unique()
         return SnapshotReport(
             captured_at=captured_at,
@@ -482,62 +508,60 @@ class PulseEngine:
     def hud_readout(self) -> HudReadout:
         started = time.perf_counter()
         # The HUD process is the Surface State's writer, so its in-memory state is current.
-        pulse_lf = self._load_pulse_lf()
-        snapshot_count = _snapshot_count(pulse_lf)
-        if snapshot_count == 0:
+        with self._pinned_pulse() as pulse:
+            snapshot_count = pulse.snapshot_count
+            if snapshot_count == 0:
+                return HudReadout(
+                    captured_at=None,
+                    snapshot_count=0,
+                    has_temporal_history=False,
+                    state=self._state,
+                    citywide_bikes=0,
+                    citywide_open_parking=0,
+                    citywide_avg_pm25=None,
+                    citywide_avg_temp_c=None,
+                    top_districts=(),
+                    sparkline=(),
+                    degraded_layers=(),
+                    polars_ms=0.0,
+                )
+            layer = pl.col("layer")
+            stats = (
+                pulse.newest.select(
+                    pl.col("available").filter(layer == "YouBike").sum().alias("bikes"),
+                    pl.col("available").filter(layer == "Parking").sum().alias("open_parking"),
+                    pl.col("pm25").filter(layer == "AirBox").mean().alias("pm25"),
+                    pl.col("temp_c").filter(layer == "AirBox").mean().alias("temp_c"),
+                )
+                .collect(engine="streaming")
+            )
+            state = self._state
+            has_temporal_history = snapshot_count >= TEMPORAL_HISTORY_MIN_SNAPSHOTS
+            sparkline = ()
+            if has_temporal_history:
+                series = query_temporal_series(
+                    pulse.all, active_layer=state.layer, selected_district=state.district
+                )
+                sparkline = tuple(series["value"])
+            pulses = summarize_district_pulses(pulse.newest, active_layer=state.layer).sort(
+                LAYER_TABLE[state.layer].district_metric, descending=True, nulls_last=True
+            )
             return HudReadout(
-                captured_at=None,
-                snapshot_count=0,
-                has_temporal_history=False,
-                state=self._state,
-                citywide_bikes=0,
-                citywide_open_parking=0,
-                citywide_avg_pm25=None,
-                citywide_avg_temp_c=None,
-                top_districts=(),
-                sparkline=(),
-                degraded_layers=(),
-                polars_ms=0.0,
+                captured_at=pulse.captured_at,
+                snapshot_count=snapshot_count,
+                has_temporal_history=has_temporal_history,
+                state=state,
+                citywide_bikes=stats["bikes"].item(),
+                citywide_open_parking=stats["open_parking"].item(),
+                citywide_avg_pm25=stats["pm25"].item(),
+                citywide_avg_temp_c=stats["temp_c"].item(),
+                top_districts=tuple(
+                    DistrictPulse(**row) for row in pulses.head(TOP_DISTRICTS).iter_rows(named=True)
+                ),
+                sparkline=sparkline,
+                degraded_layers=_degraded_layers(pulse.newest),
+                polars_ms=(time.perf_counter() - started) * 1000,
             )
-        layer = pl.col("layer")
-        stats = (
-            newest_snapshot(pulse_lf)
-            .select(
-                pl.col("captured_at").max(),
-                pl.col("available").filter(layer == "YouBike").sum().alias("bikes"),
-                pl.col("available").filter(layer == "Parking").sum().alias("open_parking"),
-                pl.col("pm25").filter(layer == "AirBox").mean().alias("pm25"),
-                pl.col("temp_c").filter(layer == "AirBox").mean().alias("temp_c"),
-            )
-            .collect(engine="streaming")
-        )
-        state = self._state
-        has_temporal_history = snapshot_count >= TEMPORAL_HISTORY_MIN_SNAPSHOTS
-        sparkline = ()
-        if has_temporal_history:
-            series = query_temporal_series(
-                pulse_lf, active_layer=state.layer, selected_district=state.district
-            )
-            sparkline = tuple(series["value"])
-        pulses = summarize_district_pulses(pulse_lf, active_layer=state.layer).sort(
-            LAYER_TABLE[state.layer].district_metric, descending=True, nulls_last=True
-        )
-        return HudReadout(
-            captured_at=stats["captured_at"].item(),
-            snapshot_count=snapshot_count,
-            has_temporal_history=has_temporal_history,
-            state=state,
-            citywide_bikes=stats["bikes"].item(),
-            citywide_open_parking=stats["open_parking"].item(),
-            citywide_avg_pm25=stats["pm25"].item(),
-            citywide_avg_temp_c=stats["temp_c"].item(),
-            top_districts=tuple(
-                DistrictPulse(**row) for row in pulses.head(TOP_DISTRICTS).iter_rows(named=True)
-            ),
-            sparkline=sparkline,
-            degraded_layers=_degraded_layers(pulse_lf),
-            polars_ms=(time.perf_counter() - started) * 1000,
-        )
 
     def workbench_view(
         self, *, brushed_ids: Sequence[str] | None = None, all_districts: bool = False
@@ -552,52 +576,61 @@ class PulseEngine:
         # The Workbench runs its own engine; another process (the HUD server) writes the state.
         state, palette = self._sync_surface_state()
         district = None if all_districts else state.district
-        pulse_lf = self._load_pulse_lf()
-        snapshot_count = _snapshot_count(pulse_lf)
-        entities = query_latest_entities(
-            pulse_lf, active_layer=state.layer, selected_district=district, brushed_ids=brushed_ids
-        )
-        # Scored across all twelve Districts first; the brush only chooses which rows to show.
-        district_pulses = summarize_district_pulses(
-            pulse_lf, active_layer=state.layer, selected_district=district
-        )
-        if snapshot_count == 0:
-            district_pulses = district_pulses.clear()  # no Districts to describe yet
-        elif brushed_ids is not None:
-            district_pulses = district_pulses.filter(
-                pl.col("district").is_in(entities["district"].unique().implode())
+        with self._pinned_pulse() as pulse:
+            snapshot_count = pulse.snapshot_count
+            entities = query_latest_entities(
+                pulse.newest,
+                active_layer=state.layer,
+                selected_district=district,
+                brushed_ids=brushed_ids,
             )
-        history = None
-        if snapshot_count >= TEMPORAL_HISTORY_MIN_SNAPSHOTS:
-            history = query_temporal_series(
-                pulse_lf, active_layer=state.layer, selected_district=district
+            # Scored across all twelve Districts first; the brush only chooses which rows to show.
+            district_pulses = summarize_district_pulses(
+                pulse.newest, active_layer=state.layer, selected_district=district
             )
-        captured_at = (
-            pulse_lf.select(pl.col("captured_at").max()).collect(engine="streaming").item()
-        )
-        return WorkbenchView(
-            captured_at=captured_at,
-            state=state,
-            palette=palette,
-            entities=entities,
-            district_pulses=district_pulses,
-            history=history,
-            snapshot_count=snapshot_count,
-            polars_ms=(time.perf_counter() - started) * 1000,
-            layer_display=LayerDisplay.of(state.layer),
-            map_bounds=MAP_BOUNDS,
-        )
+            if snapshot_count == 0:
+                district_pulses = district_pulses.clear()  # no Districts to describe yet
+            elif brushed_ids is not None:
+                district_pulses = district_pulses.filter(
+                    pl.col("district").is_in(entities["district"].unique().implode())
+                )
+            history = None
+            if snapshot_count >= TEMPORAL_HISTORY_MIN_SNAPSHOTS:
+                history = query_temporal_series(
+                    pulse.all, active_layer=state.layer, selected_district=district
+                )
+            return WorkbenchView(
+                captured_at=pulse.captured_at,
+                state=state,
+                palette=palette,
+                entities=entities,
+                district_pulses=district_pulses,
+                history=history,
+                snapshot_count=snapshot_count,
+                polars_ms=(time.perf_counter() - started) * 1000,
+                layer_display=LayerDisplay.of(state.layer),
+                map_bounds=MAP_BOUNDS,
+            )
 
     def _refuse_if_read_only(self, method: str) -> None:
         if self._read_only:
             raise RuntimeError(f"{method} needs a writer; this PulseEngine is read-only")
 
-    def _load_pulse_lf(self) -> pl.LazyFrame:
-        """The stored Pulse Snapshots, read once so a capture publishing mid-read can't mix
-        two versions; empty before the first capture."""
-        if not self._pulse_path.exists():
-            return pl.LazyFrame(schema=PULSE_SCHEMA)
-        return pl.scan_parquet(self._pulse_path).collect(engine="streaming").lazy()
+    @contextmanager
+    def _pinned_pulse(self) -> Iterator[_PulseRead]:
+        """The stored Pulse Snapshots as one published version; empty before the first capture.
+
+        The file is opened once and every scan goes through that open file (`/dev/fd/N`), so
+        a capture that atomically renames a new version over the path mid-readout can't mix
+        two versions: the rename swaps the path, not the file already open. Scans stay lazy,
+        so each query reads only the columns and row groups it needs.
+        """
+        with ExitStack() as stack:
+            try:
+                pulse_lf = stack.enter_context(pinned_scan(self._pulse_path))
+            except FileNotFoundError:
+                pulse_lf = pl.LazyFrame(schema=PULSE_SCHEMA)
+            yield _PulseRead.of(pulse_lf)
 
     def _sync_surface_state(self) -> tuple[SurfaceState, ThemePalette]:
         """Adopt the Surface State on disk, which another engine (the HUD server) may have
@@ -695,10 +728,6 @@ def serve_http(engine: PulseEngine, *, host: str = LOOPBACK_HOST, port: int = 87
         server.serve_forever()
 
 
-def _snapshot_count(pulse_lf: pl.LazyFrame) -> int:
-    return pulse_lf.select(pl.col("captured_at").n_unique()).collect(engine="streaming").item()
-
-
 def _degraded_layers(pulse_lf: pl.LazyFrame) -> tuple[Layer, ...]:
     """Layers the newest Pulse Snapshot lacks or filled from a fallback payload."""
     healthy = set(
@@ -721,8 +750,23 @@ def _jsonable(value: object) -> object:
     return value
 
 
-def _publish_parquet(frame: pl.DataFrame, path: Path) -> None:
-    _atomic_write(path, frame.write_parquet)
+@contextmanager
+def pinned_scan(path: Path) -> Iterator[pl.LazyFrame]:
+    """A lazy scan of the Parquet file at `path` as it is now, for every query collected
+    inside the block: the file is opened once and scanned through `/dev/fd/N`, so an atomic
+    rename over `path` mid-read can't mix two published versions. Raises FileNotFoundError
+    if `path` is missing. `/dev/fd/N` assumes Linux (the Arch VM) or macOS."""
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        yield pl.scan_parquet(f"/dev/fd/{fd}")
+    finally:
+        os.close(fd)
+
+
+def publish_pulse(frame: pl.DataFrame, path: Path) -> None:
+    """Publish Pulse Snapshots to `path` whole, by atomic write-and-rename, sorted by time so
+    a query for one snapshot reads only the row groups that hold it."""
+    _atomic_write(path, frame.sort("captured_at", maintain_order=True).write_parquet)
 
 
 def _publish_text(text: str, path: Path) -> None:
