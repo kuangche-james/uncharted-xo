@@ -3,19 +3,15 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
-from pathlib import Path
 
 import pytest
 
 from analytics.transforms import parse_airbox
-
-FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures"
-CAPTURED_AT = datetime(2026, 12, 6, 8, 0, tzinfo=UTC)
+from conftest import FIXTURES_DIR, T0
 
 
 def test_gzipped_fixture_keeps_sensors_inside_taipei_bounds() -> None:
-    frame = parse_airbox((FIXTURES_DIR / "airbox_taipei.json.gz").read_bytes(), CAPTURED_AT)
+    frame = parse_airbox((FIXTURES_DIR / "airbox_taipei.json.gz").read_bytes(), T0)
 
     # 45 records; 育德, 文林 (west), 九份, 貢寮 (east) and 金山 (north) fall outside the bounds.
     assert frame.height == 40
@@ -30,7 +26,7 @@ def test_gzipped_fixture_keeps_sensors_inside_taipei_bounds() -> None:
     assert (row["pm25"], row["temp_c"], row["humidity_pct"]) == (0.0, 26.75, 100.0)
     assert row["capacity"] is None
     assert row["parking_saturation"] is None
-    assert row["captured_at"] == CAPTURED_AT
+    assert row["captured_at"] == T0
     assert row["is_synthetic"] is False
 
 
@@ -63,7 +59,7 @@ def airbox_payload(*sensors: dict[str, object]) -> bytes:
 def test_plain_json_sensors_map_to_the_nearest_district_centroid(
     lat: float, lon: float, district: str
 ) -> None:
-    frame = parse_airbox(airbox_payload(sensor("s", lat, lon)), CAPTURED_AT, is_fallback=True)
+    frame = parse_airbox(airbox_payload(sensor("s", lat, lon)), T0, is_fallback=True)
 
     assert frame["district"].to_list() == [district]
     assert frame["is_fallback"].to_list() == [True]
@@ -73,10 +69,10 @@ def test_sensors_without_coordinates_are_dropped() -> None:
     placeless = sensor("no-gps", 25.03, 121.54)
     del placeless["gps_lat"]
 
-    frame = parse_airbox(airbox_payload(placeless, sensor("ok", 25.03, 121.54)), CAPTURED_AT)
+    frame = parse_airbox(airbox_payload(placeless, sensor("ok", 25.03, 121.54)), T0)
 
     assert frame["entity_id"].to_list() == ["ok"]
 
 
 def test_an_empty_feed_yields_no_rows() -> None:
-    assert parse_airbox(airbox_payload(), CAPTURED_AT).height == 0
+    assert parse_airbox(airbox_payload(), T0).height == 0

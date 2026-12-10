@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 import altair as alt
@@ -10,15 +10,13 @@ import pytest
 
 from analytics import workbench
 from analytics.engine import PulseEngine
+from conftest import FIXTURES_DIR, T0
 
-FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures"
-T0 = datetime(2026, 12, 6, 8, 0, tzinfo=UTC)
 WORKBENCH_SOURCE = Path(workbench.__file__).read_text(encoding="utf-8")
 
 
 def captured_data(tmp_path: Path, snapshots: int, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A fixture-filled data folder the Workbench is pointed at, with no Omarchy theme."""
-    monkeypatch.setenv("HOME", str(tmp_path))
     data_dir = tmp_path / "data"
     engine = PulseEngine.from_fixtures(data_dir, fixtures_dir=FIXTURES_DIR, clock=lambda: T0)
     for minute in range(snapshots):

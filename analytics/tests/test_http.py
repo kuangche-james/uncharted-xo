@@ -3,15 +3,12 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
 from analytics.engine import PulseEngine, dispatch_http, serve_http
-
-FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures"
-T0 = datetime(2026, 12, 6, 8, 0, tzinfo=UTC)
+from conftest import FIXTURES_DIR, T0
 
 
 @pytest.fixture
@@ -19,7 +16,6 @@ def engine(tmp_path: Path) -> PulseEngine:
     engine = PulseEngine.from_fixtures(
         tmp_path / "data",
         fixtures_dir=FIXTURES_DIR,
-        theme_path=tmp_path / "no-theme" / "colors.toml",
         clock=lambda: T0,
     )
     engine.capture_snapshot()
