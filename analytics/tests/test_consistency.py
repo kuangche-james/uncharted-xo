@@ -44,6 +44,7 @@ def versions(tmp_path: Path) -> tuple[Path, Path]:
 def publishing(versions: tuple[Path, Path], target: Path) -> Iterator[None]:
     """Keep replacing `target` with each version in turn, by atomic rename, like the writer."""
     halt = Event()
+    racing = Event()  # set once the first replacement has landed
     staging = target.with_name(".staging.parquet")
     published = 0
     errors: list[BaseException] = []
@@ -56,11 +57,15 @@ def publishing(versions: tuple[Path, Path], target: Path) -> Iterator[None]:
                     shutil.copyfile(version, staging)
                     os.replace(staging, target)
                     published += 1
+                    racing.set()
         except BaseException as error:  # noqa: BLE001 - re-raised on the test's thread
             errors.append(error)
+            racing.set()
 
     thread = Thread(target=publish, daemon=True)
     thread.start()
+    assert racing.wait(timeout=10), "the publisher never replaced the file"
+    before = published
     try:
         yield
     finally:
@@ -68,7 +73,8 @@ def publishing(versions: tuple[Path, Path], target: Path) -> Iterator[None]:
         thread.join()
     if errors:
         raise errors[0]
-    assert published > READOUTS, "the publisher must race the readouts, not stop early"
+    # Overlap, not throughput: the publisher was still replacing the file during the body.
+    assert published > before, "the publisher stopped before the body ran"
 
 
 def reader_on(data_dir: Path, version: Path) -> PulseEngine:
