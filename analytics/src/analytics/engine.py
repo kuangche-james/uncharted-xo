@@ -435,6 +435,17 @@ class PulseEngine:
             self._state, self._palette = state, palette
             return StateUpdate(state=state, palette=palette)
 
+    def retry_fallback_theme(self) -> StateUpdate | None:
+        """While on the Tokyo Night fallback, re-read colors.toml; once it loads, publish a
+        theme_version bump so every Surface restyles. None while still on the fallback, or
+        when the palette never fell back."""
+        self._refuse_if_read_only("retry_fallback_theme")
+        if not self._palette.is_fallback:
+            return None
+        if load_theme_palette(self._config.theme_path).is_fallback:
+            return None
+        return self.set_state(reload_theme=True)
+
     def capture_snapshot(
         self, *, now: datetime | None = None, backfill_demo: int = 0
     ) -> SnapshotReport:
@@ -698,7 +709,8 @@ def dispatch_http(engine: PulseEngine, method: str, path: str, body: bytes = b""
 def run_poller(
     engine: PulseEngine, *, interval_seconds: float = 60.0, halt: Event | None = None
 ) -> None:
-    """Capture a Pulse Snapshot every `interval_seconds` until `halt` is set.
+    """Capture a Pulse Snapshot every `interval_seconds` until `halt` is set, and retry
+    colors.toml each interval while the Theme Palette is the fallback.
 
     A capture that fails outright (every Layer empty) is logged and retried next interval.
     """
@@ -710,6 +722,8 @@ def run_poller(
             LOG.error("Pulse Snapshot skipped: %s", error)
         else:
             LOG.info("Pulse Snapshot %s: %s", report.captured_at.isoformat(), report.origins)
+        if engine.retry_fallback_theme() is not None:
+            LOG.info("Theme Palette recovered from the Tokyo Night fallback")
         halt.wait(interval_seconds)
 
 

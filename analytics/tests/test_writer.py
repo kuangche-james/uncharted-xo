@@ -3,12 +3,20 @@
 from __future__ import annotations
 
 import os
+import threading
 from pathlib import Path
 
 import pytest
 
-from analytics.engine import PulseConfig, PulseEngine, WriterLockedError
+from analytics.engine import (
+    PulseConfig,
+    PulseEngine,
+    WriterLockedError,
+    dispatch_http,
+    run_poller,
+)
 from analytics.poller import main
+from conftest import GRUVBOX_TOML, T0
 
 
 def test_a_second_writer_on_the_same_folder_is_refused_naming_the_holder(tmp_path: Path) -> None:
@@ -75,3 +83,43 @@ def test_a_reader_leaves_temp_files_alone(tmp_path: Path) -> None:
     PulseEngine.open(config=PulseConfig(data_dir=data), read_only=True)
 
     assert in_flight.exists()
+
+
+class ThemeArrivesTicks(threading.Event):
+    """Halts after `limit` waits; Omarchy writes colors.toml during the first one."""
+
+    def __init__(self, theme_file: Path, limit: int) -> None:
+        super().__init__()
+        self.theme_file = theme_file
+        self.limit = limit
+        self.waits = 0
+
+    def wait(self, timeout: float | None = None) -> bool:
+        self.waits += 1
+        if self.waits == 1:
+            self.theme_file.parent.mkdir()
+            self.theme_file.write_text(GRUVBOX_TOML, encoding="utf-8")
+        if self.waits >= self.limit:
+            self.set()
+        return self.is_set()
+
+
+def test_the_writer_leaves_the_fallback_palette_once_colors_toml_is_readable(
+    tmp_path: Path,
+) -> None:
+    data = tmp_path / "data"
+    theme_file = tmp_path / "theme" / "colors.toml"  # unreadable when the Writer opens
+    writer = PulseEngine.from_fixtures(data, theme_path=theme_file, clock=lambda: T0)
+    workbench = PulseEngine.open(
+        config=PulseConfig(data_dir=data, theme_path=theme_file), read_only=True
+    )
+    assert dispatch_http(writer, "GET", "/theme").body["is_fallback"] is True
+
+    run_poller(writer, interval_seconds=60, halt=ThemeArrivesTicks(theme_file, limit=2))
+
+    theme = dispatch_http(writer, "GET", "/theme").body
+    assert (theme["background"], theme["is_fallback"]) == ("#282828", False)
+    view = workbench.workbench_view()
+    assert view.state.theme_version == writer.hud_readout().state.theme_version == 1
+    assert view.palette.background == "#282828"
+    writer.close()
