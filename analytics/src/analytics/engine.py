@@ -326,6 +326,7 @@ class PulseEngine:
         self._state_lock = Lock()
         self._palette = load_theme_palette(config.theme_path)
         self._writer_lock: int | None = None
+        self._closed = False
         if read_only:
             # A reader (the Workbench) adopts the shared Surface State as it is and writes nothing.
             self._state = SurfaceState.default(clock())
@@ -397,6 +398,7 @@ class PulseEngine:
 
     def close(self) -> None:
         """Release the writer lock, so another writer may open this data folder."""
+        self._closed = True  # another writer may own the folder from here on
         lock = self._writer_lock
         if lock is not None:
             self._writer_lock = None
@@ -665,6 +667,8 @@ class PulseEngine:
     def _refuse_if_read_only(self, method: str) -> None:
         if self._read_only:
             raise RuntimeError(f"{method} needs a writer; this PulseEngine is read-only")
+        if self._closed:
+            raise RuntimeError(f"{method} needs a writer; this PulseEngine is closed")
 
     @contextmanager
     def _pinned_pulse(self) -> Iterator[_PulseRead]:
@@ -826,8 +830,12 @@ def _take_writer_lock(path: Path) -> int:
             f"{path.parent} already has a writer (PID {holder}). To run a one-off capture: "
             "stop the writer unit, run once, then start it again."
         ) from None
-    os.ftruncate(fd, 0)
-    os.write(fd, f"{os.getpid()}\n".encode("ascii"))
+    try:
+        os.ftruncate(fd, 0)
+        os.write(fd, f"{os.getpid()}\n".encode("ascii"))
+    except BaseException:
+        os.close(fd)  # never keep a lock the caller can't release
+        raise
     return fd
 
 

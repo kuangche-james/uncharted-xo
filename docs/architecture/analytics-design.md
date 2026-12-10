@@ -430,7 +430,7 @@ Exactly one process, the **Writer** (`python -m analytics.poller --serve`), writ
 | **One-off CLI**: `poller --once` / `--fixtures` / `--backfill-demo` | a person | same files as the Writer | same as the Writer | its own last good and state |
 | **Stoppers**: idle `poweroff`, nightly instance schedule, Spot preemption, `stop.sh` | systemd / GCP | nothing | — | send SIGTERM to the Writer at any moment |
 
-Footnotes: `pytest` writes only `tmp_path`. `uv sync` and `git pull` touch `analytics/.venv` and the code, not `data/`. `git clean -fdx` deletes `data/`; that loses at most 24h of history, and Spatial Anomaly works again from the next Pulse Snapshot (ADR-0003).
+Footnotes: `pytest` writes only `tmp_path`. `uv sync` and `git pull` touch `analytics/.venv` and the code, not `data/`. `git clean -fdx` deletes `data/`, so stop the Writer first: deleting `data/.writer.lock` under a running Writer would let a second writer lock a new file. It loses at most 24h of history, and Spatial Anomaly works again from the next Pulse Snapshot (ADR-0003).
 
 Rules:
 

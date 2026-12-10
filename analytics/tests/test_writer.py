@@ -139,3 +139,13 @@ def test_the_writer_leaves_the_fallback_palette_once_colors_toml_is_readable(
     assert view.state.theme_version == writer.hud_readout().state.theme_version == 1
     assert view.palette.background == "#282828"
     writer.close()
+
+
+def test_a_closed_writer_refuses_to_write(tmp_path: Path) -> None:
+    writer = PulseEngine.from_fixtures(tmp_path / "data")
+    writer.close()
+
+    with pytest.raises(RuntimeError, match="closed"):
+        writer.set_state(district="大安區")
+    with pytest.raises(RuntimeError, match="closed"):
+        writer.capture_snapshot()
