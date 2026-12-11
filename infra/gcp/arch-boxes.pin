@@ -1,0 +1,14 @@
+# shellcheck shell=bash
+# The one arch-boxes build that arch-base-xo is made from (#36, #42).
+# build-image.sh and check-pin.sh read this file; bump all four lines together.
+# New builds land on the 1st and 15th of each month, and Arch deletes builds
+# after about 90 days. To bump: pick a build under $ARCH_BOXES_MIRROR, download
+# its cloudimg .qcow2 and .qcow2.sig, check the signature with arch-boxes.asc
+# (gpg --verify), and record the build and the file's sha256sum here.
+ARCH_BOXES_MIRROR=https://geo.mirror.pkgbuild.com/images
+ARCH_BOXES_BUILD=20261201.633489
+# Checked 2026-12-10: cloudimg .qcow2 is 570939392 bytes (2 GiB virtual); .sig and
+# .SHA256(.sig) sit beside it, all signed by subkey 656E4C5AC1CC3B86E539D97E343635A6859A9174.
+ARCH_BOXES_SHA256=5f4797b16fa8a3eb8a0fcb1bb14ba779e5f229122a23c605715ad43a4d57f361
+# Primary key of arch-boxes.asc; its signing subkey expires on 2027-05-28.
+ARCH_BOXES_FINGERPRINT=1B9A16984A4E8CB448712D2AE0B78BF4326C6F8F

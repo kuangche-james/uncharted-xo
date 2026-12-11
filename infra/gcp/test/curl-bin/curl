@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Fake curl for offline builder and pin-check tests. See ../curl-helpers.bash.
+# Serves GETs and HEADs from files under $FAKE_CURL_DIR/www/<host>/<path>,
+# answering 404 for a missing file, and records PUT bodies under
+# $FAKE_CURL_DIR/put/<host>/<path>. Logs every call to $FAKE_CURL_DIR/calls.log.
+set -euo pipefail
+
+: "${FAKE_CURL_DIR:?fake curl: FAKE_CURL_DIR is not set; run it through the bats helpers}"
+printf '%s\n' "$*" >> "$FAKE_CURL_DIR/calls.log"
+
+method=GET out="" write_out="" data="" fail=no url=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -X) method="$2"; shift 2 ;;
+    -I|--head) method=HEAD; shift ;;
+    -o) out="$2"; shift 2 ;;
+    -w) write_out="$2"; shift 2 ;;
+    -H) shift 2 ;;
+    --max-time|--connect-timeout) shift 2 ;;
+    --data) data="$2"; shift 2 ;;
+    -f|-fsS|-fsSL) fail=yes; shift ;;
+    -s|-S|-sS|-L|-sSL) shift ;;
+    -*) printf 'fake curl: unsupported option %s\n' "$1" >&2; exit 2 ;;
+    *) url="$1"; shift ;;
+  esac
+done
+
+if [[ -e "$FAKE_CURL_DIR/offline" ]]; then
+  printf 'curl: (6) Could not resolve host\n' >&2
+  [[ -n "$write_out" ]] && printf '000'
+  exit 6
+fi
+
+path="${url#*://}"
+path="${path%%\?*}"
+if [[ "$method" == PUT ]]; then
+  mkdir -p "$(dirname "$FAKE_CURL_DIR/put/$path")"
+  printf '%s' "$data" > "$FAKE_CURL_DIR/put/$path"
+  code=200
+elif [[ -f "$FAKE_CURL_DIR/www/$path" ]]; then
+  code=200
+  if [[ "$method" == GET ]]; then
+    if [[ -n "$out" ]]; then cat "$FAKE_CURL_DIR/www/$path" > "$out"
+    else cat "$FAKE_CURL_DIR/www/$path"; fi
+  fi
+else
+  code=404
+fi
+
+[[ -n "$write_out" ]] && printf '%s' "${write_out//%\{http_code\}/$code}"
+if [[ "$code" == 404 && "$fail" == yes ]]; then
+  printf 'curl: (22) The requested URL returned error: 404\n' >&2
+  exit 22
+fi
+exit 0

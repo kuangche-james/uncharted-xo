@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+# build-image.sh [--replace]: the owner runs this from their own machine,
+# signed in with `gcloud auth login`, to build the arch-base-xo image from the
+# arch-boxes build pinned in arch-boxes.pin. Background: issues #29, #36, #42.
+#
+# A throwaway Debian Spot builder, with no service account, downloads the
+# pinned image, checks its signature and SHA256, writes it raw onto a blank
+# 10 GB target disk, and reports through its xo/result guest attribute (see
+# builder-startup.sh). This script then registers arch-base-xo from that disk
+# with `images create --source-disk` and deletes the builder and the disk.
+set -euo pipefail
+
+GCP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=/dev/null # arch-boxes.pin: four ARCH_BOXES_* variables
+source "$GCP_DIR/arch-boxes.pin"
+
+PROJECT=uncharted-xo
+ZONE=us-central1-a
+REGION=us-central1
+IMAGE=arch-base-xo
+BUILDER=arch-base-xo-builder
+DISK=arch-base-xo-target
+POLL_SECONDS="${BUILD_IMAGE_POLL_SECONDS:-15}"
+MAX_POLLS="${BUILD_IMAGE_MAX_POLLS:-120}" # 30 minutes at 15 s, the builder's max run
+
+P=(--project="$PROJECT")
+PZ=(--project="$PROJECT" --zone="$ZONE")
+
+say() { printf '  %s\n' "$1"; }
+warn() { printf '  ⚠ %s\n' "$1" >&2; }
+# fail "..." prints why the script stopped, then exits non-zero.
+fail() { printf '  ✗ %s\n' "$1" >&2; exit 1; }
+
+replace=no
+case "${1:-}" in
+  "") ;;
+  --replace) replace=yes ;;
+  *) fail "Unknown argument $1. Usage: build-image.sh [--replace]" ;;
+esac
+
+say "Building $IMAGE from arch-boxes build $ARCH_BOXES_BUILD."
+existing=$(gcloud compute images list "${P[@]}" --filter=name="$IMAGE" --format='value(name)')
+if [[ -n "$existing" && "$replace" == no ]]; then
+  fail "$IMAGE already exists. Rerun with --replace to rebuild it; the old image is deleted only after the new disk is verified."
+fi
+
+# Label values allow at most 63 characters, so the 64-character SHA256 is
+# split over two labels; the description holds it whole.
+IMAGE_CREATE=(compute images create "$IMAGE" "${P[@]}"
+  --source-disk="$DISK" --source-disk-zone="$ZONE"
+  --storage-location="$REGION" --architecture=X86_64
+  "--labels=arch-boxes-build=${ARCH_BOXES_BUILD//./-},arch-boxes-sha256-a=${ARCH_BOXES_SHA256:0:32},arch-boxes-sha256-b=${ARCH_BOXES_SHA256:32}"
+  --description="arch-boxes Arch-Linux-x86_64-cloudimg-$ARCH_BOXES_BUILD.qcow2 sha256 $ARCH_BOXES_SHA256")
+
+# What exists right now, for the cleanup trap.
+disk_up=no     # the target disk exists
+builder_up=no  # the builder exists, with the target disk attached (auto-delete)
+keep_disk=no   # the disk holds a verified image: keep it for a retry
+detaching=no   # a detach was tried, so the disk may no longer go with the builder
+old_image=no   # with --replace: the old image still exists
+
+# cleanup runs on every exit. On failure or Ctrl-C it deletes what this run
+# created, except a verified target disk, which it keeps for a retry.
+cleanup() {
+  local status=$?
+  trap - EXIT INT TERM
+  (( status == 0 )) && return
+  if [[ "$builder_up" == yes ]]; then
+    say "Deleting the builder $BUILDER and its disks."
+    # The attached target disk goes with it (auto-delete=yes). If there is no
+    # builder to delete, the disk is still there: delete it below.
+    if gcloud compute instances delete "$BUILDER" "${PZ[@]}" --quiet \
+      && [[ "$detaching" == no ]]; then
+      disk_up=no
+    fi
+  fi
+  if [[ "$keep_disk" == yes ]]; then
+    warn "Kept the verified disk $DISK in $ZONE. To retry, run:"
+    [[ "$old_image" == yes ]] && warn "  gcloud compute images delete $IMAGE ${P[*]}"
+    warn "  gcloud$(printf ' %q' "${IMAGE_CREATE[@]}")"
+    warn "then delete the disk: gcloud compute disks delete $DISK ${PZ[*]}"
+  elif [[ "$disk_up" == yes ]]; then
+    say "Deleting the target disk $DISK."
+    gcloud compute disks delete "$DISK" "${PZ[@]}" --quiet || true
+  fi
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+# Disks left by an earlier run (the target, or the builder's boot disk) would
+# make the creates below fail. Refuse up front, so that from here on this run
+# owns both names and cleanup may delete them even after an ambiguous create.
+leftovers=$(gcloud compute disks list "${P[@]}" --zones="$ZONE" \
+  --filter="name~^($BUILDER|$DISK)\$" --format='value(name)')
+if [[ -n "$leftovers" ]]; then
+  for d in $leftovers; do
+    warn "Disk $d in $ZONE is left over from an earlier run. Delete it with:"
+    warn "  gcloud compute disks delete $d ${PZ[*]}"
+  done
+  warn "If the builder VM still exists, delete it first: gcloud compute instances delete $BUILDER ${PZ[*]}"
+  warn "If $DISK is a kept verified disk, you can instead finish that run with the retry commands it printed."
+  exit 1
+fi
+
+disk_up=yes # set before the call: create can fail after the disk exists
+gcloud compute disks create "$DISK" "${PZ[@]}" --size=10GB --type=pd-balanced
+# Set before the call: create can fail (a timeout, say) after the VM exists.
+builder_up=yes
+gcloud compute instances create "$BUILDER" "${PZ[@]}" \
+  --machine-type=e2-small --provisioning-model=SPOT \
+  --instance-termination-action=DELETE --max-run-duration=30m \
+  --no-service-account --no-scopes \
+  --image-family=debian-13 --image-project=debian-cloud \
+  --boot-disk-size=10GB --boot-disk-type=pd-balanced --boot-disk-auto-delete \
+  "--disk=name=$DISK,device-name=target,auto-delete=yes" \
+  "--metadata=enable-guest-attributes=TRUE,block-project-ssh-keys=TRUE,arch-boxes-mirror=$ARCH_BOXES_MIRROR,arch-boxes-build=$ARCH_BOXES_BUILD,arch-boxes-sha256=$ARCH_BOXES_SHA256,arch-boxes-fingerprint=$ARCH_BOXES_FINGERPRINT" \
+  "--metadata-from-file=startup-script=$GCP_DIR/builder-startup.sh,arch-boxes-keyring=$GCP_DIR/arch-boxes.asc"
+
+result=""
+for (( i = 0; i < MAX_POLLS; i++ )); do
+  result=$(gcloud compute instances get-guest-attributes "$BUILDER" "${PZ[@]}" \
+    --query-path=xo/result --format='value(value)' 2>/dev/null || true)
+  [[ -n "$result" ]] && break
+  # A preempted builder deletes itself (DELETE): stop waiting at once.
+  if ! gcloud compute instances describe "$BUILDER" "${PZ[@]}" --format='value(status)' >/dev/null; then
+    fail "The builder $BUILDER is gone before reporting; Spot may have preempted it. Rerun later."
+  fi
+  sleep "$POLL_SECONDS"
+done
+
+case "$result" in
+  "") fail "No result from the builder after $(( MAX_POLLS * POLL_SECONDS )) seconds. Its serial console may say why: gcloud compute instances get-serial-port-output $BUILDER ${PZ[*]}" ;;
+  "ok $ARCH_BOXES_SHA256") say "✓ The builder verified the signature and SHA256 and wrote the disk." ;;
+  pin-gone)
+    fail "Build $ARCH_BOXES_BUILD is no longer on $ARCH_BOXES_MIRROR (Arch deletes builds after about 90 days). Pick a newer build and bump ARCH_BOXES_BUILD and ARCH_BOXES_SHA256 in infra/gcp/arch-boxes.pin, then rerun." ;;
+  ok\ *) fail "The builder verified SHA256 ${result#ok }, which does not match the pinned SHA256 $ARCH_BOXES_SHA256. Nothing was replaced." ;;
+  *) fail "The builder reported '$result' (see builder-startup.sh). Nothing was replaced." ;;
+esac
+
+[[ -n "$existing" ]] && old_image=yes
+detaching=yes
+gcloud compute instances detach-disk "$BUILDER" "${PZ[@]}" --disk="$DISK"
+keep_disk=yes
+gcloud compute instances delete "$BUILDER" "${PZ[@]}" --quiet
+builder_up=no
+if [[ -n "$existing" ]]; then
+  say "Deleting the old $IMAGE (GCE images can't be renamed)."
+  gcloud compute images delete "$IMAGE" "${P[@]}" --quiet
+  old_image=no
+fi
+gcloud "${IMAGE_CREATE[@]}"
+keep_disk=no
+disk_up=no # from here a failed delete is reported, not retried by cleanup
+say "✓ $IMAGE is ready."
+if ! gcloud compute disks delete "$DISK" "${PZ[@]}" --quiet; then
+  warn "Couldn't delete the disk $DISK; it still bills. Delete it with:"
+  warn "  gcloud compute disks delete $DISK ${PZ[*]}"
+fi
