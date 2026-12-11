@@ -43,6 +43,13 @@ STEP=start
 set -E
 trap 'say "OMARCHY-LITE FAILED $STEP"; exit 1' ERR
 
+# One run at a time: an owner rerun must not overlap first boot or another
+# rerun, or their restart bookkeeping could cross.
+STEP=lock
+mkdir -p "$ROOT/run"
+exec 9>> "$ROOT/run/omarchy-setup.lock"
+flock -n 9 || { echo "Another setup.sh run is still going."; false; }
+
 ARCH_HOME=/home/arch
 # setup.sh's own state: pending-<group> marks a changed file whose service has
 # not been reloaded or restarted yet, so a run that fails in between leaves
@@ -51,14 +58,17 @@ STATE="$ROOT/var/lib/omarchy-setup"
 mkdir -p "$STATE"
 [ -e "$STATE/first-boot-done" ] && FIRST_BOOT= || FIRST_BOOT=1
 
-# put SRC DEST MODE [GROUP]: installs SRC at $ROOT/DEST unless it is already
-# there unchanged, so a rerun leaves files (and their times) alone. When it
-# writes, it marks GROUP pending, and records GROUP in CREATED if DEST did not
-# exist before.
+# put SRC DEST MODE [GROUP]: installs SRC at $ROOT/DEST with MODE unless it is
+# already there unchanged, so a rerun leaves files (and their times) alone; a
+# wrong mode alone is fixed in place. When it writes, it marks GROUP pending,
+# and records GROUP in CREATED if DEST did not exist before.
 CREATED=()
 put() {
   local dest="$ROOT$2"
-  cmp -s "$1" "$dest" && return 0
+  if cmp -s "$1" "$dest"; then
+    [ "$(stat -c %a "$dest")" = "$3" ] || chmod "$3" "$dest"
+    return 0
+  fi
   if [ -n "${4:-}" ]; then
     [ -e "$dest" ] || CREATED+=("$4")
     touch "$STATE/pending-$4"
@@ -171,15 +181,14 @@ user_systemctl enable "${USER_UNITS[@]}"
 # Reruns (#38 Q6): the Writer and the Workbench always restart, to pick up new
 # code. Hyprland and wayvnc restart only when their own files changed, since
 # that drops the owner's VNC session; otherwise they are only started (a no-op
-# when running). A first install starts them with no warning.
+# when running). A group installed for the first time in this run is only
+# started, with no warning; each group is decided on its own.
 STEP=restarts
 user_systemctl restart writer.service workbench.service
-if created hyprland || created wayvnc; then
-  user_systemctl start hyprland-headless.service wayvnc.service
-elif pending hyprland; then
+if pending hyprland && ! created hyprland; then
   echo "WARNING: Hyprland's unit or config changed. Restarting Hyprland and wayvnc: the VNC session will drop."
   user_systemctl restart hyprland-headless.service wayvnc.service
-elif pending wayvnc; then
+elif pending wayvnc && ! created wayvnc; then
   echo "WARNING: wayvnc's unit changed. Restarting wayvnc: the VNC session will drop."
   user_systemctl restart wayvnc.service
 else

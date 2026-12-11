@@ -11,7 +11,7 @@ How one unit of work moves from a GitHub issue to `main`. Agents do the work; th
 | **GitHub ruleset** on `main` | Requires a pull request and a passing `analytics` check; blocks force-push and deletion. Nobody can bypass it. | Yes |
 | **Analytics CI** (`analytics` check) | Runs the `AGENTS.md` Setup, Lint and Test commands on every PR. | Yes |
 | **Infra CI** (`infra` check) | Runs the `AGENTS.md` Shell Lint and Test commands for `infra/gcp/` on PRs that change `infra/**`, then `infra/gcp/check-pin.sh`, which only warns. Also runs weekly (Mondays) to warn when the arch-boxes pin ages out. | No |
-| **Omarchy CI** (`omarchy` and `setup-container` checks) | Runs the `AGENTS.md` Shell Lint and Test commands for `omarchy/`, then `omarchy/setup.sh` twice in an `archlinux:latest` container, on PRs that change `omarchy/**`. | No |
+| **Omarchy CI** (`omarchy` and `setup-container` checks) | Runs the `AGENTS.md` Shell Lint and Test commands for `omarchy/` and, as a separate job, `omarchy/setup.sh` twice in an `archlinux:latest` container, on PRs that change `omarchy/**`. | No |
 | **CodeRabbit** (`.coderabbit.yaml`) | Automatic PR review and a warning-mode "AI Disclosure" pre-merge check. | No |
 | **cubic** (from M2) | Second automatic PR review, on trial against CodeRabbit. | No |
 | **CodeQL** (default setup) | Static analysis of Python and Actions on PRs, pushes to `main`, and weekly. | No |

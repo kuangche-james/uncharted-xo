@@ -11,10 +11,12 @@ setup() {
   CALLS="$WORK/calls"
   mkdir -p "$WORK/bin"
   : > "$CALLS"
-  # Fake ss: prints $FAKE_SS_OUTPUT, as `ss -Htn state established` would.
+  # Fake ss: prints $FAKE_SS_OUTPUT, as `ss -Htn state established` would, or
+  # fails with no output when FAKE_SS_FAIL is set.
   cat > "$WORK/bin/ss" <<'FAKE'
 #!/usr/bin/env bash
 printf '%s\n' "ss $*" >> "$FAKE_CALLS"
+[ -n "${FAKE_SS_FAIL:-}" ] && exit 1
 [ -n "${FAKE_SS_OUTPUT:-}" ] && printf '%s\n' "$FAKE_SS_OUTPUT"
 exit 0
 FAKE
@@ -34,7 +36,7 @@ SSH_CONNECTION='0      0      10.128.0.2:22      35.235.241.16:52144'
 
 idle_check() {
   run env -i PATH="$WORK/bin:/usr/bin:/bin" FAKE_CALLS="$CALLS" \
-    FAKE_SS_OUTPUT="${FAKE_SS_OUTPUT:-}" OMARCHY_IDLE_STAMP="$STAMP" \
+    FAKE_SS_OUTPUT="${FAKE_SS_OUTPUT:-}" FAKE_SS_FAIL="${FAKE_SS_FAIL:-}" OMARCHY_IDLE_STAMP="$STAMP" \
     "$BATS_TEST_DIRNAME/../bin/omarchy-idle-check"
 }
 
@@ -85,4 +87,13 @@ last_active() {
   [ "$status" -eq 0 ]
   ! grep -q poweroff "$CALLS"
   [ -e "$STAMP" ]
+}
+
+@test "when ss fails, it never powers off: no answer is not the same as no connection" {
+  last_active '3 hours ago'
+
+  FAKE_SS_FAIL=1 idle_check
+
+  [ "$status" -ne 0 ]
+  ! grep -q poweroff "$CALLS"
 }

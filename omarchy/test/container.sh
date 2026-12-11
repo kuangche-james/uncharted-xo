@@ -6,7 +6,8 @@
 #
 # It fails if a package is missing from Arch's official repos (or only in the
 # AUR), if either run fails, if the second run changes anything, if a unit
-# fails `systemd-analyze verify`, if Hyprland rejects our config, or if sshd
+# fails `systemd-analyze verify`, if the Lavapipe manifest is missing, if
+# Hyprland rejects our config, or if sshd
 # does not pick up the ClientAlive drop-in. Needs the network (Arch mirrors,
 # and PyPI and GitHub for `uv sync`).
 set -euo pipefail
@@ -51,7 +52,7 @@ run_setup() {
 snapshot() {
   local paths=(/etc/uncharted-xo /etc/profile.d/uncharted-xo.sh /etc/ssh/sshd_config.d
     /etc/systemd/system /usr/local/bin /home/arch/.config /home/arch/.local/state/omarchy
-    "$CHECKOUT/analytics/.venv")
+    /var/lib/omarchy-setup "$CHECKOUT/analytics/.venv")
   find "${paths[@]}" -printf '%p %y %s %m %T@ %l\n' | sort
   find "${paths[@]}" -type f -print0 | sort -z | xargs -0 -r md5sum
   pacman -Q
@@ -74,6 +75,10 @@ systemd-analyze verify /etc/systemd/system/omarchy-idle.service /etc/systemd/sys
 for unit in /home/arch/.config/systemd/user/*.service; do
   as_arch systemd-analyze verify --user "$unit" || fail "$unit"
 done
+
+step "The Lavapipe manifest Hyprland's unit names exists"
+icd="$(sed -n 's/^Environment=VK_ICD_FILENAMES=//p' /home/arch/.config/systemd/user/hyprland-headless.service)"
+[ -f "$icd" ] || fail "VK_ICD_FILENAMES names $icd, which vulkan-swrast does not install"
 
 step "Hyprland accepts our config"
 as_arch Hyprland --verify-config -c /home/arch/.config/hypr/hyprland.lua \

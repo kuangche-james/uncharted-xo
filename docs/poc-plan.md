@@ -142,7 +142,7 @@ uncharted-xo/
   6. Before #16 and #15, tidy `analytics/` ([#18](https://github.com/kuangche-james/uncharted-xo/issues/18)): one `LAYER_TABLE` in `transforms`, exposed to the Workbench through `WorkbenchView.layer_display` and `map_bounds`; one Pulse reader and one default Surface State and clock in the engine; shared test data and theme isolation in `tests/conftest.py`. No behaviour changes except one: the legacy `~/.config/omarchy` theme path is no longer read (fresh Omarchy installs only; Omarchy's upgrade migrates it).
   7. After #18, fix the four bugs the M1 review replay found ([#25](https://github.com/kuangche-james/uncharted-xo/issues/25)): a map brush over no entities selects nothing (no brush still selects everything); a Parking Lot missing a car count is dropped instead of the whole live Parking Layer; the Workbench header says the brush filters the bar chart and table (the trend follows the District); and capture `polars_ms` counts Layer parsing but not fetching.
 - **Verification Gate (M2):**
-  - `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json vulkaninfo --summary` reports Lavapipe.
+  - `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json vulkaninfo --summary` reports Lavapipe.
   - Headless Hyprland (`AQ_NO_KMS_REQUIREMENT=1`) launches `HEADLESS-0` and streams over `wayvnc 127.0.0.1 5900` via `--tunnel-through-iap`.
   - Running `stop.sh` drops compute and ephemeral IP charges to `$0.00/hr`.
   - On the VM, `PulseEngine.open()` captures a live YouBike Pulse Snapshot with zero API keys (`report.origins["YouBike"] == "live"`), closing the live-feed check deferred from M1.

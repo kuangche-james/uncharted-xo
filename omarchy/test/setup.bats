@@ -178,8 +178,17 @@ unit() {
   run_setup
 
   unit hyprland-headless.service | grep -qx 'Environment=AQ_NO_KMS_REQUIREMENT=1'
+  # vulkan-swrast's manifest (checked against Arch's package in container.sh).
   unit hyprland-headless.service |
-    grep -qx 'Environment=VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json'
+    grep -qx 'Environment=VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json'
+}
+
+@test "systemd runs Hyprland itself, so a failed start is retried" {
+  run_setup
+
+  # start-hyprland exits 0 when Hyprland fails before it initializes, which
+  # Restart=on-failure would never retry.
+  unit hyprland-headless.service | grep -qx 'ExecStart=/usr/bin/Hyprland'
 }
 
 @test "wayvnc listens only on 127.0.0.1:5900, after Hyprland and stopped with it" {
@@ -337,4 +346,46 @@ unit() {
   ! called 'reboot.*'
   grep -q 'Reboot soon' "$ROOT/var/log/omarchy-setup.log"
   [ "$(tail -n1 "$ROOT/dev/console")" = "OMARCHY-LITE READY $(commit)" ]
+}
+
+@test "a rerun restores a file whose mode was changed, even if its content was not" {
+  run_setup
+  chmod 644 "$ROOT/usr/local/bin/omarchy-idle-check"
+
+  rerun
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  [ -x "$ROOT/usr/local/bin/omarchy-idle-check" ]
+}
+
+@test "a Hyprland restart left pending still happens when wayvnc's unit is installed afresh" {
+  run_setup
+  echo '-- an older config' >> "$ROOT/home/arch/.config/hypr/hyprland.lua"
+  FAKE_FAIL=id rerun
+  rm "$ROOT/home/arch/.config/systemd/user/wayvnc.service"
+
+  rerun
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  called "systemctl --user -M arch@ restart hyprland-headless.service wayvnc.service"
+}
+
+@test "the idle check runs every minute, so only a session shorter than that can go unseen" {
+  run_setup
+
+  grep -qx 'OnUnitActiveSec=1min' "$ROOT/etc/systemd/system/omarchy-idle.timer"
+}
+
+@test "a second run while one is still going stops at once and changes nothing" {
+  mkdir -p "$ROOT/run"
+  flock "$ROOT/run/omarchy-setup.lock" sleep 10 &
+  local holder=$!
+  sleep 0.5
+
+  run_setup
+
+  kill "$holder"
+  [ "$status" -ne 0 ]
+  [ "$(tail -n1 "$ROOT/dev/console")" = "OMARCHY-LITE FAILED lock" ]
+  ! called 'pacman.*'
 }

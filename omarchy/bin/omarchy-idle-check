@@ -2,7 +2,7 @@
 # Powers the VM off after 60 minutes with no ESTABLISHED TCP connection on
 # port 22 (#46; idle rule from #28 Q6). VNC and marimo are loopback-only and
 # reached through `ssh -L`, so this one signal covers SSH, VNC and marimo; the
-# Writer never counts. omarchy-idle.timer runs it every 5 minutes, as root.
+# Writer never counts. omarchy-idle.timer runs it every minute, as root.
 #
 # The last time a connection was seen is the mtime of $OMARCHY_IDLE_STAMP, in
 # /run, so each boot starts the 60 minutes afresh.
@@ -12,7 +12,10 @@ STAMP="${OMARCHY_IDLE_STAMP:-/run/omarchy-idle/last-active}"
 LIMIT_SECONDS=3600
 
 mkdir -p "$(dirname "$STAMP")"
-if [ -n "$(ss -Htn state established '( sport = :22 )')" ] || [ ! -e "$STAMP" ]; then
+# On its own line so a failing ss stops the check (set -e): an unknown answer
+# must never count as no connection.
+connections="$(ss -Htn state established '( sport = :22 )')"
+if [ -n "$connections" ] || [ ! -e "$STAMP" ]; then
   touch "$STAMP"
   exit 0
 fi
