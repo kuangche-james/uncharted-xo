@@ -1,0 +1,18 @@
+[Unit]
+Description=wayvnc on 127.0.0.1:5900, reached only through ssh -L (#38)
+After=hyprland-headless.service
+BindsTo=hyprland-headless.service
+
+[Service]
+# Hyprland's first Wayland socket. Unverified on the VM until #49.
+Environment=WAYLAND_DISPLAY=wayland-1
+ExecStart=/usr/bin/wayvnc 127.0.0.1 5900
+Restart=on-failure
+# Hyprland may still be creating its socket when this first starts.
+RestartSec=2
+
+[Install]
+WantedBy=default.target
+# BindsTo stops wayvnc with Hyprland; this starts it again whenever Hyprland
+# starts, including after Restart=on-failure.
+WantedBy=hyprland-headless.service

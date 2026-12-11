@@ -1,0 +1,209 @@
+#!/usr/bin/env bash
+# Turns arch-base-xo into Omarchy-Lite (#46; decided in #38).
+#
+# Run as root: `sudo bash omarchy/setup.sh`. cloud-init runs it once at first
+# boot; the owner can re-run it at any time, and a second run changes nothing.
+# It logs to /var/log/omarchy-setup.log and ends with one console line,
+# `OMARCHY-LITE READY <commit>` or `OMARCHY-LITE FAILED <step>`.
+#
+# OMARCHY_ROOT (default empty, i.e. /) prefixes every path it writes; the
+# offline tests point it at a throwaway folder.
+#
+# OMARCHY_CONTAINER=1 is container mode, for CI's Arch container: it writes
+# every file but skips everything that needs a booted systemd or kernel
+# (enabling and restarting units, linger, sshd reload, reboot).
+set -euo pipefail
+
+ROOT="${OMARCHY_ROOT:-}"
+CONTAINER="${OMARCHY_CONTAINER:-}"
+OMARCHY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_DIR="$(dirname "$OMARCHY_DIR")"
+LOG="$ROOT/var/log/omarchy-setup.log"
+CONSOLE="$ROOT/dev/console"
+
+# The checkout belongs to arch and this runs as root, so git needs to be told
+# the folder is safe.
+COMMIT="$(git -c safe.directory="$REPO_DIR" -C "$REPO_DIR" rev-parse HEAD)"
+
+mkdir -p "$(dirname "$LOG")"
+exec > >(tee -a "$LOG") 2>&1
+TEE_PID=$!
+# On exit, let tee finish writing the log before the script returns.
+trap 'exec >&- 2>&-; wait "$TEE_PID"' EXIT
+
+# say LINE: the final status line, on the console (the serial port on GCE) and
+# in the log.
+say() {
+  echo "$1"
+  { echo "$1" > "$CONSOLE"; } 2>/dev/null || true
+}
+
+# Each step sets STEP first, so a failure anywhere names the step it was in.
+STEP=start
+set -E
+trap 'say "OMARCHY-LITE FAILED $STEP"; exit 1' ERR
+
+ARCH_HOME=/home/arch
+# setup.sh's own state: pending-<group> marks a changed file whose service has
+# not been reloaded or restarted yet, so a run that fails in between leaves
+# the restart to the next run; first-boot-done marks a run that finished.
+STATE="$ROOT/var/lib/omarchy-setup"
+mkdir -p "$STATE"
+[ -e "$STATE/first-boot-done" ] && FIRST_BOOT= || FIRST_BOOT=1
+
+# put SRC DEST MODE [GROUP]: installs SRC at $ROOT/DEST unless it is already
+# there unchanged, so a rerun leaves files (and their times) alone. When it
+# writes, it marks GROUP pending, and records GROUP in CREATED if DEST did not
+# exist before.
+CREATED=()
+put() {
+  local dest="$ROOT$2"
+  cmp -s "$1" "$dest" && return 0
+  if [ -n "${4:-}" ]; then
+    [ -e "$dest" ] || CREATED+=("$4")
+    touch "$STATE/pending-$4"
+  fi
+  install -D -m "$3" "$1" "$dest"
+}
+
+# pending GROUP: true if a file of GROUP changed since its service last
+# reloaded or restarted. settled GROUP clears that.
+pending() { [ -e "$STATE/pending-$1" ]; }
+settled() { rm -f "$STATE/pending-$1"; }
+
+# created GROUP: true if this run installed a file of GROUP for the first time.
+created() {
+  local group
+  for group in "${CREATED[@]}"; do
+    [ "$group" = "$1" ] && return 0
+  done
+  return 1
+}
+
+# link TARGET DEST: makes $ROOT/DEST a symlink to TARGET, unless it is one.
+link() {
+  local dest="$ROOT$2"
+  [ "$(readlink "$dest" 2>/dev/null)" = "$1" ] && return 0
+  mkdir -p "$(dirname "$dest")"
+  ln -sfn "$1" "$dest"
+}
+
+# live CMD...: runs CMD, except in container mode.
+live() {
+  [ -n "$CONTAINER" ] || "$@"
+}
+
+# user_systemctl ARGS...: systemctl for arch's user manager, except in
+# container mode.
+user_systemctl() {
+  live systemctl --user -M arch@ "$@"
+}
+
+# list FILE: the entries of a one-per-line list, without comments or blanks.
+list() {
+  grep -vE '^[[:space:]]*(#|$)' "$1"
+}
+
+STEP=packages
+mapfile -t packages < <(list "$OMARCHY_DIR/packages")
+pacman -Syu --needed --noconfirm "${packages[@]}"
+
+STEP=analytics
+runuser -u arch -- uv --directory "$REPO_DIR/analytics" sync --locked
+
+# The vendored theme engine (#35, #45; rules in omarchy/README.md): the two
+# scripts and the stand-ins in /usr/local/bin, the themes in arch's config.
+# OMARCHY_PATH stays unset.
+STEP=theme_engine
+put "$OMARCHY_DIR/vendor/bin/omarchy-theme-set" /usr/local/bin/omarchy-theme-set 755
+put "$OMARCHY_DIR/vendor/bin/omarchy-hook" /usr/local/bin/omarchy-hook 755
+while IFS= read -r name; do
+  link /usr/bin/true "/usr/local/bin/$name"
+done < <(list "$OMARCHY_DIR/stand-ins")
+for theme in "$OMARCHY_DIR"/vendor/themes/*/; do
+  name="$(basename "$theme")"
+  put "$theme/colors.toml" "$ARCH_HOME/.config/omarchy/themes/$name/colors.toml" 644
+done
+chown -R arch:arch "$ROOT$ARCH_HOME/.config"
+
+# The starting theme (#38 Q5), so the Writer starts with a real colors.toml.
+# A theme chosen later is never overwritten.
+STEP=first_theme
+if [ ! -e "$ROOT$ARCH_HOME/.local/state/omarchy/current/theme.name" ]; then
+  runuser -u arch -- env OMARCHY_THEME_WAIT=1 /usr/local/bin/omarchy-theme-set tokyo-night
+fi
+
+# Process sketch items (#28): the shared env file, sshd's ClientAlive and the
+# idle poweroff timer, all system-wide.
+STEP=system
+put "$OMARCHY_DIR/config/pulse.env" /etc/uncharted-xo/pulse.env 644
+put "$OMARCHY_DIR/config/profile.sh" /etc/profile.d/uncharted-xo.sh 644
+put "$OMARCHY_DIR/config/sshd-client-alive.conf" /etc/ssh/sshd_config.d/50-client-alive.conf 644 sshd
+put "$OMARCHY_DIR/bin/omarchy-idle-check" /usr/local/bin/omarchy-idle-check 755
+put "$OMARCHY_DIR/system/omarchy-idle.service" /etc/systemd/system/omarchy-idle.service 644
+put "$OMARCHY_DIR/system/omarchy-idle.timer" /etc/systemd/system/omarchy-idle.timer 644
+live systemctl daemon-reload
+live systemctl enable --now omarchy-idle.timer
+if pending sshd; then
+  live systemctl reload sshd.service
+  settled sshd
+fi
+
+# arch's user services run without a login.
+STEP=linger
+live loginctl enable-linger arch
+
+# arch's four always-on services (#38 Q3, Q4) and our Hyprland config.
+STEP=user_services
+USER_UNITS=(writer.service hyprland-headless.service wayvnc.service workbench.service)
+put "$OMARCHY_DIR/user/writer.service" "$ARCH_HOME/.config/systemd/user/writer.service" 644
+put "$OMARCHY_DIR/user/workbench.service" "$ARCH_HOME/.config/systemd/user/workbench.service" 644
+put "$OMARCHY_DIR/user/hyprland-headless.service" "$ARCH_HOME/.config/systemd/user/hyprland-headless.service" 644 hyprland
+put "$OMARCHY_DIR/config/hypr/hyprland.lua" "$ARCH_HOME/.config/hypr/hyprland.lua" 644 hyprland
+put "$OMARCHY_DIR/user/wayvnc.service" "$ARCH_HOME/.config/systemd/user/wayvnc.service" 644 wayvnc
+chown -R arch:arch "$ROOT$ARCH_HOME/.config"
+# Linger starts arch's user manager in the background; wait for it.
+arch_uid="$(id -u arch)"
+live systemctl start "user@$arch_uid.service"
+user_systemctl daemon-reload
+user_systemctl enable "${USER_UNITS[@]}"
+
+# Reruns (#38 Q6): the Writer and the Workbench always restart, to pick up new
+# code. Hyprland and wayvnc restart only when their own files changed, since
+# that drops the owner's VNC session; otherwise they are only started (a no-op
+# when running). A first install starts them with no warning.
+STEP=restarts
+user_systemctl restart writer.service workbench.service
+if created hyprland || created wayvnc; then
+  user_systemctl start hyprland-headless.service wayvnc.service
+elif pending hyprland; then
+  echo "WARNING: Hyprland's unit or config changed. Restarting Hyprland and wayvnc: the VNC session will drop."
+  user_systemctl restart hyprland-headless.service wayvnc.service
+elif pending wayvnc; then
+  echo "WARNING: wayvnc's unit changed. Restarting wayvnc: the VNC session will drop."
+  user_systemctl restart wayvnc.service
+else
+  user_systemctl start hyprland-headless.service wayvnc.service
+fi
+settled hyprland
+settled wayvnc
+
+# cloud-init's `pacman -Syu` may have installed a new kernel, which leaves the
+# running kernel without its modules until a reboot. At first boot (no
+# terminal, and no run has finished before) reboot into it; the units are
+# enabled, so they start on their own. Otherwise, only say so.
+STEP=kernel
+kernel_ok=
+if [ -n "$CONTAINER" ] || [ -d "$ROOT/usr/lib/modules/$(uname -r)" ]; then
+  kernel_ok=1
+fi
+[ -e "$STATE/first-boot-done" ] || touch "$STATE/first-boot-done"
+if [ -n "$kernel_ok" ]; then
+  say "OMARCHY-LITE READY $COMMIT"
+elif [ -t 0 ] || [ -z "$FIRST_BOOT" ]; then
+  echo "WARNING: the running kernel's modules are gone (a new kernel was installed). Reboot soon: sudo reboot"
+  say "OMARCHY-LITE READY $COMMIT"
+else
+  say "OMARCHY-LITE READY $COMMIT (rebooting into new kernel)"
+  reboot
+fi

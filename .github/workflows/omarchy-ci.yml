@@ -27,7 +27,23 @@ jobs:
 
       # vendor/ is Omarchy's code, copied unchanged, so only our files are linted.
       - name: Lint with shellcheck
-        run: shellcheck omarchy/test/run.sh omarchy/test/*.bash
+        run: |
+          shellcheck omarchy/setup.sh omarchy/bin/* omarchy/test/*.sh omarchy/test/*.bash
+          shellcheck -s sh omarchy/config/profile.sh
 
-      - name: Run the offline theme-engine tests
+      - name: Run the offline tests (theme engine, setup.sh, idle check)
         run: omarchy/test/run.sh
+
+  # setup.sh for real, in an Arch container in container mode (#46): run
+  # twice, the second changing nothing, then systemd-analyze verify, Hyprland's
+  # config check and sshd's effective settings. Fails on packages missing from
+  # Arch's official repos or only in the AUR. Needs the network.
+  setup-container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Run setup.sh twice in archlinux:latest
+        run: docker run --rm -v "$PWD:/src:ro" archlinux:latest bash /src/omarchy/test/container.sh

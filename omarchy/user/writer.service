@@ -1,0 +1,12 @@
+[Unit]
+Description=Taipei Pulse Writer: poller and HUD HTTP API on 127.0.0.1:8787 (#15)
+
+[Service]
+EnvironmentFile=/etc/uncharted-xo/pulse.env
+WorkingDirectory=/home/arch/uncharted-xo/analytics
+ExecStart=/home/arch/uncharted-xo/analytics/.venv/bin/python -m analytics.poller --serve
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

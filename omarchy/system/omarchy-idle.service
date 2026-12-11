@@ -1,0 +1,6 @@
+[Unit]
+Description=Power off after 60 minutes with no SSH connection (#46)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/omarchy-idle-check

@@ -1,0 +1,100 @@
+# shellcheck shell=bash
+# Shared bats helpers for the setup.sh tests (#46).
+#
+# Each test runs omarchy/setup.sh as a black box against a throwaway root
+# ($OMARCHY_ROOT). The system commands it drives (pacman, systemctl, loginctl,
+# runuser, chown, id, uname, reboot) are fakes on PATH that only append their
+# command line to $CALLS, and to stderr as `fake: <command line>` so the log
+# shows it in order. FAKE_FAIL=<command> makes that fake exit 1.
+
+TEST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+OMARCHY_DIR="$(dirname "$TEST_DIR")"
+REPO_DIR="$(dirname "$OMARCHY_DIR")"
+
+# The running kernel the fake uname reports; setup() gives it a modules folder.
+KERNEL=6.18.1-arch1-1
+
+setup() {
+  WORK="$(mktemp -d)"
+  ROOT="$WORK/root"
+  FAKE_BIN="$WORK/bin"
+  CALLS="$WORK/calls"
+  mkdir -p "$ROOT/dev" "$ROOT/usr/lib/modules/$KERNEL" "$FAKE_BIN"
+  : > "$ROOT/dev/console"
+  : > "$CALLS"
+
+  local cmd
+  for cmd in pacman systemctl loginctl runuser chown id uname reboot; do
+    cat > "$FAKE_BIN/$cmd" <<FAKE
+#!/usr/bin/env bash
+printf '%s\n' "$cmd \$*" >> "\$FAKE_CALLS"
+printf 'fake: %s\n' "$cmd \$*" >&2
+[ "\${FAKE_FAIL:-}" = "$cmd" ] && exit 1
+[ "$cmd" = uname ] && [ "\${1:-}" = -r ] && echo "\$FAKE_KERNEL"
+[ "$cmd" = id ] && echo 1000
+exit 0
+FAKE
+    chmod +x "$FAKE_BIN/$cmd"
+  done
+}
+
+teardown() {
+  rm -rf "$WORK"
+}
+
+# setup_env: the environment setup.sh runs in, as `env` arguments.
+setup_env() {
+  printf '%s\n' \
+    PATH="$FAKE_BIN:/usr/bin:/bin" \
+    OMARCHY_ROOT="$ROOT" \
+    FAKE_CALLS="$CALLS" \
+    FAKE_KERNEL="$KERNEL" \
+    FAKE_FAIL="${FAKE_FAIL:-}" \
+    ${OMARCHY_CONTAINER:+OMARCHY_CONTAINER="$OMARCHY_CONTAINER"}
+}
+
+# run_setup: runs setup.sh with no terminal (as cloud-init does), stderr apart.
+run_setup() {
+  local -a envs
+  mapfile -t envs < <(setup_env)
+  run --separate-stderr env -i "${envs[@]}" bash "$OMARCHY_DIR/setup.sh" < /dev/null
+}
+
+# commit: the commit setup.sh should report.
+commit() {
+  git -C "$REPO_DIR" rev-parse HEAD
+}
+
+# called PATTERN: true if a fake recorded a call matching the ERE PATTERN
+# (anchored to the whole line).
+called() {
+  grep -qxE "$1" "$CALLS"
+}
+
+# run_setup_on_terminal: runs setup.sh with a terminal on stdin, as the owner
+# does over SSH. Output (stdout and stderr together) is in $output.
+run_setup_on_terminal() {
+  local -a envs
+  mapfile -t envs < <(setup_env)
+  run script -qec "$(printf '%q ' env -i "${envs[@]}" bash "$OMARCHY_DIR/setup.sh")" /dev/null
+}
+
+# snapshot: every path under $ROOT with its type, size, mode, mtime, link
+# target and content hash, except the log and console, which each run appends.
+snapshot() {
+  (cd "$ROOT" && find . -path ./var/log/omarchy-setup.log -prune -o -path ./dev/console -prune \
+    -o -printf '%p %y %s %m %T@ %l\n' | sort
+   find . -type f ! -path ./var/log/omarchy-setup.log ! -path ./dev/console -print0 |
+     sort -z | xargs -0 -r md5sum)
+}
+
+# rerun: clears the call record, then runs setup.sh again.
+rerun() {
+  : > "$CALLS"
+  run_setup
+}
+
+# log_line PATTERN: the number of the first log line matching ERE PATTERN.
+log_line() {
+  grep -nE "$1" "$ROOT/var/log/omarchy-setup.log" | head -n1 | cut -d: -f1
+}

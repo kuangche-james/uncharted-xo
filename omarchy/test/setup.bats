@@ -1,0 +1,340 @@
+#!/usr/bin/env bats
+# omarchy/setup.sh turns arch-base-xo into Omarchy-Lite (#46; decided in #38).
+
+bats_require_minimum_version 1.5.0
+load setup-helpers
+
+@test "a run ends with OMARCHY-LITE READY <commit> on the console and in the log" {
+  run_setup
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  [ "$(tail -n1 "$ROOT/dev/console")" = "OMARCHY-LITE READY $(commit)" ]
+  [ "$(tail -n1 "$ROOT/var/log/omarchy-setup.log")" = "OMARCHY-LITE READY $(commit)" ]
+}
+
+@test "a failing step ends with OMARCHY-LITE FAILED <step> and a nonzero exit" {
+  FAKE_FAIL=pacman run_setup
+
+  [ "$status" -ne 0 ]
+  [ "$(tail -n1 "$ROOT/dev/console")" = "OMARCHY-LITE FAILED packages" ]
+  [ "$(tail -n1 "$ROOT/var/log/omarchy-setup.log")" = "OMARCHY-LITE FAILED packages" ]
+}
+
+@test "with the running kernel's modules gone and no terminal, it reboots after READY" {
+  rm -r "$ROOT/usr/lib/modules/$KERNEL"
+
+  run_setup
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  [ "$(tail -n1 "$ROOT/dev/console")" = "OMARCHY-LITE READY $(commit) (rebooting into new kernel)" ]
+  [ "$(tail -n1 "$CALLS")" = "reboot " ]
+}
+
+@test "with the running kernel's modules present, it does not reboot" {
+  run_setup
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  ! called 'reboot.*'
+}
+
+@test "with the running kernel's modules gone, from a terminal it only warns to reboot" {
+  rm -r "$ROOT/usr/lib/modules/$KERNEL"
+
+  run_setup_on_terminal
+
+  [ "$status" -eq 0 ] || { echo "$output" >&2; false; }
+  [[ $output == *"Reboot soon"* ]]
+  [ "$(tail -n1 "$ROOT/dev/console")" = "OMARCHY-LITE READY $(commit)" ]
+  ! called 'reboot.*'
+}
+
+@test "it installs the M2 packages, Chromium and the CJK fonts with pacman --needed" {
+  run_setup
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  local install pkg
+  install="$(grep -E '^pacman ' "$CALLS")"
+  [ "$(wc -l <<< "$install")" -eq 1 ]
+  [[ " $install " == *" --needed "* && " $install " == *" --noconfirm "* ]]
+  for pkg in hyprland mesa vulkan-swrast vulkan-tools wayvnc wayland libxkbcommon \
+    fontconfig rustup bun uv chromium ttf-dejavu noto-fonts noto-fonts-cjk; do
+    [[ " $install " == *" $pkg "* ]] || { echo "missing: $pkg" >&2; false; }
+  done
+}
+
+@test "after the packages, it syncs the analytics environment as arch from the lock file" {
+  run_setup
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  called "runuser -u arch -- uv --directory $REPO_DIR/analytics sync --locked"
+  [ "$(grep -nE '^pacman ' "$CALLS" | cut -d: -f1)" -lt \
+    "$(grep -nE ' uv .* sync ' "$CALLS" | cut -d: -f1)" ]
+}
+
+@test "it installs the theme engine's two scripts unchanged and the 28 stand-ins in /usr/local/bin" {
+  run_setup
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  local bin="$ROOT/usr/local/bin" script
+  for script in omarchy-theme-set omarchy-hook; do
+    [ -x "$bin/$script" ]
+    cmp "$OMARCHY_DIR/vendor/bin/$script" "$bin/$script"
+  done
+  [ "$(find "$bin" -name 'omarchy-*' -lname /usr/bin/true | wc -l)" -eq 28 ]
+  [ "$(readlink "$bin/omarchy-restart-hyprctl")" = /usr/bin/true ]
+}
+
+@test "it copies every vendored theme to arch's ~/.config/omarchy/themes, owned by arch" {
+  run_setup
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  local themes="$ROOT/home/arch/.config/omarchy/themes"
+  [ "$(find "$themes" -name colors.toml | wc -l)" -eq 24 ]
+  cmp "$OMARCHY_DIR/vendor/themes/tokyo-night/colors.toml" "$themes/tokyo-night/colors.toml"
+  called "chown -R arch:arch $ROOT/home/arch/.config"
+}
+
+@test "with no theme chosen yet, it sets tokyo-night once as arch with OMARCHY_THEME_WAIT=1" {
+  run_setup
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  [ "$(grep -c 'omarchy-theme-set' "$CALLS")" -eq 1 ]
+  called "runuser -u arch -- env OMARCHY_THEME_WAIT=1 /usr/local/bin/omarchy-theme-set tokyo-night"
+}
+
+@test "with a theme already chosen, it never sets one" {
+  mkdir -p "$ROOT/home/arch/.local/state/omarchy/current"
+  echo nord > "$ROOT/home/arch/.local/state/omarchy/current/theme.name"
+
+  run_setup
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  ! grep -q 'omarchy-theme-set' "$CALLS"
+}
+
+@test "it writes the shared env file with TAIPEI_PULSE_DATA_DIR, loaded by login shells too" {
+  run_setup
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  grep -qx 'TAIPEI_PULSE_DATA_DIR=/home/arch/uncharted-xo/data' "$ROOT/etc/uncharted-xo/pulse.env"
+  ! grep -q OMARCHY_PATH "$ROOT/etc/uncharted-xo/pulse.env"
+  run env -i bash -c "$(sed "s#/etc/#$ROOT/etc/#g" "$ROOT/etc/profile.d/uncharted-xo.sh")"'
+    printenv TAIPEI_PULSE_DATA_DIR'
+  [ "$output" = /home/arch/uncharted-xo/data ]
+}
+
+@test "it turns on linger for arch" {
+  run_setup
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  called "loginctl enable-linger arch"
+}
+
+@test "it adds an sshd drop-in that closes a sleeping laptop's session in about 3 minutes" {
+  run_setup
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  local dropin
+  dropin="$(cat "$ROOT"/etc/ssh/sshd_config.d/*.conf)"
+  grep -qx 'ClientAliveInterval 60' <<< "$dropin"
+  grep -qx 'ClientAliveCountMax 3' <<< "$dropin"
+}
+
+@test "it installs and enables the idle poweroff timer as a system unit" {
+  run_setup
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  [ -x "$ROOT/usr/local/bin/omarchy-idle-check" ]
+  grep -qx 'ExecStart=/usr/local/bin/omarchy-idle-check' "$ROOT/etc/systemd/system/omarchy-idle.service"
+  grep -q '^OnUnitActiveSec=' "$ROOT/etc/systemd/system/omarchy-idle.timer"
+  called "systemctl enable --now omarchy-idle.timer"
+}
+
+# unit NAME: the text of arch's user unit NAME, as setup.sh installed it.
+unit() {
+  cat "$ROOT/home/arch/.config/systemd/user/$1"
+}
+
+@test "it installs and enables four user services for arch, each restarting on failure" {
+  run_setup
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  local name
+  for name in writer hyprland-headless wayvnc workbench; do
+    unit "$name.service" | grep -qx 'Restart=on-failure' || { echo "$name" >&2; false; }
+    unit "$name.service" | grep -qx 'WantedBy=default.target' || { echo "$name" >&2; false; }
+  done
+  called "systemctl --user -M arch@ enable writer.service hyprland-headless.service wayvnc.service workbench.service"
+}
+
+@test "the Writer runs poller --serve with the shared env file" {
+  run_setup
+
+  unit writer.service | grep -qx 'EnvironmentFile=/etc/uncharted-xo/pulse.env'
+  unit writer.service | grep -qE '^ExecStart=.* -m analytics\.poller --serve$'
+}
+
+@test "Hyprland runs headless on Lavapipe" {
+  run_setup
+
+  unit hyprland-headless.service | grep -qx 'Environment=AQ_NO_KMS_REQUIREMENT=1'
+  unit hyprland-headless.service |
+    grep -qx 'Environment=VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json'
+}
+
+@test "wayvnc listens only on 127.0.0.1:5900, after Hyprland and stopped with it" {
+  run_setup
+
+  unit wayvnc.service | grep -qE '^ExecStart=/usr/bin/wayvnc .*127\.0\.0\.1 5900$'
+  unit wayvnc.service | grep -qx 'After=hyprland-headless.service'
+  unit wayvnc.service | grep -qx 'BindsTo=hyprland-headless.service'
+}
+
+@test "the Workbench runs marimo on 127.0.0.1:2718 headless, with the shared env file" {
+  run_setup
+
+  unit workbench.service | grep -qx 'EnvironmentFile=/etc/uncharted-xo/pulse.env'
+  unit workbench.service |
+    grep -qE '^ExecStart=.*marimo run src/analytics/workbench\.py --host 127\.0\.0\.1 --port 2718 --headless$'
+}
+
+@test "our Hyprland config fixes the border colors to Tokyo Night's" {
+  run_setup
+
+  local config="$ROOT/home/arch/.config/hypr/hyprland.lua"
+  grep -qE 'active_border += "rgb\(7aa2f7\)"' "$config"
+  grep -qE 'inactive_border += "rgb\(414868\)"' "$config"
+}
+
+@test "a second run changes no file" {
+  run_setup
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  local before
+  before="$(snapshot)"
+
+  rerun
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  diff <(echo "$before") <(snapshot)
+}
+
+@test "every run restarts the Writer and the Workbench, to pick up new code" {
+  run_setup
+  called "systemctl --user -M arch@ restart writer.service workbench.service"
+
+  rerun
+
+  called "systemctl --user -M arch@ restart writer.service workbench.service"
+}
+
+@test "a first run starts Hyprland and wayvnc without a VNC warning" {
+  run_setup
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  called "systemctl --user -M arch@ start hyprland-headless.service wayvnc.service"
+  ! called "systemctl .* restart .*(hyprland|wayvnc).*"
+  ! grep -q 'VNC session will drop' "$ROOT/var/log/omarchy-setup.log"
+}
+
+@test "a rerun with the desktop unchanged leaves Hyprland and wayvnc running" {
+  run_setup
+
+  rerun
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  ! called "systemctl .* restart .*(hyprland|wayvnc).*"
+  ! grep -q 'VNC session will drop' "$ROOT/var/log/omarchy-setup.log"
+}
+
+@test "a rerun after the Hyprland config changed warns, then restarts Hyprland and wayvnc" {
+  run_setup
+  echo '-- an older config' >> "$ROOT/home/arch/.config/hypr/hyprland.lua"
+  : > "$ROOT/var/log/omarchy-setup.log"
+
+  rerun
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  called "systemctl --user -M arch@ restart hyprland-headless.service wayvnc.service"
+  local warning restart
+  warning="$(log_line 'VNC session will drop')"
+  restart="$(log_line 'fake: systemctl .* restart hyprland-headless')"
+  [ -n "$warning" ] && [ "$warning" -lt "$restart" ]
+}
+
+@test "a rerun after only the wayvnc unit changed restarts only wayvnc" {
+  run_setup
+  echo '# an older unit' >> "$ROOT/home/arch/.config/systemd/user/wayvnc.service"
+
+  rerun
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  called "systemctl --user -M arch@ restart wayvnc.service"
+  ! called "systemctl .* restart .*hyprland.*"
+  grep -q 'VNC session will drop' "$ROOT/var/log/omarchy-setup.log"
+}
+
+@test "sshd reloads only when its drop-in changed" {
+  run_setup
+  called "systemctl reload sshd.service"
+
+  rerun
+
+  ! called "systemctl reload sshd.service"
+}
+
+@test "in container mode it writes every file but never touches systemd, linger or the kernel" {
+  rm -r "$ROOT/usr/lib/modules/$KERNEL"
+
+  OMARCHY_CONTAINER=1 run_setup
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  ! called '(systemctl|loginctl|reboot)( .*)?'
+  [ -f "$ROOT/home/arch/.config/systemd/user/writer.service" ]
+  [ -f "$ROOT/etc/systemd/system/omarchy-idle.timer" ]
+  called "runuser -u arch -- env OMARCHY_THEME_WAIT=1 /usr/local/bin/omarchy-theme-set tokyo-night"
+  [ "$(tail -n1 "$ROOT/dev/console")" = "OMARCHY-LITE READY $(commit)" ]
+}
+
+@test "wayvnc comes back whenever Hyprland starts, so a Hyprland crash doesn't leave VNC down" {
+  run_setup
+
+  unit wayvnc.service | grep -qx 'WantedBy=hyprland-headless.service'
+}
+
+@test "a rerun after a failed run still restarts Hyprland for the config that run wrote" {
+  run_setup
+  echo '-- an older config' >> "$ROOT/home/arch/.config/hypr/hyprland.lua"
+  # id runs after the config is written and before the restarts.
+  FAKE_FAIL=id rerun
+  [ "$(tail -n1 "$ROOT/dev/console")" = "OMARCHY-LITE FAILED user_services" ]
+
+  rerun
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  called "systemctl --user -M arch@ restart hyprland-headless.service wayvnc.service"
+}
+
+@test "a rerun after a failed run still reloads sshd for the drop-in that run wrote" {
+  run_setup
+  echo '# older' >> "$ROOT/etc/ssh/sshd_config.d/50-client-alive.conf"
+  # systemctl daemon-reload runs after the drop-in is written, before the reload.
+  FAKE_FAIL=systemctl rerun
+  [ "$(tail -n1 "$ROOT/dev/console")" = "OMARCHY-LITE FAILED system" ]
+
+  rerun
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  called "systemctl reload sshd.service"
+}
+
+@test "after first boot finished, a run with no terminal only warns about a new kernel" {
+  run_setup
+  rm -r "$ROOT/usr/lib/modules/$KERNEL"
+
+  rerun
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  ! called 'reboot.*'
+  grep -q 'Reboot soon' "$ROOT/var/log/omarchy-setup.log"
+  [ "$(tail -n1 "$ROOT/dev/console")" = "OMARCHY-LITE READY $(commit)" ]
+}
