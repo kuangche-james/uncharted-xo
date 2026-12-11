@@ -410,3 +410,14 @@ unit() {
   [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
   called "systemctl --user -M arch@ restart hyprland-headless.service wayvnc.service"
 }
+
+@test "a running Hyprland restarts when its unit and config were both missing" {
+  run_setup
+  rm "$ROOT/home/arch/.config/systemd/user/hyprland-headless.service" \
+    "$ROOT/home/arch/.config/hypr/hyprland.lua"
+
+  rerun
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  called "systemctl --user -M arch@ restart hyprland-headless.service wayvnc.service"
+}

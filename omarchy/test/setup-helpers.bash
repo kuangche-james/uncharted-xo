@@ -5,7 +5,9 @@
 # ($OMARCHY_ROOT). The system commands it drives (pacman, systemctl, loginctl,
 # runuser, chown, id, uname, reboot) are fakes on PATH that only append their
 # command line to $CALLS, and to stderr as `fake: <command line>` so the log
-# shows it in order. FAKE_FAIL=<command> makes that fake exit 1.
+# shows it in order. FAKE_FAIL=<command> makes that fake exit 1. The fake
+# systemctl remembers the units it started or restarted, and `is-active`
+# answers from that, as on a VM where the last run left them running.
 
 TEST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OMARCHY_DIR="$(dirname "$TEST_DIR")"
@@ -30,6 +32,15 @@ setup() {
 printf '%s\n' "$cmd \$*" >> "\$FAKE_CALLS"
 printf 'fake: %s\n' "$cmd \$*" >&2
 [ "\${FAKE_FAIL:-}" = "$cmd" ] && exit 1
+if [ "$cmd" = systemctl ]; then
+  case " \$* " in
+    *" is-active "*) grep -qx -- "\${*: -1}" "\$FAKE_CALLS.active" 2>/dev/null; exit ;;
+    *" start "* | *" restart "*)
+      for arg in "\$@"; do
+        [[ \$arg == *.service ]] && echo "\$arg" >> "\$FAKE_CALLS.active"
+      done ;;
+  esac
+fi
 [ "$cmd" = uname ] && [ "\${1:-}" = -r ] && echo "\$FAKE_KERNEL"
 [ "$cmd" = id ] && echo 1000
 exit 0

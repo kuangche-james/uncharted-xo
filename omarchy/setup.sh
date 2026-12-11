@@ -63,11 +63,8 @@ mkdir -p "$STATE"
 # put SRC DEST MODE [GROUP]: installs SRC at $ROOT/DEST with MODE unless it is
 # already there unchanged, so a rerun leaves files (and their times) alone; a
 # wrong mode alone is fixed in place. When it writes, it marks GROUP pending.
-# It records GROUP in EXISTED when DEST was already there.
-EXISTED=()
 put() {
   local dest="$ROOT$2"
-  [ -n "${4:-}" ] && [ -e "$dest" ] && EXISTED+=("$4")
   if cmp -s "$1" "$dest"; then
     [ "$(stat -c %a "$dest")" = "$3" ] || chmod "$3" "$dest"
     return 0
@@ -81,15 +78,6 @@ put() {
 pending() { [ -e "$STATE/pending-$1" ]; }
 settled() { rm -f "$STATE/pending-$1"; }
 
-# fresh GROUP: true if no file of GROUP existed before this run, so its
-# service has never run and only needs starting.
-fresh() {
-  local group
-  for group in "${EXISTED[@]}"; do
-    [ "$group" = "$1" ] && return 1
-  done
-  return 0
-}
 
 # link TARGET DEST: makes $ROOT/DEST a symlink to TARGET, unless it is one.
 link() {
@@ -108,6 +96,12 @@ live() {
 # container mode.
 user_systemctl() {
   live systemctl --user -M arch@ "$@"
+}
+
+# running UNIT: true if arch's user manager has UNIT active. Never in
+# container mode, where nothing runs.
+running() {
+  [ -z "$CONTAINER" ] && systemctl --user -M arch@ is-active --quiet "$1"
 }
 
 # list FILE: the entries of a one-per-line list, without comments or blanks.
@@ -182,14 +176,14 @@ user_systemctl enable "${USER_UNITS[@]}"
 # Reruns (#38 Q6): the Writer and the Workbench always restart, to pick up new
 # code. Hyprland and wayvnc restart only when their own files changed, since
 # that drops the owner's VNC session; otherwise they are only started (a no-op
-# when running). A group none of whose files existed before this run is only
-# started, with no warning; each group is decided on its own.
+# when running). A changed service that is not running (first boot, or it
+# stopped) is only started, with no warning; each group is decided on its own.
 STEP=restarts
 user_systemctl restart writer.service workbench.service
-if pending hyprland && ! fresh hyprland; then
+if pending hyprland && running hyprland-headless.service; then
   echo "WARNING: Hyprland's unit or config changed. Restarting Hyprland and wayvnc: the VNC session will drop."
   user_systemctl restart hyprland-headless.service wayvnc.service
-elif pending wayvnc && ! fresh wayvnc; then
+elif pending wayvnc && running wayvnc.service; then
   echo "WARNING: wayvnc's unit changed. Restarting wayvnc: the VNC session will drop."
   user_systemctl restart wayvnc.service
 else
