@@ -75,16 +75,20 @@ fi
 # itself), so a rerun changes nothing.
 # An existing rule must be exactly what create makes: a same-named rule open
 # to more than IAP would leave port 22 public (#30).
-fw_want=$(printf '%s\t%s\t%s\t%s' INGRESS "$IAP_RANGE" tcp:22 "$TAG")
+# Fields: network, direction, disabled, source ranges, source tags, source
+# service accounts (tags and accounts admit sources besides the ranges),
+# allowed, target tags. An enabled rule may print disabled as False or empty.
+fw_fields() { local IFS=$'\t'; printf '%s' "$*"; }
 fw=$(gcloud compute firewall-rules list "${P[@]}" --filter=name="$FIREWALL" \
-  --format='value(direction,sourceRanges.list(),allowed[].map().firewall_rule().list(),targetTags.list())')
+  --format='value(network.basename(),direction,disabled,sourceRanges.list(),sourceTags.list(),sourceServiceAccounts.list(),allowed[].map().firewall_rule().list(),targetTags.list())')
 if [[ -z "$fw" ]]; then
   say "Allowing SSH only from IAP ($IAP_RANGE) to tag $TAG."
   gcloud compute firewall-rules create "$FIREWALL" "${P[@]}" --network=default \
     --direction=INGRESS --action=ALLOW --rules=tcp:22 --source-ranges="$IAP_RANGE" \
     --target-tags="$TAG"
-elif [[ "$fw" != "$fw_want" ]]; then
-  fail "Firewall rule $FIREWALL is not IAP-only SSH: it has '${fw//$'\t'/ | }' (direction | sources | ports | tags). Delete it with: gcloud compute firewall-rules delete $FIREWALL ${P[*]}, then rerun up.sh to recreate it."
+elif [[ "$fw" != "$(fw_fields default INGRESS False "$IAP_RANGE" "" "" tcp:22 "$TAG")" \
+  && "$fw" != "$(fw_fields default INGRESS "" "$IAP_RANGE" "" "" tcp:22 "$TAG")" ]]; then
+  fail "Firewall rule $FIREWALL is not IAP-only SSH: it has '${fw//$'\t'/ | }' (network | direction | disabled | source ranges | source tags | source service accounts | allowed | target tags). Delete it with: gcloud compute firewall-rules delete $FIREWALL ${P[*]}, then rerun up.sh to recreate it."
 fi
 # Assigned first: a failed listing must stop the run, not read as "none".
 open_rules=$(gcloud compute firewall-rules list "${P[@]}" \

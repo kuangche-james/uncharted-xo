@@ -11,8 +11,11 @@ NUMBER=123456789012
 
 STATUS=(compute instances list "$P" --zones=us-central1-a "--filter=name=$VM" "--format=value(status)")
 FW_LIST=(compute firewall-rules list "$P" --filter=name=exact-poc-allow-iap-ssh
-  "--format=value(direction,sourceRanges.list(),allowed[].map().firewall_rule().list(),targetTags.list())")
-FW_AS_MADE=$'INGRESS\t35.235.240.0/20\ttcp:22\texact-poc' # what FW_CREATE makes
+  "--format=value(network.basename(),direction,disabled,sourceRanges.list(),sourceTags.list(),sourceServiceAccounts.list(),allowed[].map().firewall_rule().list(),targetTags.list())")
+# What FW_CREATE makes: network, direction, disabled, source ranges, source
+# tags, source service accounts, allowed, target tags.
+fw_rule() { local IFS=$'\t'; printf '%s' "$*"; }
+FW_AS_MADE="$(fw_rule default INGRESS False 35.235.240.0/20 "" "" tcp:22 exact-poc)"
 FW_CREATE=(compute firewall-rules create exact-poc-allow-iap-ssh "$P" --network=default
   --direction=INGRESS --action=ALLOW --rules=tcp:22 --source-ranges=35.235.240.0/20
   --target-tags=exact-poc)
@@ -316,17 +319,50 @@ given_existing_guardrails() {
   [[ "$stderr" == *"wait a minute and rerun up.sh"* ]]
 }
 
-@test "refuses a firewall rule of the same name that lets in more than IAP, before creating anything" {
+# up.sh refuses the existing exact-poc-allow-iap-ssh described by its
+# arguments (fw_rule fields), before creating anything.
+refuses_fw_rule() {
   given_repo
   given_vm ""
-  expect_gcloud --stdout $'INGRESS\t0.0.0.0/0\ttcp:22\texact-poc' -- "${FW_LIST[@]}"
+  expect_gcloud --stdout "$(fw_rule "$@")" -- "${FW_LIST[@]}"
 
   run_up
 
   [ "$status" -ne 0 ]
-  [[ "$stderr" == *"exact-poc-allow-iap-ssh"*"0.0.0.0/0"* ]]
+  [[ "$stderr" == *"Firewall rule exact-poc-allow-iap-ssh is not IAP-only SSH"* ]]
   [[ "$stderr" == *"gcloud compute firewall-rules delete exact-poc-allow-iap-ssh $P"* ]]
   [ -z "$(grep -E ' (create|delete|start) ' <(gcloud_calls))" ]
+}
+
+@test "refuses a firewall rule of the same name that lets in more than IAP" {
+  refuses_fw_rule default INGRESS False 0.0.0.0/0 "" "" tcp:22 exact-poc
+  [[ "$stderr" == *"0.0.0.0/0"* ]]
+}
+
+@test "refuses a firewall rule of the same name that also admits source tags" {
+  refuses_fw_rule default INGRESS False 35.235.240.0/20 peer "" tcp:22 exact-poc
+}
+
+@test "refuses a firewall rule of the same name that is disabled" {
+  refuses_fw_rule default INGRESS True 35.235.240.0/20 "" "" tcp:22 exact-poc
+}
+
+@test "refuses a firewall rule of the same name on another network" {
+  refuses_fw_rule other-vpc INGRESS False 35.235.240.0/20 "" "" tcp:22 exact-poc
+}
+
+@test "accepts the rule as made when gcloud prints an unset disabled as empty" {
+  given_repo
+  given_vm RUNNING
+  expect_gcloud --stdout "$(fw_rule default INGRESS "" 35.235.240.0/20 "" "" tcp:22 exact-poc)" -- "${FW_LIST[@]}"
+  expect_gcloud -- "${DEFAULTS_LIST[@]}"
+  expect_gcloud --stdout "$NUMBER" -- "${NUMBER_GET[@]}"
+  expect_gcloud -- "${AGENT_GRANT[@]}"
+  expect_gcloud --stdout exact-poc-nightly-stop -- "${SCHEDULE_LIST[@]}"
+
+  run_up
+
+  [ "$status" -eq 0 ]
 }
 
 @test "stops before touching the VM when listing the default firewall rules fails" {
