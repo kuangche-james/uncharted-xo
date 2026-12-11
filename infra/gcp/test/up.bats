@@ -10,7 +10,9 @@ VM=omarchy-exact-poc
 NUMBER=123456789012
 
 STATUS=(compute instances list "$P" --zones=us-central1-a "--filter=name=$VM" "--format=value(status)")
-FW_LIST=(compute firewall-rules list "$P" --filter=name=exact-poc-allow-iap-ssh "--format=value(name)")
+FW_LIST=(compute firewall-rules list "$P" --filter=name=exact-poc-allow-iap-ssh
+  "--format=value(direction,sourceRanges.list(),allowed[].map().firewall_rule().list(),targetTags.list())")
+FW_AS_MADE=$'INGRESS\t35.235.240.0/20\ttcp:22\texact-poc' # what FW_CREATE makes
 FW_CREATE=(compute firewall-rules create exact-poc-allow-iap-ssh "$P" --network=default
   --direction=INGRESS --action=ALLOW --rules=tcp:22 --source-ranges=35.235.240.0/20
   --target-tags=exact-poc)
@@ -33,23 +35,28 @@ VM_CREATE=(compute instances create "$VM" "$P" "$Z"
   --metadata=block-project-ssh-keys=TRUE --metadata-from-file=ssh-keys=@,user-data=@)
 VM_START=(compute instances start "$VM" "$P" "$Z")
 
-# A throwaway checkout of this repo, holding up.sh, whose origin is a local
-# bare repo, and a HOME with the owner's gcloud SSH key. Sets REPO and HEAD_SHA.
+GITHUB_URL=https://github.com/kuangche-james/uncharted-xo.git
+
+# A throwaway checkout of this repo, holding up.sh, and a HOME with the
+# owner's gcloud SSH key. Its origin is the GitHub URL, which git rewrites to
+# a local bare repo (url.insteadOf), so nothing reaches the network. Sets REPO
+# and HEAD_SHA.
 given_repo() {
   local origin="$BATS_TEST_TMPDIR/origin.git"
+  export HOME="$BATS_TEST_TMPDIR/home"
+  mkdir -p "$HOME/.ssh"
+  printf 'ssh-ed25519 AAAAC3Nza owner@laptop\n' > "$HOME/.ssh/google_compute_engine.pub"
+  git config --global "url.$origin.insteadOf" "$GITHUB_URL"
   REPO="$BATS_TEST_TMPDIR/checkout"
   git init --quiet --bare "$origin"
   git init --quiet -b main "$REPO"
-  git -C "$REPO" remote add origin "$origin"
+  git -C "$REPO" remote add origin "$GITHUB_URL"
   mkdir -p "$REPO/infra/gcp"
   cp "$GCP_DIR/up.sh" "$REPO/infra/gcp/up.sh"
   git -C "$REPO" add .
   commit_in_repo "up.sh"
   git -C "$REPO" push --quiet origin main
   HEAD_SHA="$(git -C "$REPO" rev-parse HEAD)"
-  export HOME="$BATS_TEST_TMPDIR/home"
-  mkdir -p "$HOME/.ssh"
-  printf 'ssh-ed25519 AAAAC3Nza owner@laptop\n' > "$HOME/.ssh/google_compute_engine.pub"
 }
 
 commit_in_repo() {
@@ -100,7 +107,7 @@ print(v if isinstance(v, str) else repr(v))' "$(metadata_file user-data)" "$1"
 # The firewall rule and schedule exist and the default rules are gone, as
 # after an earlier run. The grant is idempotent, so it is always sent.
 given_existing_guardrails() {
-  expect_gcloud --stdout exact-poc-allow-iap-ssh -- "${FW_LIST[@]}"
+  expect_gcloud --stdout "$FW_AS_MADE" -- "${FW_LIST[@]}"
   expect_gcloud -- "${DEFAULTS_LIST[@]}"
   expect_gcloud --stdout "$NUMBER" -- "${NUMBER_GET[@]}"
   expect_gcloud -- "${AGENT_GRANT[@]}"
@@ -307,4 +314,67 @@ given_existing_guardrails() {
   [ "$status" -ne 0 ]
   [[ "$stderr" == *"System service account needs"* ]]
   [[ "$stderr" == *"wait a minute and rerun up.sh"* ]]
+}
+
+@test "refuses a firewall rule of the same name that lets in more than IAP, before creating anything" {
+  given_repo
+  given_vm ""
+  expect_gcloud --stdout $'INGRESS\t0.0.0.0/0\ttcp:22\texact-poc' -- "${FW_LIST[@]}"
+
+  run_up
+
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"exact-poc-allow-iap-ssh"*"0.0.0.0/0"* ]]
+  [[ "$stderr" == *"gcloud compute firewall-rules delete exact-poc-allow-iap-ssh $P"* ]]
+  [ -z "$(grep -E ' (create|delete|start) ' <(gcloud_calls))" ]
+}
+
+@test "stops before touching the VM when listing the default firewall rules fails" {
+  given_repo
+  given_vm ""
+  expect_gcloud --stdout "$FW_AS_MADE" -- "${FW_LIST[@]}"
+  expect_gcloud --exit 1 --stderr "ERROR: permission denied" -- "${DEFAULTS_LIST[@]}"
+
+  run_up
+
+  [ "$status" -ne 0 ]
+  [ -z "$(grep -E ' (create|delete|start) ' <(gcloud_calls))" ]
+}
+
+@test "stops before touching the VM when listing the schedule fails" {
+  given_repo
+  given_vm ""
+  expect_gcloud --stdout "$FW_AS_MADE" -- "${FW_LIST[@]}"
+  expect_gcloud -- "${DEFAULTS_LIST[@]}"
+  expect_gcloud --stdout "$NUMBER" -- "${NUMBER_GET[@]}"
+  expect_gcloud -- "${AGENT_GRANT[@]}"
+  expect_gcloud --exit 1 --stderr "ERROR: permission denied" -- "${SCHEDULE_LIST[@]}"
+
+  run_up
+
+  [ "$status" -ne 0 ]
+  [ -z "$(grep -E ' (create|delete|start) ' <(gcloud_calls))" ]
+}
+
+@test "refuses when origin is not the GitHub repo the VM clones, such as a fork" {
+  given_repo
+  given_vm ""
+  git -C "$REPO" remote set-url origin https://github.com/someone/uncharted-xo.git
+
+  run_up
+
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"origin is https://github.com/someone/uncharted-xo.git"* ]]
+  [[ "$stderr" == *"$GITHUB_URL"* ]]
+  [ "$(gcloud_calls)" = "${STATUS[*]}" ]
+}
+
+@test "accepts an SSH origin for the same GitHub repo" {
+  given_fresh_project
+  git config --global "url.$BATS_TEST_TMPDIR/origin.git.insteadOf" git@github.com:kuangche-james/uncharted-xo.git
+  git -C "$REPO" remote set-url origin git@github.com:kuangche-james/uncharted-xo.git
+
+  run_up
+
+  [ "$status" -eq 0 ]
 }

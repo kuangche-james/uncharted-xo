@@ -14,13 +14,13 @@ printf '%s\n' "$*" >> "$FAKE_GCLOUD_DIR/calls.log"
 key="$(printf '%q ' "$@")"
 
 normalized=()
+metadata=() # KEY=PATH pairs, copied only for a declared call
 for arg in "$@"; do
   if [[ "$arg" == --metadata-from-file=* ]]; then
-    mkdir -p "$FAKE_GCLOUD_DIR/metadata"
     IFS=, read -ra pairs <<< "${arg#--metadata-from-file=}"
     at=""
     for pair in "${pairs[@]}"; do
-      cp -- "${pair#*=}" "$FAKE_GCLOUD_DIR/metadata/${pair%%=*}"
+      metadata+=("$pair")
       at+="${at:+,}${pair%%=*}=@"
     done
     arg="--metadata-from-file=$at"
@@ -34,6 +34,10 @@ for dir in "$FAKE_GCLOUD_DIR"/expect/*/; do
   [[ -f "$dir/argv" ]] || continue
   declared="$(cat "$dir/argv")"
   if [[ "$declared" == "$key" || "$declared" == "$at_key" ]]; then
+    mkdir -p "$FAKE_GCLOUD_DIR/metadata"
+    for pair in "${metadata[@]}"; do
+      cp -- "${pair#*=}" "$FAKE_GCLOUD_DIR/metadata/${pair%%=*}"
+    done
     cat "$dir/stdout"
     [[ -s "$dir/stdout" ]] && printf '\n'
     cat "$dir/stderr" >&2

@@ -57,6 +57,11 @@ fi
 # here (an agent's fix); --prune drops tracking refs of deleted branches.
 commit=""
 if [[ -z "$status" ]]; then
+  # The check is only as good as origin being the repo the VM clones.
+  origin_url=$(git -C "$GCP_DIR" config --get remote.origin.url || true)
+  if [[ ! "$origin_url" =~ ^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)kuangche-james/uncharted-xo(\.git)?/?$ ]]; then
+    fail "origin is ${origin_url:-unset}, but the VM clones $REPO_URL, so a commit pushed only to origin could not be checked out. Run up.sh from a checkout whose origin is that repo."
+  fi
   git -C "$GCP_DIR" fetch --quiet --prune origin
   commit=$(git -C "$GCP_DIR" rev-parse --verify --quiet "$ref^{commit}" \
     || git -C "$GCP_DIR" rev-parse --verify --quiet "origin/$ref^{commit}") \
@@ -68,14 +73,23 @@ fi
 
 # Guardrails (#30). Each step checks first (the IAM grant is idempotent
 # itself), so a rerun changes nothing.
-if [[ -z "$(gcloud compute firewall-rules list "${P[@]}" --filter=name="$FIREWALL" --format='value(name)')" ]]; then
+# An existing rule must be exactly what create makes: a same-named rule open
+# to more than IAP would leave port 22 public (#30).
+fw_want=$(printf '%s\t%s\t%s\t%s' INGRESS "$IAP_RANGE" tcp:22 "$TAG")
+fw=$(gcloud compute firewall-rules list "${P[@]}" --filter=name="$FIREWALL" \
+  --format='value(direction,sourceRanges.list(),allowed[].map().firewall_rule().list(),targetTags.list())')
+if [[ -z "$fw" ]]; then
   say "Allowing SSH only from IAP ($IAP_RANGE) to tag $TAG."
   gcloud compute firewall-rules create "$FIREWALL" "${P[@]}" --network=default \
     --direction=INGRESS --action=ALLOW --rules=tcp:22 --source-ranges="$IAP_RANGE" \
     --target-tags="$TAG"
+elif [[ "$fw" != "$fw_want" ]]; then
+  fail "Firewall rule $FIREWALL is not IAP-only SSH: it has '${fw//$'\t'/ | }' (direction | sources | ports | tags). Delete it with: gcloud compute firewall-rules delete $FIREWALL ${P[*]}, then rerun up.sh to recreate it."
 fi
-for rule in $(gcloud compute firewall-rules list "${P[@]}" \
-  --filter='name~^default-allow-(ssh|rdp)$' --format='value(name)'); do
+# Assigned first: a failed listing must stop the run, not read as "none".
+open_rules=$(gcloud compute firewall-rules list "${P[@]}" \
+  --filter='name~^default-allow-(ssh|rdp)$' --format='value(name)')
+for rule in $open_rules; do
   say "Deleting $rule, which opens its port to the whole internet."
   gcloud compute firewall-rules delete "$rule" "${P[@]}" --quiet
 done
@@ -85,7 +99,8 @@ gcloud projects add-iam-policy-binding "$PROJECT" \
   --member="serviceAccount:service-$project_number@compute-system.iam.gserviceaccount.com" \
   --role=roles/compute.instanceAdmin.v1 --condition=None --format=none
 
-if [[ -z "$(gcloud compute resource-policies list "${P[@]}" --filter=name="$SCHEDULE" --format='value(name)')" ]]; then
+schedule=$(gcloud compute resource-policies list "${P[@]}" --filter=name="$SCHEDULE" --format='value(name)')
+if [[ -z "$schedule" ]]; then
   say "Creating $SCHEDULE: stops $VM nightly at 02:00 Asia/Taipei."
   gcloud compute resource-policies create instance-schedule "$SCHEDULE" "${P[@]}" \
     --region="$REGION" --vm-stop-schedule='0 2 * * *' --timezone=Asia/Taipei \

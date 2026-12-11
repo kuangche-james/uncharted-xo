@@ -78,3 +78,11 @@ load helpers
   [ "$status" -ne 0 ]
   [[ "$output" == *"not called (in order): b"* ]]
 }
+
+@test "an undeclared command naming a missing metadata file is still logged as unexpected" {
+  run --separate-stderr gcloud compute instances create vm "--metadata-from-file=user-data=$BATS_TEST_TMPDIR/gone"
+
+  [ "$status" -eq 97 ]
+  [[ "$(gcloud_unexpected)" == *"compute instances create vm"* ]]
+  : > "$FAKE_GCLOUD_DIR/unexpected.log"
+}
