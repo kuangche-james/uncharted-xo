@@ -40,7 +40,7 @@ VM_START=(compute instances start "$VM" "$P" "$Z")
 
 GITHUB_URL=https://github.com/kuangche-james/uncharted-xo.git
 
-# A throwaway checkout of this repo, holding up.sh, and a HOME with the
+# A throwaway checkout of this repo, holding up.sh and omarchy/setup.sh, and a HOME with the
 # owner's gcloud SSH key. Its origin is the GitHub URL, which git rewrites to
 # a local bare repo (url.insteadOf), so nothing reaches the network. Sets REPO
 # and HEAD_SHA.
@@ -51,11 +51,12 @@ given_repo() {
   printf 'ssh-ed25519 AAAAC3Nza owner@laptop\n' > "$HOME/.ssh/google_compute_engine.pub"
   git config --global "url.$origin.insteadOf" "$GITHUB_URL"
   REPO="$BATS_TEST_TMPDIR/checkout"
-  git init --quiet --bare "$origin"
+  git init --quiet --bare -b main "$origin"
   git init --quiet -b main "$REPO"
   git -C "$REPO" remote add origin "$GITHUB_URL"
-  mkdir -p "$REPO/infra/gcp"
+  mkdir -p "$REPO/infra/gcp" "$REPO/omarchy"
   cp "$GCP_DIR/up.sh" "$REPO/infra/gcp/up.sh"
+  printf '#!/bin/bash\n' > "$REPO/omarchy/setup.sh" # stands in for #45's script
   git -C "$REPO" add .
   commit_in_repo "up.sh"
   git -C "$REPO" push --quiet origin main
@@ -413,4 +414,18 @@ refuses_fw_rule() {
   run_up
 
   [ "$status" -eq 0 ]
+}
+
+@test "refuses a commit without omarchy/setup.sh before changing anything" {
+  given_repo
+  given_vm ""
+  git -C "$REPO" rm --quiet omarchy/setup.sh
+  commit_in_repo "no setup.sh"
+  git -C "$REPO" push --quiet origin main
+
+  run_up
+
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"has no omarchy/setup.sh"* ]]
+  [ "$(gcloud_calls)" = "${STATUS[*]}" ]
 }

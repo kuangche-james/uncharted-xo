@@ -69,6 +69,9 @@ if [[ -z "$status" ]]; then
   if [[ -z "$(git -C "$GCP_DIR" for-each-ref --contains "$commit" refs/remotes/origin)" ]]; then
     fail "Commit $commit isn't on origin, so the VM couldn't check it out. git push it first, or pick a pushed one with --commit."
   fi
+  # First boot runs it; without it the VM would only end in setup-missing.
+  git -C "$GCP_DIR" cat-file -e "$commit:omarchy/setup.sh" 2>/dev/null \
+    || fail "Commit $commit has no omarchy/setup.sh (#45), so first boot couldn't set up the VM. Pick a pushed commit that has it with --commit."
 fi
 
 # Guardrails (#30). Each step checks first (the IAM grant is idempotent
