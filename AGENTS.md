@@ -19,10 +19,11 @@
 - **Test (offline):** `cd analytics && uv run pytest` — tests read only committed `analytics/fixtures/` and `tmp_path`.
 - **Lint:** `cd analytics && uv run ruff check .`
 
-## Shell (`infra/gcp/`)
+## Shell (`infra/gcp/`, `omarchy/`)
 
-- **Lint:** `shellcheck infra/gcp/*.sh`
+- **Lint:** `shellcheck infra/gcp/*.sh` and `shellcheck omarchy/test/run.sh omarchy/test/*.bash` (never `omarchy/vendor/`, Omarchy's unchanged code)
 - **Test (offline):** `infra/gcp/test/run.sh` (bats; needs `qemu-utils` and `python3-yaml`) — tests run against the fake `gcloud` in `infra/gcp/test/bin/` or the fake `curl` in `infra/gcp/test/curl-bin/`, never the network; how to use them: `infra/gcp/README.md`.
+- **Test (offline):** `omarchy/test/run.sh` (bats) — runs the vendored theme engine in a throwaway `$HOME`; rules and SHA bumps: `omarchy/README.md`.
 
 ## Workflow (`mattpocock-skills`)
 
