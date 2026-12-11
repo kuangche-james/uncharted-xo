@@ -14,6 +14,7 @@ setup() {
   export FAKE_GCLOUD_DIR
   mkdir -p "$FAKE_GCLOUD_DIR/expect"
   : > "$FAKE_GCLOUD_DIR/calls.log"
+  : > "$FAKE_GCLOUD_DIR/calls_at.log"
   : > "$FAKE_GCLOUD_DIR/unexpected.log"
   PATH="$TEST_DIR/bin:$PATH"
 }
@@ -58,5 +59,34 @@ expect_gcloud() {
 # gcloud_calls prints every gcloud command received, one per line, in order.
 gcloud_calls() { cat "$FAKE_GCLOUD_DIR/calls.log"; }
 
+# calls_in_order ARRAY_NAME... checks each command was called, in that order.
+# A command may give its --metadata-from-file paths literally or as @.
+calls_in_order() {
+  local name want i=0
+  local -a calls at
+  mapfile -t calls < "$FAKE_GCLOUD_DIR/calls.log"
+  mapfile -t at < "$FAKE_GCLOUD_DIR/calls_at.log"
+  for name in "$@"; do
+    local -n cmd="$name"
+    want="${cmd[*]}"
+    while (( i < ${#calls[@]} )) && [[ "${calls[i]}" != "$want" && "${at[i]}" != "$want" ]]; do
+      (( ++i ))
+    done
+    (( i < ${#calls[@]} )) || { printf 'not called (in order): %s\n' "$want" >&2; return 1; }
+    (( ++i ))
+  done
+}
+
 # gcloud_unexpected prints the received commands no test declared.
 gcloud_unexpected() { cat "$FAKE_GCLOUD_DIR/unexpected.log"; }
+
+# metadata_file KEY prints the path of the copy the fake gcloud kept of the
+# last --metadata-from-file KEY=PATH it received.
+metadata_file() {
+  local f="$FAKE_GCLOUD_DIR/metadata/$1"
+  if [[ ! -f "$f" ]]; then
+    printf 'metadata_file: no --metadata-from-file key %s was passed\n' "$1" >&2
+    return 1
+  fi
+  printf '%s\n' "$f"
+}

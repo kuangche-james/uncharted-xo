@@ -33,3 +33,56 @@ load helpers
   [ "$status" -ne 0 ]
   [[ "$output" == *"already declared: billing accounts describe X"* ]]
 }
+
+@test "--metadata-from-file files are kept for the test, and match a declaration that writes each path as @" {
+  printf 'arch:ssh-ed25519 AAAA me\n' > "$BATS_TEST_TMPDIR/keys"
+  printf '#cloud-config\n' > "$BATS_TEST_TMPDIR/ud"
+  expect_gcloud -- compute instances create vm --metadata-from-file=ssh-keys=@,user-data=@
+
+  run gcloud compute instances create vm \
+    "--metadata-from-file=ssh-keys=$BATS_TEST_TMPDIR/keys,user-data=$BATS_TEST_TMPDIR/ud"
+  rm "$BATS_TEST_TMPDIR/keys" "$BATS_TEST_TMPDIR/ud" # the script deletes its temp files
+
+  [ "$status" -eq 0 ]
+  [ "$(cat "$(metadata_file ssh-keys)")" = "arch:ssh-ed25519 AAAA me" ]
+  [ "$(cat "$(metadata_file user-data)")" = "#cloud-config" ]
+}
+
+@test "a declaration with the real --metadata-from-file paths still matches" {
+  printf 'x\n' > "$BATS_TEST_TMPDIR/s"
+  expect_gcloud -- compute instances create vm "--metadata-from-file=startup-script=$BATS_TEST_TMPDIR/s"
+
+  run gcloud compute instances create vm "--metadata-from-file=startup-script=$BATS_TEST_TMPDIR/s"
+
+  [ "$status" -eq 0 ]
+}
+
+@test "metadata_file fails for a key no command passed" {
+  run --separate-stderr metadata_file user-data
+
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"no --metadata-from-file key user-data"* ]]
+}
+
+@test "calls_in_order fails when the commands came in another order" {
+  expect_gcloud -- a
+  expect_gcloud -- b
+  gcloud b
+  gcloud a
+  A=(a)
+  B=(b)
+
+  calls_in_order B A
+  run calls_in_order A B
+
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"not called (in order): b"* ]]
+}
+
+@test "an undeclared command naming a missing metadata file is still logged as unexpected" {
+  run --separate-stderr gcloud compute instances create vm "--metadata-from-file=user-data=$BATS_TEST_TMPDIR/gone"
+
+  [ "$status" -eq 97 ]
+  [[ "$(gcloud_unexpected)" == *"compute instances create vm"* ]]
+  : > "$FAKE_GCLOUD_DIR/unexpected.log"
+}
