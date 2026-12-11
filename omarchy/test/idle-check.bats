@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # omarchy-idle-check powers the VM off after 60 minutes with no ESTABLISHED
-# connection on port 22 (#46; idle rule from #28 Q6). The timer runs it every
-# few minutes; `ss` and `systemctl` are fakes here.
+# connection on port 22 (#46; idle rule from #28 Q6). The timer runs it every minute;
+# `ss` and `systemctl` are fakes here.
 
 bats_require_minimum_version 1.5.0
 
@@ -95,5 +95,15 @@ last_active() {
   FAKE_SS_FAIL=1 idle_check
 
   [ "$status" -ne 0 ]
+  ! grep -q poweroff "$CALLS"
+}
+
+@test "after ss failed, the next empty answer waits a full hour: unknown time counts as active" {
+  last_active '3 hours ago'
+  FAKE_SS_FAIL=1 idle_check
+
+  idle_check
+
+  [ "$status" -eq 0 ]
   ! grep -q poweroff "$CALLS"
 }

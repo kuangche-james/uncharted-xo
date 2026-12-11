@@ -12,9 +12,13 @@ STAMP="${OMARCHY_IDLE_STAMP:-/run/omarchy-idle/last-active}"
 LIMIT_SECONDS=3600
 
 mkdir -p "$(dirname "$STAMP")"
-# On its own line so a failing ss stops the check (set -e): an unknown answer
-# must never count as no connection.
-connections="$(ss -Htn state established '( sport = :22 )')"
+# An unknown answer must never count as no connection: when ss fails, count
+# now as active, so time we couldn't see never adds up to a poweroff.
+if ! connections="$(ss -Htn state established '( sport = :22 )')"; then
+  touch "$STAMP"
+  echo "ss failed: counting now as active." >&2
+  exit 1
+fi
 if [ -n "$connections" ] || [ ! -e "$STAMP" ]; then
   touch "$STAMP"
   exit 0
