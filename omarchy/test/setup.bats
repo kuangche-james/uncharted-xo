@@ -386,6 +386,27 @@ unit() {
 
   kill "$holder"
   [ "$status" -ne 0 ]
-  [ "$(tail -n1 "$ROOT/dev/console")" = "OMARCHY-LITE FAILED lock" ]
+  [[ $output == *"Another setup.sh run is still going"* ]]
+  # The console is first boot's: up.sh's poll must not read a rerun's refusal
+  # as first boot's result.
+  [ ! -s "$ROOT/dev/console" ]
   ! called 'pacman.*'
+}
+
+@test "a run whose checkout moved under it ends FAILED, not READY for a mix of commits" {
+  FAKE_HEAD_MOVES_TO=0000000000000000000000000000000000000000 run_setup
+
+  [ "$status" -ne 0 ]
+  [ "$(tail -n1 "$ROOT/dev/console")" = "OMARCHY-LITE FAILED checkout_moved" ]
+}
+
+@test "a Hyprland restart still happens when its unit changed and its config was missing" {
+  run_setup
+  echo '# an older unit' >> "$ROOT/home/arch/.config/systemd/user/hyprland-headless.service"
+  rm "$ROOT/home/arch/.config/hypr/hyprland.lua"
+
+  rerun
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  called "systemctl --user -M arch@ restart hyprland-headless.service wayvnc.service"
 }

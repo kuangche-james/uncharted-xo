@@ -48,7 +48,9 @@ trap 'say "OMARCHY-LITE FAILED $STEP"; exit 1' ERR
 STEP=lock
 mkdir -p "$ROOT/run"
 exec 9>> "$ROOT/run/omarchy-setup.lock"
-flock -n 9 || { echo "Another setup.sh run is still going."; false; }
+# A refusal goes to the caller and the log only: the console line is first
+# boot's, and up.sh's poll would read a rerun's FAILED as first boot's result.
+flock -n 9 || { echo "Another setup.sh run is still going; this one changed nothing."; exit 1; }
 
 ARCH_HOME=/home/arch
 # setup.sh's own state: pending-<group> marks a changed file whose service has
@@ -60,19 +62,17 @@ mkdir -p "$STATE"
 
 # put SRC DEST MODE [GROUP]: installs SRC at $ROOT/DEST with MODE unless it is
 # already there unchanged, so a rerun leaves files (and their times) alone; a
-# wrong mode alone is fixed in place. When it writes, it marks GROUP pending,
-# and records GROUP in CREATED if DEST did not exist before.
-CREATED=()
+# wrong mode alone is fixed in place. When it writes, it marks GROUP pending.
+# It records GROUP in EXISTED when DEST was already there.
+EXISTED=()
 put() {
   local dest="$ROOT$2"
+  [ -n "${4:-}" ] && [ -e "$dest" ] && EXISTED+=("$4")
   if cmp -s "$1" "$dest"; then
     [ "$(stat -c %a "$dest")" = "$3" ] || chmod "$3" "$dest"
     return 0
   fi
-  if [ -n "${4:-}" ]; then
-    [ -e "$dest" ] || CREATED+=("$4")
-    touch "$STATE/pending-$4"
-  fi
+  [ -n "${4:-}" ] && touch "$STATE/pending-$4"
   install -D -m "$3" "$1" "$dest"
 }
 
@@ -81,13 +81,14 @@ put() {
 pending() { [ -e "$STATE/pending-$1" ]; }
 settled() { rm -f "$STATE/pending-$1"; }
 
-# created GROUP: true if this run installed a file of GROUP for the first time.
-created() {
+# fresh GROUP: true if no file of GROUP existed before this run, so its
+# service has never run and only needs starting.
+fresh() {
   local group
-  for group in "${CREATED[@]}"; do
-    [ "$group" = "$1" ] && return 0
+  for group in "${EXISTED[@]}"; do
+    [ "$group" = "$1" ] && return 1
   done
-  return 1
+  return 0
 }
 
 # link TARGET DEST: makes $ROOT/DEST a symlink to TARGET, unless it is one.
@@ -181,14 +182,14 @@ user_systemctl enable "${USER_UNITS[@]}"
 # Reruns (#38 Q6): the Writer and the Workbench always restart, to pick up new
 # code. Hyprland and wayvnc restart only when their own files changed, since
 # that drops the owner's VNC session; otherwise they are only started (a no-op
-# when running). A group installed for the first time in this run is only
+# when running). A group none of whose files existed before this run is only
 # started, with no warning; each group is decided on its own.
 STEP=restarts
 user_systemctl restart writer.service workbench.service
-if pending hyprland && ! created hyprland; then
+if pending hyprland && ! fresh hyprland; then
   echo "WARNING: Hyprland's unit or config changed. Restarting Hyprland and wayvnc: the VNC session will drop."
   user_systemctl restart hyprland-headless.service wayvnc.service
-elif pending wayvnc && ! created wayvnc; then
+elif pending wayvnc && ! fresh wayvnc; then
   echo "WARNING: wayvnc's unit changed. Restarting wayvnc: the VNC session will drop."
   user_systemctl restart wayvnc.service
 else
@@ -196,6 +197,12 @@ else
 fi
 settled hyprland
 settled wayvnc
+
+# Every file above came from $COMMIT only if the checkout didn't move during
+# the run (an owner `git checkout` while first boot was still going).
+STEP=checkout_moved
+now="$(git -c safe.directory="$REPO_DIR" -C "$REPO_DIR" rev-parse HEAD)"
+[ "$now" = "$COMMIT" ] || { echo "The checkout moved from $COMMIT to $now during this run. Rerun setup.sh."; false; }
 
 # cloud-init's `pacman -Syu` may have installed a new kernel, which leaves the
 # running kernel without its modules until a reboot. At first boot (no

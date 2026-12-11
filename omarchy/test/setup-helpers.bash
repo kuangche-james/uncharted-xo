@@ -36,6 +36,18 @@ exit 0
 FAKE
     chmod +x "$FAKE_BIN/$cmd"
   done
+
+  # git is real, except that with FAKE_HEAD_MOVES_TO set, `rev-parse HEAD`
+  # answers that after its first call: the checkout moved during the run.
+  cat > "$FAKE_BIN/git" <<'FAKE'
+#!/usr/bin/env bash
+if [ -n "${FAKE_HEAD_MOVES_TO:-}" ] && [ "${*: -2}" = "rev-parse HEAD" ]; then
+  if [ -e "$FAKE_CALLS.git" ]; then echo "$FAKE_HEAD_MOVES_TO"; exit 0; fi
+  : > "$FAKE_CALLS.git"
+fi
+exec /usr/bin/git "$@"
+FAKE
+  chmod +x "$FAKE_BIN/git"
 }
 
 teardown() {
@@ -50,6 +62,7 @@ setup_env() {
     FAKE_CALLS="$CALLS" \
     FAKE_KERNEL="$KERNEL" \
     FAKE_FAIL="${FAKE_FAIL:-}" \
+    FAKE_HEAD_MOVES_TO="${FAKE_HEAD_MOVES_TO:-}" \
     ${OMARCHY_CONTAINER:+OMARCHY_CONTAINER="$OMARCHY_CONTAINER"}
 }
 
