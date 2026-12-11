@@ -26,6 +26,8 @@ reviews:
   path_filters:
     - "!analytics/uv.lock"
     - "!analytics/fixtures/**"
+    # Omarchy's code, copied unchanged from vendor/SOURCE (#45).
+    - "!omarchy/vendor/**"
   path_instructions:
     - path: "analytics/**/*.py"
       instructions: |

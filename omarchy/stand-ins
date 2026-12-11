@@ -1,0 +1,43 @@
+# Omarchy commands that omarchy-theme-set calls but Omarchy-Lite does not
+# vendor (#35). setup.sh links each to /usr/bin/true in /usr/local/bin, so a
+# theme switch prints nothing on stderr. One command per line.
+#
+# Re-derive this list whenever vendor/SOURCE moves. The theme-engine test fails
+# with "command not found" for a new command whose stderr the engine shows; it
+# cannot see calls the engine silences. Three such calls stay unstubbed on
+# purpose, since their failure is harmless and invisible: omarchy-shell and
+# omarchy-theme-bg-cache (stderr to /dev/null) and
+# omarchy-theme-set-herdr-machines (to theme-set-herdr-machines.log).
+
+# The 24 retint commands: visible_theme_commands, omarchy-restart-hyprctl,
+# and other_theme_commands in vendor/bin/omarchy-theme-set.
+omarchy-theme-set-icons
+omarchy-restart-terminal
+omarchy-theme-set-foot
+omarchy-theme-set-tmux
+omarchy-restart-btop
+omarchy-restart-opencode
+omarchy-restart-helix
+omarchy-theme-set-hunk
+omarchy-theme-set-tiny
+omarchy-restart-hyprctl
+omarchy-theme-set-gnome
+omarchy-theme-set-qt
+omarchy-theme-set-pi
+omarchy-theme-set-claude
+omarchy-theme-set-hermes
+omarchy-theme-set-t3code
+omarchy-theme-set-herdr-app
+omarchy-theme-set-browser
+omarchy-theme-set-splash
+omarchy-theme-set-vscode
+omarchy-theme-set-obsidian
+omarchy-theme-set-retroarch
+omarchy-theme-set-keyboard
+omarchy-theme-set-fcitx5
+
+# Helpers that are not retints.
+omarchy-theme-set-templates
+omarchy-theme-bg-generate
+omarchy-notification-send
+omarchy-i18n
