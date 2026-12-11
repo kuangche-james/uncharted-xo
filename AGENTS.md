@@ -22,7 +22,7 @@
 ## Shell (`infra/gcp/`)
 
 - **Lint:** `shellcheck infra/gcp/*.sh`
-- **Test (offline):** `infra/gcp/test/run.sh` (bats; needs `qemu-utils`) — tests run against the fake `gcloud` in `infra/gcp/test/bin/` or the fake `curl` in `infra/gcp/test/curl-bin/`, never the network; how to use them: `infra/gcp/README.md`.
+- **Test (offline):** `infra/gcp/test/run.sh` (bats; needs `qemu-utils` and `python3-yaml`) — tests run against the fake `gcloud` in `infra/gcp/test/bin/` or the fake `curl` in `infra/gcp/test/curl-bin/`, never the network; how to use them: `infra/gcp/README.md`.
 
 ## Workflow (`mattpocock-skills`)
 

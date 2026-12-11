@@ -65,7 +65,7 @@ Google Cloud's **Always Free** tier for Compute Engine includes:
 - **Avoid Cloud NAT:** Minimum hourly gateway charges (`~$32/mo`) exceed the entire PoC budget.
 - **Zero Public App Ports:** Keep `wayvnc` (`127.0.0.1:5900`), the Polars micro-API (`127.0.0.1:8787`), and Marimo (`127.0.0.1:2718`) bound strictly to loopback. Forward both ports over a single IAP SSH tunnel:
   ```bash
-  gcloud compute ssh omarchy-exact-poc --project=uncharted-xo --zone=us-central1-a \
+  gcloud compute ssh arch@omarchy-exact-poc --project=uncharted-xo --zone=us-central1-a \
     --tunnel-through-iap -- -L 5900:127.0.0.1:5900 -L 2718:127.0.0.1:2718
   ```
 - **Provisioning Tooling (`gcloud` CLI + `wizard` scripts, no Terraform):** Use idempotent bash scripts under `infra/gcp/` (`build-image.sh`, `up.sh`, `stop.sh`, `teardown.sh`) rather than Terraform, avoiding extra state-file overhead for a single temporary PoC VM with an imperative image build.

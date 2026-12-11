@@ -60,19 +60,6 @@ run_script() {
     run --separate-stderr "$GCP_DIR/build-image.sh" "$@"
 }
 
-# calls_in_order ARRAY_NAME... checks each command was called, in that order.
-calls_in_order() {
-  local name calls line want
-  calls="$(gcloud_calls)"
-  for name in "$@"; do
-    local -n cmd="$name"
-    want="${cmd[*]}"
-    line="$(grep -nxF -- "$want" <<<"$calls" | head -n1 | cut -d: -f1)"
-    [[ -n "$line" ]] || { printf 'not called: %s\n' "$want" >&2; return 1; }
-    calls="$(tail -n +"$((line + 1))" <<<"$calls")"
-  done
-}
-
 @test "builds arch-base-xo from a verified disk, then deletes the builder and disk" {
   given_image no
   given_builder_reports "ok $ARCH_BOXES_SHA256"

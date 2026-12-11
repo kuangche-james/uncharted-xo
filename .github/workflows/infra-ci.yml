@@ -25,8 +25,8 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Install shellcheck, bats and qemu-img
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck bats qemu-utils
+      - name: Install shellcheck, bats, qemu-img and PyYAML
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck bats qemu-utils python3-yaml
 
       - name: Lint with shellcheck
         run: shellcheck infra/gcp/*.sh infra/gcp/test/run.sh infra/gcp/test/*.bash infra/gcp/test/bin/gcloud infra/gcp/test/curl-bin/curl

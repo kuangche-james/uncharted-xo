@@ -6,6 +6,7 @@
 | --- | --- | --- |
 | `setup-project.sh` | Enables `compute`, `iap` and `billingbudgets`, then creates the NTD 100 budget alert (`uncharted-xo-ntd-100`). Safe to rerun. | Once, first step of the M2 bring-up |
 | `build-image.sh [--replace]` | Builds the `arch-base-xo` image from the arch-boxes build pinned in `arch-boxes.pin`, on a throwaway Spot builder. Refuses if the image exists, unless `--replace`. | After `setup-project.sh`; again only to move to a newer pin |
+| `up.sh [--commit <ref>]` | Sets up the IAP-only firewall and the nightly stop schedule, then creates the Spot VM `omarchy-exact-poc` and hands it a commit, or starts it if it is stopped. Safe to rerun. | Every session, after `build-image.sh` |
 | `check-pin.sh` | Warns when the pin is over 75 days old or gone from the mirror. Never fails. | Weekly in Infra CI; any time by hand |
 
 ## Running a script (owner)
@@ -41,11 +42,30 @@ To bump: pick a build under <https://geo.mirror.pkgbuild.com/images/>, download 
 
 **The arch-boxes signing subkey expires on 2027-05-28.** After that date, new builds are signed with a renewed or new key. Re-copy `arch-boxes.asc` from the arch-boxes README, and update `ARCH_BOXES_FINGERPRINT` if the primary key changed.
 
+## up.sh
+
+```bash
+infra/gcp/up.sh                  # your local HEAD, which must be pushed
+infra/gcp/up.sh --commit <ref>   # any pushed branch, tag or SHA, e.g. an agent's fix PR
+```
+
+What it does ([#43](https://github.com/kuangche-james/uncharted-xo/issues/43); background [#29](https://github.com/kuangche-james/uncharted-xo/issues/29), [#30](https://github.com/kuangche-james/uncharted-xo/issues/30), [#38](https://github.com/kuangche-james/uncharted-xo/issues/38)):
+
+1. Needs your gcloud SSH key, `~/.ssh/google_compute_engine.pub` (the key `gcloud compute ssh` offers). If it is missing, it says how to make one and stops.
+2. Reads the VM's status. `SUSPENDED` stops it with the `resume` command; any other status than none, `TERMINATED` or `RUNNING` (say `STOPPING`) stops it: wait and rerun.
+3. Only when it will create the VM: runs `git fetch --prune origin`, resolves the commit (default `HEAD`; `--commit` also takes an origin branch you have never checked out), and refuses unless a branch on origin contains it. The VM clones from GitHub, and a plain clone fetches branches only.
+4. Guardrails, each checked first: the firewall rule `exact-poc-allow-iap-ssh` (`tcp:22` from `35.235.240.0/20` to tag `exact-poc`); deletes `default-allow-ssh` and `default-allow-rdp` if they exist; grants the Compute Engine service agent `roles/compute.instanceAdmin.v1` (idempotent); and the stop-only instance schedule `exact-poc-nightly-stop`, `0 2 * * *` in `Asia/Taipei`. Scheduled stops can run up to 15 minutes late.
+5. No VM: creates `omarchy-exact-poc` in `us-central1-a`, a Spot `e2-standard-4` (`--instance-termination-action=STOP`) from `arch-base-xo`, with a 30 GB `pd-standard` boot disk, an ephemeral IPv4, tag `exact-poc`, the schedule, no service account, and `block-project-ssh-keys=TRUE`. Its metadata holds `ssh-keys` (`arch:<your key>`) and a `#cloud-config` `user-data`: `pacman -Syu` plus `git`, then, once, clone the repo to `/home/arch/uncharted-xo` as `arch`, `git checkout --detach <commit>`, and run `omarchy/setup.sh` as root. A failed clone or checkout, or a missing `setup.sh`, prints `OMARCHY-LITE FAILED <step>`; after that, `setup.sh` prints its own `READY` or `FAILED` line.
+   If the create fails because the service agent lacks permissions, the grant from step 4 hasn't spread yet: wait a minute and rerun.
+   `TERMINATED`: starts it. It keeps its own checkout, and `--commit` is not applied: to move it to new code, over SSH run `cd ~/uncharted-xo && git fetch && git checkout --detach <commit> && sudo bash omarchy/setup.sh`.
+   `RUNNING`: changes nothing.
+6. Prints a command that polls the serial console every 30 s until `OMARCHY-LITE READY` or `FAILED` appears, and the IAP SSH command (`gcloud compute ssh arch@omarchy-exact-poc … --tunnel-through-iap`).
+
 ## Tests (offline)
 
 ```bash
 shellcheck infra/gcp/*.sh
-infra/gcp/test/run.sh   # needs bats-core and qemu-img (apt install bats qemu-utils)
+infra/gcp/test/run.sh   # needs bats-core, qemu-img and PyYAML (apt install bats qemu-utils python3-yaml)
 ```
 
 CI runs both on changes under `infra/` (`.github/workflows/infra-ci.yml`).
@@ -53,9 +73,10 @@ CI runs both on changes under `infra/` (`.github/workflows/infra-ci.yml`).
 No test reaches GCP or the network. Tests of `gcloud` scripts run with the fake `gcloud` in `test/bin/` first on `PATH`. To test a new one, load `test/helpers.bash` in a `.bats` file and:
 
 - declare each command the script may run, with its exact arguments: `expect_gcloud [--exit N] [--stdout TEXT] [--stderr TEXT] -- ARG...`;
-- run the script, then check `gcloud_calls` (every command received, one per line);
-- any command no test declared exits 97 and fails the test in teardown; declaring the same command twice is refused.
+- run the script, then check `gcloud_calls` (every command received, one per line) or `calls_in_order ARRAY_NAME...`;
+- any command no test declared exits 97 and fails the test in teardown; declaring the same command twice is refused;
+- for a script that passes `--metadata-from-file=KEY=PATH,...` with temp files, declare each path as `@` (`--metadata-from-file=ssh-keys=@,user-data=@`) and read the copy the fake kept with `metadata_file KEY`.
 
-See `test/setup-project.bats` for a worked example.
+See `test/setup-project.bats` for a worked example. `test/up.bats` also runs real `git` on a throwaway checkout whose `origin` is a local bare repo.
 
 `builder-startup.sh` and `check-pin.sh` talk to the mirror and the metadata server through `curl`, so their tests put the fake `curl` in `test/curl-bin/` first on `PATH` instead (`test/curl-helpers.bash`: `serve URL FILE`, `go_offline`, `put_body URL`). The builder tests use real `gpg`, `sha256sum` and `qemu-img` (apt `qemu-utils`) on a tiny image signed by a throwaway key.

@@ -2,6 +2,10 @@
 # Fake gcloud for offline tests. See ../helpers.bash for how tests drive it.
 # Logs every call; answers only the commands declared under
 # $FAKE_GCLOUD_DIR/expect; fails loudly on anything else.
+#
+# Each --metadata-from-file=KEY=PATH,... file is copied to
+# $FAKE_GCLOUD_DIR/metadata/KEY, and the call also matches a declaration that
+# writes every PATH as @ (scripts pass mktemp paths no test can know).
 set -euo pipefail
 
 : "${FAKE_GCLOUD_DIR:?fake gcloud: FAKE_GCLOUD_DIR is not set; run it through the bats helpers}"
@@ -9,9 +13,27 @@ set -euo pipefail
 printf '%s\n' "$*" >> "$FAKE_GCLOUD_DIR/calls.log"
 key="$(printf '%q ' "$@")"
 
+normalized=()
+for arg in "$@"; do
+  if [[ "$arg" == --metadata-from-file=* ]]; then
+    mkdir -p "$FAKE_GCLOUD_DIR/metadata"
+    IFS=, read -ra pairs <<< "${arg#--metadata-from-file=}"
+    at=""
+    for pair in "${pairs[@]}"; do
+      cp -- "${pair#*=}" "$FAKE_GCLOUD_DIR/metadata/${pair%%=*}"
+      at+="${at:+,}${pair%%=*}=@"
+    done
+    arg="--metadata-from-file=$at"
+  fi
+  normalized+=("$arg")
+done
+at_key="$(printf '%q ' "${normalized[@]}")"
+printf '%s\n' "${normalized[*]}" >> "$FAKE_GCLOUD_DIR/calls_at.log"
+
 for dir in "$FAKE_GCLOUD_DIR"/expect/*/; do
   [[ -f "$dir/argv" ]] || continue
-  if [[ "$(cat "$dir/argv")" == "$key" ]]; then
+  declared="$(cat "$dir/argv")"
+  if [[ "$declared" == "$key" || "$declared" == "$at_key" ]]; then
     cat "$dir/stdout"
     [[ -s "$dir/stdout" ]] && printf '\n'
     cat "$dir/stderr" >&2
