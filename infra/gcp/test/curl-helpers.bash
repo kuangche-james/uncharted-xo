@@ -1,6 +1,7 @@
 # shellcheck shell=bash
 # Shared bats helpers for tests that run against the fake curl (curl-bin/curl):
-# builder-startup.bats and check-pin.bats. No test reaches the network.
+# builder-startup.bats, check-pin.bats and cloudshell-vnc.bats. No test reaches
+# the network.
 #
 # serve URL FILE  makes the fake curl answer GET/HEAD URL with FILE's bytes;
 #                 any URL not served answers 404.

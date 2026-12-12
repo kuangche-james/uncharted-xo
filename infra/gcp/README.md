@@ -8,6 +8,7 @@
 | `build-image.sh [--replace]` | Builds the `arch-base-xo` image from the arch-boxes build pinned in `arch-boxes.pin`, on a throwaway Spot builder. Refuses if the image exists, unless `--replace`. | After `setup-project.sh`; again only to move to a newer pin |
 | `up.sh [--commit <ref>]` | Sets up the IAP-only firewall and the nightly stop schedule, then creates the Spot VM `omarchy-exact-poc` and hands it a commit, or starts it if it is stopped. Safe to rerun. | Every session, after `build-image.sh` |
 | `vnc.sh [--workbench]` | Opens an IAP tunnel to the VM's VNC server (`127.0.0.1:5900`), plus the Workbench (`localhost:2718`) with `--workbench`, until Ctrl-C. Offers to grant `roles/iap.tunnelResourceAccessor` if IAP refuses. | Every session, after `up.sh` |
+| `cloudshell-vnc.sh [--workbench]` | In Cloud Shell, which has no VNC client: serves a noVNC viewer on port 6080 for Web Preview, then runs `vnc.sh`'s tunnel until Ctrl-C. | Every session run from Cloud Shell, instead of `vnc.sh` |
 | `stop.sh` | Stops `omarchy-exact-poc`, then checks that it is `TERMINATED` with no external IP and that the project has no reserved external static addresses. Its disk and the `arch-base-xo` image still bill. Safe to rerun. | After every session |
 | `teardown.sh` | After you type `uncharted-xo`, deletes the VM and its disk, then the schedule, the firewall rule and `arch-base-xo`. Keeps the budget. Safe to rerun. | Once, at M4 close |
 | `check-pin.sh` | Warns when the pin is over 75 days old or gone from the mirror. Never fails. | Weekly in Infra CI; any time by hand |
@@ -76,6 +77,36 @@ Refuses unless `omarchy-exact-poc` is `RUNNING`: a missing or `TERMINATED` VM po
 
 If IAP refuses the tunnel with `4033 'not authorized'`, your account (from `gcloud config get-value account`) lacks `roles/iap.tunnelResourceAccessor`, which `roles/owner` may not include ([#33](https://github.com/kuangche-james/uncharted-xo/issues/33)). `vnc.sh` offers to grant it on the project, then waits for Enter (IAM can take a minute to spread) and retries once. Answering no (only a whole line counts) grants nothing and prints the grant command; with no signed-in account it says to run `gcloud auth login`. The `4033` text is from a third-party write-up, not Google's docs; the M2 bring-up (#49) will confirm it.
 
+## Running from Cloud Shell
+
+[Cloud Shell](https://shell.cloud.google.com) is already signed in to `gcloud`, so every script runs there as it does on your machine, after one setup:
+
+```bash
+git clone https://github.com/kuangche-james/uncharted-xo && cd uncharted-xo
+ssh-keygen -t ed25519 -f ~/.ssh/google_compute_engine -C arch   # the key up.sh hands the VM; skip if it exists
+```
+
+Your Cloud Shell home folder keeps the clone and the key between sessions. Two steps differ:
+
+- **VNC:** use `cloudshell-vnc.sh` (below) instead of `vnc.sh`.
+- **The M2 bring-up's hour-long IAP idle check:** run it from your own machine. Cloud Shell ends a session that has been idle for a while, which would close the tunnel before IAP does.
+
+## cloudshell-vnc.sh
+
+```bash
+infra/gcp/cloudshell-vnc.sh               # desktop on Web Preview port 6080
+infra/gcp/cloudshell-vnc.sh --workbench   # also the Workbench on Web Preview port 2718
+```
+
+Refuses outside Cloud Shell (no `WEB_HOST`), while another run holds its lock (`~/.cache/uncharted-xo/run.lock`), and when something in Cloud Shell already listens on `127.0.0.1:5900` (likely a tunnel from an earlier run), on `127.0.0.1:6080` (for a websockify an earlier run left behind, it gives the `pkill` command), or, with `--workbench`, on `127.0.0.1:2718`. That way the viewer and the Workbench address can only reach this run's websockify and tunnel. Then:
+
+1. Downloads, the first time only, noVNC's library from npm and websockify's wheel from PyPI, as pinned with their SHA256 in `novnc.pin`, into `~/.cache/uncharted-xo/`. A download whose SHA256 differs from the pin is not kept and nothing starts. Each is unpacked next to the cache and renamed into place, so an interrupted run leaves nothing a later run would trust. The npm package has no page of its own, so `cloudshell-vnc.html` is the viewer.
+2. Starts websockify on `127.0.0.1:6080`, serving the viewer and carrying its WebSocket to `127.0.0.1:5900`, and waits up to 10 seconds for it to listen. If it exits or doesn't listen, it shows websockify's output and opens no tunnel.
+3. Prints the Web Preview addresses (`https://6080-$WEB_HOST/`, plus `https://2718-$WEB_HOST/` with `--workbench`), then runs `vnc.sh` with the same option in the foreground: the same `RUNNING` check, tunnel and IAP role offer. Open the desktop with **Web Preview → Change port → 6080**. Web Preview serves ports 2000–65000 over HTTPS to your Google account only ([Preview web apps](https://docs.cloud.google.com/shell/docs/using-web-preview)).
+4. Ctrl-C closes the tunnel, and websockify stops with the script, however it ends.
+
+Unverified until the M2 bring-up ([#49](https://github.com/kuangche-james/uncharted-xo/issues/49)): that Web Preview reaches a server bound to `127.0.0.1` and passes its WebSocket, and that the Workbench (Marimo) works behind Web Preview's proxy.
+
 ## stop.sh
 
 Stops the VM if it is `RUNNING` or `SUSPENDED`. It sends no stop to a VM already `TERMINATED`, to a missing one (reported, not an error), or to one still starting or stopping. Then it prints three checks, each `✓` or `✗`, the first two only when the VM exists ([#39](https://github.com/kuangche-james/uncharted-xo/issues/39)):
@@ -113,6 +144,6 @@ No test reaches GCP or the network. Tests of `gcloud` scripts run with the fake 
 - any command no test declared exits 97 and fails the test in teardown; declaring the same command twice is refused, unless the earlier declarations are `--once`: each `--once` answers one call, then the next declaration of that command answers (a failure, then a retry; see `test/vnc.bats`);
 - for a script that passes `--metadata-from-file=KEY=PATH,...` with temp files, declare each path as `@` (`--metadata-from-file=ssh-keys=@,user-data=@`) and read the copy the fake kept of a declared call with `metadata_file KEY`.
 
-See `test/setup-project.bats` for a worked example. `test/up.bats` also runs real `git` on a throwaway checkout whose `origin` is the GitHub URL, rewritten by `url.<bare repo>.insteadOf` in a temp `HOME` to a local bare repo.
+See `test/setup-project.bats` for a worked example. A `.bats` file that needs both the fake `gcloud` and the fake `curl` (`test/cloudshell-vnc.bats`) loads both helpers and defines its own `setup` and `teardown`, calling `setup_fake_gcloud`/`setup_fake_curl` and `teardown_fake_curl`/`teardown_fake_gcloud`. Its websockify is faked through `CLOUDSHELL_VNC_PYTHON`, the interpreter the script runs `-m websockify` with. `test/up.bats` also runs real `git` on a throwaway checkout whose `origin` is the GitHub URL, rewritten by `url.<bare repo>.insteadOf` in a temp `HOME` to a local bare repo.
 
 `builder-startup.sh` and `check-pin.sh` talk to the mirror and the metadata server through `curl`, so their tests put the fake `curl` in `test/curl-bin/` first on `PATH` instead (`test/curl-helpers.bash`: `serve URL FILE`, `go_offline`, `put_body URL`). The builder tests use real `gpg`, `sha256sum` and `qemu-img` (apt `qemu-utils`) on a tiny image signed by a throwaway key.
