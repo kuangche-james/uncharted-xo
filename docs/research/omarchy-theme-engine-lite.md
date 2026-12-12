@@ -1,5 +1,7 @@
 # Research Note: Running Omarchy's Theme Engine Without the Full Omarchy Install
 
+> **Superseded where it differs from the code.** This is the research as done on 2026-12-07, kept as written. What was built is in `omarchy/vendor/`, `omarchy/setup.sh` and `omarchy/README.md` (themes under `~arch/.config/omarchy/themes/`, `OMARCHY_PATH` unset; Hyprland on `vkms`, not `AQ_NO_KMS_REQUIREMENT=1`, per [#65](https://github.com/kuangche-james/uncharted-xo/issues/65)).
+
 > **Scope:** Can `omarchy-theme-set`, the staging of `colors.toml` into `~/.local/state/omarchy/current/theme/`, and the `~/.config/omarchy/hooks/theme-set` hook run on the headless Omarchy-Lite VM (Arch, Hyprland with `AQ_NO_KMS_REQUIREMENT=1`, Lavapipe, loopback `wayvnc`) without installing Omarchy? This note answers [#31](https://github.com/kuangche-james/uncharted-xo/issues/31) for [M2 deliverable 4](../poc-plan.md#milestone-2-gcp-spot-vm--headless-omarchy-lite-desktop).
 >
 > **Pinned sources:** `basecamp/omarchy@a5874a3` (`a5874a35ffd4c5ce111ed113776f858789504d98`, `main` on 2026-12-07) and `omacom-io/omarchy-pkgs@e557477` (`e557477a1753f0a0d4f506f344e3e25ddfa808f9`). [omarchy-headless-wayland.md](omarchy-headless-wayland.md) verified against `55c7264`. `a5874a3` is 35 commits later. Between the two, `bin/omarchy-theme-set`, `bin/omarchy-hook`, `bin/omarchy-theme-set-templates`, `bin/omarchy-theme-color`, `themes/` and `default/themed/` did not change. Only `bin/omarchy-shell` (1 line) and `bin/omarchy-theme-bg-boot-intro` changed, and neither is on the minimal path.

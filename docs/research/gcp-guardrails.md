@@ -1,5 +1,7 @@
 # Research Note: How the M2 GCP Guardrails Work
 
+> **Superseded where it differs from the code.** This is the research as done on 2026-12-07, kept as written. What was built is in `infra/gcp/` (`up.sh`, `teardown.sh`, `setup-project.sh`) and [poc-plan.md § Milestone 2](../poc-plan.md#milestone-2-gcp-spot-vm--headless-omarchy-lite-desktop) deliverables 1 and 3.
+
 > **Scope:** The four cost and access guardrails in [M2 deliverables 1 and 3](../poc-plan.md#milestone-2-gcp-spot-vm--headless-omarchy-lite-desktop): the NTD 100 billing budget alert, the nightly GCE Instance Schedule, the systemd 60-minute idle `poweroff`, and IAP-only SSH. It also covers what a stopped Spot VM still bills. Answers [#30](https://github.com/kuangche-james/uncharted-xo/issues/30). Researched 2026-12-07.
 
 > **Source access:** `docs.cloud.google.com` was blocked from the research sandbox. Facts marked **[CLI]** come from the local `gcloud` 570.0.0 `--help` text. **[API]** marks the live Google API discovery documents (`billingbudgets` v1 revision 20261201, `cloudbilling` v1, `compute` v1 revision 20261130). **[Pricing]** marks the `cloud.google.com` pricing pages, fetched as HTML. **[Src]** marks upstream source or man pages. **[Docs]** marks a `docs.cloud.google.com` page read through search-engine excerpts only. Re-read the **[Docs]** facts on the live page before `up.sh` depends on them.

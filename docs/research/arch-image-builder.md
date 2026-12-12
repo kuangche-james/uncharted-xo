@@ -1,5 +1,7 @@
 # Research Note: Which Builder Makes the `arch-base-xo` Image
 
+> **Superseded where it differs from the code.** This is the research as done on 2026-12-07, kept as written. What was built is `infra/gcp/build-image.sh` (disk route, `DELETE` builder, no bucket; see `infra/gcp/README.md`) and [poc-plan.md § Milestone 2](../poc-plan.md#milestone-2-gcp-spot-vm--headless-omarchy-lite-desktop) deliverable 2.
+
 > **Scope:** Choose the route `infra/gcp/build-image.sh` uses to produce the custom x86_64, unencrypted Arch Linux GCE image `arch-base-xo` (M2 deliverable 2, [#29](https://github.com/kuangche-james/uncharted-xo/issues/29)): converting the official Arch **`arch-boxes`** cloud image, or running **`GoogleCloudPlatform/compute-archlinux-image-builder`**. Constraints: `us-central1`, NTD 100 budget, an ephemeral ~10-minute Debian Spot builder VM, a temporary GCS bucket deleted afterwards, `gcloud` only, no third-party image trust.
 >
 > **Checked:** 2026-12-07. Sources were read from Git clones of the repositories, the GitHub web pages, and the `gcloud` 570.0.0 built-in reference. `gitlab.archlinux.org`, `aur.archlinux.org`, `archlinux.org`, the Arch mirrors, and `docs.cloud.google.com` were blocked from the research session; section 8 lists what that leaves unverified.
