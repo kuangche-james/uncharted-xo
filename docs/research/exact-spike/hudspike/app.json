@@ -1,0 +1,29 @@
+{
+  "host": {
+    "web": {},
+    "linux": {}
+  },
+  "deploy": {
+    "store": {
+      "web": "0",
+      "linux": "0"
+    }
+  },
+  "$schema": ".exact/checkout/scripts/app.schema.json",
+  "name": "HUD Spike",
+  "short_name": "HUD Spike",
+  "id": "tw.uncharted.hudspike",
+  "start_url": "/",
+  "display": "standalone",
+  "app": {
+    "id": "tw.uncharted.hudspike",
+    "name": "HUD Spike"
+  },
+  "rust": {
+    "data": {
+      "crate": "hudspike-data",
+      "type": "hudspike_data::Hudspike",
+      "source": "hudspike_data::Hudspike"
+    }
+  }
+}
