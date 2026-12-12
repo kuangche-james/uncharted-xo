@@ -38,7 +38,7 @@ Invoke as `mattpocock-skills:<name>`. `code-review` is the plugin's Standards + 
 - **Python analytics & theme logic** (`analytics/src/analytics/`) → red-green-refactor with `tdd`.
 - **Human-only GCP/OS setup** (auth, billing alerts, image build, VNC connect) → generate interactive bash scripts with `wizard` (`gcloud` only).
 - **Unproven rendering or host seam** (`expo/exact` Canvas 2D under Lavapipe) → run a throwaway spike with `prototype`.
-- **Self-review** a branch before its PR → `code-review`, plus the built-in `/code-review`, `code-review-and-quality` (Addy Osmani's) and the built-in `/security-review` (`docs/agents/sdlc.md` step 4). **Sign off** a milestone → `code-review`.
+- **Self-review** a branch before its PR → `code-review`, plus the built-in `/code-review` and Addy Osmani's `code-review-and-quality` and `security-and-hardening` (`docs/agents/sdlc.md` step 4). **Sign off** a milestone → `code-review`.
 - **Wayland, Lavapipe, `wgpu`, or pipeline failures** → isolate root cause with `diagnosing-bugs`.
 - **New external technology questions** → record primary-source findings under `docs/research/` with `research`.
 - **Editing** `AGENTS.md`, `docs/agents/`, or skills → `writing-for-agents`.
