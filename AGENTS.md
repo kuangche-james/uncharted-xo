@@ -8,8 +8,11 @@
 - **SDLC** (`docs/agents/sdlc.md`): Read before picking up an issue, opening or updating a PR, or closing a milestone.
 - **Domain glossary & ADRs** (`CONTEXT.md`, `docs/adr/`): Read before naming domain types, metrics, fields, or changing architecture.
 - **Analytics module design** (`docs/architecture/analytics-design.md`): Read before implementing or reviewing any `analytics/` module or seam.
-- **GCP cost & Arch VM** (`docs/research/gcp-runtime.md`): Read when working on `infra/gcp/`, Spot VMs, custom images, IAP tunnels, or billing guardrails.
-- **Omarchy & headless Wayland** (`docs/research/omarchy-headless-wayland.md`): Read when working on `omarchy/`, Hyprland configs, Lavapipe, `colors.toml` theming, or `wayvnc`.
+- **GCP cost & Arch VM** (`docs/research/gcp-runtime.md`): Read when working on `infra/gcp/` Spot VM sizing, IAP tunnels, or the monthly cost estimate.
+- **GCP guardrails** (`docs/research/gcp-guardrails.md`): Read when working on `infra/gcp/` billing budgets, instance schedules, firewall rules, the idle `poweroff`, or what a stopped VM bills.
+- **Arch image build** (`docs/research/arch-image-builder.md`): Read when working on `infra/gcp/build-image.sh`, the `arch-base-xo` image, cloud-init, or SSH keys on the VM.
+- **Omarchy & headless Wayland** (`docs/research/omarchy-headless-wayland.md`): Read when working on the `omarchy/` display stack: Hyprland configs, Lavapipe, `vkms`, or `wayvnc`.
+- **Omarchy theme engine** (`docs/research/omarchy-theme-engine-lite.md`): Read when working on `omarchy/` theming: `omarchy/vendor/`, `omarchy-theme-set`, `colors.toml`, or the `theme-set` hook.
 - **Exact runtime & Contract** (`docs/research/expo-exact-framework.md`): Read when working on `exact-app/`, `app.contract`, capability `grants`, or `host/linux` builds.
 - **Polars, Marimo & Taipei feeds** (`docs/research/polars-marimo-taipei-viz.md`): Read when working on `analytics/`, Taipei JSON ingestion, Parquet schemas, or Altair charts.
 
@@ -33,7 +36,7 @@ Invoke as `mattpocock-skills:<name>`. `code-review` is the plugin's Standards + 
 - **Domain terms or ADRs** (`CONTEXT.md`, `docs/adr/`) → `domain-modeling`.
 - **Module boundaries & seams** (`analytics/`, `exact-app/`, `omarchy/`) → `codebase-design`.
 - **Python analytics & theme logic** (`analytics/src/analytics/`) → red-green-refactor with `tdd`.
-- **Human-only GCP/OS setup** (auth, billing alerts, image import, VNC connect) → generate interactive bash scripts with `wizard` (`gcloud` only).
+- **Human-only GCP/OS setup** (auth, billing alerts, image build, VNC connect) → generate interactive bash scripts with `wizard` (`gcloud` only).
 - **Unproven rendering or host seam** (`expo/exact` Canvas 2D under Lavapipe) → run a throwaway spike with `prototype`.
 - **Self-review** a branch before its PR, or **sign off** a milestone → `code-review`.
 - **Wayland, Lavapipe, `wgpu`, or pipeline failures** → isolate root cause with `diagnosing-bugs`.
@@ -46,7 +49,7 @@ Invoke as `mattpocock-skills:<name>`. `code-review` is the plugin's Standards + 
 - **Omarchy-Lite cloud mode:** Target x86_64 Arch without LUKS (self-built `arch-base-xo`); run Hyprland on the `vkms` virtual display through `seatd` (`arch` in the `seat` and `video` groups; [#65](https://github.com/kuangche-james/uncharted-xo/issues/65)), rendered by Mesa in software, with Lavapipe (`vulkan-swrast`) for Vulkan, using `tiny-skia` if `vello`/Lavapipe glitches.
 - **Exact pinning, seam & grants:** Pin `expo/exact` to one verified Git SHA; start with `app.ts` + Hermes over `127.0.0.1:8787` (pivot to a Rust data crate if Arch Hermes blocks); declare every permission in `app.ts` `grants`.
 - **Polars, state sync & Taipei hygiene:** Query `data/taipei_pulse.parquet` (24h rolling retention) with `pl.scan_parquet()` + `collect(engine="streaming")`; publish Parquet snapshots and `data/surface_state.json` via atomic write-and-rename so `mo.watch.file()` fires cleanly; compute immediate cross-district spatial z-scores on snapshot 1 (synthetic history only via `--backfill-demo`); isolate all 3 feeds with fixture fallback; filter `-9` parking sentinels and validate WGS84 bounds (`24.95–25.22°N, 121.45–121.67°E`).
-- **Live theme sync:** Load `~/.local/state/omarchy/current/theme/colors.toml` (Tokyo Night fallback) in `analytics/src/analytics/theme.py`, serve `/theme`, and reload via `POST /theme/reload` from `~/.config/omarchy/hooks/theme-set`.
+- **Live theme sync:** Load `~/.local/state/omarchy/current/theme/colors.toml` (Tokyo Night fallback) in `analytics/src/analytics/theme.py`, serve `/theme`, and reload via `POST /theme/reload` from `~/.config/omarchy/hooks/theme-set`; run `omarchy-theme-set` in its normal mode and never set `OMARCHY_THEME_HEADLESS=1`, which skips that hook.
 - **PR AI disclosure:** Include an `## AI Disclosure` section in every pull request description (following `.github/PULL_REQUEST_TEMPLATE.md`) naming contributing AI agents and verification steps.
 
 ## Agent skills
