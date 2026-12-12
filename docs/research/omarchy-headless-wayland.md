@@ -43,17 +43,17 @@ Because GCP Spot VMs (`e2-standard-4`) have no physical GPU or monitor, Hyprland
 ```bash
 sudo pacman -S hyprland mesa vulkan-swrast vulkan-tools wayvnc wayland wayland-protocols libxkbcommon fontconfig
 ```
-- `vulkan-swrast` installs **Lavapipe**, Mesa's CPU Vulkan ICD (`/usr/share/vulkan/icd.d/lvp_icd.x86_64.json`).
+- `vulkan-swrast` installs **Lavapipe**, Mesa's CPU Vulkan ICD (`/usr/share/vulkan/icd.d/lvp_icd.json`; checked against `vulkan-swrast 1:26.3.1-3` on 2026-12-12 in #46, which no longer ships `lvp_icd.x86_64.json`).
 
 ### Environment Variables & Launch Sequence
 1. **Verify Software Vulkan:**
    ```bash
-   export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+   export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
    vulkaninfo --summary
    ```
 2. **Start Headless Hyprland (Aquamarine):**
    ```bash
-   export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+   export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
    export AQ_NO_KMS_REQUIREMENT=1
    Hyprland
    ```

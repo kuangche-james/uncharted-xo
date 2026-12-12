@@ -1,0 +1,12 @@
+[Unit]
+Description=Marimo Workbench on 127.0.0.1:2718 (#38)
+
+[Service]
+EnvironmentFile=/etc/uncharted-xo/pulse.env
+WorkingDirectory=/home/arch/uncharted-xo/analytics
+ExecStart=/home/arch/uncharted-xo/analytics/.venv/bin/marimo run src/analytics/workbench.py --host 127.0.0.1 --port 2718 --headless
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,15 @@
+[Unit]
+Description=Headless Hyprland on Mesa Lavapipe (#38)
+
+[Service]
+# No monitor or GPU: Aquamarine makes a headless output, Lavapipe renders.
+Environment=AQ_NO_KMS_REQUIREMENT=1
+Environment=VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
+# Hyprland itself, not start-hyprland: that wrapper exits 0 when Hyprland
+# fails before it initializes, so Restart=on-failure would never retry.
+ExecStart=/usr/bin/Hyprland
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

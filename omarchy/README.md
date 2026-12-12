@@ -1,16 +1,21 @@
 # omarchy
 
-Omarchy-Lite: what turns `arch-base-xo` into the headless desktop. Today this holds Omarchy's theme engine and its offline test ([#45](https://github.com/kuangche-james/uncharted-xo/issues/45)); `setup.sh` comes in [#46](https://github.com/kuangche-james/uncharted-xo/issues/46). Background: [docs/research/omarchy-headless-wayland.md](../docs/research/omarchy-headless-wayland.md).
+Omarchy-Lite: what turns `arch-base-xo` into the headless desktop. `setup.sh` does it ([#46](https://github.com/kuangche-james/uncharted-xo/issues/46); decided in [#38](https://github.com/kuangche-james/uncharted-xo/issues/38)), using Omarchy's vendored theme engine ([#45](https://github.com/kuangche-james/uncharted-xo/issues/45)). Background: [docs/research/omarchy-headless-wayland.md](../docs/research/omarchy-headless-wayland.md).
 
 | Path | What it is |
 | --- | --- |
 | `vendor/` | Omarchy's theme engine, copied unchanged from the commit in `vendor/SOURCE` (the full SHA, our only file here): `bin/omarchy-theme-set`, `bin/omarchy-hook`, each theme's `colors.toml` (24 themes), and Omarchy's `LICENSE` (MIT). Nothing else from Omarchy. |
-| `stand-ins` | The 28 Omarchy commands the engine calls with stderr showing, which Omarchy-Lite leaves out. `setup.sh` ([#46](https://github.com/kuangche-james/uncharted-xo/issues/46)) will link each to `/usr/bin/true` in `/usr/local/bin`, so a theme switch prints nothing on stderr. Three more calls the engine silences stay unstubbed; the file's header names them. |
-| `test/` | Offline bats tests: `omarchy/test/run.sh`. |
+| `setup.sh` | The one idempotent setup script, run as root. See [setup.sh](#setupsh) below. |
+| `packages` | The Arch packages `setup.sh` installs, one per line. All must be in Arch's official repos. |
+| `stand-ins` | The 28 Omarchy commands the engine calls with stderr showing, which Omarchy-Lite leaves out. `setup.sh` links each to `/usr/bin/true` in `/usr/local/bin`, so a theme switch prints nothing on stderr. Three more calls the engine silences stay unstubbed; the file's header names them. |
+| `user/` | `arch`'s four user services, installed in `~arch/.config/systemd/user/`. |
+| `system/`, `bin/omarchy-idle-check` | The idle poweroff timer and its check, installed in `/etc/systemd/system/` and `/usr/local/bin/`. |
+| `config/` | Our Hyprland config (`hypr/hyprland.lua`), the shared env file (`pulse.env`) and its login-shell loader (`profile.sh`), and the sshd ClientAlive drop-in. |
+| `test/` | Offline bats tests (`run.sh`) and the Arch container check (`container.sh`). |
 
 ## Why a vendored copy
 
-The `omarchy` package hard-depends on `sddm`, Quickshell, `uwsm`, PipeWire and, on x86_64, the Limine boot stack, so Omarchy-Lite copies only the two scripts and the themes ([#31](https://github.com/kuangche-james/uncharted-xo/issues/31), decided in [#35](https://github.com/kuangche-james/uncharted-xo/issues/35)). On the VM (from #46) the scripts go in `/usr/local/bin`, the themes in `~arch/.config/omarchy/themes/<name>/colors.toml`, and `OMARCHY_PATH` stays unset. Only `colors.toml` is staged, which is all `analytics/src/analytics/theme.py` reads. Hyprland's border colors will be fixed in our own Hyprland config (#46), not themed.
+The `omarchy` package hard-depends on `sddm`, Quickshell, `uwsm`, PipeWire and, on x86_64, the Limine boot stack, so Omarchy-Lite copies only the two scripts and the themes ([#31](https://github.com/kuangche-james/uncharted-xo/issues/31), decided in [#35](https://github.com/kuangche-james/uncharted-xo/issues/35)). On the VM (from #46) the scripts go in `/usr/local/bin`, the themes in `~arch/.config/omarchy/themes/<name>/colors.toml`, and `OMARCHY_PATH` stays unset. Only `colors.toml` is staged, which is all `analytics/src/analytics/theme.py` reads. Hyprland's border colors are fixed to Tokyo Night's in our own Hyprland config (`config/hypr/hyprland.lua`), not themed.
 
 ## Engine rules
 
@@ -22,13 +27,44 @@ Anything that calls `omarchy-theme-set` (scripts, systemd units, `setup.sh`) mus
 
 The test enforces the first rule by refusing either variable anywhere under `omarchy/` outside `omarchy/vendor/`, `omarchy/test/` and Markdown.
 
-## Testing (offline)
+## setup.sh
+
+cloud-init runs it once at first boot (see `infra/gcp/README.md`). To move the VM to new code, over SSH:
 
 ```bash
-omarchy/test/run.sh   # needs bats-core
+cd ~/uncharted-xo && git fetch && git checkout --detach <commit> && sudo bash omarchy/setup.sh
 ```
 
-Each test gets a throwaway `$HOME` laid out like the VM's `arch` user, with the stand-ins on `PATH` and `OMARCHY_THEME_WAIT=1`. It checks that a switch writes `current/theme/colors.toml` and `theme.name`, that the hook at the exact path runs, that stderr has no `command not found`, and that every vendored theme switches with nothing on stderr. The `omarchy` CI workflow runs it, with `shellcheck`, on every change under `omarchy/`.
+It logs to `/var/log/omarchy-setup.log` and ends with one serial-console line: `OMARCHY-LITE READY <commit>`, or `OMARCHY-LITE FAILED <step>` and a nonzero exit. In order, it:
+
+1. installs `packages` with `pacman -Syu --needed`, then runs `uv sync --locked` in `analytics/` as `arch`;
+2. installs the theme engine (above) and, only if `~/.local/state/omarchy/current/theme.name` is missing, runs `OMARCHY_THEME_WAIT=1 omarchy-theme-set tokyo-night` as `arch`, so the Writer starts with a real `colors.toml`;
+3. writes the shared env file `/etc/uncharted-xo/pulse.env` (`TAIPEI_PULSE_DATA_DIR=/home/arch/uncharted-xo/data`), loaded by the Writer and Workbench units and, through `/etc/profile.d/uncharted-xo.sh`, by login shells;
+4. adds the sshd drop-in (`ClientAliveInterval 60`, `ClientAliveCountMax 3`) and the idle poweroff timer: every minute, `omarchy-idle-check` powers the VM off once no ESTABLISHED connection on port 22 has been seen for 60 minutes ([#28](https://github.com/kuangche-james/uncharted-xo/issues/28));
+5. turns on linger for `arch` and enables four user services, each with `Restart=on-failure`: `writer` (`poller --serve`), `hyprland-headless` (`Hyprland` itself under systemd, `AQ_NO_KMS_REQUIREMENT=1`, Lavapipe), `wayvnc` (`127.0.0.1:5900`, after Hyprland and stopped with it) and `workbench` (`marimo run … --host 127.0.0.1 --port 2718 --headless`). Check them with `systemctl --user status` and `journalctl --user` as `arch`;
+6. restarts the Writer and the Workbench, always. Hyprland and `wayvnc` restart only when their unit or config changed, after a `WARNING` that the VNC session will drop, if they are running; otherwise they are only started. `wayvnc` is also wanted by Hyprland, so it comes back whenever Hyprland restarts;
+7. if a kernel upgrade left the running kernel without its modules, reboots after the `READY` line (`… (rebooting into new kernel)`), but only at first boot: no terminal, and no earlier run finished. Otherwise it only warns you to reboot.
+
+Only one run goes at a time: a run that finds another still going (`/run/omarchy-setup.lock`) exits nonzero and changes nothing, telling only its caller and the log, never the console line first boot is watched by. Don't `git checkout` while a run is going: a run whose checkout moved under it fails, at its final check (`OMARCHY-LITE FAILED checkout_moved`) or earlier at the step the move broke, and you rerun it. A second run changes none of the files it manages (it only appends to its log): each file is written only when its content differs, and a wrong mode alone is fixed in place. `/var/lib/omarchy-setup/` holds its state: `pending-<group>` marks a changed sshd, Hyprland or `wayvnc` file whose reload or restart hasn't happened yet (a run failed in between), so the next run does it; `first-boot-done` marks that a run finished.
+
+`OMARCHY_ROOT=<dir>` prefixes the paths `setup.sh` writes itself. It is not a sandbox: `pacman`, `uv`, `omarchy-theme-set`, `systemctl` and the rest still act on the host, so only the offline tests use it, with all of those faked. `OMARCHY_CONTAINER=1` is container mode: it writes every file but skips systemd, linger, sshd reload and reboot.
+
+## Testing
+
+```bash
+omarchy/test/run.sh   # offline; needs bats-core
+docker run --rm -v "$PWD:/src:ro" archlinux:latest bash /src/omarchy/test/container.sh   # needs the network
+```
+
+`run.sh` runs three offline suites:
+
+- **Theme engine** (`theme-engine.bats`): each test gets a throwaway `$HOME` laid out like the VM's `arch` user, with the stand-ins on `PATH` and `OMARCHY_THEME_WAIT=1`. It checks that a switch writes `current/theme/colors.toml` and `theme.name`, that the hook at the exact path runs, that stderr has no `command not found`, and that every vendored theme switches with nothing on stderr.
+- **setup.sh** (`setup.bats`): runs `setup.sh` as a black box against a throwaway `OMARCHY_ROOT`, with fake `pacman`, `systemctl`, `loginctl`, `runuser`, `chown`, `id`, `uname` and `reboot` that only record their calls (`setup-helpers.bash`); the fake `systemctl` also remembers which units it started, for `is-active`. It checks the files written, the calls made, the rerun and restart rules and the final line.
+- **Idle check** (`idle-check.bats`): `omarchy-idle-check` with a fake `ss` and file times set back.
+
+`container.sh` runs `setup.sh` for real in container mode, twice, as a fresh `arch` user. It fails on a package missing from Arch's official repos (or only in the AUR), on a failed run, if the second run changes anything, on `systemd-analyze verify` errors, if the Lavapipe manifest the Hyprland unit names is missing, if `Hyprland --verify-config` rejects our config, or if `sshd -T` does not show the ClientAlive settings. Behind a TLS-intercepting proxy, mount its CA into the container's trust store and pass `-e UV_SYSTEM_CERTS=1`.
+
+The `omarchy` CI workflow runs `shellcheck`, `run.sh` and, as the `setup-container` job, `container.sh`, on every change under `omarchy/`.
 
 ## Moving to a new Omarchy commit
 

@@ -1,0 +1,31 @@
+# Arch packages setup.sh installs with `pacman -Syu --needed` (#46). One per
+# line; `#` starts a comment. All must be in Arch's official repos: CI fails on
+# a package that is missing or only in the AUR.
+
+# Headless desktop: Hyprland on Mesa's Lavapipe, streamed by wayvnc
+# (docs/research/omarchy-headless-wayland.md).
+hyprland
+mesa
+vulkan-swrast
+vulkan-tools
+wayvnc
+wayland
+libxkbcommon
+fontconfig
+
+# Toolchains: Rust and Bun for expo/exact (M3; bun >= 1.4.2 is in extra),
+# uv for analytics/.
+rustup
+bun
+uv
+
+# The Workbench's browser on the VM (#37), and fonts so it and the HUD can show
+# Traditional Chinese district names.
+chromium
+ttf-dejavu
+noto-fonts
+noto-fonts-cjk
+
+# setup.sh's own tools: cmp, to leave unchanged files alone. Arch's `base`
+# does not include it.
+diffutils

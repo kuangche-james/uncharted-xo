@@ -21,9 +21,9 @@
 
 ## Shell (`infra/gcp/`, `omarchy/`)
 
-- **Lint:** `shellcheck infra/gcp/*.sh` and `shellcheck omarchy/test/run.sh omarchy/test/*.bash` (never `omarchy/vendor/`, Omarchy's unchanged code)
+- **Lint:** `shellcheck infra/gcp/*.sh`, `shellcheck omarchy/setup.sh omarchy/bin/* omarchy/test/*.sh omarchy/test/*.bash` and `shellcheck -s sh omarchy/config/profile.sh` (never `omarchy/vendor/`, Omarchy's unchanged code)
 - **Test (offline):** `infra/gcp/test/run.sh` (bats; needs `qemu-utils` and `python3-yaml`) — tests run against the fake `gcloud` in `infra/gcp/test/bin/` or the fake `curl` in `infra/gcp/test/curl-bin/`, never the network; how to use them: `infra/gcp/README.md`.
-- **Test (offline):** `omarchy/test/run.sh` (bats) — runs the vendored theme engine in a throwaway `$HOME`; rules and SHA bumps: `omarchy/README.md`.
+- **Test (offline):** `omarchy/test/run.sh` (bats) — runs the vendored theme engine in a throwaway `$HOME`, and `omarchy/setup.sh` against a throwaway root with fake system commands; rules, SHA bumps and the networked Arch container check (`omarchy/test/container.sh`): `omarchy/README.md`.
 
 ## Workflow (`mattpocock-skills`)
 
