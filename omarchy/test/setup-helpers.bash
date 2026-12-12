@@ -7,7 +7,8 @@
 # only append their command line to $CALLS, and to stderr as
 # `fake: <command line>` so the log shows it in order. FAKE_FAIL=<command> makes that fake exit 1. The fake
 # systemctl remembers the units it started or restarted, and `is-active`
-# answers from that, as on a VM where the last run left them running. The fake
+# answers from that, as on a VM where the last run left them running;
+# FAKE_ACTIVATING=<unit> makes it answer `activating` for that unit. The fake
 # usermod remembers the groups it added arch to, and `id -nG` lists them.
 
 TEST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -37,7 +38,13 @@ printf 'fake: %s\n' "$cmd \$*" >&2
 [ "\${FAKE_FAIL:-}" = "$cmd" ] && exit 1
 if [ "$cmd" = systemctl ]; then
   case " \$* " in
-    *" is-active "*) grep -qx -- "\${*: -1}" "\$FAKE_CALLS.active" 2>/dev/null; exit ;;
+    *" is-active "*)
+      unit="\${*: -1}"
+      if [ "\$unit" = "\${FAKE_ACTIVATING:-}" ]; then state=activating
+      elif grep -qx -- "\$unit" "\$FAKE_CALLS.active" 2>/dev/null; then state=active
+      else state=inactive; fi
+      [[ " \$* " == *" --quiet "* ]] || echo "\$state"
+      [ "\$state" = active ]; exit ;;
     *" start "* | *" restart "*)
       for arg in "\$@"; do
         [[ \$arg == *.service ]] && echo "\$arg" >> "\$FAKE_CALLS.active"
@@ -78,6 +85,7 @@ setup_env() {
     FAKE_KERNEL="$KERNEL" \
     FAKE_FAIL="${FAKE_FAIL:-}" \
     FAKE_HEAD_MOVES_TO="${FAKE_HEAD_MOVES_TO:-}" \
+    FAKE_ACTIVATING="${FAKE_ACTIVATING:-}" \
     ${OMARCHY_CONTAINER:+OMARCHY_CONTAINER="$OMARCHY_CONTAINER"}
 }
 

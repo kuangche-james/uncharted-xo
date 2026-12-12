@@ -199,10 +199,12 @@ put "$OMARCHY_DIR/config/hypr/hyprland.lua" "$ARCH_HOME/.config/hypr/hyprland.lu
 put "$OMARCHY_DIR/user/wayvnc.service" "$ARCH_HOME/.config/systemd/user/wayvnc.service" 644 wayvnc
 chown -R arch:arch "$ROOT$ARCH_HOME/.config"
 # Linger starts arch's user manager in the background; wait for it. A manager
-# already running from before arch joined its groups restarts instead, which
-# also restarts Hyprland and wayvnc with the files written above.
+# already up (or still starting) from before arch joined its groups restarts
+# instead, which also restarts Hyprland and wayvnc with the files written above.
 arch_uid="$(id -u arch)"
-if pending usergroups && [ -z "$CONTAINER" ] && systemctl is-active --quiet "user@$arch_uid.service"; then
+manager_state=inactive
+[ -n "$CONTAINER" ] || manager_state="$(systemctl is-active "user@$arch_uid.service" || true)"
+if pending usergroups && [ "$manager_state" != inactive ] && [ "$manager_state" != failed ]; then
   echo "WARNING: arch joined the seat and video groups. Restarting arch's user services so they get them: the VNC session will drop."
   systemctl restart "user@$arch_uid.service"
   settled hyprland

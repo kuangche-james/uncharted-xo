@@ -242,6 +242,25 @@ unit() {
   ! called 'systemctl start user@.*'
 }
 
+@test "a rerun that adds the groups while arch's user manager is still starting restarts it" {
+  # Linger may have started it moments before; it still has the old groups.
+  run_setup
+  : > "$CALLS.groups"
+  : > "$CALLS"
+
+  FAKE_ACTIVATING=user@1000.service run_setup
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  called "systemctl restart user@1000.service"
+}
+
+@test "a first run, with no user manager yet, starts it rather than restarting it" {
+  run_setup
+
+  called "systemctl start user@1000.service"
+  ! called 'systemctl restart user@.*'
+}
+
 @test "a user manager restart that brings in a changed Hyprland unit doesn't restart Hyprland again" {
   # A VM set up before #65: new groups and a new Hyprland unit in one rerun.
   run_setup
