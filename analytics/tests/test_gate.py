@@ -160,3 +160,18 @@ def test_synthetic_day_fails_when_the_newest_snapshot_has_no_live_youbike(tmp_pa
 
     assert not any(check.passed for check in checks)
     assert all("YouBike is not live" in check.detail for check in checks)
+
+
+def test_a_readout_that_raises_still_reports_one_line_per_readout(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    (data_dir / "taipei_pulse.parquet").write_bytes(b"not parquet")
+
+    checks = readout_timing_checks(data_dir, label="real window")
+
+    assert [check.name for check in checks] == [
+        "hud_readout under 100 ms (real window)",
+        "workbench_view under 100 ms (real window)",
+    ]
+    assert not any(check.passed for check in checks)
+    assert all("Error" in check.detail for check in checks)

@@ -80,6 +80,10 @@ def best_ms(action: Callable[[], object], runs: int = RUNS) -> float:
 READOUTS = ("hud_readout", "workbench_view")
 
 
+def _error_detail(error: Exception) -> str:
+    return f"{type(error).__name__}: {error}"
+
+
 def _failed_readouts(label: str, budget_ms: float, detail: str) -> list[GateCheck]:
     return [
         GateCheck(f"{name} under {budget_ms:g} ms ({label})", False, detail) for name in READOUTS
@@ -89,19 +93,31 @@ def _failed_readouts(label: str, budget_ms: float, detail: str) -> list[GateChec
 def readout_timing_checks(
     data_dir: Path, *, label: str, budget_ms: float = BUDGET_MS, runs: int = RUNS
 ) -> list[GateCheck]:
-    """Time `hud_readout` and `workbench_view` on a reader of `data_dir`, best of `runs`."""
-    reader = PulseEngine.open(config=PulseConfig(data_dir=data_dir), read_only=True)
+    """Time `hud_readout` and `workbench_view` on a reader of `data_dir`, best of `runs`.
+    Always one check per readout: a readout that raises FAILs with the error."""
     try:
-        snapshots = reader.hud_readout().snapshot_count
+        reader = PulseEngine.open(config=PulseConfig(data_dir=data_dir), read_only=True)
+    except Exception as error:  # noqa: BLE001 - report it per readout, as below
+        return _failed_readouts(label, budget_ms, _error_detail(error))
+    try:
+        try:
+            snapshots = reader.hud_readout().snapshot_count
+        except Exception as error:  # noqa: BLE001
+            return _failed_readouts(label, budget_ms, _error_detail(error))
         if snapshots == 0:
             return _failed_readouts(label, budget_ms, "no Pulse Snapshot to time")
         plural = "" if snapshots == 1 else "s"
         checks = []
         for name in READOUTS:
-            ms = best_ms(getattr(reader, name), runs)
+            check_name = f"{name} under {budget_ms:g} ms ({label})"
+            try:
+                ms = best_ms(getattr(reader, name), runs)
+            except Exception as error:  # noqa: BLE001 - the other readout still gets timed
+                checks.append(GateCheck(check_name, False, _error_detail(error)))
+                continue
             checks.append(
                 GateCheck(
-                    f"{name} under {budget_ms:g} ms ({label})",
+                    check_name,
                     ms < budget_ms,
                     f"best of {runs}: {ms:.1f} ms over {snapshots} Pulse Snapshot{plural}",
                 )
@@ -115,9 +131,11 @@ def synthetic_day_checks(data_dir: Path, scratch_dir: Path) -> list[GateCheck]:
     """Time both readouts on a scratch copy of the newest Pulse Snapshot in `data_dir` plus
     1,439 copies at 60 s spacing (#39 Q2). Only `scratch_dir` is written.
 
-    FAILs untimed unless that snapshot's YouBike came live: a copy of fallback rows would not
-    stand for live station counts."""
-    reader = PulseEngine.open(config=PulseConfig(data_dir=data_dir), read_only=True)
+    FAILs untimed unless the copied snapshot's YouBike came live: a copy of fallback rows
+    would not stand for live station counts. The copy is checked, not `data_dir`, since the
+    Writer may publish a new snapshot in between."""
+    build_scale_folder(data_dir / PULSE_FILENAME, scratch_dir)
+    reader = PulseEngine.open(config=PulseConfig(data_dir=scratch_dir), read_only=True)
     try:
         degraded = reader.hud_readout().degraded_layers
     finally:
@@ -128,7 +146,6 @@ def synthetic_day_checks(data_dir: Path, scratch_dir: Path) -> list[GateCheck]:
             BUDGET_MS,
             f"the newest Pulse Snapshot's YouBike is not live (degraded: {', '.join(degraded)})",
         )
-    build_scale_folder(data_dir / PULSE_FILENAME, scratch_dir)
     return readout_timing_checks(scratch_dir, label=SYNTHETIC_DAY)
 
 
@@ -153,7 +170,7 @@ def run_gate(
             try:
                 checks.extend(step())
             except Exception as error:  # noqa: BLE001 - one broken check must not hide the rest
-                checks.append(GateCheck(name, False, f"{type(error).__name__}: {error}"))
+                checks.append(GateCheck(name, False, _error_detail(error)))
         return checks
 
 

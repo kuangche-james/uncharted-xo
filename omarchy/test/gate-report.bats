@@ -20,15 +20,16 @@ exit "\$(cat "$FAKES/$name.status" 2>/dev/null || echo 0)"
 FAKE
   done
   # Fake systemctl: `systemctl --user is-active UNIT...` prints each unit's
-  # state from $FAKES/active/UNIT (default active), as the real one does.
+  # state from $FAKES/active/UNIT (default active) and, like the real one,
+  # exits 0 when at least one of them is active.
   cat > "$WORK/bin/systemctl" <<FAKE
 #!/usr/bin/env bash
 shift 2
-status=0
+status=3
 for unit in "\$@"; do
   state="\$(cat "$FAKES/active/\$unit" 2>/dev/null || echo active)"
   echo "\$state"
-  [ "\$state" = active ] || status=3
+  [ "\$state" != active ] || status=0
 done
 exit "\$status"
 FAKE
@@ -327,4 +328,25 @@ WRITER_CHECK="Writer's latest Pulse Snapshot under 2 minutes old with YouBike li
   gate_report
 
   grep -Fqx -- '- FAIL HEADLESS-0 in hyprctl monitors: no HEADLESS-0 monitor; saw HEADLESS-1' <<< "$output"
+}
+
+@test "fc-list failing is recorded as no font, not counted as one" {
+  echo 'fc-list: command failed' > "$FAKES/fc-list.out"
+  echo 1 > "$FAKES/fc-list.status"
+
+  gate_report
+
+  grep -Fqx -- '- FAIL a Traditional Chinese font: fc-list exited 1' <<< "$output"
+}
+
+@test "over SSH, with no Hyprland signature set, hyprctl asks the first instance" {
+  cat > "$WORK/bin/hyprctl" <<FAKE
+#!/usr/bin/env bash
+echo "\$*" > "$WORK/hyprctl-args"
+cat "$FAKES/hyprctl.out"
+FAKE
+
+  gate_report
+
+  [ "$(cat "$WORK/hyprctl-args")" = '-i 0 monitors' ]
 }

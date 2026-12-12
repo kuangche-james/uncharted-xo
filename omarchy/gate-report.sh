@@ -46,9 +46,12 @@ record() {
   raw "$2" "$4"
 }
 
-# verdict STATUS: PASS for exit status 0, else FAIL.
-verdict() {
-  if [ "$1" -eq 0 ]; then echo PASS; else echo FAIL; fi
+# units_verdict OUT UNIT...: PASS when `systemctl is-active UNIT...` printed
+# `active` for every unit. Its exit status won't do: it is 0 when any one is.
+units_verdict() {
+  local out="$1"
+  shift
+  if [ "$(grep -cx active <<< "$out")" -eq "$#" ]; then echo PASS; else echo FAIL; fi
 }
 
 # raw NAME TEXT: a check's raw output, folded under its name.
@@ -68,8 +71,11 @@ check_lavapipe() {
 }
 
 check_headless_monitor() {
-  local out monitor seen
-  out="$(hyprctl monitors 2>&1)"
+  local out monitor seen instance=()
+  # An SSH shell has no HYPRLAND_INSTANCE_SIGNATURE, and hyprctl won't guess:
+  # ask the first (on the VM, the only) instance in $XDG_RUNTIME_DIR/hypr.
+  [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || instance=(-i 0)
+  out="$(hyprctl "${instance[@]}" monitors 2>&1)"
   monitor="$(grep -m 1 '^Monitor HEADLESS-0 ' <<< "$out")"
   if [ -n "$monitor" ]; then
     gate PASS "HEADLESS-0 in hyprctl monitors" "$monitor" "$out"
@@ -101,7 +107,7 @@ check_vnc_bind() {
 check_display_units() {
   local out
   out="$(systemctl --user is-active hyprland-headless wayvnc 2>&1)"
-  gate "$(verdict $?)" "hyprland-headless and wayvnc active" "$(paste -sd ' ' <<< "$out")" "$out"
+  gate "$(units_verdict "$out" hyprland-headless wayvnc)" "hyprland-headless and wayvnc active" "$(paste -sd ' ' <<< "$out")" "$out"
 }
 
 # The live capture and the readout timings, from `python -m analytics.gate`:
@@ -154,7 +160,7 @@ check_writer_journal() {
 check_user_units() {
   local out
   out="$(systemctl --user is-active writer hyprland-headless wayvnc workbench 2>&1)"
-  record "$(verdict $?)" "writer, hyprland-headless, wayvnc and workbench active" \
+  record "$(units_verdict "$out" writer hyprland-headless wayvnc workbench)" "writer, hyprland-headless, wayvnc and workbench active" \
     "$(paste -sd ' ' <<< "$out")" "$out"
 }
 
@@ -191,10 +197,13 @@ check_disk() {
 }
 
 check_cjk_font() {
-  local out count first
+  local out status count first
   out="$(fc-list :lang=zh-tw 2>&1)"
+  status=$?
   count="$(grep -c . <<< "$out")"
-  if [ "$count" -ge 1 ]; then
+  if [ "$status" -ne 0 ]; then
+    record FAIL "a Traditional Chinese font" "fc-list exited $status" "$out"
+  elif [ "$count" -ge 1 ]; then
     first="$(head -n 1 <<< "$out" | sed 's/^[^:]*: //; s/[:,].*//')"
     record PASS "a Traditional Chinese font" "$count font$([ "$count" -eq 1 ] || echo s), first $first" "$out"
   else
