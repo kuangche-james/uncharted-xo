@@ -7,6 +7,8 @@
 # Web Preview reaches ports 2000-65000 over HTTPS, for the owner's account only.
 # Background: issues #47, #49.
 set -euo pipefail
+# fetch runs in $(...), which drops set -e unless told to keep it.
+shopt -s inherit_errexit
 
 GCP_DIR="$(cd "$(dirname "$0")" && pwd)"
 PORT=6080
@@ -36,6 +38,10 @@ done
 # that an interrupted run can't leave half done.
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/uncharted-xo"
 mkdir -p "$CACHE"
+# One run at a time: a second run could take the first one's websockify for
+# its own, or race it into the cache. The lock goes when this script exits.
+exec 9> "$CACHE/run.lock"
+flock -n 9 || fail "Another cloudshell-vnc.sh is already running in this Cloud Shell. Use its tab, or close it (Ctrl-C) and rerun."
 tmp=$(mktemp -d -p "$CACHE" .run-XXXXXX)
 websockify_pid=""
 # shellcheck disable=SC2329 # run by the EXIT trap
@@ -62,13 +68,28 @@ fetch() {
     case "$url" in
       *.whl) python3 -m zipfile -e "$tmp/$name" "$tmp/$name.d" ;;
       *) tar -xzf "$tmp/$name" -C "$tmp/$name.d" ;;
-    esac
+    esac || fail "Couldn't unpack the $name download from $url."
     # Another run may have moved its copy in first; either copy matched the pin.
     mv -T "$tmp/$name.d" "$dir" 2>/dev/null || [[ -d "$dir" ]] ||
       fail "Couldn't move the $name download into $dir."
   fi
   printf '%s\n' "$dir"
 }
+
+# listening PORT: whether something accepts connections on 127.0.0.1:PORT.
+listening() { (exec 3<> "/dev/tcp/127.0.0.1/$1") 2> /dev/null; }
+
+# Both ports must be free, so the viewer can only ever reach this run's own
+# websockify and, through it, this run's own tunnel.
+if listening 5900; then
+  fail "Something in Cloud Shell already listens on 127.0.0.1:5900, likely a tunnel from an earlier run. Close it (Ctrl-C in its tab), then rerun."
+fi
+if [[ "$workbench" == yes ]] && listening 2718; then
+  fail "Something in Cloud Shell already listens on 127.0.0.1:2718, so the Workbench address would reach it instead of the VM. Stop it, then rerun."
+fi
+if listening "$PORT"; then
+  fail "Something in Cloud Shell already listens on 127.0.0.1:$PORT. If it's a websockify an earlier run left behind, stop it with: pkill -f 'websockify --web $CACHE/' and rerun."
+fi
 
 novnc=$(fetch novnc "$NOVNC_URL" "$NOVNC_SHA256")
 websockify=$(fetch websockify "$WEBSOCKIFY_URL" "$WEBSOCKIFY_SHA256")
@@ -81,14 +102,22 @@ cp "$GCP_DIR/cloudshell-vnc.html" "$web/index.html"
 
 log="$tmp/websockify.log"
 PYTHONPATH="$websockify" "$PYTHON" -m websockify --web "$web" \
-  "127.0.0.1:$PORT" 127.0.0.1:5900 > "$log" 2>&1 &
+  "127.0.0.1:$PORT" 127.0.0.1:5900 > "$log" 2>&1 9>&- &
 websockify_pid=$!
-# websockify fails at once if it can't listen, say because the port is taken.
-sleep 1
-if ! kill -0 "$websockify_pid" 2>/dev/null; then
-  websockify_pid=""
+# Wait up to 10 s for websockify to listen; port 6080 was free, so whatever
+# listens now is this run's websockify.
+for (( i = 0; i < 50; i++ )); do
+  if ! kill -0 "$websockify_pid" 2> /dev/null; then
+    websockify_pid=""
+    cat "$log" >&2
+    fail "websockify didn't start (its output is above), so no tunnel was opened."
+  fi
+  listening "$PORT" && break
+  sleep 0.2
+done
+if ! listening "$PORT"; then
   cat "$log" >&2
-  fail "websockify didn't start (its output is above), so no tunnel was opened."
+  fail "websockify didn't listen on 127.0.0.1:$PORT within 10 seconds (its output is above), so no tunnel was opened."
 fi
 
 say "Once the tunnel is up, open the desktop with Web Preview on port $PORT:"

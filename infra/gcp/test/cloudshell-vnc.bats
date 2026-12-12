@@ -56,7 +56,22 @@ setup() {
   export WEB_HOST="$WEB"
   RECORD="$BATS_TEST_TMPDIR/websockify"
   export RECORD
-  given_python 'exec sleep 60'
+  given_python "$LISTEN_6080"
+}
+
+# A stand-in for a running websockify: listens on 6080 until killed.
+LISTEN_6080='exec python3 -c "import socket, time; s = socket.socket(); s.bind((\"127.0.0.1\", 6080)); s.listen(); time.sleep(60)"'
+
+# occupy PORT: something else listens on 127.0.0.1:PORT for this test.
+occupy() {
+  python3 -c "import socket, time; s = socket.socket(); s.bind(('127.0.0.1', $1)); s.listen(); time.sleep(60)" &
+  OCCUPIER=$!
+  local i
+  for (( i = 0; i < 50; i++ )); do
+    (exec 3<> "/dev/tcp/127.0.0.1/$1") 2> /dev/null && return
+    sleep 0.1
+  done
+  return 1
 }
 
 teardown() {
@@ -68,13 +83,15 @@ teardown() {
     printf 'websockify (pid %s) was still running\n' "$pid" >&2
     LEFT_RUNNING=yes
   fi
+  [[ -n "${OCCUPIER:-}" ]] && kill "$OCCUPIER" 2> /dev/null
   teardown_fake_curl
-  teardown_fake_gcloud
+  # Its failure (an undeclared gcloud command) must survive the check below.
+  teardown_fake_gcloud || return
   [[ -z "${LEFT_RUNNING:-}" ]]
 }
 
 # given_python BODY: the fake Python records its arguments, PYTHONPATH, its
-# pid and a listing of the folder it was given to serve (--web, its 4th
+# pid (which BODY keeps by exec) and a listing of the folder it was given to serve (--web, its 4th
 # argument; the script deletes it on exit), then runs BODY.
 given_python() {
   local fake="$BATS_TEST_TMPDIR/python"
@@ -203,5 +220,67 @@ websockify_stopped() {
 
   [ "$status" -ne 0 ]
   [[ "$stderr" == *"Address already in use"* ]]
+  [ "$(gcloud_calls)" = "" ]
+}
+
+@test "a download that matches the pin but won't unpack is not cached, and nothing starts" {
+  printf 'not a gzip file\n' > "$BATS_TEST_TMPDIR/bad.tgz"
+  serve "$NOVNC_URL" "$BATS_TEST_TMPDIR/bad.tgz"
+  sed -i "s/^NOVNC_SHA256=.*/NOVNC_SHA256=$(sha256sum "$BATS_TEST_TMPDIR/bad.tgz" | cut -d' ' -f1)/" "${SCRIPT%/*}/novnc.pin"
+
+  run_script
+
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"Couldn't unpack the novnc download"* ]]
+  [ ! -e "$RECORD.args" ]
+  [ "$(gcloud_calls)" = "" ]
+  [ -z "$(find "$HOME/.cache" -path '*novnc*' -print -quit 2>/dev/null)" ]
+}
+
+@test "refuses when 5900 is already taken in Cloud Shell, before starting anything" {
+  occupy 5900
+
+  run_script
+
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"already listens on 127.0.0.1:5900"* ]]
+  [ ! -e "$RECORD.args" ]
+  [ "$(gcloud_calls)" = "" ]
+}
+
+@test "refuses when 6080 is already taken, and says how to stop a leftover websockify" {
+  occupy 6080
+
+  run_script
+
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"already listens on 127.0.0.1:6080"* ]]
+  [[ "$stderr" == *"pkill -f 'websockify --web $HOME/.cache/uncharted-xo/'"* ]]
+  [ ! -e "$RECORD.args" ]
+  [ "$(gcloud_calls)" = "" ]
+}
+
+@test "refuses while another run holds the lock, before starting anything" {
+  mkdir -p "$HOME/.cache/uncharted-xo"
+  exec 8> "$HOME/.cache/uncharted-xo/run.lock"
+  flock -n 8
+
+  run_script
+
+  exec 8>&-
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"Another cloudshell-vnc.sh is already running"* ]]
+  [ ! -e "$RECORD.args" ]
+  [ "$(gcloud_calls)" = "" ]
+}
+
+@test "with --workbench, refuses when 2718 is already taken" {
+  occupy 2718
+
+  run_script --workbench
+
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"already listens on 127.0.0.1:2718"* ]]
+  [ ! -e "$RECORD.args" ]
   [ "$(gcloud_calls)" = "" ]
 }

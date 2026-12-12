@@ -98,10 +98,10 @@ infra/gcp/cloudshell-vnc.sh               # desktop on Web Preview port 6080
 infra/gcp/cloudshell-vnc.sh --workbench   # also the Workbench on Web Preview port 2718
 ```
 
-Refuses outside Cloud Shell (no `WEB_HOST`). Then:
+Refuses outside Cloud Shell (no `WEB_HOST`), while another run holds its lock (`~/.cache/uncharted-xo/run.lock`), and when something in Cloud Shell already listens on `127.0.0.1:5900` (likely a tunnel from an earlier run), on `127.0.0.1:6080` (for a websockify an earlier run left behind, it gives the `pkill` command), or, with `--workbench`, on `127.0.0.1:2718`. That way the viewer and the Workbench address can only reach this run's websockify and tunnel. Then:
 
 1. Downloads, the first time only, noVNC's library from npm and websockify's wheel from PyPI, as pinned with their SHA256 in `novnc.pin`, into `~/.cache/uncharted-xo/`. A download whose SHA256 differs from the pin is not kept and nothing starts. Each is unpacked next to the cache and renamed into place, so an interrupted run leaves nothing a later run would trust. The npm package has no page of its own, so `cloudshell-vnc.html` is the viewer.
-2. Starts websockify on `127.0.0.1:6080`, serving the viewer and carrying its WebSocket to `127.0.0.1:5900`. If websockify can't start (say the port is taken), it shows why and opens no tunnel.
+2. Starts websockify on `127.0.0.1:6080`, serving the viewer and carrying its WebSocket to `127.0.0.1:5900`, and waits up to 10 seconds for it to listen. If it exits or doesn't listen, it shows websockify's output and opens no tunnel.
 3. Prints the Web Preview addresses (`https://6080-$WEB_HOST/`, plus `https://2718-$WEB_HOST/` with `--workbench`), then runs `vnc.sh` with the same option in the foreground: the same `RUNNING` check, tunnel and IAP role offer. Open the desktop with **Web Preview → Change port → 6080**. Web Preview serves ports 2000–65000 over HTTPS to your Google account only ([Preview web apps](https://docs.cloud.google.com/shell/docs/using-web-preview)).
 4. Ctrl-C closes the tunnel, and websockify stops with the script, however it ends.
 
