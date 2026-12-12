@@ -32,13 +32,13 @@
 
 Invoke as `mattpocock-skills:<name>`. `code-review` is the plugin's Standards + Spec review, distinct from the built-in `/code-review`.
 
-- **Stress-test** a milestone plan or design assumption → `grilling`.
+- **Stress-test** a milestone plan or design assumption → `grilling` (question form: `docs/agents/issue-tracker.md` § Wayfinding operations).
 - **Domain terms or ADRs** (`CONTEXT.md`, `docs/adr/`) → `domain-modeling`.
 - **Module boundaries & seams** (`analytics/`, `exact-app/`, `omarchy/`) → `codebase-design`.
 - **Python analytics & theme logic** (`analytics/src/analytics/`) → red-green-refactor with `tdd`.
 - **Human-only GCP/OS setup** (auth, billing alerts, image build, VNC connect) → generate interactive bash scripts with `wizard` (`gcloud` only).
 - **Unproven rendering or host seam** (`expo/exact` Canvas 2D under Lavapipe) → run a throwaway spike with `prototype`.
-- **Self-review** a branch before its PR, or **sign off** a milestone → `code-review`.
+- **Self-review** a branch before its PR → `code-review`, plus the built-in `/code-review` and `code-review-and-quality` from `addyosmani/agent-skills` (`docs/agents/sdlc.md` step 4). **Sign off** a milestone → `code-review`.
 - **Wayland, Lavapipe, `wgpu`, or pipeline failures** → isolate root cause with `diagnosing-bugs`.
 - **New external technology questions** → record primary-source findings under `docs/research/` with `research`.
 - **Editing** `AGENTS.md`, `docs/agents/`, or skills → `writing-for-agents`.

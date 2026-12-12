@@ -51,3 +51,10 @@ Used by `/wayfinder`. The **map** is a single issue with **child** issues as tic
 - **Frontier query**: list the map's open children (`gh issue list --state open`, scoped to the map's sub-issues / task list), drop any with an open blocker (`issue_dependencies_summary.blocked_by > 0`, or an open issue in the `Blocked by` line) or an assignee; first in map order wins.
 - **Claim**: `gh issue edit <n> --add-assignee @me`, the session's first write.
 - **Resolve**: `gh issue comment <n> --body "<answer>"`, then `gh issue close <n>`, then append a context pointer (gist + link) to the map's Decisions-so-far.
+
+Map rules from the M2 retro (`docs/retros/m2.md`):
+
+- **Workstation first:** the map's first grilling ticket confirms where the owner runs each human step (laptop OS, Cloud Shell, phone) and records it in the map's Notes. Wizards and gate checks are designed for that place.
+- **Gate-critical research runs something:** a research ticket whose answer a gate check depends on ends with a run (an Arch container or QEMU spike) or, at minimum, a reading of the upstream source at the pinned version. Its resolution comment says which.
+- **Grilling form:** one question per message, always with a recommendation. A purely mechanical question (process, formatting, where a file lives) gets one line of background, the options and the recommendation. A design question keeps the full form: background with how sure each fact is, why it matters for the milestone goal, options and a recommendation.
+- **Issue size at the split ticket:** split a build issue that adds more than one long-running unit, or more than about 300 lines of non-test code. Tests don't count.
