@@ -36,10 +36,12 @@ These steps are for code work, which always has a GitHub issue. Linear-only issu
    - Test every time budget in an acceptance criterion or exit gate at live-like scale (about 20× the fixture rows) as well as at fixture scale.
 3. **Verify locally:** Setup, Lint (zero errors) and Test all green.
 4. **Self-review before the PR** (the agent runs it without waiting for the owner)
-   - Run three reviews of the branch against `main`:
+   - Run four reviews of the branch against `main`:
      - the built-in `/code-review` (correctness bugs);
      - `mattpocock-skills:code-review` (Standards + Spec, against the issue and the design doc). Standards also checks the diff against `docs/poc-plan.md`, `docs/architecture/analytics-design.md` and `CONTEXT.md`; fix any drift in the same PR;
-     - `code-review-and-quality` from `addyosmani/agent-skills` (five axes). It must be installed; if the session lacks it, tell the owner before opening the PR.
+     - `code-review-and-quality` (five axes);
+     - `security-and-hardening` (threat model, OWASP Top 10, dependencies), run on the branch's diff.
+   - The last two are Addy Osmani's skills from `addyosmani/agent-skills`, vendored unchanged under `.claude/skills/<name>/` from the commit in each `SOURCE` (the full SHA). To update one, copy its upstream `skills/<name>/` files and the repo's `LICENSE` from a new commit and write its SHA to `SOURCE`. If the session lacks a skill, tell the owner before opening the PR.
    - Every finding fixed or answered; re-run step 3 and push.
    - In the PR description, note per skill its findings in the buckets of `docs/retros/m1-coderabbit.md`, and which real ones only that skill caught, for the M3 retro.
 5. **Open the PR** with `.github/PULL_REQUEST_TEMPLATE.md`:
@@ -47,7 +49,7 @@ These steps are for code work, which always has a GitHub issue. Linear-only issu
    - Tick the Verification boxes you actually ran.
    - Fill `## AI Disclosure`: name every agent and model, and say what was verified by hand. CodeRabbit flags a missing or placeholder section.
 6. **Respond to automated review**
-   - CodeRabbit reviews on PR open and on later pushes; no comment is needed to start it. It pauses automatic reviews after several reviewed commits (5 by default; `.coderabbit.yaml` does not change this). If its summary says reviews are paused, or no review appears for the latest push, post `@coderabbitai review` as its own comment. It skips PRs that change only excluded paths (`analytics/uv.lock`, `analytics/fixtures/**`, `omarchy/vendor/**`); the owner reviews those diffs.
+   - CodeRabbit reviews on PR open and on later pushes; no comment is needed to start it. It pauses automatic reviews after several reviewed commits (5 by default; `.coderabbit.yaml` does not change this). If its summary says reviews are paused, or no review appears for the latest push, post `@coderabbitai review` as its own comment. It never reviews excluded paths (`analytics/uv.lock`, `analytics/fixtures/**`, `omarchy/vendor/**`, `.claude/skills/code-review-and-quality/**`, `.claude/skills/security-and-hardening/**`) and skips PRs that change only those; the owner reviews those diffs, in mixed PRs too.
    - Verify each automated-review finding (CodeRabbit, and cubic from M2) against the code. Push a fix for a Major finding you can reproduce with a failing test (for a race, force the interleaving, e.g. with a barrier; for memory or time, test a bound at scale; for a doc change, show it contradicts the code or an agreed rule), or for an inline Minor that is a real bug in this PR's scope. If a Major does not reproduce, answer with what you traced and leave the thread open for the owner. Answer every other finding once on the PR (architecture notes, Trivial findings, out-of-scope Minors, and Minors raised only in the review body), and file an issue if the point is real; these alone never start a push. Leave security findings open for the owner.
    - Fix red CI or CodeQL at the root cause, keeping every test enabled.
    - In the PR description, give one line per automated reviewer: the real findings only it caught (buckets in `docs/retros/m1-coderabbit.md`). No per-push tables.
