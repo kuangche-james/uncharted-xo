@@ -28,7 +28,7 @@ Omarchy derives terminal, compositor, bar, and app themes from a single semantic
   1. Stages generated configs into `~/.local/state/omarchy/current/` (explicit hand-written files in the theme folder override `.tpl` expansion).
   2. **Batch 1 (Synchronous):** Updates active terminals and reloads the Hyprland compositor immediately.
   3. **Batch 2 (Asynchronous):** Retints background GUI apps (GTK, Chromium, editors).
-  4. **Post-Theme Hooks:** Executes `~/.config/omarchy/hooks/theme-set` and `~/.config/omarchy/hooks/theme-set.d/*` (not any `theme-set*` match), passing the active theme name as `$1`.
+  4. **Post-Theme Hooks:** Executes `~/.config/omarchy/hooks/theme-set` and `~/.config/omarchy/hooks/theme-set.d/*` except `*.sample` (not any `theme-set*` match), passing the active theme name as `$1`.
   5. Writes diagnostic logs to `~/.local/state/omarchy/theme-set.log`.
 
 > **PoC Opportunity:** Both `exact-app` and Marimo's Altair/Vega-Lite theme can read `~/.local/state/omarchy/current/theme/colors.toml` (falling back to Tokyo Night) and register a `theme-set` hook so switching Omarchy themes restyles the entire data console in lockstep.
