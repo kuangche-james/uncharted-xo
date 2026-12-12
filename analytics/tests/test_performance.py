@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import time
-from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
 
@@ -11,20 +9,12 @@ import polars as pl
 import pytest
 
 from analytics.engine import PulseConfig, PulseEngine
+from analytics.gate import best_ms
 from analytics.scale import build_scale_folder
 from conftest import FIXTURES_DIR, T0
 
 SNAPSHOTS_PER_DAY = 24 * 60  # the 60s poller over the full 24h retention window
 LIVE_SCALE = 20  # live Taipei has about 20x the fixture's Entities (1,400+ Bike Stations)
-
-
-def best_ms(action: Callable[[], object], runs: int = 5) -> float:
-    timings = []
-    for _ in range(runs):
-        started = time.perf_counter()
-        action()
-        timings.append((time.perf_counter() - started) * 1000)
-    return min(timings)
 
 
 @pytest.fixture
