@@ -11,7 +11,7 @@ VM=omarchy-exact-poc
 
 STATUS=(compute instances list "$P" --zones=us-central1-a "--filter=name=$VM" "--format=value(status)")
 TUNNEL=(compute ssh "arch@$VM" "$P" "$Z" --tunnel-through-iap --
-  -N -o ExitOnForwardFailure=yes -L 5900:127.0.0.1:5900)
+  -N -o ExitOnForwardFailure=yes -L 127.0.0.1:5900:127.0.0.1:5900)
 
 run_vnc() {
   run --separate-stderr "$GCP_DIR/vnc.sh" "$@"
@@ -75,7 +75,7 @@ run_vnc() {
 
 @test "--workbench also tunnels 2718 and says where to open the Workbench" {
   expect_gcloud --stdout RUNNING -- "${STATUS[@]}"
-  expect_gcloud -- "${TUNNEL[@]}" -L 2718:127.0.0.1:2718
+  expect_gcloud -- "${TUNNEL[@]}" -L 127.0.0.1:2718:127.0.0.1:2718
 
   run_vnc --workbench
 

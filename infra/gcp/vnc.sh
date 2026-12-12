@@ -20,10 +20,12 @@ say() { printf '  %s\n' "$1"; }
 # fail "..." prints why the run stopped and exits non-zero.
 fail() { printf '  ✗ %s\n' "$1" >&2; exit 1; }
 
-forwards=(-L 5900:127.0.0.1:5900)
+# Bound to loopback, so a GatewayPorts setting in ~/.ssh/config never exposes
+# them to the local network.
+forwards=(-L 127.0.0.1:5900:127.0.0.1:5900)
 for arg in "$@"; do
   case "$arg" in
-    --workbench) forwards+=(-L 2718:127.0.0.1:2718) ;;
+    --workbench) forwards+=(-L 127.0.0.1:2718:127.0.0.1:2718) ;;
     *) fail "$USAGE" ;;
   esac
 done
