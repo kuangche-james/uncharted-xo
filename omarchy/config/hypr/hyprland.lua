@@ -1,7 +1,7 @@
--- Omarchy-Lite's Hyprland config (#46): headless on Lavapipe, streamed by
--- wayvnc. Hyprland 0.55+ reads hyprland.lua in place of hyprland.conf.
+-- Omarchy-Lite's Hyprland config (#46): on the vkms virtual display, rendered
+-- by Mesa in software (#65), streamed by wayvnc. Hyprland 0.55+ reads hyprland.lua in place of hyprland.conf.
 
--- The headless output; wayvnc streams the first output.
+-- vkms's one output, Virtual-1 (#65); wayvnc streams the first output.
 hl.monitor({
     output   = "",
     mode     = "1920x1080@60",

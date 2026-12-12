@@ -1,9 +1,12 @@
 [Unit]
-Description=Headless Hyprland on Mesa Lavapipe (#38)
+Description=Hyprland on the vkms virtual display, rendered in software (#38, #65)
 
 [Service]
-# No monitor or GPU: Aquamarine makes a headless output, Lavapipe renders.
-Environment=AQ_NO_KMS_REQUIREMENT=1
+# No monitor or GPU: Aquamarine opens vkms's /dev/dri/card0 (loaded by
+# /etc/modules-load.d/vkms.conf) through seatd, since a lingering unit has no
+# logind session. Its output is Virtual-1. Mesa renders in software; Vulkan
+# clients get Lavapipe.
+Environment=LIBSEAT_BACKEND=seatd
 Environment=VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
 # Hyprland itself, not start-hyprland: that wrapper exits 0 when Hyprland
 # fails before it initializes, so Restart=on-failure would never retry.

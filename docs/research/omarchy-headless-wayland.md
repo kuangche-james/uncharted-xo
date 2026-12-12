@@ -37,11 +37,11 @@ Omarchy derives terminal, compositor, bar, and app themes from a single semantic
 
 ## 3. Headless Hyprland + Lavapipe + `wayvnc` Stack
 
-Because GCP Spot VMs (`e2-standard-4`) have no physical GPU or monitor, Hyprland and Vulkan apps run using **Aquamarine headless outputs** and **Mesa Lavapipe** software Vulkan:
+Because GCP Spot VMs (`e2-standard-4`) have no physical GPU or monitor, Hyprland runs on the kernel's **`vkms`** virtual display through **`seatd`**, rendered by Mesa on the CPU, and Vulkan apps use **Mesa Lavapipe**. (Corrected in [#65](https://github.com/kuangche-james/uncharted-xo/issues/65): an earlier version said `AQ_NO_KMS_REQUIREMENT=1` made Aquamarine start headless with `HEADLESS-0`. That variable is gone from Aquamarine, and with no DRM device Hyprland stops with `CBackend::create() failed!`.)
 
 ### Required Arch Packages
 ```bash
-sudo pacman -S hyprland mesa vulkan-swrast vulkan-tools wayvnc wayland wayland-protocols libxkbcommon fontconfig
+sudo pacman -S hyprland mesa vulkan-swrast vulkan-tools wayvnc seatd wayland wayland-protocols libxkbcommon fontconfig
 ```
 - `vulkan-swrast` installs **Lavapipe**, Mesa's CPU Vulkan ICD (`/usr/share/vulkan/icd.d/lvp_icd.json`; checked against `vulkan-swrast 1:26.3.1-3` on 2026-12-12 in #46, which no longer ships `lvp_icd.x86_64.json`).
 
@@ -51,17 +51,26 @@ sudo pacman -S hyprland mesa vulkan-swrast vulkan-tools wayvnc wayland wayland-p
    export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
    vulkaninfo --summary
    ```
-2. **Start Headless Hyprland (Aquamarine):**
+2. **Give Hyprland a display and a seat** (as root; `omarchy/setup.sh` does this):
+   ```bash
+   modprobe vkms                      # and `vkms` in /etc/modules-load.d/vkms.conf
+   systemctl enable --now seatd.service
+   usermod -aG seat,video arch        # then restart arch's user manager, or reboot
+   ```
+   - `vkms` gives `/dev/dri/card0` with one always-connected output, **`Virtual-1`** (`1920x1080@60`). Aquamarine builds its buffer allocator from a DRM device, and its headless backend has none.
+   - A lingering systemd user unit has no logind session, so libseat needs `seatd` (`seat` group for its socket).
+   - vkms has no render node, so Hyprland's renderer opens `/dev/dri/card0` itself (`video` group).
+   - Shown on the VM's kernel (`7.3.8-arch1-1`) with Hyprland 0.57.2 and Aquamarine 0.16.0, 2026-12-12 (#65).
+3. **Start Hyprland:**
    ```bash
    export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
-   export AQ_NO_KMS_REQUIREMENT=1
+   export LIBSEAT_BACKEND=seatd
    Hyprland
    ```
-   - `AQ_NO_KMS_REQUIREMENT=1` bypasses the physical DRM/KMS connector requirement in Aquamarine (replacing older `WLR_BACKENDS=headless` workflows) and creates virtual output **`HEADLESS-0`** (default `1920x1080@60Hz`).
-3. **Stream Over Loopback `wayvnc`:**
+4. **Stream Over Loopback `wayvnc`:**
    ```bash
    export WAYLAND_DISPLAY=wayland-1
-   wayvnc 127.0.0.1 5900 -o HEADLESS-0
+   wayvnc 127.0.0.1 5900
    ```
    - Binding to `127.0.0.1` ensures VNC is reachable **only** via the `gcloud compute ssh ... -L 5900:127.0.0.1:5900` tunnel.
 

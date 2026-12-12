@@ -7,9 +7,9 @@
 # It fails if a package is missing from Arch's official repos (or only in the
 # AUR), if either run fails, if the second run changes anything, if a unit
 # fails `systemd-analyze verify`, if the Lavapipe manifest is missing, if
-# Hyprland rejects our config, or if sshd
-# does not pick up the ClientAlive drop-in. Needs the network (Arch mirrors,
-# and PyPI and GitHub for `uv sync`).
+# Hyprland rejects our config, if sshd does not pick up the ClientAlive
+# drop-in, or if arch is not in the seat and video groups (#65). Needs the
+# network (Arch mirrors, and PyPI and GitHub for `uv sync`).
 set -euo pipefail
 
 SRC="${1:-/src}"
@@ -51,11 +51,12 @@ run_setup() {
 # plus the installed package versions.
 snapshot() {
   local paths=(/etc/uncharted-xo /etc/profile.d/uncharted-xo.sh /etc/ssh/sshd_config.d
-    /etc/systemd/system /usr/local/bin /home/arch/.config /home/arch/.local/state/omarchy
+    /etc/modules-load.d/vkms.conf /etc/systemd/system /usr/local/bin /home/arch/.config /home/arch/.local/state/omarchy
     /var/lib/omarchy-setup "$CHECKOUT/analytics/.venv")
   find "${paths[@]}" -printf '%p %y %s %m %T@ %l\n' | sort
   find "${paths[@]}" -type f -print0 | sort -z | xargs -0 -r md5sum
   pacman -Q
+  id -nG arch
 }
 
 run_setup 1
@@ -89,6 +90,12 @@ ssh-keygen -A >/dev/null
 effective="$(sshd -T)"
 grep -qix 'clientaliveinterval 60' <<< "$effective" || fail "ClientAliveInterval is not 60"
 grep -qix 'clientalivecountmax 3' <<< "$effective" || fail "ClientAliveCountMax is not 3"
+
+step "Hyprland's display: seatd's unit, and arch in the seat and video groups (#65)"
+[ -f /usr/lib/systemd/system/seatd.service ] || fail "seatd does not install seatd.service"
+for group in seat video; do
+  id -nG arch | tr ' ' '\n' | grep -qx "$group" || fail "arch is not in the $group group"
+done
 
 step "The first theme is set"
 [ "$(cat /home/arch/.local/state/omarchy/current/theme.name)" = tokyo-night ] \
