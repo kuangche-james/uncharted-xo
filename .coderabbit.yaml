@@ -28,6 +28,8 @@ reviews:
     - "!analytics/fixtures/**"
     # Omarchy's code, copied unchanged from vendor/SOURCE (#45).
     - "!omarchy/vendor/**"
+    # Addy Osmani's code-review-and-quality skill, copied unchanged from the commit in its SOURCE.
+    - "!.claude/skills/code-review-and-quality/**"
   path_instructions:
     - path: "analytics/**/*.py"
       instructions: |
