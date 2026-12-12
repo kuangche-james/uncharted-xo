@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<!-- The viewer cloudshell-vnc.sh serves on port 6080 next to noVNC's library
+     (core/, vendor/). websockify carries its WebSocket to 127.0.0.1:5900,
+     the tunnel to wayvnc on the VM. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>omarchy-exact-poc</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #1a1b26; color: #c0caf5; font: 14px sans-serif; }
+    #status { position: fixed; top: 0; left: 0; right: 0; height: 24px; line-height: 24px; padding: 0 8px; background: #24283b; }
+    #screen { position: absolute; top: 24px; bottom: 0; left: 0; right: 0; }
+  </style>
+</head>
+<body>
+  <div id="status">Connecting…</div>
+  <div id="screen"></div>
+  <script type="module">
+    import RFB from './core/rfb.js';
+
+    const status = document.getElementById('status');
+    const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
+    const rfb = new RFB(document.getElementById('screen'), `${scheme}://${location.host}/websockify`);
+    rfb.scaleViewport = true;
+    rfb.addEventListener('connect', () => {
+      status.textContent = 'Connected to omarchy-exact-poc.';
+    });
+    rfb.addEventListener('disconnect', (e) => {
+      status.textContent = e.detail.clean
+        ? 'Disconnected. Reload to reconnect.'
+        : 'Connection lost. Check that cloudshell-vnc.sh is still running, then reload.';
+    });
+    rfb.addEventListener('credentialsrequired', () => {
+      status.textContent = 'The VNC server asked for a password, which wayvnc on the VM should not.';
+    });
+  </script>
+</body>
+</html>

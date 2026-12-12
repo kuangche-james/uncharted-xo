@@ -1,0 +1,12 @@
+# shellcheck shell=bash
+# The noVNC and websockify releases cloudshell-vnc.sh downloads into Cloud
+# Shell, for the M2 bring-up (#49). Both come from package registries with fixed release files: noVNC's
+# library from npm (the package has core/ and vendor/, not noVNC's own app
+# page, so cloudshell-vnc.html stands in for it) and websockify's wheel from
+# PyPI. To bump: pick the new release's file URL from the registry, download
+# it, and record its sha256sum here.
+# Checked 2026-12-12: noVNC 1.7.0 and websockify 0.13.0, the latest releases.
+NOVNC_URL=https://registry.npmjs.org/@novnc/novnc/-/novnc-1.7.0.tgz
+NOVNC_SHA256=32689f18d6abe96bc6530828a6bd0b9ae33bda07c083a6575ed255b5a8f2e903
+WEBSOCKIFY_URL=https://files.pythonhosted.org/packages/19/e8/6476cd85a71f7cfb04ca1e199809b75bc8580d075d4338ffcde4c761d620/websockify-0.13.0-py3-none-any.whl
+WEBSOCKIFY_SHA256=ac497a8dafc7f51d28ca989f01cdf5f8add663a497d425a56b159dcb8d6a314c

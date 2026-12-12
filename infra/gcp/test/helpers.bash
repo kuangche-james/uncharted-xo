@@ -9,7 +9,10 @@ TEST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC2034 # used by the .bats files
 GCP_DIR="$(dirname "$TEST_DIR")"
 
-setup() {
+# setup_fake_gcloud and teardown_fake_gcloud are the default setup and
+# teardown below; a .bats file that also needs the fake curl defines its own
+# setup and teardown and calls both pairs.
+setup_fake_gcloud() {
   FAKE_GCLOUD_DIR="$(mktemp -d)"
   export FAKE_GCLOUD_DIR
   mkdir -p "$FAKE_GCLOUD_DIR/expect"
@@ -19,7 +22,7 @@ setup() {
   PATH="$TEST_DIR/bin:$PATH"
 }
 
-teardown() {
+teardown_fake_gcloud() {
   local unexpected
   unexpected="$(gcloud_unexpected)"
   rm -rf "$FAKE_GCLOUD_DIR"
@@ -28,6 +31,9 @@ teardown() {
     return 1
   fi
 }
+
+setup() { setup_fake_gcloud; }
+teardown() { teardown_fake_gcloud; }
 
 # expect_gcloud [--once] [--exit N] [--stdout TEXT] [--stderr TEXT] -- ARG...
 # Declares that `gcloud ARG...` (exact arguments) may be called. Every call
