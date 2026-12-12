@@ -76,13 +76,14 @@ check_headless_monitor() {
   # ask the first (on the VM, the only) instance in $XDG_RUNTIME_DIR/hypr.
   [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || instance=(-i 0)
   out="$(hyprctl "${instance[@]}" monitors 2>&1)"
-  monitor="$(grep -m 1 '^Monitor HEADLESS-0 ' <<< "$out")"
+  # vkms's one connector (#65).
+  monitor="$(grep -m 1 '^Monitor Virtual-1 ' <<< "$out")"
   if [ -n "$monitor" ]; then
-    gate PASS "HEADLESS-0 in hyprctl monitors" "$monitor" "$out"
+    gate PASS "Virtual-1 in hyprctl monitors" "$monitor" "$out"
   else
-    # Aquamarine numbers unnamed headless outputs from 1, so name what is there.
+    # Name what is there, to tell a wrong name from a missing output.
     seen="$(sed -n 's/^Monitor \([^ ]*\) .*/\1/p' <<< "$out" | paste -sd ' ')"
-    gate FAIL "HEADLESS-0 in hyprctl monitors" "no HEADLESS-0 monitor; saw ${seen:-none}" "$out"
+    gate FAIL "Virtual-1 in hyprctl monitors" "no Virtual-1 monitor; saw ${seen:-none}" "$out"
   fi
 }
 

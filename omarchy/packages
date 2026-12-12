@@ -2,13 +2,16 @@
 # line; `#` starts a comment. All must be in Arch's official repos: CI fails on
 # a package that is missing or only in the AUR.
 
-# Headless desktop: Hyprland on Mesa's Lavapipe, streamed by wayvnc
-# (docs/research/omarchy-headless-wayland.md).
+# Headless desktop: Hyprland on the vkms virtual display, rendered by Mesa in
+# software (Lavapipe for Vulkan), streamed by wayvnc
+# (docs/research/omarchy-headless-wayland.md). seatd gives Hyprland its seat
+# (#65).
 hyprland
 mesa
 vulkan-swrast
 vulkan-tools
 wayvnc
+seatd
 wayland
 libxkbcommon
 fontconfig

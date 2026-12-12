@@ -55,7 +55,7 @@ GPU0:
 	driverName         = llvmpipe
 OUT
   cat > "$FAKES/hyprctl.out" <<'OUT'
-Monitor HEADLESS-0 (ID 0):
+Monitor Virtual-1 (ID 0):
 	1920x1080@60.00000 at 0x0
 OUT
   echo 'LISTEN 0      5          127.0.0.1:5900       0.0.0.0:*' > "$FAKES/ss.out"
@@ -107,21 +107,21 @@ gate_report() {
   grep -q 'loader_icd_scan: Can not find ICD' <<< "$output"
 }
 
-@test "on a healthy VM, HEADLESS-0, the wayvnc bind and both display units pass" {
+@test "on a healthy VM, Virtual-1, the wayvnc bind and both display units pass" {
   gate_report
 
-  grep -Fqx -- '- PASS HEADLESS-0 in hyprctl monitors: Monitor HEADLESS-0 (ID 0):' <<< "$output"
+  grep -Fqx -- '- PASS Virtual-1 in hyprctl monitors: Monitor Virtual-1 (ID 0):' <<< "$output"
   grep -Fqx -- '- PASS wayvnc listens on 127.0.0.1:5900 only: 127.0.0.1:5900' <<< "$output"
   grep -Fqx -- '- PASS hyprland-headless and wayvnc active: active active' <<< "$output"
 }
 
-@test "with no HEADLESS-0 monitor, that gate fails and the checks after it still run" {
+@test "with no Virtual-1 monitor, that gate fails and the checks after it still run" {
   : > "$FAKES/hyprctl.out"
 
   gate_report
 
   [ "$status" -eq 1 ]
-  grep -Fqx -- '- FAIL HEADLESS-0 in hyprctl monitors: no HEADLESS-0 monitor; saw none' <<< "$output"
+  grep -Fqx -- '- FAIL Virtual-1 in hyprctl monitors: no Virtual-1 monitor; saw none' <<< "$output"
   grep -q -- '- PASS wayvnc listens on 127.0.0.1:5900 only' <<< "$output"
 }
 
@@ -322,12 +322,12 @@ WRITER_CHECK="Writer's latest Pulse Snapshot under 2 minutes old with YouBike li
   grep -Fqx -- '- FAIL Python gate checks: python -m analytics.gate printed no checks' <<< "$output"
 }
 
-@test "with no HEADLESS-0 monitor, the failure names the monitors there are" {
+@test "with no Virtual-1 monitor, the failure names the monitors there are" {
   printf '%s\n' 'Monitor HEADLESS-1 (ID 0):' '	1920x1080@60.00000 at 0x0' > "$FAKES/hyprctl.out"
 
   gate_report
 
-  grep -Fqx -- '- FAIL HEADLESS-0 in hyprctl monitors: no HEADLESS-0 monitor; saw HEADLESS-1' <<< "$output"
+  grep -Fqx -- '- FAIL Virtual-1 in hyprctl monitors: no Virtual-1 monitor; saw HEADLESS-1' <<< "$output"
 }
 
 @test "fc-list failing is recorded as no font, not counted as one" {

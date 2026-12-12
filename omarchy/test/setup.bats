@@ -57,7 +57,7 @@ load setup-helpers
   [ "$(wc -l <<< "$install")" -eq 1 ]
   [[ " $install " == *" --needed "* && " $install " == *" --noconfirm "* ]]
   for pkg in hyprland mesa vulkan-swrast vulkan-tools wayvnc wayland libxkbcommon \
-    fontconfig rustup bun uv chromium ttf-dejavu noto-fonts noto-fonts-cjk; do
+    fontconfig seatd rustup bun uv chromium ttf-dejavu noto-fonts noto-fonts-cjk; do
     [[ " $install " == *" $pkg "* ]] || { echo "missing: $pkg" >&2; false; }
   done
 }
@@ -174,13 +174,102 @@ unit() {
   unit writer.service | grep -qE '^ExecStart=.* -m analytics\.poller --serve$'
 }
 
-@test "Hyprland runs headless on Lavapipe" {
+@test "Hyprland opens its seat through seatd, with Lavapipe for Vulkan" {
   run_setup
 
-  unit hyprland-headless.service | grep -qx 'Environment=AQ_NO_KMS_REQUIREMENT=1'
+  # A lingering user unit has no logind session, so only seatd can give
+  # Aquamarine a seat (#65).
+  unit hyprland-headless.service | grep -qx 'Environment=LIBSEAT_BACKEND=seatd'
+  # Aquamarine dropped this variable; it never made a headless start work (#65).
+  ! unit hyprland-headless.service | grep -q 'AQ_NO_KMS_REQUIREMENT'
   # vulkan-swrast's manifest (checked against Arch's package in container.sh).
   unit hyprland-headless.service |
     grep -qx 'Environment=VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json'
+}
+
+@test "it loads vkms now and at every boot, so Aquamarine has a DRM device" {
+  # #65: no GPU on the VM, so no /dev/dri without vkms.
+  run_setup
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  [ "$(cat "$ROOT/etc/modules-load.d/vkms.conf" | grep -vE '^(#|$)')" = vkms ]
+  called "modprobe vkms"
+}
+
+@test "with the running kernel's modules gone, it leaves loading vkms to the next boot" {
+  rm -r "$ROOT/usr/lib/modules/$KERNEL"
+
+  run_setup_on_terminal
+
+  [ "$status" -eq 0 ] || { echo "$output" >&2; false; }
+  [ -f "$ROOT/etc/modules-load.d/vkms.conf" ]
+  ! called 'modprobe.*'
+}
+
+@test "it enables seatd and puts arch in the seat and video groups, before its user manager starts" {
+  run_setup
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  called "systemctl enable --now seatd.service"
+  # seat: libseat's seatd socket. video: Hyprland's renderer opens
+  # /dev/dri/card0 itself, since vkms has no render node.
+  called "usermod -aG seat,video arch"
+  [ "$(grep -nE '^usermod ' "$CALLS" | cut -d: -f1)" -lt \
+    "$(grep -nE '^systemctl start user@' "$CALLS" | cut -d: -f1)" ]
+  ! called 'systemctl restart user@.*'
+}
+
+@test "a rerun with arch already in both groups leaves its groups and user manager alone" {
+  run_setup
+
+  rerun
+
+  ! called 'usermod.*'
+  ! called 'systemctl restart user@.*'
+}
+
+@test "a rerun that adds the groups while arch's user manager runs restarts it, warning first" {
+  # A VM set up before #65: arch's user manager runs without the groups.
+  run_setup
+  : > "$CALLS.groups"
+  : > "$CALLS"
+
+  run_setup_on_terminal
+
+  [ "$status" -eq 0 ] || { echo "$output" >&2; false; }
+  [[ $output == *"WARNING: arch joined the seat and video groups"* ]]
+  called "systemctl restart user@1000.service"
+  ! called 'systemctl start user@.*'
+}
+
+@test "a user manager restart that brings in a changed Hyprland unit doesn't restart Hyprland again" {
+  # A VM set up before #65: new groups and a new Hyprland unit in one rerun.
+  run_setup
+  : > "$CALLS.groups"
+  echo '# changed' >> "$ROOT/home/arch/.config/systemd/user/hyprland-headless.service"
+  : > "$CALLS"
+
+  run_setup_on_terminal
+
+  [ "$status" -eq 0 ] || { echo "$output" >&2; false; }
+  called "systemctl restart user@1000.service"
+  ! called 'systemctl --user -M arch@ restart .*hyprland-headless.service.*'
+  [ "$(grep -c 'VNC session will drop' <<< "$output")" -eq 1 ]
+}
+
+@test "a user manager restart left pending by a failed run still happens on the next run" {
+  run_setup
+  : > "$CALLS.groups"
+  # linger comes after the groups and before the user manager.
+  FAKE_FAIL=loginctl run_setup
+  [ "$status" -ne 0 ]
+  : > "$CALLS"
+
+  run_setup
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  ! called 'usermod.*'
+  called "systemctl restart user@1000.service"
 }
 
 @test "systemd runs Hyprland itself, so a failed start is retried" {
@@ -297,7 +386,9 @@ unit() {
   OMARCHY_CONTAINER=1 run_setup
 
   [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
-  ! called '(systemctl|loginctl|reboot)( .*)?'
+  ! called '(systemctl|loginctl|modprobe|reboot)( .*)?'
+  called "usermod -aG seat,video arch"
+  [ -f "$ROOT/etc/modules-load.d/vkms.conf" ]
   [ -f "$ROOT/home/arch/.config/systemd/user/writer.service" ]
   [ -f "$ROOT/etc/systemd/system/omarchy-idle.timer" ]
   called "runuser -u arch -- env OMARCHY_THEME_WAIT=1 /usr/local/bin/omarchy-theme-set tokyo-night"

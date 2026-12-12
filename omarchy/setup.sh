@@ -10,8 +10,9 @@
 # offline tests point it at a throwaway folder.
 #
 # OMARCHY_CONTAINER=1 is container mode, for CI's Arch container: it writes
-# every file but skips everything that needs a booted systemd or kernel
-# (enabling and restarting units, linger, sshd reload, reboot).
+# every file and adds arch's groups, but skips everything that needs a booted
+# systemd or kernel (enabling and restarting units, linger, modprobe, sshd
+# reload, reboot).
 set -euo pipefail
 
 ROOT="${OMARCHY_ROOT:-}"
@@ -104,6 +105,18 @@ running() {
   [ -z "$CONTAINER" ] && systemctl --user -M arch@ is-active --quiet "$1"
 }
 
+# kernel_modules_present: true if the running kernel still has its modules (a
+# `pacman -Syu` that installed a new kernel removes them until a reboot), and
+# always in container mode, which has no kernel of its own to check.
+kernel_modules_present() {
+  [ -n "$CONTAINER" ] || [ -d "$ROOT/usr/lib/modules/$(uname -r)" ]
+}
+
+# arch_in GROUP: true if arch is in GROUP.
+arch_in() {
+  id -nG arch | tr ' ' '\n' | grep -qx "$1"
+}
+
 # list FILE: the entries of a one-per-line list, without comments or blanks.
 list() {
   grep -vE '^[[:space:]]*(#|$)' "$1"
@@ -154,6 +167,24 @@ if pending sshd; then
   settled sshd
 fi
 
+# Hyprland's display (#65). The VM has no GPU, so vkms makes a virtual DRM
+# device. arch's user unit has no logind session, so seatd hands it the seat;
+# arch needs the seat group for seatd's socket, and the video group because
+# Hyprland's renderer opens /dev/dri/card0 itself (vkms has no render node).
+STEP=display
+put "$OMARCHY_DIR/system/vkms.conf" /etc/modules-load.d/vkms.conf 644
+# With the running kernel's modules gone (a new kernel), vkms loads at the
+# reboot the kernel step asks for.
+if kernel_modules_present; then
+  live modprobe vkms
+fi
+live systemctl enable --now seatd.service
+if ! arch_in seat || ! arch_in video; then
+  # A running user manager keeps its old groups until it restarts.
+  touch "$STATE/pending-usergroups"
+  usermod -aG seat,video arch
+fi
+
 # arch's user services run without a login.
 STEP=linger
 live loginctl enable-linger arch
@@ -167,9 +198,19 @@ put "$OMARCHY_DIR/user/hyprland-headless.service" "$ARCH_HOME/.config/systemd/us
 put "$OMARCHY_DIR/config/hypr/hyprland.lua" "$ARCH_HOME/.config/hypr/hyprland.lua" 644 hyprland
 put "$OMARCHY_DIR/user/wayvnc.service" "$ARCH_HOME/.config/systemd/user/wayvnc.service" 644 wayvnc
 chown -R arch:arch "$ROOT$ARCH_HOME/.config"
-# Linger starts arch's user manager in the background; wait for it.
+# Linger starts arch's user manager in the background; wait for it. A manager
+# already running from before arch joined its groups restarts instead, which
+# also restarts Hyprland and wayvnc with the files written above.
 arch_uid="$(id -u arch)"
-live systemctl start "user@$arch_uid.service"
+if pending usergroups && [ -z "$CONTAINER" ] && systemctl is-active --quiet "user@$arch_uid.service"; then
+  echo "WARNING: arch joined the seat and video groups. Restarting arch's user services so they get them: the VNC session will drop."
+  systemctl restart "user@$arch_uid.service"
+  settled hyprland
+  settled wayvnc
+else
+  live systemctl start "user@$arch_uid.service"
+fi
+settled usergroups
 user_systemctl daemon-reload
 user_systemctl enable "${USER_UNITS[@]}"
 
@@ -204,7 +245,7 @@ now="$(git -c safe.directory="$REPO_DIR" -C "$REPO_DIR" rev-parse HEAD)"
 # enabled, so they start on their own. Otherwise, only say so.
 STEP=kernel
 kernel_ok=
-if [ -n "$CONTAINER" ] || [ -d "$ROOT/usr/lib/modules/$(uname -r)" ]; then
+if kernel_modules_present; then
   kernel_ok=1
 fi
 [ -e "$STATE/first-boot-done" ] || touch "$STATE/first-boot-done"

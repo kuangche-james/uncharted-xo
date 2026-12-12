@@ -4,7 +4,8 @@ After=hyprland-headless.service
 BindsTo=hyprland-headless.service
 
 [Service]
-# Hyprland's first Wayland socket. Unverified on the VM until #49.
+# Hyprland's first Wayland socket; with no -o, wayvnc streams the first
+# output, vkms's Virtual-1. Both checked under QEMU on the VM's kernel (#65).
 Environment=WAYLAND_DISPLAY=wayland-1
 ExecStart=/usr/bin/wayvnc 127.0.0.1 5900
 Restart=on-failure
