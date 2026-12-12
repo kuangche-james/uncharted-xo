@@ -7,6 +7,7 @@
 | `setup-project.sh` | Enables `compute`, `iap` and `billingbudgets`, then creates the NTD 100 budget alert (`uncharted-xo-ntd-100`). Safe to rerun. | Once, first step of the M2 bring-up |
 | `build-image.sh [--replace]` | Builds the `arch-base-xo` image from the arch-boxes build pinned in `arch-boxes.pin`, on a throwaway Spot builder. Refuses if the image exists, unless `--replace`. | After `setup-project.sh`; again only to move to a newer pin |
 | `up.sh [--commit <ref>]` | Sets up the IAP-only firewall and the nightly stop schedule, then creates the Spot VM `omarchy-exact-poc` and hands it a commit, or starts it if it is stopped. Safe to rerun. | Every session, after `build-image.sh` |
+| `vnc.sh [--workbench]` | Opens an IAP tunnel to the VM's VNC server (`127.0.0.1:5900`), plus the Workbench (`localhost:2718`) with `--workbench`, until Ctrl-C. Offers to grant `roles/iap.tunnelResourceAccessor` if IAP refuses. | Every session, after `up.sh` |
 | `stop.sh` | Stops `omarchy-exact-poc`, then checks that it is `TERMINATED` with no external IP and that the project has no reserved external static addresses. Its disk and the `arch-base-xo` image still bill. Safe to rerun. | After every session |
 | `teardown.sh` | After you type `uncharted-xo`, deletes the VM and its disk, then the schedule, the firewall rule and `arch-base-xo`. Keeps the budget. Safe to rerun. | Once, at M4 close |
 | `check-pin.sh` | Warns when the pin is over 75 days old or gone from the mirror. Never fails. | Weekly in Infra CI; any time by hand |
@@ -64,6 +65,17 @@ What it does ([#43](https://github.com/kuangche-james/uncharted-xo/issues/43); b
    `RUNNING`: changes nothing.
 6. Prints a command that polls the serial console every 30 s until `OMARCHY-LITE READY` or `FAILED` appears, and the IAP SSH command (`gcloud compute ssh arch@omarchy-exact-poc … --tunnel-through-iap`).
 
+## vnc.sh
+
+```bash
+infra/gcp/vnc.sh               # VNC only
+infra/gcp/vnc.sh --workbench   # also the Workbench at http://localhost:2718
+```
+
+Refuses unless `omarchy-exact-poc` is `RUNNING`: a missing or `TERMINATED` VM points to `up.sh`, a `SUSPENDED` one gets the `resume` command, and one still starting or stopping asks for a rerun. Then it prints where to point the VNC client (`127.0.0.1:5900`) and runs `gcloud compute ssh arch@omarchy-exact-poc … --tunnel-through-iap -- -N -o ExitOnForwardFailure=yes -L 5900:127.0.0.1:5900` (plus `-L 2718:127.0.0.1:2718`) in the foreground. Ctrl-C closes the tunnel and exits 0. If a local port is already taken, ssh exits rather than leaving a half-open tunnel.
+
+If IAP refuses the tunnel with `4033 'not authorized'`, your account (from `gcloud config get-value account`) lacks `roles/iap.tunnelResourceAccessor`, which `roles/owner` may not include ([#33](https://github.com/kuangche-james/uncharted-xo/issues/33)). `vnc.sh` offers to grant it on the project, then waits for Enter (IAM can take a minute to spread) and retries once. Answering no (only a whole line counts) grants nothing and prints the grant command; with no signed-in account it says to run `gcloud auth login`. The `4033` text is from a third-party write-up, not Google's docs; the M2 bring-up confirms it.
+
 ## stop.sh
 
 Stops the VM if it is `RUNNING` or `SUSPENDED`. It sends no stop to a VM already `TERMINATED`, to a missing one (reported, not an error), or to one still starting or stopping. Then it prints three checks, each `✓` or `✗`, the first two only when the VM exists ([#39](https://github.com/kuangche-james/uncharted-xo/issues/39)):
@@ -96,9 +108,9 @@ CI runs both on changes under `infra/` (`.github/workflows/infra-ci.yml`).
 
 No test reaches GCP or the network. Tests of `gcloud` scripts run with the fake `gcloud` in `test/bin/` first on `PATH`. To test a new one, load `test/helpers.bash` in a `.bats` file and:
 
-- declare each command the script may run, with its exact arguments: `expect_gcloud [--exit N] [--stdout TEXT] [--stderr TEXT] -- ARG...`;
+- declare each command the script may run, with its exact arguments: `expect_gcloud [--once] [--exit N] [--stdout TEXT] [--stderr TEXT] -- ARG...`;
 - run the script, then check `gcloud_calls` (every command received, one per line) or `calls_in_order ARRAY_NAME...`;
-- any command no test declared exits 97 and fails the test in teardown; declaring the same command twice is refused;
+- any command no test declared exits 97 and fails the test in teardown; declaring the same command twice is refused, unless the earlier declarations are `--once`: each `--once` answers one call, then the next declaration of that command answers (a failure, then a retry; see `test/vnc.bats`);
 - for a script that passes `--metadata-from-file=KEY=PATH,...` with temp files, declare each path as `@` (`--metadata-from-file=ssh-keys=@,user-data=@`) and read the copy the fake kept of a declared call with `metadata_file KEY`.
 
 See `test/setup-project.bats` for a worked example. `test/up.bats` also runs real `git` on a throwaway checkout whose `origin` is the GitHub URL, rewritten by `url.<bare repo>.insteadOf` in a temp `HOME` to a local bare repo.

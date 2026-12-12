@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Fake gcloud for offline tests. See ../helpers.bash for how tests drive it.
 # Logs every call; answers only the commands declared under
-# $FAKE_GCLOUD_DIR/expect; fails loudly on anything else.
+# $FAKE_GCLOUD_DIR/expect (the first unused match, in declaration order);
+# fails loudly on anything else.
 #
 # Each --metadata-from-file=KEY=PATH,... file is copied to
 # $FAKE_GCLOUD_DIR/metadata/KEY, and the call also matches a declaration that
@@ -31,9 +32,10 @@ at_key="$(printf '%q ' "${normalized[@]}")"
 printf '%s\n' "${normalized[*]}" >> "$FAKE_GCLOUD_DIR/calls_at.log"
 
 for dir in "$FAKE_GCLOUD_DIR"/expect/*/; do
-  [[ -f "$dir/argv" ]] || continue
+  [[ -f "$dir/argv" && ! -f "$dir/used" ]] || continue
   declared="$(cat "$dir/argv")"
   if [[ "$declared" == "$key" || "$declared" == "$at_key" ]]; then
+    [[ -f "$dir/once" ]] && : > "$dir/used"
     mkdir -p "$FAKE_GCLOUD_DIR/metadata"
     for pair in "${metadata[@]}"; do
       cp -- "${pair#*=}" "$FAKE_GCLOUD_DIR/metadata/${pair%%=*}"
