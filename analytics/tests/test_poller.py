@@ -65,6 +65,9 @@ class OutageSource:
             raise OSError("Taipei open data is down")
         return self._fixtures.fetch_layer(layer)
 
+    def reject(self, layer: Layer) -> None:
+        pass
+
 
 class RecoveryTicks(Ticks):
     """Ends the outage during the first wait."""

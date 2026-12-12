@@ -227,6 +227,9 @@ class FlakySource:
             return RawLayerPayload(layer, self.payloads[layer])
         return self._fixtures.fetch_layer(layer)
 
+    def reject(self, layer: Layer) -> None:
+        pass
+
 
 def live_engine(
     tmp_path: Path, source: LayerSource, clock: Clock, fixtures_dir: Path = FIXTURES_DIR
