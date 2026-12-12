@@ -34,6 +34,14 @@ load helpers
   [[ "$output" == *"already declared: billing accounts describe X"* ]]
 }
 
+@test "a --once declaration after a plain one of the same command is refused, since it could never answer" {
+  expect_gcloud -- compute ssh vm
+  run expect_gcloud --once --exit 255 -- compute ssh vm
+
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"already declared: compute ssh vm"* ]]
+}
+
 @test "--metadata-from-file files are kept for the test, and match a declaration that writes each path as @" {
   printf 'arch:ssh-ed25519 AAAA me\n' > "$BATS_TEST_TMPDIR/keys"
   printf '#cloud-config\n' > "$BATS_TEST_TMPDIR/ud"
@@ -85,4 +93,17 @@ load helpers
   [ "$status" -eq 97 ]
   [[ "$(gcloud_unexpected)" == *"compute instances create vm"* ]]
   : > "$FAKE_GCLOUD_DIR/unexpected.log"
+}
+
+@test "a --once declaration answers one call, then the next declaration of the same command answers" {
+  expect_gcloud --once --exit 255 --stderr "4033: 'not authorized'" -- compute ssh vm
+  expect_gcloud -- compute ssh vm
+
+  run --separate-stderr gcloud compute ssh vm
+  [ "$status" -eq 255 ]
+  [[ "$stderr" == *"4033"* ]]
+
+  run --separate-stderr gcloud compute ssh vm
+  [ "$status" -eq 0 ]
+  [ "$stderr" = "" ]
 }

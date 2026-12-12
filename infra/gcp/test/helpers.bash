@@ -29,13 +29,16 @@ teardown() {
   fi
 }
 
-# expect_gcloud [--exit N] [--stdout TEXT] [--stderr TEXT] -- ARG...
+# expect_gcloud [--once] [--exit N] [--stdout TEXT] [--stderr TEXT] -- ARG...
 # Declares that `gcloud ARG...` (exact arguments) may be called. Every call
-# with those arguments prints TEXT and exits N (default 0).
+# with those arguments prints TEXT and exits N (default 0). With --once, only
+# the first such call gets this answer; later calls get the next declaration of
+# the same command, so a test can script a failure followed by a retry.
 expect_gcloud() {
-  local code=0 out="" err=""
+  local code=0 out="" err="" once=no
   while [[ $# -gt 0 && "$1" != "--" ]]; do
     case "$1" in
+      --once) once=yes; shift ;;
       --exit) code="$2"; shift 2 ;;
       --stdout) out="$2"; shift 2 ;;
       --stderr) err="$2"; shift 2 ;;
@@ -43,13 +46,20 @@ expect_gcloud() {
     esac
   done
   shift # the --
-  local key dir
+  local key dir d n
   key="$(printf '%q ' "$@")"
-  if grep -qxF -- "$key" "$FAKE_GCLOUD_DIR"/expect/*/argv 2>/dev/null; then
+  # A command declared without --once answers every call, so nothing declared
+  # after it could ever answer.
+  for d in "$FAKE_GCLOUD_DIR"/expect/*/; do
+    [[ -f "$d/argv" && ! -f "$d/once" && "$(cat "$d/argv")" == "$key" ]] || continue
     printf 'expect_gcloud: already declared: %s\n' "$*" >&2
     return 2
-  fi
-  dir="$(mktemp -d "$FAKE_GCLOUD_DIR/expect/XXXXXX")"
+  done
+  # Numbered in declaration order: the fake answers from the first that matches.
+  n=$(find "$FAKE_GCLOUD_DIR/expect" -mindepth 1 -maxdepth 1 | wc -l)
+  dir="$(printf '%s/expect/%04d' "$FAKE_GCLOUD_DIR" "$n")"
+  mkdir "$dir"
+  [[ "$once" == yes ]] && : > "$dir/once"
   printf '%s' "$key" > "$dir/argv"
   printf '%s' "$code" > "$dir/exit"
   printf '%s' "$out" > "$dir/stdout"
