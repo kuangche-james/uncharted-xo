@@ -125,3 +125,30 @@ run_stop() {
   [ "$status" -ne 0 ]
   [[ "$stderr" == *"gcloud compute addresses delete poc-global $P --global"* ]]
 }
+
+@test "a rerun while the VM is still stopping sends no second stop and says to rerun" {
+  expect_gcloud --stdout STOPPING -- "${STATUS[@]}"
+  expect_gcloud --stdout $'STOPPING\t34.1.2.3' -- "${PROOF[@]}"
+  expect_gcloud -- "${ADDRESSES[@]}"
+
+  run_stop
+
+  [ "$status" -ne 0 ]
+  [[ "$(gcloud_calls)" != *"instances stop"* ]]
+  [[ "$stderr" == *"✗ $VM is STOPPING, not TERMINATED. Rerun stop.sh in a minute"* ]]
+  # A stopping VM can still hold its ephemeral IP, so it isn't called static.
+  [[ "$stderr" == *"✗ $VM still has external IP 34.1.2.3"* ]]
+  [[ "$stderr" != *"static address. Release"* ]]
+}
+
+@test "stops a suspended VM" {
+  expect_gcloud --stdout SUSPENDED -- "${STATUS[@]}"
+  expect_gcloud -- "${VM_STOP[@]}"
+  expect_gcloud --stdout $'TERMINATED\t' -- "${PROOF[@]}"
+  expect_gcloud -- "${ADDRESSES[@]}"
+
+  run_stop
+
+  [ "$status" -eq 0 ]
+  calls_in_order STATUS VM_STOP
+}

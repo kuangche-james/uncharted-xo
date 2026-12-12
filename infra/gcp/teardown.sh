@@ -22,9 +22,11 @@ fail() { printf '  ✗ %s\n' "$1" >&2; exit 1; }
 
 say "This deletes the VM and its disk, the nightly schedule, the IAP firewall rule and the arch-base-xo image."
 printf '  Type %s to delete them: ' "$PROJECT"
+# Only a whole line counts: input that ends mid-line is not an answer.
 answer=""
-read -r answer || true
-[[ "$answer" == "$PROJECT" ]] || fail "Nothing was deleted."
+if ! read -r answer || [[ "$answer" != "$PROJECT" ]]; then
+  fail "Nothing was deleted."
+fi
 
 # delete_if_listed WHAT LISTED DELETE_ARGS... runs `gcloud DELETE_ARGS...`
 # when the listing found WHAT, and reports it as already gone otherwise.

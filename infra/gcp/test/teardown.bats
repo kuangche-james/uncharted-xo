@@ -54,6 +54,14 @@ run_teardown() {
   [ -z "$(gcloud_calls)" ]
 }
 
+@test "deletes nothing when stdin closes mid-line, even after the project name" {
+  run_teardown < <(printf 'uncharted-xo')
+
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"Nothing was deleted"* ]]
+  [ -z "$(gcloud_calls)" ]
+}
+
 @test "deletes the VM first, then the schedule, the firewall rule and the image, and keeps the budget" {
   given_everything
 

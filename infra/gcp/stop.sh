@@ -22,10 +22,13 @@ status=$(gcloud compute instances list "${P[@]}" --zones="$ZONE" \
 case "$status" in
   "") say "$VM doesn't exist, so there is nothing to stop." ;;
   TERMINATED) say "$VM is already stopped." ;;
-  *)
+  RUNNING | SUSPENDED)
     say "Stopping $VM."
     gcloud compute instances stop "$VM" "${PZ[@]}"
     ;;
+  # Starting or stopping already: a stop now would be refused, so let the
+  # proof show the state and ask for a rerun.
+  *) say "$VM is $status, so no stop is sent now." ;;
 esac
 
 # The proof. Every lookup runs before any check prints, and each is assigned
@@ -50,7 +53,12 @@ if [[ -n "$proof" ]]; then
   if [[ -z "$nat_ip" ]]; then
     say "✓ $VM has no external IP."
   else
-    bad "$VM still has external IP $nat_ip, so it is a static address. Release it as below."
+    if [[ "$status" == TERMINATED ]]; then
+      # Stopping releases an ephemeral IP, so one that stays is static.
+      bad "$VM still has external IP $nat_ip, so it is a static address. Release it as below."
+    else
+      bad "$VM still has external IP $nat_ip."
+    fi
   fi
 fi
 if [[ -z "$addresses" ]]; then
