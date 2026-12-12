@@ -75,7 +75,7 @@ Paste what it prints into the M2 bring-up issue. It runs every check, even after
 
 It reads `TAIPEI_PULSE_DATA_DIR` from `/etc/uncharted-xo/pulse.env` when the shell has not set it, and never writes `data/`. A Python helper that prints no check lines FAILs the gate, so a broken venv can't pass it silently. Only the tests set `OMARCHY_GATE_PYTHON` (the helper's interpreter), `OMARCHY_PULSE_ENV` and `OMARCHY_SETUP_LOG`.
 
-A failing monitor line names the monitors it saw, so bring-up ([#49](https://github.com/kuangche-james/uncharted-xo/issues/49)) can tell a wrong name from a missing output. The `stop.sh` proof, the VNC look, the Chromium smoke check and the first invoice stay as owner lines in the bring-up checklist.
+A failing monitor line names the monitors it saw, so bring-up ([#49](https://github.com/kuangche-james/uncharted-xo/issues/49)) can tell a wrong name from a missing output. The `stop.sh` proof, the VNC look and the Chromium smoke check are owner lines in the bring-up checklist; the first-invoice check moved to [#68](https://github.com/kuangche-james/uncharted-xo/issues/68).
 
 ## Testing
 
