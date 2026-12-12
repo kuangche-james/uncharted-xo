@@ -161,8 +161,9 @@ check_user_units() {
 check_theme_name() {
   local name
   name="$(cat "$THEME_NAME_FILE" 2>&1)"
-  [ "$name" = tokyo-night ]
-  record "$(verdict $?)" "theme.name is tokyo-night" "$name" "$name"
+  local result=FAIL
+  [ "$name" != tokyo-night ] || result=PASS
+  record "$result" "theme.name is tokyo-night" "$name" "$name"
 }
 
 check_theme_api() {
@@ -182,9 +183,11 @@ check_disk() {
   local out size free
   out="$(df -BG --output=size,avail / 2>&1)"
   read -r size free < <(tail -n 1 <<< "$out")
-  [[ ${size%G} =~ ^[0-9]+$ ]] && (( ${size%G} >= 27 && ${size%G} <= 31 ))
-  record "$(verdict $?)" \
-    "root disk about 30 GB" "size $size, free $free" "$out"
+  local result=FAIL
+  if [[ ${size%G} =~ ^[0-9]+$ ]] && (( ${size%G} >= 27 && ${size%G} <= 31 )); then
+    result=PASS
+  fi
+  record "$result" "root disk about 30 GB" "size $size, free $free" "$out"
 }
 
 check_cjk_font() {
@@ -206,8 +209,9 @@ check_setup_log() {
     record FAIL "last setup line is READY" "no OMARCHY-LITE line in the setup log" \
       "$(tail -n 5 "$OMARCHY_SETUP_LOG" 2>&1)"
   else
-    [[ $line == "OMARCHY-LITE READY "* ]]
-    record "$(verdict $?)" "last setup line is READY" "$line" "$line"
+    local result=FAIL
+    [[ $line != "OMARCHY-LITE READY "* ]] || result=PASS
+    record "$result" "last setup line is READY" "$line" "$line"
   fi
 }
 
