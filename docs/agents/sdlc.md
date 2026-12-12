@@ -1,6 +1,6 @@
 # SDLC: Issue to Merge
 
-How one unit of work moves from a GitHub issue to `main`. Agents do the work; the human owner invokes the skills in steps 2 and 4 and merges (step 7).
+How one unit of work moves from a GitHub issue to `main`. Agents do the work and run the step-4 self-review; the human owner invokes `tdd` in step 2 and merges (step 7).
 
 ## Systems and their roles
 
@@ -13,11 +13,11 @@ How one unit of work moves from a GitHub issue to `main`. Agents do the work; th
 | **Infra CI** (`infra` check) | Runs the `AGENTS.md` Shell Lint and Test commands for `infra/gcp/` on PRs that change `infra/**`, then `infra/gcp/check-pin.sh`, which only warns. Also runs weekly (Mondays) to warn when the arch-boxes pin ages out. | No |
 | **Omarchy CI** (`omarchy` and `setup-container` checks) | Runs the `AGENTS.md` Shell Lint and Test commands for `omarchy/` and, as a separate job, `omarchy/setup.sh` twice in an `archlinux:latest` container, on PRs that change `omarchy/**`. | No |
 | **CodeRabbit** (`.coderabbit.yaml`) | Automatic PR review and a warning-mode "AI Disclosure" pre-merge check. | No |
-| **cubic** (from M2) | Second automatic PR review, on trial against CodeRabbit. | No |
+| **cubic** (from M2) | Second automatic PR review alongside CodeRabbit, kept after the M2 trial (`docs/retros/m2-reviewers.md`). | No |
 | **CodeQL** (default setup) | Static analysis of Python and Actions on PRs, pushes to `main`, and weekly. | No |
 | **Secret scanning + push protection** | Rejects pushes containing recognised secrets. | At push |
 | **Dependabot** | Alerts on `analytics/uv.lock` and opens security-update PRs. | No |
-| **Skills** (`mattpocock-skills:<name>`) | The owner invokes `tdd` (step 2) and `code-review` (step 4). See `AGENTS.md` § Workflow. | |
+| **Skills** (`mattpocock-skills:<name>`) | The owner invokes `tdd` (step 2); the agent runs the step-4 reviews itself. See `AGENTS.md` § Workflow. | |
 | **Slack** `#p-uncharted-xo` | Linear project updates, GitHub PR/CI events if subscribed, and `@Linear` for Linear-only issues. | |
 
 ## Per-issue steps
@@ -35,9 +35,13 @@ These steps are for code work, which always has a GitHub issue. Linear-only issu
    - Use only the locked dependencies.
    - Test every time budget in an acceptance criterion or exit gate at live-like scale (about 20× the fixture rows) as well as at fixture scale.
 3. **Verify locally:** Setup, Lint (zero errors) and Test all green.
-4. **Self-review before the PR** (owner invokes `code-review`)
-   - Standards + Spec review of the branch against `main`, the issue and the design doc. Standards also checks the diff against `docs/poc-plan.md`, `docs/architecture/analytics-design.md` and `CONTEXT.md`; fix any drift in the same PR.
-   - Every finding fixed or answered; re-run step 3 and push. Note the result in the PR description.
+4. **Self-review before the PR** (the agent runs it without waiting for the owner)
+   - Run three reviews of the branch against `main`:
+     - the built-in `/code-review` (correctness bugs);
+     - `mattpocock-skills:code-review` (Standards + Spec, against the issue and the design doc). Standards also checks the diff against `docs/poc-plan.md`, `docs/architecture/analytics-design.md` and `CONTEXT.md`; fix any drift in the same PR;
+     - `code-review-and-quality` from `addyosmani/agent-skills` (five axes). It must be installed; if the session lacks it, tell the owner before opening the PR.
+   - Every finding fixed or answered; re-run step 3 and push.
+   - In the PR description, note per skill its findings in the buckets of `docs/retros/m1-coderabbit.md`, and which real ones only that skill caught, for the M3 retro.
 5. **Open the PR** with `.github/PULL_REQUEST_TEMPLATE.md`:
    - `Closes #<n>` and `Fixes BUI-<n>` in the Summary. Linear links a PR only through its `BUI-` id, then moves the issue to In Progress, In Review and Done from the PR.
    - Tick the Verification boxes you actually ran.
@@ -46,7 +50,7 @@ These steps are for code work, which always has a GitHub issue. Linear-only issu
    - CodeRabbit reviews on PR open and on later pushes; no comment is needed to start it. It pauses automatic reviews after several reviewed commits (5 by default; `.coderabbit.yaml` does not change this). If its summary says reviews are paused, or no review appears for the latest push, post `@coderabbitai review` as its own comment. It skips PRs that change only excluded paths (`analytics/uv.lock`, `analytics/fixtures/**`, `omarchy/vendor/**`); the owner reviews those diffs.
    - Verify each automated-review finding (CodeRabbit, and cubic from M2) against the code. Push a fix for a Major finding you can reproduce with a failing test (for a race, force the interleaving, e.g. with a barrier; for memory or time, test a bound at scale; for a doc change, show it contradicts the code or an agreed rule), or for an inline Minor that is a real bug in this PR's scope. If a Major does not reproduce, answer with what you traced and leave the thread open for the owner. Answer every other finding once on the PR (architecture notes, Trivial findings, out-of-scope Minors, and Minors raised only in the review body), and file an issue if the point is real; these alone never start a push. Leave security findings open for the owner.
    - Fix red CI or CodeQL at the root cause, keeping every test enabled.
-   - In M2, note per reviewer in the PR description how many findings were real, real and caught by that reviewer alone, and noise (buckets in `docs/retros/m1-coderabbit.md`), for the M2 retro.
+   - In the PR description, give one line per automated reviewer: the real findings only it caught (buckets in `docs/retros/m1-coderabbit.md`). No per-push tables.
    - Done when CI is green, CodeRabbit has finished reviewing the latest push (or skipped it as above), and every thread is fixed or answered. cubic never blocks: if it has not reviewed the latest push, say so in the PR description and go on.
 7. **Merge (owner only):** squash with a conventional-commit title ending in `(#<n>)`.
 8. **After merge**
