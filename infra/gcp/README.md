@@ -7,6 +7,8 @@
 | `setup-project.sh` | Enables `compute`, `iap` and `billingbudgets`, then creates the NTD 100 budget alert (`uncharted-xo-ntd-100`). Safe to rerun. | Once, first step of the M2 bring-up |
 | `build-image.sh [--replace]` | Builds the `arch-base-xo` image from the arch-boxes build pinned in `arch-boxes.pin`, on a throwaway Spot builder. Refuses if the image exists, unless `--replace`. | After `setup-project.sh`; again only to move to a newer pin |
 | `up.sh [--commit <ref>]` | Sets up the IAP-only firewall and the nightly stop schedule, then creates the Spot VM `omarchy-exact-poc` and hands it a commit, or starts it if it is stopped. Safe to rerun. | Every session, after `build-image.sh` |
+| `stop.sh` | Stops `omarchy-exact-poc`, then proves it costs nothing but its disk: `TERMINATED`, no external IP, no reserved static addresses in the project. Safe to rerun. | After every session |
+| `teardown.sh` | After you type `uncharted-xo`, deletes the VM and its disk, then the schedule, the firewall rule and `arch-base-xo`. Keeps the budget. Safe to rerun. | Once, at M4 close |
 | `check-pin.sh` | Warns when the pin is over 75 days old or gone from the mirror. Never fails. | Weekly in Infra CI; any time by hand |
 
 ## Running a script (owner)
@@ -61,6 +63,27 @@ What it does ([#43](https://github.com/kuangche-james/uncharted-xo/issues/43); b
    `TERMINATED`: starts it. It keeps its own checkout, and `--commit` is not applied: to move it to new code, over SSH run `cd ~/uncharted-xo && git fetch && git checkout --detach <commit> && sudo bash omarchy/setup.sh`.
    `RUNNING`: changes nothing.
 6. Prints a command that polls the serial console every 30 s until `OMARCHY-LITE READY` or `FAILED` appears, and the IAP SSH command (`gcloud compute ssh arch@omarchy-exact-poc … --tunnel-through-iap`).
+
+## stop.sh
+
+Stops the VM unless it is already `TERMINATED` (a missing VM is reported, not an error), then prints three checks, each `✓` or `✗` ([#39](https://github.com/kuangche-james/uncharted-xo/issues/39)):
+
+- the VM is `TERMINATED` (a stop still settling shows `STOPPING`: rerun in a minute);
+- it has no external IP (`natIP`): a stopped VM keeps one only if it is a reserved static address;
+- the project has no reserved external static addresses, which bill even unused (internal ones are free). Each one found is printed with its `gcloud compute addresses delete` command.
+
+Any `✗` makes it exit non-zero. It looks everything up before printing any check, so a `gcloud` call that fails stops it before it prints a proof.
+
+## teardown.sh
+
+Asks you to type `uncharted-xo`; anything else, or no answer, deletes nothing. Then, in order, each checked first and reported as `already gone` if it is:
+
+1. the VM `omarchy-exact-poc`, whose boot disk auto-deletes with it, then any disk of that name left behind. The VM goes first: the schedule can't be deleted while a VM uses it ([#30](https://github.com/kuangche-james/uncharted-xo/issues/30));
+2. the instance schedule `exact-poc-nightly-stop`;
+3. the firewall rule `exact-poc-allow-iap-ssh`;
+4. the image `arch-base-xo`.
+
+It keeps the NTD 100 budget, and leaves the service agent's `roles/compute.instanceAdmin.v1` grant and the deleted `default-allow-ssh`/`-rdp` rules as they are: neither costs anything. It doesn't look for a builder VM or disk a failed `build-image.sh` left behind; that script names them itself. A failed `gcloud` call stops the run; rerun it to finish.
 
 ## Tests (offline)
 
