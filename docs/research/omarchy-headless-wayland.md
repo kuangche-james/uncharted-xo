@@ -10,7 +10,7 @@
 - **CPU Architecture:** Upstream Omarchy officially targets **x86_64 exclusively** (installer scripts, AUR/package routing, and prebuilt binaries assume x86_64).
 - **Why Standard ISO Install Does Not Fit GCE Directly:**
   - The official Omarchy ISO expects a clean wipe of a dedicated disk and enforces interactive **LUKS full-disk encryption** over Btrfs—blocking unattended headless cloud boots.
-  - Although the ISO supports `cidata` (NoCloud) unattended provisioning, the lowest-friction GCP path is booting a clean **Arch Linux GCE base image** (no LUKS, with `google-guest-agent`) and installing Omarchy's compositor, shell, configs, and theme layer manually on top.
+  - Although the ISO supports `cidata` (NoCloud) unattended provisioning, the lowest-friction GCP path is booting a clean **Arch Linux GCE base image** (no LUKS; the self-built `arch-base-xo` has no Google guest agent and uses cloud-init, [arch-image-builder.md](arch-image-builder.md)) and installing Omarchy's compositor, shell, configs, and theme layer manually on top.
 
 ---
 
@@ -19,7 +19,7 @@
 Omarchy derives terminal, compositor, bar, and app themes from a single semantic TOML file:
 
 - **Theme Directories:**
-  - Built-in system themes: `/usr/share/omarchy/themes/<name>/`
+  - Built-in system themes: `/usr/share/omarchy/themes/<name>/` (packaged install only; Omarchy-Lite vendors its themes under `omarchy/vendor/`, [omarchy-theme-engine-lite.md](omarchy-theme-engine-lite.md))
   - User custom themes: `~/.config/omarchy/themes/<name>/`
   - Template sources: `/usr/share/omarchy/default/themed/` and user overrides in `~/.config/omarchy/themed/*.tpl`
 - **Core Palette File (`colors.toml`):**
@@ -28,7 +28,7 @@ Omarchy derives terminal, compositor, bar, and app themes from a single semantic
   1. Stages generated configs into `~/.local/state/omarchy/current/` (explicit hand-written files in the theme folder override `.tpl` expansion).
   2. **Batch 1 (Synchronous):** Updates active terminals and reloads the Hyprland compositor immediately.
   3. **Batch 2 (Asynchronous):** Retints background GUI apps (GTK, Chromium, editors).
-  4. **Post-Theme Hooks:** Executes user scripts matching `~/.config/omarchy/hooks/theme-set*`, passing the active theme name as `$1`.
+  4. **Post-Theme Hooks:** Executes `~/.config/omarchy/hooks/theme-set` and `~/.config/omarchy/hooks/theme-set.d/*` except `*.sample` (not any `theme-set*` match), passing the active theme name as `$1`.
   5. Writes diagnostic logs to `~/.local/state/omarchy/theme-set.log`.
 
 > **PoC Opportunity:** Both `exact-app` and Marimo's Altair/Vega-Lite theme can read `~/.local/state/omarchy/current/theme/colors.toml` (falling back to Tokyo Night) and register a `theme-set` hook so switching Omarchy themes restyles the entire data console in lockstep.
