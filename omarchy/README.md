@@ -11,6 +11,7 @@ Omarchy-Lite: what turns `arch-base-xo` into the headless desktop. `setup.sh` do
 | `user/` | `arch`'s four user services, installed in `~arch/.config/systemd/user/`. |
 | `system/`, `bin/omarchy-idle-check` | The idle poweroff timer and its check, installed in `/etc/systemd/system/` and `/usr/local/bin/`. |
 | `config/` | Our Hyprland config (`hypr/hyprland.lua`), the shared env file (`pulse.env`) and its login-shell loader (`profile.sh`), and the sshd ClientAlive drop-in. |
+| `gate-report.sh` | The M2 gate report, run on the VM as `arch`. See [gate-report.sh](#gate-reportsh) below. |
 | `test/` | Offline bats tests (`run.sh`) and the Arch container check (`container.sh`). |
 
 ## Why a vendored copy
@@ -49,6 +50,23 @@ Only one run goes at a time: a run that finds another still going (`/run/omarchy
 
 `OMARCHY_ROOT=<dir>` prefixes the paths `setup.sh` writes itself. It is not a sandbox: `pacman`, `uv`, `omarchy-theme-set`, `systemctl` and the rest still act on the host, so only the offline tests use it, with all of those faked. `OMARCHY_CONTAINER=1` is container mode: it writes every file but skips systemd, linger, sshd reload and reboot.
 
+## gate-report.sh
+
+The M2 gate and bring-up checks a machine can read ([#48](https://github.com/kuangche-james/uncharted-xo/issues/48), decided in [#39](https://github.com/kuangche-james/uncharted-xo/issues/39)). Over IAP SSH, as `arch`:
+
+```bash
+~/uncharted-xo/omarchy/gate-report.sh
+```
+
+Paste what it prints into the M2 bring-up issue. It runs every check, even after a failure, and prints one Markdown block: the commit, `**Gate: PASS**` or `**Gate: FAIL**`, a PASS/FAIL line per check, and each check's raw output folded in `<details>`. It exits 1 if any gate check failed; bring-up checks are recorded only.
+
+- **Gate:** Lavapipe as `deviceName` in `vulkaninfo --summary`; `HEADLESS-0` in `hyprctl monitors`; nothing but `127.0.0.1:5900` listening on port 5900; `hyprland-headless` and `wayvnc` active; the Writer's latest `Pulse Snapshot <time>: {origins}` journal line under 2 minutes old with YouBike `live`; and the lines of `python -m analytics.gate` (a live capture in a scratch folder, and both readouts under 100 ms on a synthetic 24h and on the real window; see `docs/architecture/analytics-design.md`).
+- **Bring-up (record only):** all four user services active; `theme.name` is `tokyo-night`; `GET /theme` answers with `"is_fallback": false`; `df -BG /` size 27–31 GB, with free space recorded for the M3 disk check; at least one `fc-list :lang=zh-tw` font; the setup log's last `OMARCHY-LITE` line is `READY`.
+
+It reads `TAIPEI_PULSE_DATA_DIR` from `/etc/uncharted-xo/pulse.env` when the shell has not set it, and never writes `data/`. A Python helper that prints no check lines FAILs the gate, so a broken venv can't pass it silently. Only the tests set `OMARCHY_GATE_PYTHON` (the helper's interpreter), `OMARCHY_PULSE_ENV` and `OMARCHY_SETUP_LOG`.
+
+The `HEADLESS-0` name comes from the research notes and is unverified: Aquamarine numbers unnamed headless outputs from 1. A failing line names the monitors it saw, so bring-up ([#49](https://github.com/kuangche-james/uncharted-xo/issues/49)) can tell a wrong name from a missing output. The `stop.sh` proof, the VNC look, the Chromium smoke check and the first invoice stay as owner lines in the bring-up checklist.
+
 ## Testing
 
 ```bash
@@ -56,11 +74,12 @@ omarchy/test/run.sh   # offline; needs bats-core
 docker run --rm -v "$PWD:/src:ro" archlinux:latest bash /src/omarchy/test/container.sh   # needs the network
 ```
 
-`run.sh` runs three offline suites:
+`run.sh` runs four offline suites:
 
 - **Theme engine** (`theme-engine.bats`): each test gets a throwaway `$HOME` laid out like the VM's `arch` user, with the stand-ins on `PATH` and `OMARCHY_THEME_WAIT=1`. It checks that a switch writes `current/theme/colors.toml` and `theme.name`, that the hook at the exact path runs, that stderr has no `command not found`, and that every vendored theme switches with nothing on stderr.
 - **setup.sh** (`setup.bats`): runs `setup.sh` as a black box against a throwaway `OMARCHY_ROOT`, with fake `pacman`, `systemctl`, `loginctl`, `runuser`, `chown`, `id`, `uname` and `reboot` that only record their calls (`setup-helpers.bash`); the fake `systemctl` also remembers which units it started, for `is-active`. It checks the files written, the calls made, the rerun and restart rules and the final line.
 - **Idle check** (`idle-check.bats`): `omarchy-idle-check` with a fake `ss` and file times set back.
+- **Gate report** (`gate-report.bats`): `gate-report.sh` with fake `vulkaninfo`, `hyprctl`, `ss`, `systemctl`, `journalctl`, `curl`, `df`, `fc-list` and Python gate helper, checking each PASS and FAIL line, that every check runs, and the exit code.
 
 `container.sh` runs `setup.sh` for real in container mode, twice, as a fresh `arch` user. It fails on a package missing from Arch's official repos (or only in the AUR), on a failed run, if the second run changes anything, on `systemd-analyze verify` errors, if the Lavapipe manifest the Hyprland unit names is missing, if `Hyprland --verify-config` rejects our config, or if `sshd -T` does not show the ClientAlive settings. Behind a TLS-intercepting proxy, mount its CA into the container's trust store and pass `-e UV_SYSTEM_CERTS=1`.
 
