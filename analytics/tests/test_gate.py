@@ -38,6 +38,9 @@ class YouBikeDown:
             raise OSError("YouBike feed is down")
         return self._fixtures.fetch_layer(layer)
 
+    def reject(self, layer: Layer) -> None:
+        pass
+
 
 def test_live_capture_fails_when_youbike_falls_back(tmp_path: Path) -> None:
     check = live_capture_check(tmp_path / "scratch", source=YouBikeDown())

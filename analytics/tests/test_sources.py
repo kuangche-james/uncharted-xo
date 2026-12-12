@@ -149,3 +149,51 @@ def test_a_lot_missing_a_car_count_leaves_the_live_parking_layer_live(tmp_path: 
 
     assert report.origins["Parking"] == "live"
     assert report.entity_counts["Parking"] == 45  # the fixture's 47 kept lots, less those two
+
+
+def test_parking_lot_metadata_that_joins_no_live_lot_is_refetched_next_capture(
+    tmp_path: Path,
+) -> None:
+    feeds = TaipeiFeeds()
+    good = feeds.bodies[TCMSV_DESC_URL]
+    # Each check inside the source passes, but the only lot with a capacity has no availability.
+    metadata = json.loads(good)
+    for lot in metadata["data"]["park"]:
+        lot["totalcar"] = 0
+    metadata["data"]["park"][0]["id"] = "TPE-NOT-IN-AVAILABILITY"
+    metadata["data"]["park"][0]["totalcar"] = 100
+    feeds.bodies[TCMSV_DESC_URL] = json.dumps(metadata, ensure_ascii=False).encode("utf-8")
+    now = T0
+    engine = PulseEngine.open(
+        config=PulseConfig(data_dir=tmp_path / "data"),
+        source=HttpxTaipeiSource(client=feeds.client(), clock=lambda: now),
+        clock=lambda: now,
+    )
+
+    first = engine.capture_snapshot()
+    feeds.bodies[TCMSV_DESC_URL] = good  # TCMSV corrects its metadata within the hour
+    now = T0 + timedelta(minutes=5)
+    second = engine.capture_snapshot()
+
+    assert first.origins["Parking"] == "fixture"
+    assert second.origins["Parking"] == "live"
+    assert second.entity_counts["Parking"] == 47
+
+
+def test_parking_lot_metadata_that_yields_live_lots_stays_cached_for_the_hour(
+    tmp_path: Path,
+) -> None:
+    feeds = TaipeiFeeds()
+    now = T0
+    engine = PulseEngine.open(
+        config=PulseConfig(data_dir=tmp_path / "data"),
+        source=HttpxTaipeiSource(client=feeds.client(), clock=lambda: now),
+        clock=lambda: now,
+    )
+
+    for minutes in (0, 59):
+        now = T0 + timedelta(minutes=minutes)
+        assert engine.capture_snapshot().origins["Parking"] == "live"
+
+    assert feeds.requests[TCMSV_AVAILABLE_URL] == 2
+    assert feeds.requests[TCMSV_DESC_URL] == 1

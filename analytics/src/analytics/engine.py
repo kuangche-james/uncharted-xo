@@ -82,6 +82,10 @@ class LayerSource(Protocol):
 
     def fetch_layer(self, layer: Layer) -> RawLayerPayload: ...
 
+    def reject(self, layer: Layer) -> None:
+        """The engine found no usable rows in the payload `fetch_layer` just gave for `layer`
+        (its parse raised or returned no rows); drop any cache that payload came from."""
+
 
 class FixtureLayerSource:
     """Serves the committed offline fixtures."""
@@ -98,12 +102,18 @@ class FixtureLayerSource:
             None if secondary is None else (self.fixtures_dir / secondary).read_bytes(),
         )
 
+    def reject(self, layer: Layer) -> None:
+        """The committed fixtures hold no cache to drop."""
+
 
 class _NoLayerSource:
     """The LayerSource of a read-only engine, which never captures."""
 
     def fetch_layer(self, layer: Layer) -> RawLayerPayload:
         raise RuntimeError(f"a read-only PulseEngine fetches no {layer} payload")
+
+    def reject(self, layer: Layer) -> None:
+        """Holds no cache to drop."""
 
 
 HTTP_TIMEOUT = httpx.Timeout(10.0, connect=5.0)
@@ -120,7 +130,8 @@ def _positive_count(value: object) -> bool:
 class HttpxTaipeiSource:
     """Fetches each Layer from Taipei's open-data endpoints; raises on network errors and non-2xx.
 
-    Parking Lot metadata (names, capacities, positions) changes rarely, so it is cached for an hour.
+    Parking Lot metadata (names, capacities, positions) changes rarely, so it is cached for an hour,
+    unless the engine rejects a Parking payload built on it.
     """
 
     def __init__(
@@ -158,6 +169,12 @@ class HttpxTaipeiSource:
                     raise ValueError("TCMSV metadata gives no lot a usable capacity")
                 self._metadata = (now, body)
             return self._metadata[1]
+
+    def reject(self, layer: Layer) -> None:
+        """Drop cached Parking metadata, so the next capture refetches it."""
+        if LAYER_TABLE[layer].secondary_url is not None:
+            with self._metadata_lock:
+                self._metadata = None
 
     def _get(self, url: str) -> bytes:
         response = self._client.get(url)
@@ -541,24 +558,29 @@ class PulseEngine:
         for origin, fetch in attempts:
             try:
                 payload = fetch()
-                started = time.perf_counter()
-                try:
-                    frame = LAYER_TABLE[layer].parse(
-                        payload.primary, payload.secondary, captured_at, origin != primary
-                    )
-                finally:
-                    # A parse that raises still cost its time.
-                    parse_ms += (time.perf_counter() - started) * 1000
             except Exception as error:  # noqa: BLE001 - a feed fault degrades one Layer only
                 LOG.warning("%s Layer: %s source failed: %r", layer, origin, error)
                 continue
-            if frame.is_empty():
+            started = time.perf_counter()
+            frame: pl.DataFrame | None = None
+            try:
+                frame = LAYER_TABLE[layer].parse(
+                    payload.primary, payload.secondary, captured_at, origin != primary
+                )
+            except Exception as error:  # noqa: BLE001 - a feed fault degrades one Layer only
+                LOG.warning("%s Layer: %s payload failed to parse: %r", layer, origin, error)
+            # A parse that raises still cost its time.
+            parse_ms += (time.perf_counter() - started) * 1000
+            if frame is not None and not frame.is_empty():
+                if origin == primary:
+                    self._last_good[layer] = payload
+                return _LayerCapture(origin, frame, parse_ms)
+            if frame is not None:
                 # A payload with no usable rows is as unusable as a failed fetch.
                 LOG.warning("%s Layer: %s source had no usable rows", layer, origin)
-                continue
             if origin == primary:
-                self._last_good[layer] = payload
-            return _LayerCapture(origin, frame, parse_ms)
+                # The source may drop the cache this payload came from before the next capture.
+                self._source.reject(layer)
         return _LayerCapture("empty", pl.DataFrame(schema=PULSE_SCHEMA), parse_ms)
 
     def theme(self) -> ThemePalette:

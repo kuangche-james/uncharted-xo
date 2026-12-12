@@ -191,6 +191,11 @@ class LayerSource(Protocol):
 
     def fetch_layer(self, layer: Layer) -> RawLayerPayload: ...
 
+    def reject(self, layer: Layer) -> None:
+        """The engine found no usable rows in the payload `fetch_layer` just gave for `layer`
+        (parse raised or returned no rows); HttpxTaipeiSource drops its cached Parking
+        metadata so the next capture refetches it (#53). The other sources do nothing."""
+
 @dataclass(frozen=True, slots=True)
 class PulseConfig:
     data_dir: Path = Path("data")
@@ -408,7 +413,7 @@ view.palette.apply_altair_theme()
 | **In-process** | `transforms.py` & `theme.py` | **No** | Pure **Modules** inside `PulseEngine`'s **Implementation**. |
 | **Local-substitutable** | `taipei_pulse.parquet`, `surface_state.json`, `colors.toml` | **No** | Parameterized via `PulseConfig` paths; `pytest` passes `tmp_path` so real `os.replace()` and `pl.scan_parquet()` run offline. |
 | **Remote but owned** | Loopback HTTP (`127.0.0.1:8787`) for **HUD** & `theme-set` hook | **Yes (Driving)** | `dispatch_http` (in-memory `pytest` **Adapter**) + `serve_http` (`ThreadingHTTPServer` **Adapter**). |
-| **True external** | 3 municipal HTTP sources (YouBike, TCMSV Parking live+meta, AirBox gzip) | **Yes (`LayerSource`)** | `HttpxTaipeiSource` (live `httpx.Client` + 1h `TCMSV_alldesc.json` cache) + `FixtureLayerSource` (offline `pytest` & runtime fallback). |
+| **True external** | 3 municipal HTTP sources (YouBike, TCMSV Parking live+meta, AirBox gzip) | **Yes (`LayerSource`)** | `HttpxTaipeiSource` (live `httpx.Client` + 1h `TCMSV_alldesc.json` cache, dropped when the engine `reject`s a live Parking payload) + `FixtureLayerSource` (offline `pytest` & runtime fallback). |
 
 ### PR Test Responsibilities
 - **PR 1 (`theme.py` + `transforms.py`):** Narrow mathematical and parser invariant tests against `analytics/fixtures/` (TWD97 accuracy, `-9` exclusion, Taipei WGS84 bounds, nearest-centroid **District**, zero-variance **Spatial Anomaly**, malformed `colors.toml`).
