@@ -75,7 +75,7 @@ infra/gcp/vnc.sh --workbench   # also the Workbench at http://localhost:2718
 
 Refuses unless `omarchy-exact-poc` is `RUNNING`: a missing or `TERMINATED` VM points to `up.sh`, a `SUSPENDED` one gets the `resume` command, and one still starting or stopping asks for a rerun. Then it prints where to point the VNC client (`127.0.0.1:5900`) and runs `gcloud compute ssh arch@omarchy-exact-poc … --tunnel-through-iap -- -N -o ExitOnForwardFailure=yes -L 127.0.0.1:5900:127.0.0.1:5900` (plus `-L 127.0.0.1:2718:127.0.0.1:2718`; both bound to loopback, whatever `GatewayPorts` says) in the foreground. Ctrl-C closes the tunnel and exits 0. If a local port is already taken, ssh exits rather than leaving a half-open tunnel.
 
-If IAP refuses the tunnel with `4033 'not authorized'`, your account (from `gcloud config get-value account`) lacks `roles/iap.tunnelResourceAccessor`, which `roles/owner` may not include ([#33](https://github.com/kuangche-james/uncharted-xo/issues/33)). `vnc.sh` offers to grant it on the project, then waits for Enter (IAM can take a minute to spread) and retries once. Answering no (only a whole line counts) grants nothing and prints the grant command; with no signed-in account it says to run `gcloud auth login`. The `4033` text is from a third-party write-up, not Google's docs; the M2 bring-up (#49) will confirm it.
+If IAP refuses the tunnel with `4033 'not authorized'`, your account (from `gcloud config get-value account`) lacks `roles/iap.tunnelResourceAccessor`, which `roles/owner` may not include ([#33](https://github.com/kuangche-james/uncharted-xo/issues/33)). `vnc.sh` offers to grant it on the project, then waits for Enter (IAM can take a minute to spread) and retries once. Answering no (only a whole line counts) grants nothing and prints the grant command; with no signed-in account it says to run `gcloud auth login`. The `4033` text is from a third-party write-up, not Google's docs, and is still unverified: at the M2 bring-up (#49) the role was already granted, so the prompt never fired.
 
 ## Running from Cloud Shell
 
@@ -89,7 +89,7 @@ ssh-keygen -t ed25519 -f ~/.ssh/google_compute_engine -C arch   # the key up.sh 
 Your Cloud Shell home folder keeps the clone and the key between sessions. Two steps differ:
 
 - **VNC:** use `cloudshell-vnc.sh` (below) instead of `vnc.sh`.
-- **The M2 bring-up's hour-long IAP idle check:** run it from your own machine. Cloud Shell ends a session that has been idle for a while, which would close the tunnel before IAP does.
+- **The hour-long IAP idle check** (skipped at the M2 bring-up): run it from your own machine. Cloud Shell ends a session that has been idle for a while, which would close the tunnel before IAP does.
 
 ## cloudshell-vnc.sh
 
@@ -102,10 +102,10 @@ Refuses outside Cloud Shell (no `WEB_HOST`), while another run holds its lock (`
 
 1. Downloads, the first time only, noVNC's library from npm and websockify's wheel from PyPI, as pinned with their SHA256 in `novnc.pin`, into `~/.cache/uncharted-xo/`. A download whose SHA256 differs from the pin is not kept and nothing starts. Each is unpacked next to the cache and renamed into place, so an interrupted run leaves nothing a later run would trust. The npm package has no page of its own, so `cloudshell-vnc.html` is the viewer.
 2. Starts websockify on `127.0.0.1:6080`, serving the viewer and carrying its WebSocket to `127.0.0.1:5900`, and waits up to 10 seconds for it to listen. If it exits or doesn't listen, it shows websockify's output and opens no tunnel.
-3. Prints the Web Preview addresses (`https://6080-$WEB_HOST/`, plus `https://2718-$WEB_HOST/` with `--workbench`), then runs `vnc.sh` with the same option in the foreground: the same `RUNNING` check, tunnel and IAP role offer. Open the desktop with **Web Preview → Change port → 6080**. Web Preview serves ports 2000–65000 over HTTPS to your Google account only ([Preview web apps](https://docs.cloud.google.com/shell/docs/using-web-preview)).
+3. Prints the Web Preview addresses (`https://6080-$WEB_HOST/`, plus `https://2718-$WEB_HOST/` with `--workbench`, where Marimo shows `kernel not found`; see below), then runs `vnc.sh` with the same option in the foreground: the same `RUNNING` check, tunnel and IAP role offer. Open the desktop with **Web Preview → Change port → 6080**. Web Preview serves ports 2000–65000 over HTTPS to your Google account only ([Preview web apps](https://docs.cloud.google.com/shell/docs/using-web-preview)).
 4. Ctrl-C closes the tunnel, and websockify stops with the script, however it ends.
 
-Unverified until the M2 bring-up ([#49](https://github.com/kuangche-james/uncharted-xo/issues/49)): that Web Preview reaches a server bound to `127.0.0.1` and passes its WebSocket, and that the Workbench (Marimo) works behind Web Preview's proxy.
+Checked at the M2 bring-up ([#49](https://github.com/kuangche-james/uncharted-xo/issues/49)): Web Preview reaches a server bound to `127.0.0.1` and passes its WebSocket, so the viewer shows the desktop. The Workbench opened directly through Web Preview port 2718 loads its page, but Marimo then shows `kernel not found`; open it in Chromium inside the VM desktop instead. Over IAP SSH as `arch`: `WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/1000 chromium --ozone-platform=wayland --app=http://127.0.0.1:2718` (libva, UPower and one transient GPU error in its log are harmless).
 
 ## stop.sh
 
