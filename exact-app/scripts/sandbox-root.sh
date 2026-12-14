@@ -61,8 +61,7 @@ if [[ ! -x "$ARCH_ROOT/usr/bin/pacman" ]]; then
   # The tarball's top directory is root.x86_64; unpack it beside ARCH_ROOT and
   # move it into place, so ARCH_ROOT can have any name.
   staging="$(mktemp -d "$(dirname "$ARCH_ROOT")/unpack.XXXXXX")"
-  # shellcheck disable=SC2064 # staging is fixed now
-  trap "rm -rf '$staging'" EXIT
+  trap 'rm -rf -- "$staging"' EXIT
   tar -C "$staging" --zstd -xf "$download/$TARBALL" --numeric-owner
   [[ -x "$staging/root.x86_64/usr/bin/pacman" ]] || die "the tarball has no root.x86_64 with pacman"
   rmdir "$ARCH_ROOT" 2>/dev/null || true
