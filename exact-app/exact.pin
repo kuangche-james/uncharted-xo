@@ -1,0 +1,12 @@
+# shellcheck shell=bash
+# The one expo/exact commit that exact-app builds against (#81 Q2, ADR-0005).
+# check.sh reads this file, as omarchy/setup.sh's exact step (#90) and the
+# exact-app CI job (#91) will.
+# Hold it through M4. Bump it only for a blocker fixed upstream, through its own
+# diagnosing-bugs issue, and write the reason beside the new date (AGENTS.md
+# "Exact pin & seam").
+EXACT_REPO=https://github.com/expo/exact.git
+EXACT_SHA=e525fdb8735f6fc44e4e97eb7c538ee1a2301853
+# Checked 2026-12-14: the pin #76 chose and #77/#78 built and ran on Arch
+# (Rust 1.100.1, Bun >= 1.4.2, Hermes hermes-vanilla-d412d3bd8512-v7).
+EXACT_CHECKED=2026-12-14

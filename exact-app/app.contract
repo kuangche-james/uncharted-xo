@@ -1,0 +1,122 @@
+// Taipei Pulse, the HUD (#87): layout B from #80, the control rail. Every Writer
+// call is a Contract declared source (ADR-0005): no app.ts, no grants line, and
+// an empty Rust data crate (data/). Colours come only from /theme. Zone 2 (the
+// trend and the top 8), the thin-data lines and the Layer origin tags come in #88.
+
+shape SurfaceState
+  district: option<string>
+  layer: string
+  theme_version: number
+
+shape Kpi
+  captured_at: option<string>
+  state: SurfaceState
+  citywide_bikes: number
+  citywide_open_parking: number
+  citywide_avg_pm25: option<number>
+  citywide_avg_temp_c: option<number>
+  polars_ms: number
+
+shape ThemePalette
+  name: string
+  background: string
+  foreground: string
+  accent: string
+  muted: string
+  alert: string
+
+shape FilterReply
+  state: SurfaceState
+  palette: ThemePalette
+
+source kpi() as shape Kpi
+  url "http://127.0.0.1:8787/kpi"
+
+// The `with` value (theme_version) arrives as this argument; the URL ignores it,
+// but a new version makes the runner ask /theme again.
+source theme(version: number) as shape ThemePalette
+  url "http://127.0.0.1:8787/theme"
+
+source setFilter(district: option<string>, layer: string) as shape FilterReply
+  url "http://127.0.0.1:8787/filter"
+  method "POST"
+  body json
+
+fn captureTime(at: option<string>): string = match at { case some(t) => `${t.slice(11, 19)} UTC`, case none => "no snapshot yet" }
+fn oneDp(v: option<number>): string = match v { case some(x) => `${round(x * 10) / 10}`, case none => "–" }
+fn thousands(n: number): string = formatNumber(n, "decimal")
+fn placeName(d: option<string>): string = match d { case some(x) => x, case none => "All Taipei" }
+
+component ExactApp
+  resource k = kpi() as shape Kpi
+  resource palette = theme() with k.state.theme_version as shape ThemePalette
+  mutation filterSent as shape FilterReply refreshes k
+  derive layers = ["YouBike", "Parking", "AirBox"]
+  derive districts = ["大安區", "信義區", "中山區", "內湖區", "松山區", "中正區", "大同區", "萬華區", "文山區", "南港區", "士林區", "北投區"]
+  action refreshNow
+    refresh k
+  action pickAll
+    send filterSent = setFilter(none, k.state.layer)
+  action pickDistrict(d: string)
+    send filterSent = setFilter(some(d), k.state.layer)
+  action pickLayer(l: string)
+    send filterSent = setFilter(k.state.district, l)
+  // Poll /kpi every 5 s (#80 Q5).
+  task live mount
+    every(5000, refreshNow)
+  view
+    row testId="root" width="100%" height="100%" background-color=palette.background color=palette.foreground font-family="sans-serif"
+      // Zone 3: the control rail.
+      column testId="zone3" width=190 flex-shrink=0 padding="16px 10px" gap=4 background-color=palette.muted
+        text "LAYER" font-size=11 letter-spacing=1.5 opacity=0.7 margin="0 6px 4px"
+        for l in layers key=l
+          RailItem(label=l, id=`layer-${l}`, selected=(k.state.layer == l), palette=palette, press=pickLayer(l))
+        text "DISTRICT" font-size=11 letter-spacing=1.5 opacity=0.7 margin="14px 6px 4px"
+        RailItem(label="All Taipei", id="district-all", selected=(k.state.district == none), palette=palette, press=pickAll)
+        for d in districts key=d
+          RailItem(label=d, id=`district-${d}`, selected=(k.state.district == some(d)), palette=palette, press=pickDistrict(d))
+        view flex=1
+        button press=refreshNow testId="refresh" padding="8px" border-radius=8 border-width=1 border-style="solid" border-color=palette.foreground
+          text "Refresh" font-size=14 color=palette.foreground
+      column flex=1 min-width=0 padding=20 gap=14
+        if failed(k)
+          text "Writer unreachable on 127.0.0.1:8787" testId="writer-unreachable" color=palette.alert font-size=20
+        else if not current(k)
+          progress aria-label="Loading" testId="loading"
+        else
+          // The Surface State and when the shown Pulse Snapshot was captured.
+          row align-items="baseline" gap=10
+            text `${k.state.layer} · ${placeName(k.state.district)}` testId="title" font-size=24 font-weight=700 flex=1
+            text captureTime(k.captured_at) testId="captured-at" font-size=13 opacity=0.8
+          // Zone 1: the 2 × 2 KPI grid.
+          row testId="zone1" flex-wrap="wrap" gap=1 background-color=palette.muted border-radius=10 overflow="hidden"
+            Tile(id="kpi-bikes", label="Bikes to rent", value=thousands(k.citywide_bikes), palette=palette)
+            Tile(id="kpi-parking", label="Open parking", value=thousands(k.citywide_open_parking), palette=palette)
+            Tile(id="kpi-pm25", label="PM2.5 µg/m³", value=oneDp(k.citywide_avg_pm25), palette=palette)
+            column testId="kpi-temp" flex="1 1 40%" padding="10px 14px" background-color=palette.background
+              text oneDp(k.citywide_avg_temp_c) font-size=30 font-weight=700 color=palette.accent font-variant-numeric="tabular-nums"
+              row align-items="center" gap=8
+                text "°C" font-size=13 opacity=0.75
+                text `polars ${round(k.polars_ms)} ms` testId="polars-ms" font-size=12 padding="1px 6px" border-radius=6 background-color=palette.muted
+
+component Tile
+  props
+    id: string
+    label: string
+    value: string
+    palette: ThemePalette
+  view
+    column testId=id flex="1 1 40%" padding="10px 14px" background-color=palette.background
+      text value font-size=30 font-weight=700 color=palette.accent font-variant-numeric="tabular-nums"
+      text label font-size=13 opacity=0.75
+
+component RailItem
+  props
+    label: string
+    id: string
+    selected: bool
+    palette: ThemePalette
+    press: action
+  view
+    button press=press testId=id aria-pressed=selected padding="5px 10px" border-radius=6 background-color=(selected ? palette.accent : "transparent")
+      text label font-size=15 color=(selected ? palette.background : palette.foreground) text-align="left" width="100%"

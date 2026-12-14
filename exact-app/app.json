@@ -1,0 +1,27 @@
+{
+  "host": {
+    "linux": {}
+  },
+  "deploy": {
+    "store": {
+      "linux": "0"
+    }
+  },
+  "$schema": ".exact/checkout/scripts/app.schema.json",
+  "name": "Taipei Pulse",
+  "short_name": "Taipei Pulse",
+  "id": "tw.uncharted.taipeipulse",
+  "start_url": "/",
+  "display": "standalone",
+  "app": {
+    "id": "tw.uncharted.taipeipulse",
+    "name": "Taipei Pulse"
+  },
+  "rust": {
+    "data": {
+      "crate": "exact-app-data",
+      "type": "exact_app_data::ExactApp",
+      "source": "exact_app_data::ExactApp"
+    }
+  }
+}
