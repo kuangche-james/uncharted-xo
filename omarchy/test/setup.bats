@@ -636,3 +636,21 @@ unit() {
   called "systemctl --user -M arch@ restart exact-app.service"
   [ "$(tail -n1 "$ROOT/dev/console")" = "OMARCHY-LITE FAILED exact" ]
 }
+
+@test "at first boot with a new kernel, a failed exact step still reboots into it, then reports FAILED exact" {
+  rm -r "$ROOT/usr/lib/modules/$KERNEL"
+
+  FAKE_FAIL=exact-build run_setup
+
+  [ "$status" -ne 0 ]
+  [ "$(tail -n1 "$ROOT/dev/console")" = "OMARCHY-LITE FAILED exact (rebooting into new kernel)" ]
+  [ "$(tail -n1 "$CALLS")" = "reboot " ]
+  [ -e "$ROOT/var/lib/omarchy-setup/first-boot-done" ]
+}
+
+@test "a failed exact step still runs the checkout check, so a moved checkout is reported instead" {
+  FAKE_FAIL=exact-build FAKE_HEAD_MOVES_TO=0000000000000000000000000000000000000000 run_setup
+
+  [ "$status" -ne 0 ]
+  [ "$(tail -n1 "$ROOT/dev/console")" = "OMARCHY-LITE FAILED checkout_moved" ]
+}
