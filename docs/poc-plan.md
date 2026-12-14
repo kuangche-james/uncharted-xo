@@ -22,7 +22,7 @@ flowchart LR
     end
 
     subgraph Hyprland["Omarchy-Lite Headless Hyprland (Lavapipe + WayVNC :5900)"]
-        EX["Left Tile: expo/exact Native Wayland HUD\n3-Zone UI + Canvas 2D Sparklines + District Chips"]
+        EX["Left Tile: expo/exact Native Wayland HUD\n3-Zone UI + Contract Bars & SVG Trend + Control Rail"]
         MO["Right Tile: Marimo Reactive Workbench :2718\nmo.watch.file + Altair Charts + mo.ui.table"]
     end
 
@@ -69,6 +69,7 @@ uncharted-xo/
 │       ├── gcp-runtime.md
 │       ├── omarchy-headless-wayland.md
 │       ├── expo-exact-framework.md
+│       ├── exact-data-seam.md, exact-linux-setup.md, exact-spike.md
 │       └── polars-marimo-taipei-viz.md
 ├── analytics/                         # Milestone 1 (uv Python + Polars + Marimo)
 │   ├── pyproject.toml
@@ -105,7 +106,7 @@ uncharted-xo/
 │   ├── gate-report.sh                 # M2 gate report, run on the VM (#48)
 │   ├── config/                        # hyprland.lua, shared env file, sshd drop-in
 │   └── test/                          # Offline bats tests + the Arch container check
-└── exact-app/                         # Milestone 3 (app.contract, app.ts, app.test.contract)
+└── exact-app/                         # Milestone 3 (exact.pin, app.json, app.contract, empty Rust data crate, app.test.contract, scripts/check.sh)
 ```
 
 ---
@@ -170,18 +171,20 @@ uncharted-xo/
 ### Milestone 3: `expo/exact` Linux Host & 3-Zone Native Taipei HUD
 - **Estimated GCP Spend:** `~$0.75`
 - **Goal:** Build `expo/exact` on the Omarchy-Lite VM, validate `host/linux` under Hyprland + Lavapipe, and implement the 3-zone native Wayland `exact-app/` HUD.
-- **Skills (`mattpocock-skills`):** `prototype` (throwaway spike validating `expo/exact` Canvas 2D under Lavapipe), `diagnosing-bugs` (`wgpu`/Hermes/tiling issues), `code-review` (M3 gate).
+- **Skills (`mattpocock-skills`):** `prototype` (throwaway spikes: Exact at the pin on Arch + Hyprland + Lavapipe, [#77](https://github.com/kuangche-james/uncharted-xo/issues/77); the HUD layout, [#80](https://github.com/kuangche-james/uncharted-xo/issues/80)), `diagnosing-bugs` (`wgpu`/painter/tiling issues, and any Exact pin bump), `code-review` (M3 gate).
+- **Planned in** the [M3 map](https://github.com/kuangche-james/uncharted-xo/issues/73); build issues [#85](https://github.com/kuangche-james/uncharted-xo/issues/85)–[#95](https://github.com/kuangche-james/uncharted-xo/issues/95).
 - **Deliverables:**
-  1. Clone `expo/exact` pinned to a verified commit SHA, run `bun scripts/exact.mjs setup`, and confirm `bun scripts/exact.mjs setup --check --platform linux` passes.
-  2. Smoke-test a stock sample app via `bun exact.mjs verify linux` and inside live Hyprland (testing tiling splits, floating toggle, keyboard input, and `vello` vs. `tiny-skia` CPU fallback).
-  3. Build `exact-app/` starting with **TypeScript + Hermes (`app.ts`)** calling `127.0.0.1:8787` (`grants = ['net.fetch http://127.0.0.1:8787'].join('\n')`), pivoting to a Rust data crate only if Arch Hermes bundling blocks:
-     - **Zone 1 (KPI strip):** Live timestamp, active layer, citywide bikes / open parking / Taipei avg PM2.5 & °C, and `polars_ms` latency badge.
-     - **Zone 2 (Visual panel):** Native **Canvas 2D** top-8 district occupancy bars & live availability sparkline (falling back to pure Contract layout percentage bars if Canvas 2D under Lavapipe hits a pre-1.0 snag).
-     - **Zone 3 (Controls):** Clickable Taipei district chips (`All`, `大安區`, `信義區`, `中山區`, `內湖區`, `松山區`, `中正區`, etc.), layer toggle (`YouBike` / `Parking` / `AirBox`), and Refresh button.
-     - Palette tokens fetched from `/theme` (backed by `~/.local/state/omarchy/current/theme/colors.toml`).
+  1. Pin `expo/exact` in `exact-app/exact.pin` (`e525fdb`, held through M4; a bump only for a blocker fixed upstream, through its own `diagnosing-bugs` issue; [#76](https://github.com/kuangche-james/uncharted-xo/issues/76), [#83](https://github.com/kuangche-james/uncharted-xo/issues/83)). `omarchy/setup.sh` gets an `exact` step, run as `arch` ([#81](https://github.com/kuangche-james/uncharted-xo/issues/81)): it installs `base-devel clang lld git`, checks Exact out at the pin in `~arch/exact`, runs `bun scripts/exact.mjs setup` with `~/.cargo/bin` on `PATH`, builds `exact-app` (production binary copied to `~/.local/lib/exact-app/`, dev build left in `exact-app/target/host-dev/`), installs the user unit `exact-app.service` (not enabled; `EXACT_PAINTER=cpu`, `NODEVICE_SELECT=1`, `Restart=no`), then prints the free space and fails the step if less than 5 GB is left. `bun scripts/exact.mjs setup --check --platform linux` passes.
+  2. Smoke-test `exact-app` itself with `exact-app/app.test.contract` ([#82](https://github.com/kuangche-james/uncharted-xo/issues/82)): the three zones present by `testId`, a District chip tap that changes the Surface State on the live Writer, and one `screenshot`, run by `bun exact.mjs test linux`. `exact-app/scripts/check.sh` runs it in the sandbox and in the `exact-app` CI check ([#84](https://github.com/kuangche-james/uncharted-xo/issues/84)). Inside live Hyprland, a scripted window check (called by `omarchy/gate-report.sh`'s M3 section) runs both painters, `tiny-skia` through `exact-app.service` and `vello` in a transient unit with `NODEVICE_SELECT=1`: tile, float, a 20-step resize burst and re-tile through Hyprland 0.57's Lua `hyprctl dispatch` (for example `hl.dsp.window.float({ action = "toggle" })`), then keyboard input through `hl.dsp.send_shortcut`, falling back to `wtype`.
+  3. Build `exact-app/` on **Contract declared sources** ([ADR-0005](adr/0005-declared-source-seam-with-rust-fallback.md), [#79](https://github.com/kuangche-james/uncharted-xo/issues/79)): `source kpi()`, `source theme(version: number)` keyed on `theme_version`, POST `setFilter` sent with `refreshes k`, and an `every(5000, tick)` poll of `/kpi`. No `app.ts`, no `grants` line, and an empty Rust data crate; a Rust data crate is the fallback, and Hermes comes back only for what sources can't do. Layout B, the control rail ([#80](https://github.com/kuangche-james/uncharted-xo/issues/80)):
+     - **Zone 3 (left rail):** the 3 Layers (`YouBike` / `Parking` / `AirBox`), All Taipei plus the 12 Districts (`大安區`, `信義區`, `中山區`, `內湖區`, `松山區`, `中正區`, etc.), and Refresh at its foot. A degraded Layer carries a tag with its real origin (last good, fixture or empty) from [#17](https://github.com/kuangche-james/uncharted-xo/issues/17)'s `/kpi` origins.
+     - **Title:** the Surface State (for example "Parking · 中正區") and the capture time.
+     - **Zone 1 (KPIs):** a 2 × 2 grid: citywide bikes, open parking, Taipei avg PM2.5, and °C with the `polars_ms` latency badge.
+     - **Zone 2 (Visual panel):** the 24h trend as an inline SVG `polyline` through every Pulse Snapshot with a min–max label, then the top 8 Districts as Contract bar rows (ties broken by District name, [#86](https://github.com/kuangche-james/uncharted-xo/issues/86)). Thin data is said in the HUD: "Trend after 3 live snapshots (n/3)" from [#13](https://github.com/kuangche-james/uncharted-xo/issues/13)'s live-snapshot count, "flat at X", and a "Writer unreachable" line.
+     - Palette tokens fetched from `/theme` (backed by `~/.local/state/omarchy/current/theme/colors.toml`, parsed only by `theme.py`).
 - **Verification Gate (M3):**
-  - `bun exact.mjs verify linux` passes cleanly.
-  - `exact-app` renders natively in Hyprland with crisp visuals (Canvas 2D or Contract bar fallback) and survives rapid tiling/floating resizes without `wgpu` surface panics.
+  - `bun scripts/exact.mjs setup --check --platform linux` (in the Exact checkout) and `bun exact.mjs test linux` (exact-app's smoke test) pass.
+  - `exact-app` renders natively in Hyprland with crisp visuals (Contract bars and SVG line) and, with both painters, survives rapid tiling/floating resizes without `wgpu` surface panics.
 
 ---
 
@@ -192,7 +195,7 @@ uncharted-xo/
 - **Deliverables:**
   1. Add Hyprland 50/50 split launch script (`exact-app` left tile + `marimo run` in Chromium `--app` mode right tile, plus `--tunnel-through-iap` `:2718` local browser mirror) and `.desktop` launcher.
   2. Wire `~/.config/omarchy/hooks/theme-set` → `POST http://127.0.0.1:8787/theme/reload` so `omarchy-theme-set <theme>` updates `/theme` for `exact-app` and bumps `surface_state.json` for live Marimo Altair re-theming without restarting either app.
-  3. Author `exact-app/app.test.contract` and run Exact's 10-operation driver (`tree`, `tap`, `state`, `screenshot`, `perf`) proving that tapping a district in `expo/exact` updates `127.0.0.1:8787` → `data/surface_state.json` → Marimo via `mo.watch.file()`.
+  3. Extend M3's `exact-app/app.test.contract` and run Exact's 10-operation driver (`tree`, `tap`, `state`, `screenshot`, `perf`) proving that tapping a District in `expo/exact` updates `127.0.0.1:8787` → `data/surface_state.json` → Marimo via `mo.watch.file()`.
   4. Capture VNC/Exact screenshots and record cold-start latency, RSS memory, Polars query timing, and `vello` vs. `tiny-skia` findings in `docs/poc-report.md`.
   5. Run `infra/gcp/teardown.sh` to delete the VM, 30 GB disk, `arch-base-xo` image, firewall rule, and schedule once readouts are committed.
 - **Verification Gate (M4):**
@@ -205,9 +208,9 @@ uncharted-xo/
 
 | Risk | Impact | Mitigation |
 | :--- | :--- | :--- |
-| **`expo/exact` pre-1.0 churn** | Breaking CLI flags or Contract syntax | Pin exact Git commit SHA in setup script; avoid unpinned `exact.mjs update` |
-| **Arch Hermes bundle mismatch** | `app.ts` Hermes AOT fails on rolling Arch | Pivot `exact-app` data seam to a Rust data crate calling `127.0.0.1:8787` |
-| **Canvas 2D / `vello` glitches under Lavapipe** | Render artifacts or high VNC CPU load | Disable Hyprland blur/shadows/animations; verify `tiny-skia` CPU renderer & Contract layout bar fallback |
+| **`expo/exact` pre-1.0 churn** | Breaking CLI flags or Contract syntax | Hold the SHA in `exact-app/exact.pin`; bump only for a blocker fixed upstream, through its own `diagnosing-bugs` issue; avoid unpinned `exact.mjs update` |
+| **Declared sources hit a snag** | A declared source fails at the pin, or a Writer call needs what sources lack (streams, retries, an `env`-driven origin) | A failing call moves to a Rust data crate calling `127.0.0.1:8787`; a call that needs what sources lack moves to Hermes (`app.ts`) (ADR-0005) |
+| **`vello` glitches under Lavapipe** | Segfault in Mesa's device-select layer, render artifacts or high VNC CPU load | `tiny-skia` (`EXACT_PAINTER=cpu`) is the default painter; any `vello` run sets `NODEVICE_SELECT=1`; disable Hyprland blur/shadows/animations |
 | **Agent sandbox network limits** | Unit tests fail trying to reach live Taipei URLs | Commit `analytics/uv.lock` + real offline `analytics/fixtures/` on `main`; test strictly offline |
 | **Taipei endpoint flakiness or `-9` / TWD97 drift** | Broken poller, skewed counts, or off-map pins | Isolate each feed with last-good/fixture fallback; filter `-9` sentinels; validate WGS84 inside `24.95–25.22°N, 121.45–121.67°E` |
 | **Spot preemption or forgotten VM** | Interrupted Cargo build or idle charges | `--instance-termination-action=STOP` preserves disk cache; enforce nightly schedule + 60-min idle `poweroff` + `NTD 100` billing alert + `teardown.sh` |

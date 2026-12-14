@@ -1,0 +1,80 @@
+// Throwaway spike for #77: the HUD's five Writer calls as declared sources,
+// with no app.ts, so no JavaScript engine is linked. Not merged anywhere.
+
+shape Surface
+  district: option<string>
+  layer: string
+  theme_version: number
+
+shape Kpi
+  state: Surface
+  citywide_bikes: number
+  snapshot_count: number
+  polars_ms: number
+
+shape Palette
+  name: string
+  background: string
+  foreground: string
+  accent: string
+  muted: string
+  alert: string
+
+shape Update
+  state: Surface
+  palette: Palette
+
+source kpi() as shape Kpi
+  url "http://127.0.0.1:8787/kpi"
+
+source theme(version: number) as shape Palette
+  url "http://127.0.0.1:8787/theme"
+
+source setFilter(district: option<string>, layer: string) as shape Update
+  url "http://127.0.0.1:8787/filter"
+  method "POST"
+  body json
+
+source reloadTheme() as shape Update
+  url "http://127.0.0.1:8787/theme/reload"
+  method "POST"
+
+component Hudspike
+  state ticks = 0
+  resource k = kpi() as shape Kpi
+  resource palette = theme() with k.state.theme_version as shape Palette
+  mutation filtered as shape Update refreshes k
+  mutation reloaded as shape Update
+  action tick
+    ticks = ticks + 1
+    refresh k
+  action pickAll(layer: string)
+    send filtered = setFilter(none, layer)
+  action pickDistrict(d: string, layer: string)
+    send filtered = setFilter(some(d), layer)
+  action reload
+    send reloaded = reloadTheme()
+  task live mount
+    every(2000, tick)
+  view
+    column testId="root" width="100%" height="100%" padding=24 gap=12 background-color=palette.background color=palette.foreground
+      text "HUD spike: declared sources" font-size=28 color=palette.accent testId="title"
+      if failed(k)
+        text "Writer unreachable" color=palette.alert testId="kpi-error"
+      else if not current(k)
+        progress aria-label="Loading" testId="loading"
+      else
+        text `bikes ${k.citywide_bikes} · snapshots ${k.snapshot_count} · polars ${round(k.polars_ms)} ms` testId="kpi"
+        text `layer ${k.state.layer} · district ${match k.state.district { case some(d) => d, case none => "all" }} · theme_version ${k.state.theme_version}` testId="state"
+      text `palette ${palette.name} bg ${palette.background} accent ${palette.accent}` testId="palette"
+      text `ticks ${ticks}` testId="ticks"
+      text (failed(filtered) ? `filter failed: ${match failure(filtered) { case some(f) => f.code, case none => "" }}` : (pending(filtered) ? "filter pending" : "filter idle")) testId="filter"
+      row gap=12
+        button press=pickAll("YouBike") testId="all-youbike"
+          text "All · YouBike"
+        button press=pickDistrict("中正區", "Parking") testId="zhongzheng-parking"
+          text "中正區 · Parking"
+        button press=pickAll("Nope") testId="bad-layer"
+          text "Bad layer (400)"
+        button press=reload testId="reload-theme"
+          text "Reload theme"

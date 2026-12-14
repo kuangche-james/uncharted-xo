@@ -1,6 +1,6 @@
 # 0004: TypeScript/Hermes HTTP Seam for Exact HUD with Rust Crate Fallback
 
-Status: accepted
+Status: superseded by [ADR-0005](0005-declared-source-seam-with-rust-fallback.md)
 
 We implement the `expo/exact` HUD data seam in TypeScript/Hermes (`app.ts`) calling `127.0.0.1:8787` (`/kpi`, `/filter`, `/theme`) under a single `net.fetch http://127.0.0.1:8787` capability grant, keeping `analytics/src/analytics/theme.py` as the single parser of `~/.local/state/omarchy/current/theme/colors.toml`. A Rust data crate remains the explicit fallback only if prebuilt Hermes bundling fails on rolling Arch Linux.
 

@@ -1,5 +1,7 @@
 # Research Note: `expo/exact` Framework & Linux Host
 
+> **Superseded where it differs from the code.** This is the research as done on 2026-12-01, from Exact's docs alone, kept as written. What was decided is in [ADR-0005](../adr/0005-declared-source-seam-with-rust-fallback.md) and [poc-plan.md § Milestone 3](../poc-plan.md#milestone-3-expoexact-linux-host--3-zone-native-taipei-hud); what gets built goes into `exact-app/` (pinned in `exact-app/exact.pin`) and `omarchy/setup.sh`, from [#87](https://github.com/kuangche-james/uncharted-xo/issues/87) on. The pinned-source research and runs that replace it are [exact-data-seam.md](exact-data-seam.md) (data seam), [exact-linux-setup.md](exact-linux-setup.md) (pin and Linux setup) and [exact-spike.md](exact-spike.md) (the spike on our stack).
+
 > **Scope:** Evaluating Expo's experimental, agent-native `expo/exact` runtime for building a native Wayland desktop HUD on Omarchy (Arch Linux).
 
 ---
