@@ -28,3 +28,14 @@ Neither the virtual keyboard (`wtype`) nor sway's seat cursor reached the window
 
 - The trend's left part is `--backfill-demo` noise, and its flat tail is the same fixture captured every minute. Live data will look different.
 - 大安區's AirBox series is all zeros in the fixtures, so its trend is flat.
+
+## Q2 follow-up: a line through all 1,440 snapshots (layout B)
+
+The owner chose an SVG `polyline` through every snapshot. `rig/kpi1440.py` sits on `:8787` in front of the Writer (moved to `:8788`) and stretches `/kpi`'s sparkline to 1,440 points, a full 24h at 60 s (the backfill is 5-minute spaced, so it tops out at 288). `rig/measure.sh` runs layout B for 60 s at the 5 s refresh, once with the line and once with the 60-bar strip:
+
+| Trend | CPU over 60 s | RSS |
+|---|---|---|
+| SVG line, 1,440 points | 0.4% | 66 MB |
+| bar strip, 60 sampled | 0.3% | 66 MB |
+
+Sandbox CPU, tiny-skia, headless sway. The VM's CPU is slower (about 1.5–2.5×, *estimate*), so expect about 1% there. Shot: `shots/B-trend-line-true.png` (the stretched series repeats, so its shape is synthetic).

@@ -84,6 +84,12 @@ component Hudproto
   derive lo = orZero(first(sortBy(series, x => x)))
   derive span = hi - lo > 0 ? hi - lo : 1
   derive points = series.map((v, i) => `${round(i * 1000 / max(1, series.length - 1))},${round(100 - (v - lo) / span * 90 - 5)}`).join(" ")
+  // Every snapshot, no sampling (Q2: a line through all of the 24h series).
+  derive allHi = orZero(first(sortBy(k.sparkline, x => x, "desc")))
+  derive allLo = orZero(first(sortBy(k.sparkline, x => x)))
+  derive allSpan = allHi - allLo > 0 ? allHi - allLo : 1
+  derive allPoints = k.sparkline.map((v, i) => `${round(i * 1000 / max(1, k.sparkline.length - 1))},${round(100 - (v - allLo) / allSpan * 90 - 5)}`).join(" ")
+  state trendLine = true
   derive top = k.top_districts.map(d => metricOf(d, layer))
   derive topMax = orZero(first(sortBy(top, x => x, "desc")))
   action tick
@@ -114,7 +120,7 @@ component Hudproto
       else if variant == "A"
         StackedBands(k=k, p=palette, series=series, lo=lo, hi=hi, districts=districts, layers=layers, pickAll=pickAll, pickDistrict=pickDistrict, pickLayer=pickLayer, reload=reload)
       else if variant == "B"
-        ControlRail(k=k, p=palette, series=series, lo=lo, hi=hi, districts=districts, layers=layers, pickAll=pickAll, pickDistrict=pickDistrict, pickLayer=pickLayer, reload=reload)
+        ControlRail(k=k, p=palette, series=series, lo=lo, hi=hi, line=trendLine, points=allPoints, allLo=allLo, allHi=allHi, districts=districts, layers=layers, pickAll=pickAll, pickDistrict=pickDistrict, pickLayer=pickLayer, reload=reload)
       else
         Glance(k=k, p=palette, points=points, lo=lo, hi=hi, topMax=topMax, districts=districts, layers=layers, pickAll=pickAll, pickDistrict=pickDistrict, pickLayer=pickLayer, reload=reload)
       // Prototype switcher, not part of any design.
@@ -224,6 +230,10 @@ component ControlRail
     series: number[]
     lo: number
     hi: number
+    line: bool
+    points: string
+    allLo: number
+    allHi: number
     districts: string[]
     layers: string[]
     pickAll: action
@@ -254,8 +264,14 @@ component ControlRail
               text t.value font-size=30 font-weight=700 color=p.accent font-variant-numeric="tabular-nums"
               text t.label font-size=13 opacity=0.75
         // Zone 2: trend first, then compact inline rows
-        text "24h trend" font-size=13 opacity=0.75
-        BarStrip(series=series, lo=lo, hi=hi, height=110, p=p)
+        row
+          text `24h trend · ${k.sparkline.length} snapshots` font-size=13 opacity=0.75 flex=1
+          text `${valueText(allLo, k.state.layer)} – ${valueText(allHi, k.state.layer)}` font-size=12 opacity=0.6
+        if line
+          svg testId="sparkline" width="100%" height=110 viewBox="0 0 1000 100" preserveAspectRatio="none" color=p.accent
+            polyline points=points fill="none" stroke="currentcolor" stroke-width=1.5 vector-effect="non-scaling-stroke" stroke-linejoin="round"
+        else
+          BarStrip(series=series, lo=lo, hi=hi, height=110, p=p)
         text `Top 8 · ${metricName(k.state.layer)}` font-size=13 opacity=0.75 margin-top=4
         column gap=6 testId="zone2"
           for d, i in k.top_districts key=d.district
