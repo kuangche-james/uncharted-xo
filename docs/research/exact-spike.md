@@ -1,6 +1,6 @@
 # Spike Report: Exact at the Pin on Our Stack
 
-> **Superseded where it differs from the code.** This is the research as done on 2026-12-12 and 2026-12-13, kept as written apart from one link moved from its research branch to the merged note. What was decided is in [ADR-0005](../adr/0005-declared-source-seam-with-rust-fallback.md) and [poc-plan.md § Milestone 3](../poc-plan.md#milestone-3-expoexact-linux-host--3-zone-native-taipei-hud); what gets built is in `exact-app/` (pinned in `exact-app/exact.pin`) and `omarchy/setup.sh`.
+> **Superseded where it differs from the code.** This is the research as done on 2026-12-12 and 2026-12-13, kept as written apart from one link moved from its research branch to the merged note. What was decided is in [ADR-0005](../adr/0005-declared-source-seam-with-rust-fallback.md) and [poc-plan.md § Milestone 3](../poc-plan.md#milestone-3-expoexact-linux-host--3-zone-native-taipei-hud); what gets built goes into `exact-app/` (pinned in `exact-app/exact.pin`) and `omarchy/setup.sh`, from [#87](https://github.com/kuangche-james/uncharted-xo/issues/87) on.
 
 > **Scope:** answers [#77](https://github.com/kuangche-james/uncharted-xo/issues/77) (child of map [#73](https://github.com/kuangche-james/uncharted-xo/issues/73)). It builds `expo/exact@e525fdb8735f` on Arch and runs it on our Hyprland + `vkms` + Lavapipe image. The command list came from [exact-linux-setup.md § 9](exact-linux-setup.md), and the seam checks from [#75's resolution](https://github.com/kuangche-james/uncharted-xo/issues/75).
 >
