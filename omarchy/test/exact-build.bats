@@ -17,7 +17,7 @@ setup() {
   export HOME="$WORK/home"
   mkdir -p "$WORK/bin" "$FAKE_STATE" "$FAKE_TARGET" "$HOME"
   : > "$FAKE_CALLS"
-  # git: `fetch … origin <sha>` remembers the SHA, `checkout -q --detach
+  # git: `fetch … <repo> <sha>` remembers the SHA, `checkout -q --detach
   # FETCH_HEAD` (and no other checkout) moves HEAD to it, and `rev-parse HEAD`
   # gives HEAD back, unless FAKE_HEAD says the checkout ended up somewhere
   # else. FAKE_DIRTY names a locally changed file; FAKE_STATUS_FAILS makes
@@ -89,8 +89,7 @@ pin_repo() {
   run bash "$BUILD"
 
   [ "$status" -eq 0 ] || { echo "$output"; false; }
-  grep -qxF "git -C $HOME/exact remote add origin $(pin_repo)" "$FAKE_CALLS"
-  grep -qxF "git -C $HOME/exact fetch --depth 1 origin $(pin_sha)" "$FAKE_CALLS"
+  grep -qxF "git -C $HOME/exact fetch --depth 1 $(pin_repo) $(pin_sha)" "$FAKE_CALLS"
   [ "$(cat "$FAKE_STATE/checked-out")" = "$(pin_sha)" ]
 }
 
@@ -102,7 +101,7 @@ pin_repo() {
 
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   run ! grep -qE '^git .*(init|remote add)' "$FAKE_CALLS"
-  grep -qxF "git -C $HOME/exact fetch --depth 1 origin $(pin_sha)" "$FAKE_CALLS"
+  grep -qxF "git -C $HOME/exact fetch --depth 1 $(pin_repo) $(pin_sha)" "$FAKE_CALLS"
   [ "$(cat "$FAKE_STATE/checked-out")" = "$(pin_sha)" ]
 }
 
@@ -171,16 +170,14 @@ pin_repo() {
   [ ! -e "$HOME/.local/lib/exact-app/tw.uncharted.taipeipulse.desktop" ]
 }
 
-@test "an existing checkout fetches from exact.pin's repo, whatever its origin was" {
+@test "an existing checkout fetches from exact.pin's repo and leaves its remotes alone" {
   mkdir -p "$HOME/exact/.git"
 
   run bash "$BUILD"
 
   [ "$status" -eq 0 ] || { echo "$output"; false; }
-  local set_url fetch
-  set_url="$(grep -nxF "git -C $HOME/exact remote set-url origin $(pin_repo)" "$FAKE_CALLS" | cut -d: -f1)"
-  fetch="$(grep -nF "git -C $HOME/exact fetch " "$FAKE_CALLS" | cut -d: -f1)"
-  [ -n "$set_url" ] && [ "$set_url" -lt "$fetch" ]
+  grep -qxF "git -C $HOME/exact fetch --depth 1 $(pin_repo) $(pin_sha)" "$FAKE_CALLS"
+  run ! grep -qE '^git .* remote ' "$FAKE_CALLS"
 }
 
 @test "a rerun whose production build is unchanged leaves the copies alone" {
