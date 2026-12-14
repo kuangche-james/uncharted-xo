@@ -270,13 +270,22 @@ if [ -z "$CONTAINER" ]; then
   fi
   # The 30 GB disk is not grown (#81 Q5): say what is left, and fail below
   # 5 GiB so the next build doesn't fill it. Tenths of a GiB, rounded down.
-  free_mb="$(df --output=avail -B1M "$ROOT$ARCH_HOME" | tail -n1 | tr -d ' ')"
-  printf 'Free space in %s after the exact step: %d.%d GiB\n' "$ARCH_HOME" \
-    $((free_mb * 10 / 1024 / 10)) $((free_mb * 10 / 1024 % 10))
-  if [ "$free_mb" -lt 5120 ]; then
-    echo "Less than 5 GiB free in $ARCH_HOME: free some space (old builds, ~/hudspike) before the next run."
-    exact_failed=1
-  fi
+  # A df that fails or prints no number fails the step, not the run.
+  free_mb="$(df --output=avail -B1M "$ROOT$ARCH_HOME" | tail -n1 | tr -d ' ')" || free_mb=
+  case "$free_mb" in
+    '' | *[!0-9]*)
+      echo "Couldn't measure the free space in $ARCH_HOME."
+      exact_failed=1
+      ;;
+    *)
+      printf 'Free space in %s after the exact step: %d.%d GiB\n' "$ARCH_HOME" \
+        $((free_mb * 10 / 1024 / 10)) $((free_mb * 10 / 1024 % 10))
+      if [ "$free_mb" -lt 5120 ]; then
+        echo "Less than 5 GiB free in $ARCH_HOME: free some space (old builds, ~/hudspike) before the next run."
+        exact_failed=1
+      fi
+      ;;
+  esac
   if [ -z "$build_ok" ]; then
     echo "exact-build.sh failed; its output is above."
     exact_failed=1

@@ -648,6 +648,16 @@ unit() {
   [ "$(tail -n1 "$ROOT/dev/console")" = "OMARCHY-LITE FAILED exact" ]
 }
 
+@test "when df can't measure the free space, the exact step fails but the run still reaches the kernel check" {
+  rm -r "$ROOT/usr/lib/modules/$KERNEL"
+
+  FAKE_FAIL=df run_setup
+
+  [ "$status" -ne 0 ]
+  grep -qxF "Couldn't measure the free space in /home/arch." "$ROOT/var/log/omarchy-setup.log"
+  [ "$(tail -n1 "$ROOT/dev/console")" = "OMARCHY-LITE FAILED exact (rebooting into new kernel)" ]
+}
+
 @test "at first boot with a new kernel, a failed exact step still reboots into it, then reports FAILED exact" {
   rm -r "$ROOT/usr/lib/modules/$KERNEL"
 
