@@ -1,0 +1,332 @@
+// PROTOTYPE for #80 (map #73), throwaway: three layouts of the 3-zone HUD on the
+// #79 seam (declared sources only, no app.ts, empty Rust data crate). Fed by the
+// real Writer running on the committed fixtures. Not exact-app/; do not merge.
+// The ‹ › pill at the bottom (or ←/→) switches layout: A stacked bands,
+// B control rail, C glance.
+
+shape Surface
+  district: option<string>
+  layer: string
+  theme_version: number
+
+shape DistrictPulse
+  district: string
+  rebalancing_urgency: option<number>
+  parking_saturation: option<number>
+  avg_pm25: option<number>
+  avg_temp_c: option<number>
+  spatial_anomaly: number
+  active_entities: number
+
+shape Kpi
+  captured_at: option<string>
+  snapshot_count: number
+  has_temporal_history: bool
+  state: Surface
+  citywide_bikes: number
+  citywide_open_parking: number
+  citywide_avg_pm25: option<number>
+  citywide_avg_temp_c: option<number>
+  top_districts: DistrictPulse[]
+  sparkline: number[]
+  degraded_layers: string[]
+  polars_ms: number
+
+shape Tile
+  label: string
+  value: string
+
+shape Palette
+  name: string
+  background: string
+  foreground: string
+  accent: string
+  muted: string
+  alert: string
+
+shape Update
+  state: Surface
+  palette: Palette
+
+source kpi() as shape Kpi
+  url "http://127.0.0.1:8787/kpi"
+
+source theme(version: number) as shape Palette
+  url "http://127.0.0.1:8787/theme"
+
+source setFilter(district: option<string>, layer: string) as shape Update
+  url "http://127.0.0.1:8787/filter"
+  method "POST"
+  body json
+
+fn orZero(v: option<number>): number = match v { case some(x) => x, case none => 0 }
+fn metricOf(d: DistrictPulse, layer: string): number = orZero(layer == "YouBike" ? d.rebalancing_urgency : (layer == "Parking" ? d.parking_saturation : d.avg_pm25))
+// PM2.5 bars fill at 35 µg/m³ (prototype scale); the two others are already 0 to 1.
+fn fractionOf(v: number, layer: string): number = layer == "AirBox" ? min(1, v / 35) : min(1, max(0, v))
+fn valueText(v: number, layer: string): string = layer == "AirBox" ? `${round(v * 10) / 10} µg/m³` : `${round(v * 100)}%`
+fn metricName(layer: string): string = layer == "YouBike" ? "Rebalancing Urgency" : (layer == "Parking" ? "Parking Saturation" : "Average PM2.5")
+fn clock(at: option<string>): string = match at { case some(t) => `${t.slice(11, 19)} UTC`, case none => "no snapshot yet" }
+fn oneDp(v: option<number>): string = match v { case some(x) => `${round(x * 10) / 10}`, case none => "–" }
+fn thousands(n: number): string = formatNumber(n, "decimal")
+
+component Hudproto
+  state variant = "A"
+  state ticks = 0
+  resource k = kpi() as shape Kpi
+  resource palette = theme() with k.state.theme_version as shape Palette
+  mutation filtered as shape Update refreshes k
+  derive layer = k.state.layer
+  derive districts = ["大安區", "信義區", "中山區", "內湖區", "松山區", "中正區", "大同區", "萬華區", "文山區", "南港區", "士林區", "北投區"]
+  derive layers = ["YouBike", "Parking", "AirBox"]
+  // The sparkline: at most 60 bars, sampled evenly from the 24h series.
+  derive series = k.sparkline.length <= 60 ? k.sparkline : range(60).map(i => orZero(k.sparkline.at(floor(i * k.sparkline.length / 60))))
+  derive hi = orZero(first(sortBy(series, x => x, "desc")))
+  derive lo = orZero(first(sortBy(series, x => x)))
+  derive span = hi - lo > 0 ? hi - lo : 1
+  derive points = series.map((v, i) => `${round(i * 1000 / max(1, series.length - 1))},${round(100 - (v - lo) / span * 90 - 5)}`).join(" ")
+  derive top = k.top_districts.map(d => metricOf(d, layer))
+  derive topMax = orZero(first(sortBy(top, x => x, "desc")))
+  action tick
+    ticks = ticks + 1
+    refresh k
+  action reload
+    refresh k
+  action pickAll
+    send filtered = setFilter(none, layer)
+  action pickDistrict(d: string)
+    send filtered = setFilter(some(d), layer)
+  action pickLayer(l: string)
+    send filtered = setFilter(k.state.district, l)
+  action nextVariant
+    variant = variant == "A" ? "B" : (variant == "B" ? "C" : "A")
+  action prevVariant
+    variant = variant == "A" ? "C" : (variant == "B" ? "A" : "B")
+  task live mount
+    every(5000, tick)
+  view
+    column testId="root" width="100%" height="100%" background-color=palette.background color=palette.foreground font-family="sans-serif"
+      if failed(k)
+        column flex=1 align-items="center" justify-content="center"
+          text "Writer unreachable on 127.0.0.1:8787" color=palette.alert font-size=20 testId="kpi-error"
+      else if not current(k)
+        column flex=1 align-items="center" justify-content="center"
+          progress aria-label="Loading" testId="loading"
+      else if variant == "A"
+        StackedBands(k=k, p=palette, series=series, lo=lo, hi=hi, districts=districts, layers=layers, pickAll=pickAll, pickDistrict=pickDistrict, pickLayer=pickLayer, reload=reload)
+      else if variant == "B"
+        ControlRail(k=k, p=palette, series=series, lo=lo, hi=hi, districts=districts, layers=layers, pickAll=pickAll, pickDistrict=pickDistrict, pickLayer=pickLayer, reload=reload)
+      else
+        Glance(k=k, p=palette, points=points, lo=lo, hi=hi, topMax=topMax, districts=districts, layers=layers, pickAll=pickAll, pickDistrict=pickDistrict, pickLayer=pickLayer, reload=reload)
+      // Prototype switcher, not part of any design.
+      row position="absolute" bottom=10 left=0 right=0 justify-content="center" pointer-events="none"
+        row pointer-events="auto" align-items="center" gap=10 padding="4px 10px" border-radius=999 background-color="light-dark(#ff00aa, #ff00aa)" color="light-dark(#ffffff, #ffffff)"
+          button press=prevVariant aria-keyshortcuts="ArrowLeft" aria-label="Previous layout" testId="prev"
+            text "‹" font-size=16 color="light-dark(#ffffff, #ffffff)"
+          text (variant == "A" ? "A · Stacked bands" : (variant == "B" ? "B · Control rail" : "C · Glance")) font-size=13 font-weight=600 testId="variant"
+          button press=nextVariant aria-keyshortcuts="ArrowRight" aria-label="Next layout" testId="next"
+            text "›" font-size=16 color="light-dark(#ffffff, #ffffff)"
+
+// ───────────────────────── shared pieces ─────────────────────────
+
+component Chip
+  props
+    label: string
+    on: bool
+    p: Palette
+    go: action
+  view
+    button press=go testId=`chip-${label}` aria-pressed=on padding="6px 12px" border-radius=999 border-width=1 border-style="solid"
+      border-color=(on ? p.accent : p.muted) background-color=(on ? p.accent : "transparent")
+      text label font-size=15 color=(on ? p.background : p.foreground) white-space="nowrap"
+
+component Bar
+  props
+    label: string
+    value: string
+    fraction: number
+    tint: string
+    p: Palette
+  view
+    column gap=4 min-width=0 role="meter" aria-label=label aria-valuetext=value
+      row align-items="baseline" gap=8
+        text label flex-grow=1 font-size=15
+        text value font-size=14 color=p.foreground opacity=0.8 font-variant-numeric="tabular-nums"
+      view height=10 border-radius=5 background-color=p.muted overflow="hidden"
+        view width=`${fraction * 100}%` height="100%" border-radius=5 background-color=tint
+
+component BarStrip
+  props
+    series: number[]
+    lo: number
+    hi: number
+    height: number
+    p: Palette
+  view
+    row testId="sparkline" height=height align-items="flex-end" gap=2 width="100%"
+      for v, i in series key=i
+        view flex=1 min-width=1 height=`${hi > lo ? 8 + (v - lo) / (hi - lo) * 92 : 50}%` background-color=(i == series.length - 1 ? p.accent : p.muted) border-radius=1
+
+// ───────────────────────── A: stacked bands ─────────────────────────
+// Zones top to bottom in poc-plan order: KPI tiles, top-8 bars + bar strip, controls.
+
+component StackedBands
+  props
+    k: Kpi
+    p: Palette
+    series: number[]
+    lo: number
+    hi: number
+    districts: string[]
+    layers: string[]
+    pickAll: action
+    pickDistrict: action
+    pickLayer: action
+    reload: action
+  view
+    column flex=1 min-height=0 padding=20 gap=16
+      row align-items="baseline" gap=12
+        text "Taipei Pulse" font-size=22 font-weight=700 color=p.accent flex=1
+        text clock(k.captured_at) font-size=14 opacity=0.8
+        text `polars ${round(k.polars_ms)} ms` font-size=12 padding="2px 8px" border-radius=6 background-color=p.muted
+      // Zone 1
+      row flex-wrap="wrap" gap=10 testId="zone1"
+        for t in [Tile(label="Bikes", value=thousands(k.citywide_bikes)), Tile(label="Open parking", value=thousands(k.citywide_open_parking)), Tile(label="PM2.5 µg/m³", value=oneDp(k.citywide_avg_pm25)), Tile(label="°C", value=oneDp(k.citywide_avg_temp_c))] key=t.label
+          column flex="1 1 160px" padding="10px 14px" gap=2 border-radius=10 border-width=1 border-style="solid" border-color=p.muted
+            text t.label font-size=13 opacity=0.75
+            text t.value font-size=26 font-weight=700 font-variant-numeric="tabular-nums"
+      // Zone 2
+      column flex=1 min-height=0 gap=10 testId="zone2"
+        text `Top 8 · ${metricName(k.state.layer)} · ${k.state.layer}` font-size=15 font-weight=600 color=p.accent
+        for d, i in k.top_districts key=d.district
+          Bar(label=d.district, value=valueText(metricOf(d, k.state.layer), k.state.layer), fraction=fractionOf(metricOf(d, k.state.layer), k.state.layer), tint=(i == 0 ? p.alert : p.accent), p=p)
+        text `24h trend · ${match k.state.district { case some(x) => x, case none => "all Taipei" }}` font-size=13 opacity=0.75 margin-top=6
+        BarStrip(series=series, lo=lo, hi=hi, height=56, p=p)
+      // Zone 3
+      column gap=10 testId="zone3" padding-bottom=36
+        row gap=8 align-items="center"
+          for l in layers key=l
+            Chip(label=l, on=(k.state.layer == l), p=p, go=pickLayer(l))
+          view flex=1
+          button press=reload testId="refresh" padding="6px 14px" border-radius=8 background-color=p.muted
+            text "Refresh" font-size=15 color=p.foreground
+        row flex-wrap="wrap" gap=8
+          Chip(label="All", on=(k.state.district == none), p=p, go=pickAll)
+          for d in districts key=d
+            Chip(label=d, on=(k.state.district == some(d)), p=p, go=pickDistrict(d))
+
+// ───────────────────────── B: control rail ─────────────────────────
+// Controls own a left rail; the readout fills the right.
+
+component ControlRail
+  props
+    k: Kpi
+    p: Palette
+    series: number[]
+    lo: number
+    hi: number
+    districts: string[]
+    layers: string[]
+    pickAll: action
+    pickDistrict: action
+    pickLayer: action
+    reload: action
+  view
+    row flex=1 min-height=0
+      column width=190 flex-shrink=0 padding="16px 10px" gap=4 background-color=p.muted testId="zone3"
+        text "LAYER" font-size=11 letter-spacing=1.5 opacity=0.7 margin="0 6px 4px"
+        for l in layers key=l
+          RailItem(label=l, on=(k.state.layer == l), p=p, go=pickLayer(l))
+        text "DISTRICT" font-size=11 letter-spacing=1.5 opacity=0.7 margin="14px 6px 4px"
+        RailItem(label="All Taipei", on=(k.state.district == none), p=p, go=pickAll)
+        for d in districts key=d
+          RailItem(label=d, on=(k.state.district == some(d)), p=p, go=pickDistrict(d))
+        view flex=1
+        button press=reload testId="refresh" padding="8px" border-radius=8 border-width=1 border-style="solid" border-color=p.foreground margin-bottom=40
+          text "⟳ Refresh" font-size=14 color=p.foreground
+      column flex=1 min-width=0 padding=20 gap=14
+        row align-items="baseline" gap=10
+          text `${k.state.layer} · ${match k.state.district { case some(x) => x, case none => "All Taipei" }}` font-size=24 font-weight=700 flex=1
+          text clock(k.captured_at) font-size=13 opacity=0.8
+        // Zone 1: a 2 × 2 grid
+        row flex-wrap="wrap" gap=1 background-color=p.muted border-radius=10 overflow="hidden" testId="zone1"
+          for t in [Tile(label="Bikes", value=thousands(k.citywide_bikes)), Tile(label="Open parking", value=thousands(k.citywide_open_parking)), Tile(label="PM2.5 µg/m³", value=oneDp(k.citywide_avg_pm25)), Tile(label=`°C · polars ${round(k.polars_ms)} ms`, value=oneDp(k.citywide_avg_temp_c))] key=t.label
+            column flex="1 1 40%" padding="10px 14px" background-color=p.background
+              text t.value font-size=30 font-weight=700 color=p.accent font-variant-numeric="tabular-nums"
+              text t.label font-size=13 opacity=0.75
+        // Zone 2: trend first, then compact inline rows
+        text "24h trend" font-size=13 opacity=0.75
+        BarStrip(series=series, lo=lo, hi=hi, height=110, p=p)
+        text `Top 8 · ${metricName(k.state.layer)}` font-size=13 opacity=0.75 margin-top=4
+        column gap=6 testId="zone2"
+          for d, i in k.top_districts key=d.district
+            row align-items="center" gap=10 height=24
+              text d.district width=64 font-size=15
+              view flex=1 height=14 background-color=p.muted border-radius=3 overflow="hidden"
+                view width=`${fractionOf(metricOf(d, k.state.layer), k.state.layer) * 100}%` height="100%" background-color=(i == 0 ? p.alert : p.accent)
+              text valueText(metricOf(d, k.state.layer), k.state.layer) width=86 text-align="right" font-size=14 font-variant-numeric="tabular-nums"
+
+component RailItem
+  props
+    label: string
+    on: bool
+    p: Palette
+    go: action
+  view
+    button press=go testId=`rail-${label}` aria-pressed=on padding="5px 10px" border-radius=6 background-color=(on ? p.accent : "transparent")
+      text label font-size=15 color=(on ? p.background : p.foreground) text-align="left" width="100%"
+
+// ───────────────────────── C: glance ─────────────────────────
+// One headline number and its trend (SVG line, no canvas), then district columns;
+// layers are tabs, districts one scrolling strip.
+
+component Glance
+  props
+    k: Kpi
+    p: Palette
+    points: string
+    lo: number
+    hi: number
+    topMax: number
+    districts: string[]
+    layers: string[]
+    pickAll: action
+    pickDistrict: action
+    pickLayer: action
+    reload: action
+  view
+    column flex=1 min-height=0
+      // Zone 3a: layer tabs + refresh
+      row border-bottom-width=1 border-bottom-style="solid" border-color=p.muted role="tablist" testId="zone3"
+        for l in layers key=l
+          button press=pickLayer(l) role="tab" aria-selected=(k.state.layer == l) flex=1 padding="12px 0" border-bottom-width=3 border-bottom-style="solid" border-color=(k.state.layer == l ? p.accent : "transparent")
+            text l font-size=16 font-weight=(k.state.layer == l ? 700 : 400) text-align="center" color=(k.state.layer == l ? p.accent : p.foreground)
+        button press=reload testId="refresh" aria-label="Refresh" padding="12px 18px"
+          text "⟳" font-size=18 color=p.foreground
+      column flex=1 min-height=0 padding="18px 22px" gap=12
+        // Zone 1: hero + one secondary line
+        row align-items="baseline" gap=12 testId="zone1"
+          text (k.state.layer == "YouBike" ? thousands(k.citywide_bikes) : (k.state.layer == "Parking" ? thousands(k.citywide_open_parking) : oneDp(k.citywide_avg_pm25))) font-size=64 font-weight=800 color=p.accent font-variant-numeric="tabular-nums"
+          text (k.state.layer == "YouBike" ? "bikes to rent" : (k.state.layer == "Parking" ? "open spaces" : "µg/m³ PM2.5")) font-size=18 opacity=0.8 flex=1
+          text clock(k.captured_at) font-size=13 opacity=0.8
+        text `bikes ${thousands(k.citywide_bikes)} · parking ${thousands(k.citywide_open_parking)} · PM2.5 ${oneDp(k.citywide_avg_pm25)} · ${oneDp(k.citywide_avg_temp_c)} °C · polars ${round(k.polars_ms)} ms` font-size=13 opacity=0.75
+        // Zone 2a: SVG line sparkline
+        column gap=2
+          row
+            text `24h ${metricName(k.state.layer)} · ${match k.state.district { case some(x) => x, case none => "all Taipei" }}` font-size=13 opacity=0.75 flex=1
+            text `${valueText(lo, k.state.layer)} – ${valueText(hi, k.state.layer)}` font-size=12 opacity=0.6
+          svg testId="sparkline" width="100%" height=120 viewBox="0 0 1000 100" preserveAspectRatio="none" color=p.accent
+            polyline points=points fill="none" stroke="currentcolor" stroke-width=2 vector-effect="non-scaling-stroke" stroke-linejoin="round"
+        // Zone 2b: top 8 as columns
+        text `Top 8 · ${metricName(k.state.layer)}` font-size=13 opacity=0.75
+        row flex=1 min-height=140 align-items="flex-end" gap=10 testId="zone2"
+          for d, i in k.top_districts key=d.district
+            column flex=1 height="100%" justify-content="flex-end" align-items="center" gap=4
+              text valueText(metricOf(d, k.state.layer), k.state.layer) font-size=12 font-variant-numeric="tabular-nums"
+              view width="100%" height=`${topMax > 0 ? max(2, metricOf(d, k.state.layer) / topMax * 80) : 2}%` border-radius="4px 4px 0 0" background-color=(i == 0 ? p.alert : p.accent)
+              text d.district font-size=14
+      // Zone 3b: district strip
+      scroll width="100%" overflow-x="auto" overflow-y="hidden" flex-shrink=0 height=96 border-top-width=1 border-top-style="solid" border-color=p.muted padding-bottom=40
+        row gap=8 padding="10px 16px"
+          Chip(label="All", on=(k.state.district == none), p=p, go=pickAll)
+          for d in districts key=d
+            Chip(label=d, on=(k.state.district == some(d)), p=p, go=pickDistrict(d))

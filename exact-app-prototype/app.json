@@ -1,0 +1,29 @@
+{
+  "host": {
+    "web": {},
+    "linux": {}
+  },
+  "deploy": {
+    "store": {
+      "web": "0",
+      "linux": "0"
+    }
+  },
+  "$schema": ".exact/checkout/scripts/app.schema.json",
+  "name": "HUD Prototype",
+  "short_name": "HUD Prototype",
+  "id": "tw.uncharted.hudproto",
+  "start_url": "/",
+  "display": "standalone",
+  "app": {
+    "id": "tw.uncharted.hudproto",
+    "name": "HUD Prototype"
+  },
+  "rust": {
+    "data": {
+      "crate": "hudproto-data",
+      "type": "hudproto_data::Hudproto",
+      "source": "hudproto_data::Hudproto"
+    }
+  }
+}
