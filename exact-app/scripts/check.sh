@@ -29,6 +29,7 @@ export PATH="$HOME/.cargo/bin:$PATH"
 
 step "Exact at $EXACT_SHA"
 mkdir -p "$EXACT_DIR"
+EXACT_DIR="$(cd "$EXACT_DIR" && pwd)"
 if [[ ! -d $EXACT_DIR/.git ]]; then
   (cd "$EXACT_DIR" && git init -q)
   git -C "$EXACT_DIR" remote add origin "$EXACT_REPO"
@@ -38,6 +39,12 @@ git -C "$EXACT_DIR" checkout -q --detach FETCH_HEAD
 head="$(git -C "$EXACT_DIR" rev-parse HEAD)"
 if [[ $head != "$EXACT_SHA" ]]; then
   printf 'check: %s is at %s, not at exact.pin (%s)\n' "$EXACT_DIR" "$head" "$EXACT_SHA" >&2
+  exit 1
+fi
+# A detached checkout keeps local edits, so the SHA alone doesn't prove the files.
+if [[ -n $(git -C "$EXACT_DIR" status --porcelain --untracked-files=no) ]]; then
+  printf 'check: %s has local changes to Exact'"'"'s files; the check builds only the pin as it is\n' "$EXACT_DIR" >&2
+  git -C "$EXACT_DIR" status --short --untracked-files=no >&2
   exit 1
 fi
 
@@ -59,7 +66,11 @@ bun exact.mjs feedback never
 bun exact.mjs linux
 
 step "Writer on fixtures"
-if curl -fsS --max-time 5 -o /dev/null "$KPI_URL" 2>/dev/null; then
+# Anything but a refused connection (curl's exit 7) means the port is taken:
+# another Writer, some other server, or a listener that never answers.
+probe=0
+curl -sS --max-time 5 -o /dev/null "$KPI_URL" 2>/dev/null || probe=$?
+if ((probe != 7)); then
   printf 'check: something already answers on %s; stop it so the test reads a Writer on fixtures\n' "$KPI_URL" >&2
   exit 1
 fi
@@ -83,12 +94,12 @@ export UV_PROJECT_ENVIRONMENT="$WRITER_DIR/venv"
 WRITER_PID=$!
 # /kpi answers as soon as the API is up, which can be before the first fixture
 # capture lands, so wait for a captured_at.
-waited=0
+deadline=$((SECONDS + WRITER_TIMEOUT))
 answered=""
 until [[ $answered =~ \"captured_at\":[[:space:]]*\" ]]; do
   alive=yes
   kill -0 "$WRITER_PID" 2>/dev/null || alive=""
-  if [[ -z $alive ]] || ((waited >= WRITER_TIMEOUT)); then
+  if [[ -z $alive ]] || ((SECONDS >= deadline)); then
     if [[ -z $alive ]]; then
       printf 'check: the Writer stopped before it answered on /kpi; its log:\n' >&2
     elif [[ -n $answered ]]; then
@@ -100,8 +111,11 @@ until [[ $answered =~ \"captured_at\":[[:space:]]*\" ]]; do
     exit 1
   fi
   sleep 1
-  waited=$((waited + 1))
-  answered="$(curl -fsS --max-time 5 "$KPI_URL" 2>/dev/null)" || answered=""
+  # Each try may take at most what is left of WRITER_TIMEOUT (and 5 s).
+  left=$((deadline - SECONDS))
+  ((left < 1)) && left=1
+  ((left > 5)) && left=5
+  answered="$(curl -fsS --max-time "$left" "$KPI_URL" 2>/dev/null)" || answered=""
 done
 
 step "Smoke test"

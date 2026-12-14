@@ -9,7 +9,7 @@ The native HUD, built with [`expo/exact`](https://github.com/expo/exact) at the 
 | `app.test.contract` | The smoke test, run by `bun exact.mjs test linux` against a live Writer: zones present, a District tap changes the Surface State, a screenshot (`hud.png`, git-ignored), and the "Writer unreachable" line. |
 | `app.json`, `data/` | The manifest (Linux host only) and the empty Rust data crate the Linux build needs. |
 | `exact.mjs`, `package.json`, `.gitignore` | Written by `exact new` at the pin. `exact.mjs` finds the checkout through `EXACT` or `.exact/checkout`. |
-| `scripts/check.sh` | The check that CI and agents run (below). |
+| `scripts/check.sh` | The check that agents run now and CI will run from #91 (below). |
 | `scripts/sandbox-root.sh` | Makes an Arch root to run `check.sh` in, inside an agent's sandbox. |
 | `test/` | Offline bats tests of `check.sh`'s own logic, with fake tools. |
 
@@ -26,7 +26,7 @@ A build writes `target/`, `.exact/` (the shells workspace and the checkout link)
 5. starts the real Writer on fixtures, with its venv and data in a temporary folder, refusing to start if something already answers on `:8787`, and waits up to `WRITER_TIMEOUT` seconds (default 120) for a Pulse Snapshot on `/kpi`, printing the Writer's log if none comes;
 6. runs `bun exact.mjs test linux`, prints the Writer's log if it fails, then stops the Writer whatever happened.
 
-In a container (as the `exact-app` CI job does, [#91](https://github.com/kuangche-james/uncharted-xo/issues/91)):
+In a container (as the `exact-app` CI job will, once [#91](https://github.com/kuangche-james/uncharted-xo/issues/91) adds it):
 
 ```sh
 docker run --rm -v "$PWD:/src" -w /src archlinux:latest exact-app/scripts/check.sh

@@ -1,4 +1,6 @@
 #!/usr/bin/env bats
+# Each @test runs in a subshell of its own, so a test's `export FAKE_…` is meant to stay local.
+# shellcheck disable=SC2030,SC2031
 # check.sh's own logic (#87 Q2): which Exact it checks out, and how it starts,
 # waits for and stops the Writer. Every tool it calls is a fake on PATH, so
 # nothing here builds or touches the network; the real run is check.sh itself.
@@ -37,14 +39,17 @@ case "${args[0]}" in
     elif [[ -f $FAKE_STATE/checked-out ]]; then cat "$FAKE_STATE/checked-out"
     else exit 128; fi ;;
   checkout) cp "$FAKE_STATE/fetched" "$FAKE_STATE/checked-out" ;;
+  status) [[ -n ${FAKE_DIRTY:-} ]] && printf ' M %s\n' "$FAKE_DIRTY" ;;
   init) mkdir -p .git ;;
 esac
 exit 0
 FAKE
   # bun: `test linux` exits FAKE_TEST_STATUS (0 by default); every other verb passes.
+  # It notes the EXACT it was given.
   cat > "$WORK/bin/bun" <<'FAKE'
 #!/usr/bin/env bash
 printf '%s\n' "bun $*" >> "$FAKE_CALLS"
+printf '%s\n' "${EXACT:-}" > "$FAKE_STATE/exact-env"
 [[ "$*" == *"test linux"* ]] && exit "${FAKE_TEST_STATUS:-0}"
 exit 0
 FAKE
@@ -71,6 +76,8 @@ answer() {
   else echo '{"captured_at": "2026-12-14T12:00:00+00:00", "snapshot_count": 1}'; fi
   exit 0
 }
+# FAKE_PORT_TAKEN=404: some other HTTP server, which `curl -f` reports as 22.
+if [[ ${FAKE_PORT_TAKEN:-} == 404 ]]; then [[ " $* " == *" -f"* ]] && exit 22; exit 0; fi
 [[ -n ${FAKE_PORT_TAKEN:-} ]] && answer
 pid="$(cat "$FAKE_STATE/writer.pid" 2>/dev/null)" || exit 7
 [[ -f $FAKE_STATE/writer.up ]] && kill -0 "$pid" 2>/dev/null && answer
@@ -111,6 +118,22 @@ writer_running() {
   run ! grep -q "bun exact.mjs linux" "$FAKE_CALLS"
 }
 
+@test "fails when the checkout has local changes to Exact's files" {
+  export FAKE_DIRTY=scripts/exact.mjs
+  run --separate-stderr "$CHECK"
+  [ "$status" -ne 0 ]
+  [[ $stderr == *"local changes"* ]]
+  run ! grep -q "bun exact.mjs linux" "$FAKE_CALLS"
+}
+
+@test "a relative EXACT_DIR still points the app at the checkout" {
+  cd "$WORK"
+  export EXACT_DIR=exact-rel
+  run --separate-stderr "$CHECK"
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  [ "$(cat "$FAKE_STATE/exact-env")" = "$WORK/exact-rel" ]
+}
+
 @test "a Writer that never answers /kpi fails at the timeout, prints its log and is stopped" {
   export FAKE_WRITER_DEAF=1
   run --separate-stderr "$CHECK"
@@ -139,6 +162,14 @@ writer_running() {
 
 @test "refuses to start when something already answers on 127.0.0.1:8787" {
   export FAKE_PORT_TAKEN=1
+  run --separate-stderr "$CHECK"
+  [ "$status" -ne 0 ]
+  [[ $stderr == *"already answers"* ]]
+  run ! grep -q -- "--serve" "$FAKE_CALLS"
+}
+
+@test "refuses to start when another server holds 127.0.0.1:8787, even one answering 404" {
+  export FAKE_PORT_TAKEN=404
   run --separate-stderr "$CHECK"
   [ "$status" -ne 0 ]
   [[ $stderr == *"already answers"* ]]

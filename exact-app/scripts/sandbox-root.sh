@@ -26,8 +26,13 @@ set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 ARCH_ROOT="${ARCH_ROOT:-/opt/arch-exact/root.x86_64}"
 ARCH_MIRROR="${ARCH_MIRROR:-https://geo.mirror.pkgbuild.com}"
-if [[ -z ${SANDBOX_CA:-} && -f "$HOME/.ccr/ca-bundle.crt" ]]; then
-  SANDBOX_CA="$HOME/.ccr/ca-bundle.crt"
+# Under sudo, HOME is usually root's: look in the calling user's home first.
+caller_home="$HOME"
+if [[ -n ${SUDO_USER:-} ]]; then
+  caller_home="$(getent passwd "$SUDO_USER" | cut -d: -f6)"
+fi
+if [[ -z ${SANDBOX_CA:-} && -f "$caller_home/.ccr/ca-bundle.crt" ]]; then
+  SANDBOX_CA="$caller_home/.ccr/ca-bundle.crt"
 fi
 TARBALL=archlinux-bootstrap-x86_64.tar.zst
 
@@ -56,12 +61,15 @@ if [[ ! -x "$ARCH_ROOT/usr/bin/pacman" ]]; then
   # The tarball's top directory is root.x86_64; unpack it beside ARCH_ROOT and
   # move it into place, so ARCH_ROOT can have any name.
   staging="$(mktemp -d "$(dirname "$ARCH_ROOT")/unpack.XXXXXX")"
+  # shellcheck disable=SC2064 # staging is fixed now
+  trap "rm -rf '$staging'" EXIT
   tar -C "$staging" --zstd -xf "$download/$TARBALL" --numeric-owner
   [[ -x "$staging/root.x86_64/usr/bin/pacman" ]] || die "the tarball has no root.x86_64 with pacman"
   rmdir "$ARCH_ROOT" 2>/dev/null || true
   [[ ! -e $ARCH_ROOT ]] || die "$ARCH_ROOT exists and is not an Arch root; move it away first"
   mv "$staging/root.x86_64" "$ARCH_ROOT"
   rm -rf "$staging"
+  trap - EXIT
 fi
 
 # pacman needs / to be a mount point; the rest is what a booted Arch has.
@@ -71,7 +79,9 @@ for d in proc sys dev; do
   mountpoint -q "$ARCH_ROOT/$d" || mount --rbind --make-rslave "/$d" "$ARCH_ROOT/$d"
 done
 mkdir -p "$ARCH_ROOT/src"
-mountpoint -q "$ARCH_ROOT/src" || mount --bind "$REPO" "$ARCH_ROOT/src"
+# Mount this checkout at /src every time, in case the last run came from another.
+if mountpoint -q "$ARCH_ROOT/src"; then umount "$ARCH_ROOT/src"; fi
+mount --bind "$REPO" "$ARCH_ROOT/src"
 cp /etc/resolv.conf "$ARCH_ROOT/etc/resolv.conf"
 
 in_root() {
@@ -85,11 +95,14 @@ in_root() {
     "$@"
 }
 
+# The sandbox's CA, on every run, so a new or rotated one reaches the root.
+anchor="$ARCH_ROOT/etc/ca-certificates/trust-source/anchors/sandbox-ca.crt"
+if [[ -n ${SANDBOX_CA:-} ]] && ! cmp -s "$SANDBOX_CA" "$anchor"; then
+  cp "$SANDBOX_CA" "$anchor"
+  in_root update-ca-trust
+fi
+
 if [[ ! -f "$ARCH_ROOT/etc/arch-exact-root" ]]; then
-  if [[ -n ${SANDBOX_CA:-} ]]; then
-    cp "$SANDBOX_CA" "$ARCH_ROOT/etc/ca-certificates/trust-source/anchors/sandbox-ca.crt"
-    in_root update-ca-trust
-  fi
   # shellcheck disable=SC2016 # $repo and $arch are pacman's own variables
   printf 'Server = %s/$repo/os/$arch\n' "$ARCH_MIRROR" > "$ARCH_ROOT/etc/pacman.d/mirrorlist"
   # A chroot has no Landlock sandbox for pacman's download user, and the bind
