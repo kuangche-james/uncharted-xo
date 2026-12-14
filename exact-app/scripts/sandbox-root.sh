@@ -95,9 +95,10 @@ in_root() {
 }
 
 # The sandbox's CA, on every run, so a new or rotated one reaches the root.
-anchor="$ARCH_ROOT/etc/ca-certificates/trust-source/anchors/sandbox-ca.crt"
-if [[ -n ${SANDBOX_CA:-} ]] && ! cmp -s "$SANDBOX_CA" "$anchor"; then
-  cp "$SANDBOX_CA" "$anchor"
+# update-ca-trust runs every time too (about a second): a run stopped between
+# the copy and the update would otherwise leave the old bundle in place.
+if [[ -n ${SANDBOX_CA:-} ]]; then
+  cp "$SANDBOX_CA" "$ARCH_ROOT/etc/ca-certificates/trust-source/anchors/sandbox-ca.crt"
   in_root update-ca-trust
 fi
 
