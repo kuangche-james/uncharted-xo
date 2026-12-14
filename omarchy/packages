@@ -22,6 +22,13 @@ rustup
 bun
 uv
 
+# Exact's build tools on Arch (docs/research/exact-linux-setup.md § Arch
+# packages): setup.sh's exact step builds Exact and exact-app with them (#90).
+base-devel
+clang
+lld
+git
+
 # The Workbench's browser on the VM (#37), and fonts so it and the HUD can show
 # Traditional Chinese district names.
 chromium

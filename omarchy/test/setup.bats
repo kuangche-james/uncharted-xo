@@ -531,3 +531,148 @@ unit() {
   [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
   called "systemctl --user -M arch@ restart hyprland-headless.service wayvnc.service"
 }
+
+# The exact step (#90; decided in #81 Q1, Q3-Q5, Q7).
+
+@test "it installs Exact's build tools with the other packages" {
+  run_setup
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  local install pkg
+  install="$(grep -E '^pacman ' "$CALLS")"
+  for pkg in base-devel clang lld git; do
+    [[ " $install " == *" $pkg "* ]] || { echo "missing: $pkg" >&2; false; }
+  done
+}
+
+@test "once the desktop is up, it runs exact-build.sh as arch with ~/.cargo/bin first on PATH" {
+  run_setup
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  local build="runuser -u arch -- env PATH=/home/arch/\.cargo/bin:[^ ]* bash $OMARCHY_DIR/exact-build\.sh"
+  called "$build"
+  [ "$(grep -nF 'start hyprland-headless.service wayvnc.service' "$CALLS" | cut -d: -f1)" -lt \
+    "$(grep -nE "^$build\$" "$CALLS" | cut -d: -f1)" ]
+}
+
+@test "after the exact build it prints the free space left in arch's home" {
+  FAKE_FREE_MB=22733 run_setup
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  called "df --output=avail -B1M $ROOT/home/arch"
+  [ "$(grep -nF 'exact-build.sh' "$CALLS" | cut -d: -f1)" -lt "$(grep -nE '^df ' "$CALLS" | cut -d: -f1)" ]
+  grep -qxF "Free space in /home/arch after the exact step: 22.2 GiB" "$ROOT/var/log/omarchy-setup.log"
+}
+
+@test "with less than 5 GiB free after the exact build, the exact step fails" {
+  FAKE_FREE_MB=5119 run_setup
+
+  [ "$status" -ne 0 ]
+  grep -qxF "Free space in /home/arch after the exact step: 4.9 GiB" "$ROOT/var/log/omarchy-setup.log"
+  grep -qF "Less than 5 GiB free" "$ROOT/var/log/omarchy-setup.log"
+  [ "$(tail -n1 "$ROOT/dev/console")" = "OMARCHY-LITE FAILED exact" ]
+}
+
+@test "it installs exact-app.service for arch, never enabled: the copied production build in Hyprland, tiny-skia, no restart" {
+  run_setup
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  local line
+  for line in After=hyprland-headless.service BindsTo=hyprland-headless.service \
+    Environment=WAYLAND_DISPLAY=wayland-1 Environment=EXACT_PAINTER=cpu Environment=NODEVICE_SELECT=1 \
+    WorkingDirectory=/home/arch/uncharted-xo/exact-app ExecStart=/home/arch/.local/lib/exact-app/exact-app \
+    Restart=no; do
+    unit exact-app.service | grep -qxF "$line" || { echo "missing: $line" >&2; false; }
+  done
+  run ! grep -qF '[Install]' "$ROOT/home/arch/.config/systemd/user/exact-app.service"
+  run ! grep -E 'systemctl .* enable .*exact-app' "$CALLS"
+}
+
+@test "a rerun with exact-app running restarts it after the build, on the new copy" {
+  echo exact-app.service >> "$CALLS.active"
+
+  run_setup
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  called "systemctl --user -M arch@ restart exact-app.service"
+  [ "$(grep -nF 'exact-build.sh' "$CALLS" | cut -d: -f1)" -lt \
+    "$(grep -nxF 'systemctl --user -M arch@ restart exact-app.service' "$CALLS" | cut -d: -f1)" ]
+}
+
+@test "a run with exact-app not running leaves it stopped" {
+  run_setup
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  run ! grep -E 'systemctl .*(start|restart) .*exact-app' "$CALLS"
+}
+
+@test "in container mode it installs exact-app.service but builds nothing and checks no free space" {
+  OMARCHY_CONTAINER=1 FAKE_FREE_MB=100 run_setup
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  [ -f "$ROOT/home/arch/.config/systemd/user/exact-app.service" ]
+  run ! grep -E 'exact-build\.sh|^df ' "$CALLS"
+}
+
+@test "a rerun that restarts Hyprland, which stops a running exact-app, still restarts exact-app" {
+  run_setup
+  echo exact-app.service >> "$CALLS.active"
+  echo '-- an older config' >> "$ROOT/home/arch/.config/hypr/hyprland.lua"
+
+  rerun
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  called "systemctl --user -M arch@ restart hyprland-headless.service wayvnc.service"
+  called "systemctl --user -M arch@ restart exact-app.service"
+}
+
+@test "a failed exact build still prints the free space and restarts a running exact-app, then fails the step" {
+  echo exact-app.service >> "$CALLS.active"
+
+  FAKE_FAIL=exact-build FAKE_FREE_MB=22733 run_setup
+
+  [ "$status" -ne 0 ]
+  grep -qxF "Free space in /home/arch after the exact step: 22.2 GiB" "$ROOT/var/log/omarchy-setup.log"
+  called "systemctl --user -M arch@ restart exact-app.service"
+  [ "$(tail -n1 "$ROOT/dev/console")" = "OMARCHY-LITE FAILED exact" ]
+}
+
+@test "a failed restart of exact-app still prints the free space, then fails the exact step" {
+  echo exact-app.service >> "$CALLS.active"
+
+  FAKE_FAIL=exact-app-restart FAKE_FREE_MB=22733 run_setup
+
+  [ "$status" -ne 0 ]
+  grep -qxF "exact-app.service didn't restart; journalctl --user -u exact-app says why." "$ROOT/var/log/omarchy-setup.log"
+  grep -qxF "Free space in /home/arch after the exact step: 22.2 GiB" "$ROOT/var/log/omarchy-setup.log"
+  [ "$(tail -n1 "$ROOT/dev/console")" = "OMARCHY-LITE FAILED exact" ]
+}
+
+@test "when df can't measure the free space, the exact step fails but the run still reaches the kernel check" {
+  rm -r "$ROOT/usr/lib/modules/$KERNEL"
+
+  FAKE_FAIL=df run_setup
+
+  [ "$status" -ne 0 ]
+  grep -qxF "Couldn't measure the free space in /home/arch." "$ROOT/var/log/omarchy-setup.log"
+  [ "$(tail -n1 "$ROOT/dev/console")" = "OMARCHY-LITE FAILED exact (rebooting into new kernel)" ]
+}
+
+@test "at first boot with a new kernel, a failed exact step still reboots into it, then reports FAILED exact" {
+  rm -r "$ROOT/usr/lib/modules/$KERNEL"
+
+  FAKE_FAIL=exact-build run_setup
+
+  [ "$status" -ne 0 ]
+  [ "$(tail -n1 "$ROOT/dev/console")" = "OMARCHY-LITE FAILED exact (rebooting into new kernel)" ]
+  [ "$(tail -n1 "$CALLS")" = "reboot " ]
+  [ -e "$ROOT/var/lib/omarchy-setup/first-boot-done" ]
+}
+
+@test "a failed exact step still runs the checkout check, so a moved checkout is reported instead" {
+  FAKE_FAIL=exact-build FAKE_HEAD_MOVES_TO=0000000000000000000000000000000000000000 run_setup
+
+  [ "$status" -ne 0 ]
+  grep -qxF "exact-build.sh failed; its output is above." "$ROOT/var/log/omarchy-setup.log"
+  [ "$(tail -n1 "$ROOT/dev/console")" = "OMARCHY-LITE FAILED checkout_moved" ]
+}
