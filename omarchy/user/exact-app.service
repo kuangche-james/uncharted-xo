@@ -1,0 +1,20 @@
+[Unit]
+Description=exact-app, the Taipei Pulse HUD, in Hyprland; started on demand (#81 Q7)
+After=hyprland-headless.service
+BindsTo=hyprland-headless.service
+
+# No install section: setup.sh installs it but never enables it. The M3 gate script,
+# and later M4's launcher, run `systemctl --user start exact-app`.
+[Service]
+# Hyprland's first Wayland socket, as for wayvnc.
+Environment=WAYLAND_DISPLAY=wayland-1
+# tiny-skia, the default painter (#81 Q8). NODEVICE_SELECT=1 keeps Mesa's
+# device-select layer out, which crashed under Wayland in the spike.
+Environment=EXACT_PAINTER=cpu
+Environment=NODEVICE_SELECT=1
+# The production build exact-build.sh copies here, so a rebuild never changes
+# what runs. The host reads its assets from its working directory.
+WorkingDirectory=/home/arch/uncharted-xo/exact-app
+ExecStart=/home/arch/.local/lib/exact-app/exact-app
+# A crash, say in a resize burst, stays visible.
+Restart=no

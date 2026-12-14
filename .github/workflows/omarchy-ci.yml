@@ -28,7 +28,7 @@ jobs:
       # vendor/ is Omarchy's code, copied unchanged, so only our files are linted.
       - name: Lint with shellcheck
         run: |
-          shellcheck omarchy/setup.sh omarchy/gate-report.sh omarchy/bin/* omarchy/test/*.sh omarchy/test/*.bash
+          shellcheck omarchy/setup.sh omarchy/exact-build.sh omarchy/gate-report.sh omarchy/bin/* omarchy/test/*.sh omarchy/test/*.bash
           shellcheck -s sh omarchy/config/profile.sh
 
       - name: Run the offline tests (theme engine, setup.sh, idle check, gate report)

@@ -3,13 +3,15 @@
 #
 # Each test runs omarchy/setup.sh as a black box against a throwaway root
 # ($OMARCHY_ROOT). The system commands it drives (pacman, systemctl, loginctl,
-# runuser, chown, id, uname, modprobe, usermod, reboot) are fakes on PATH that
+# runuser, chown, id, uname, modprobe, usermod, reboot, df) are fakes on PATH that
 # only append their command line to $CALLS, and to stderr as
 # `fake: <command line>` so the log shows it in order. FAKE_FAIL=<command> makes that fake exit 1. The fake
 # systemctl remembers the units it started or restarted, and `is-active`
 # answers from that, as on a VM where the last run left them running;
-# FAKE_ACTIVATING=<unit> makes it answer `activating` for that unit. The fake
-# usermod remembers the groups it added arch to, and `id -nG` lists them.
+# FAKE_ACTIVATING=<unit> makes it answer `activating` for that unit; a
+# Hyprland restart stops exact-app.service, as its BindsTo does. The fake
+# usermod remembers the groups it added arch to, and `id -nG` lists them. The
+# fake df answers FAKE_FREE_MB (default 22000) MiB free.
 
 TEST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OMARCHY_DIR="$(dirname "$TEST_DIR")"
@@ -28,7 +30,7 @@ setup() {
   : > "$CALLS"
 
   local cmd
-  for cmd in pacman systemctl loginctl runuser chown id uname modprobe usermod reboot; do
+  for cmd in pacman systemctl loginctl runuser chown id uname modprobe usermod reboot df; do
     cat > "$FAKE_BIN/$cmd" <<FAKE
 #!/usr/bin/env bash
 printf '%s\n' "$cmd \$*" >> "\$FAKE_CALLS"
@@ -36,6 +38,8 @@ printf 'fake: %s\n' "$cmd \$*" >&2
 # FAKE_FAIL=id fails only id -u, the call after the user units are written.
 [ "$cmd" = id ] && [ "\$1" = -nG ] && { echo arch \$(cat "\$FAKE_CALLS.groups" 2>/dev/null); exit 0; }
 [ "\${FAKE_FAIL:-}" = "$cmd" ] && exit 1
+# FAKE_FAIL=exact-build fails only the runuser call that runs exact-build.sh.
+[ "$cmd" = runuser ] && [ "\${FAKE_FAIL:-}" = exact-build ] && [[ "\$*" == *exact-build.sh* ]] && exit 1
 if [ "$cmd" = systemctl ]; then
   case " \$* " in
     *" is-active "*)
@@ -46,6 +50,11 @@ if [ "$cmd" = systemctl ]; then
       [[ " \$* " == *" --quiet "* ]] || echo "\$state"
       [ "\$state" = active ]; exit ;;
     *" start "* | *" restart "*)
+      # exact-app.service has BindsTo=hyprland-headless.service: a Hyprland
+      # restart stops it.
+      if [[ " \$* " == *" restart "*"hyprland-headless.service "* ]] && [ -e "\$FAKE_CALLS.active" ]; then
+        sed -i '/^exact-app\.service\$/d' "\$FAKE_CALLS.active"
+      fi
       for arg in "\$@"; do
         [[ \$arg == *.service ]] && echo "\$arg" >> "\$FAKE_CALLS.active"
       done ;;
@@ -54,6 +63,7 @@ fi
 [ "$cmd" = uname ] && [ "\${1:-}" = -r ] && echo "\$FAKE_KERNEL"
 [ "$cmd" = usermod ] && tr , "\\n" <<< "\$2" >> "\$FAKE_CALLS.groups"
 [ "$cmd" = id ] && echo 1000
+[ "$cmd" = df ] && printf 'Avail\n%s\n' "\${FAKE_FREE_MB:-22000}"
 exit 0
 FAKE
     chmod +x "$FAKE_BIN/$cmd"
@@ -86,6 +96,7 @@ setup_env() {
     FAKE_FAIL="${FAKE_FAIL:-}" \
     FAKE_HEAD_MOVES_TO="${FAKE_HEAD_MOVES_TO:-}" \
     FAKE_ACTIVATING="${FAKE_ACTIVATING:-}" \
+    FAKE_FREE_MB="${FAKE_FREE_MB:-22000}" \
     ${OMARCHY_CONTAINER:+OMARCHY_CONTAINER="$OMARCHY_CONTAINER"}
 }
 

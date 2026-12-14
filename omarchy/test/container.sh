@@ -6,10 +6,10 @@
 #
 # It fails if a package is missing from Arch's official repos (or only in the
 # AUR), if either run fails, if the second run changes anything, if a unit
-# fails `systemd-analyze verify`, if the Lavapipe manifest is missing, if
-# Hyprland rejects our config, if sshd does not pick up the ClientAlive
-# drop-in, or if arch is not in the seat and video groups (#65). Needs the
-# network (Arch mirrors, and PyPI and GitHub for `uv sync`).
+# (exact-app.service too, #90) fails `systemd-analyze verify`, if the Lavapipe
+# manifest is missing, if Hyprland rejects our config, if sshd does not pick
+# up the ClientAlive drop-in, or if arch is not in the seat and video groups
+# (#65). Needs the network (Arch mirrors, and PyPI and GitHub for `uv sync`).
 set -euo pipefail
 
 SRC="${1:-/src}"
@@ -73,6 +73,14 @@ as_arch() { runuser -u arch -- env XDG_RUNTIME_DIR="$RUNTIME_DIR" "$@"; }
 step "systemd-analyze verify"
 systemd-analyze verify /etc/systemd/system/omarchy-idle.service /etc/systemd/system/omarchy-idle.timer \
   || fail "the idle poweroff units"
+# Container mode builds no exact-app (#90), and verify refuses a unit whose
+# ExecStart is missing, so a stand-in takes the copied binary's place for this
+# check only (after the second run's no-change check above).
+exact_bin=/home/arch/.local/lib/exact-app/exact-app
+if [ ! -e "$exact_bin" ]; then
+  as_arch mkdir -p "$(dirname "$exact_bin")"
+  install -o arch -g arch -m 755 /usr/bin/true "$exact_bin"
+fi
 for unit in /home/arch/.config/systemd/user/*.service; do
   as_arch systemd-analyze verify --user "$unit" || fail "$unit"
 done

@@ -6,11 +6,12 @@ Omarchy-Lite: what turns `arch-base-xo` into the headless desktop. `setup.sh` do
 | --- | --- |
 | `vendor/` | Omarchy's theme engine, copied unchanged from the commit in `vendor/SOURCE` (the full SHA, our only file here): `bin/omarchy-theme-set`, `bin/omarchy-hook`, each theme's `colors.toml` (24 themes), and Omarchy's `LICENSE` (MIT). Nothing else from Omarchy. |
 | `setup.sh` | The one idempotent setup script, run as root. See [setup.sh](#setupsh) below. |
+| `exact-build.sh` | `setup.sh`'s `exact` step, run as `arch`: Exact at `exact-app/exact.pin` in `~/exact`, `exact setup`, and `exact-app`'s two builds. See [The exact step](#the-exact-step) below. |
 | `packages` | The Arch packages `setup.sh` installs, one per line. All must be in Arch's official repos. |
 | `stand-ins` | The 28 Omarchy commands the engine calls with stderr showing, which Omarchy-Lite leaves out. `setup.sh` links each to `/usr/bin/true` in `/usr/local/bin`, so a theme switch prints nothing on stderr. Three more calls the engine silences stay unstubbed; the file's header names them. |
-| `user/` | `arch`'s four user services, installed in `~arch/.config/systemd/user/`. |
+| `user/` | `arch`'s four user services and the on-demand `exact-app.service`, installed in `~arch/.config/systemd/user/`. |
 | `system/`, `bin/omarchy-idle-check` | The idle poweroff timer and its check, installed in `/etc/systemd/system/` and `/usr/local/bin/`. |
-| `config/` | Our Hyprland config (`hypr/hyprland.lua`), the shared env file (`pulse.env`) and its login-shell loader (`profile.sh`), and the sshd ClientAlive drop-in. |
+| `config/` | Our Hyprland config (`hypr/hyprland.lua`), the shared env file (`pulse.env`) and its login-shell loader (`profile.sh`, which also puts `~/.cargo/bin` on `PATH`), and the sshd ClientAlive drop-in. |
 | `gate-report.sh` | The M2 gate report, run on the VM as `arch`. See [gate-report.sh](#gate-reportsh) below. |
 | `test/` | Offline bats tests (`run.sh`) and the Arch container check (`container.sh`). |
 
@@ -40,15 +41,29 @@ It logs to `/var/log/omarchy-setup.log` and ends with one serial-console line: `
 
 1. installs `packages` with `pacman -Syu --needed`, then runs `uv sync --locked` in `analytics/` as `arch`;
 2. installs the theme engine (above) and, only if `~/.local/state/omarchy/current/theme.name` is missing, runs `OMARCHY_THEME_WAIT=1 omarchy-theme-set tokyo-night` as `arch`, so the Writer starts with a real `colors.toml`;
-3. writes the shared env file `/etc/uncharted-xo/pulse.env` (`TAIPEI_PULSE_DATA_DIR=/home/arch/uncharted-xo/data`), loaded by the Writer and Workbench units and, through `/etc/profile.d/uncharted-xo.sh`, by login shells;
-4. adds the sshd drop-in (`ClientAliveInterval 60`, `ClientAliveCountMax 3`) and the idle poweroff timer: every minute, `omarchy-idle-check` powers the VM off once no ESTABLISHED connection on port 22 has been seen for 60 minutes ([#28](https://github.com/kuangche-james/uncharted-xo/issues/28)); then it loads `vkms` now and at every boot (`/etc/modules-load.d/vkms.conf`; with a new kernel's modules missing, at the reboot in step 7), enables `seatd`, and puts `arch` in the `seat` and `video` groups (see [Hyprland's display](#hyprlands-display));
-5. turns on linger for `arch` and enables four user services (if step 4 added the groups while `arch`'s user manager was running, it restarts that manager first, after a `WARNING` that the VNC session will drop, since a running manager keeps its old groups), each with `Restart=on-failure`: `writer` (`poller --serve`), `hyprland-headless` (`Hyprland` itself under systemd, `LIBSEAT_BACKEND=seatd`, monitor `Virtual-1`), `wayvnc` (`127.0.0.1:5900`, after Hyprland and stopped with it) and `workbench` (`marimo run … --host 127.0.0.1 --port 2718 --headless`). Check them with `systemctl --user status` and `journalctl --user` as `arch`;
+3. writes the shared env file `/etc/uncharted-xo/pulse.env` (`TAIPEI_PULSE_DATA_DIR=/home/arch/uncharted-xo/data`), loaded by the Writer and Workbench units and, through `/etc/profile.d/uncharted-xo.sh`, by login shells, which also get `~/.cargo/bin` on `PATH`;
+4. adds the sshd drop-in (`ClientAliveInterval 60`, `ClientAliveCountMax 3`) and the idle poweroff timer: every minute, `omarchy-idle-check` powers the VM off once no ESTABLISHED connection on port 22 has been seen for 60 minutes ([#28](https://github.com/kuangche-james/uncharted-xo/issues/28)); then it loads `vkms` now and at every boot (`/etc/modules-load.d/vkms.conf`; with a new kernel's modules missing, at the reboot in step 8), enables `seatd`, and puts `arch` in the `seat` and `video` groups (see [Hyprland's display](#hyprlands-display));
+5. turns on linger for `arch`, installs `exact-app.service` without enabling it (see [The exact step](#the-exact-step)), and enables four user services (if step 4 added the groups while `arch`'s user manager was running, it restarts that manager first, after a `WARNING` that the VNC session will drop, since a running manager keeps its old groups), each with `Restart=on-failure`: `writer` (`poller --serve`), `hyprland-headless` (`Hyprland` itself under systemd, `LIBSEAT_BACKEND=seatd`, monitor `Virtual-1`), `wayvnc` (`127.0.0.1:5900`, after Hyprland and stopped with it) and `workbench` (`marimo run … --host 127.0.0.1 --port 2718 --headless`). Check them with `systemctl --user status` and `journalctl --user` as `arch`;
 6. restarts the Writer and the Workbench, always. Hyprland and `wayvnc` restart only when their unit or config changed, after a `WARNING` that the VNC session will drop, if they are running; otherwise they are only started. `wayvnc` is also wanted by Hyprland, so it comes back whenever Hyprland restarts;
-7. if a kernel upgrade left the running kernel without its modules, reboots after the `READY` line (`… (rebooting into new kernel)`), but only at first boot: no terminal, and no earlier run finished. Otherwise it only warns you to reboot.
+7. builds Exact and `exact-app` as `arch` (the `exact` step, below), restarts `exact-app.service` only if it was running when the run began (a Hyprland restart in step 6 stops it), prints the free space left in `/home/arch` and fails the step below 5 GiB. A failed build still gets the restart (on the last good copy) and the free-space line before the step fails;
+8. if a kernel upgrade left the running kernel without its modules, reboots after the `READY` line (`… (rebooting into new kernel)`), but only at first boot: no terminal, and no earlier run finished. Otherwise it only warns you to reboot.
 
 Only one run goes at a time: a run that finds another still going (`/run/omarchy-setup.lock`) exits nonzero and changes nothing, telling only its caller and the log, never the console line first boot is watched by. Don't `git checkout` while a run is going: a run whose checkout moved under it fails, at its final check (`OMARCHY-LITE FAILED checkout_moved`) or earlier at the step the move broke, and you rerun it. A second run changes none of the files it manages (it only appends to its log): each file is written only when its content differs, and a wrong mode alone is fixed in place. `/var/lib/omarchy-setup/` holds its state: `pending-<group>` marks a changed sshd, Hyprland or `wayvnc` file, or new `arch` groups, whose reload or restart hasn't happened yet (a run failed in between), so the next run does it; `first-boot-done` marks that a run finished.
 
 `OMARCHY_ROOT=<dir>` prefixes the paths `setup.sh` writes itself. It is not a sandbox: `pacman`, `uv`, `omarchy-theme-set`, `systemctl` and the rest still act on the host, so only the offline tests use it, with all of those faked. `OMARCHY_CONTAINER=1` is container mode: it writes every file and adds the groups, but skips systemd, linger, `modprobe`, sshd reload and reboot.
+
+### The exact step
+
+Decided in [#81](https://github.com/kuangche-james/uncharted-xo/issues/81), built in [#90](https://github.com/kuangche-james/uncharted-xo/issues/90). It runs last, once the desktop is up, so a long or failed build never holds Hyprland, `wayvnc`, the Writer or the Workbench back. `setup.sh` runs `exact-build.sh` as `arch` with `~/.cargo/bin` first on `PATH` (`runuser` reads no profile, and `exact setup` fails without it). In order, `exact-build.sh`:
+
+1. checks Exact out at `exact-app/exact.pin` in `~arch/exact`: it makes the checkout if there is none, moves an existing one to the pin (fetched by SHA from `EXACT_REPO`, whatever its `origin` was), and stops if Exact's tracked files have local changes;
+2. runs `bun scripts/exact.mjs setup` there (plain `setup`, every platform: at the pin, `--platform linux` works only with `--check`);
+3. makes `exact-app`'s production build (`EXACT_UPDATE_TRUST=production bun exact.mjs linux`) and copies the binary to `~/.local/lib/exact-app/exact-app` and its desktop entry beside it, each under a temporary name and then renamed, since a running binary can't be overwritten; a copy already the same is left alone. The copied entry's `Exec=` names the copy (the step fails, copying nothing, if Exact's entry has an `Exec=` it can't rewrite), and its `Path=` stays `exact-app/`, where the host reads its assets;
+4. makes the dev build (`bun exact.mjs linux`), which stays in `exact-app/target/host-dev/`. At the pin both builds land there, so the production one is copied out first.
+
+A fresh first boot takes about 30 minutes longer; a rerun rebuilds incrementally. The 30 GB disk is not grown: the step prints the free space left and fails below 5 GiB. In container mode it builds nothing and checks no free space, since CI's container only checks the packages; `container.sh` puts a stand-in at the copied binary's path so `systemd-analyze verify` can check the unit.
+
+`exact-app.service` runs the copied production build in Hyprland (`After=` and `BindsTo=hyprland-headless.service`, `WAYLAND_DISPLAY=wayland-1`, working directory `exact-app/`), with `EXACT_PAINTER=cpu` (tiny-skia), `NODEVICE_SELECT=1` and `Restart=no`, so a crash stays visible. It is never enabled: start it with `systemctl --user start exact-app` as `arch`, as the M3 gate script and later M4's launcher will. A rerun restarts it on the new copy only if it was running when the rerun began.
 
 ## Hyprland's display
 
@@ -84,10 +99,11 @@ omarchy/test/run.sh   # offline; needs bats-core
 docker run --rm -v "$PWD:/src:ro" archlinux:latest bash /src/omarchy/test/container.sh   # needs the network
 ```
 
-`run.sh` runs four offline suites:
+`run.sh` runs five offline suites:
 
 - **Theme engine** (`theme-engine.bats`): each test gets a throwaway `$HOME` laid out like the VM's `arch` user, with the stand-ins on `PATH` and `OMARCHY_THEME_WAIT=1`. It checks that a switch writes `current/theme/colors.toml` and `theme.name`, that the hook at the exact path runs, that stderr has no `command not found`, and that every vendored theme switches with nothing on stderr.
-- **setup.sh** (`setup.bats`): runs `setup.sh` as a black box against a throwaway `OMARCHY_ROOT`, with fake `pacman`, `systemctl`, `loginctl`, `runuser`, `chown`, `id`, `uname` and `reboot` that only record their calls (`setup-helpers.bash`); the fake `systemctl` also remembers which units it started, for `is-active`. It checks the files written, the calls made, the rerun and restart rules and the final line.
+- **setup.sh** (`setup.bats`): runs `setup.sh` as a black box against a throwaway `OMARCHY_ROOT`, with fake `pacman`, `systemctl`, `loginctl`, `runuser`, `chown`, `id`, `uname`, `reboot` and `df` that only record their calls (`setup-helpers.bash`); the fake `systemctl` also remembers which units it started, for `is-active`. It checks the files written, the calls made, the rerun and restart rules and the final line.
+- **The exact step** (`exact-build.bats`): `exact-build.sh` with a fake `git` and a fake `bun` whose `exact.mjs linux` writes a binary holding its trust and a desktop entry, as Exact's build does at the pin. It checks the fresh checkout, the move to the pin, the refusal of local edits, `exact setup`, the production copy and its `Exec=`, and that the dev build comes after the copy.
 - **Idle check** (`idle-check.bats`): `omarchy-idle-check` with a fake `ss` and file times set back.
 - **Gate report** (`gate-report.bats`): `gate-report.sh` with fake `vulkaninfo`, `hyprctl`, `ss`, `systemctl`, `journalctl`, `curl`, `df`, `fc-list` and Python gate helper, checking each PASS and FAIL line, that every check runs, and the exit code.
 

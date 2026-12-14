@@ -189,14 +189,24 @@ fi
 STEP=linger
 live loginctl enable-linger arch
 
-# arch's four always-on services (#38 Q3, Q4) and our Hyprland config.
+# arch's four always-on services (#38 Q3, Q4), our Hyprland config and the
+# on-demand exact-app.service.
 STEP=user_services
+# Whether exact-app runs now, before a Hyprland or user manager restart below
+# stops it (BindsTo): the exact step restarts it if so.
+exact_app_was_running=
+if running exact-app.service; then
+  exact_app_was_running=1
+fi
 USER_UNITS=(writer.service hyprland-headless.service wayvnc.service workbench.service)
 put "$OMARCHY_DIR/user/writer.service" "$ARCH_HOME/.config/systemd/user/writer.service" 644
 put "$OMARCHY_DIR/user/workbench.service" "$ARCH_HOME/.config/systemd/user/workbench.service" 644
 put "$OMARCHY_DIR/user/hyprland-headless.service" "$ARCH_HOME/.config/systemd/user/hyprland-headless.service" 644 hyprland
 put "$OMARCHY_DIR/config/hypr/hyprland.lua" "$ARCH_HOME/.config/hypr/hyprland.lua" 644 hyprland
 put "$OMARCHY_DIR/user/wayvnc.service" "$ARCH_HOME/.config/systemd/user/wayvnc.service" 644 wayvnc
+# exact-app's unit is installed but not enabled (#81 Q7); the exact step
+# below restarts it.
+put "$OMARCHY_DIR/user/exact-app.service" "$ARCH_HOME/.config/systemd/user/exact-app.service" 644
 chown -R arch:arch "$ROOT$ARCH_HOME/.config"
 # Linger starts arch's user manager in the background; wait for it. A manager
 # already up (or still starting) from before arch joined its groups restarts
@@ -234,6 +244,34 @@ else
 fi
 settled hyprland
 settled wayvnc
+
+# Exact and exact-app (#90; decided in #81): omarchy/exact-build.sh, as arch,
+# once the desktop is up, so a long or failed build doesn't hold it back.
+# runuser reads no profile, so ~/.cargo/bin goes on PATH here (#81 Q3).
+# Container mode builds nothing: CI's container checks the packages only.
+STEP=exact
+if [ -z "$CONTAINER" ]; then
+  # A failed build fails the step only after the lines below: the free space
+  # is what most likely ran out, and the last good copy still runs.
+  build_ok=1
+  runuser -u arch -- env PATH="$ARCH_HOME/.cargo/bin:$PATH" bash "$OMARCHY_DIR/exact-build.sh" || build_ok=
+  # exact-app runs only on demand (#81 Q7): if it was running when this run
+  # began, it restarts, on the new copy if the build made one; if not, it
+  # stays stopped.
+  if [ -n "$exact_app_was_running" ] || running exact-app.service; then
+    user_systemctl restart exact-app.service
+  fi
+  # The 30 GB disk is not grown (#81 Q5): say what is left, and stop below
+  # 5 GiB so the next build doesn't fill it. Tenths of a GiB, rounded down.
+  free_mb="$(df --output=avail -B1M "$ROOT$ARCH_HOME" | tail -n1 | tr -d ' ')"
+  printf 'Free space in %s after the exact step: %d.%d GiB\n' "$ARCH_HOME" \
+    $((free_mb * 10 / 1024 / 10)) $((free_mb * 10 / 1024 % 10))
+  if [ "$free_mb" -lt 5120 ]; then
+    echo "Less than 5 GiB free in $ARCH_HOME: free some space (old builds, ~/hudspike) before the next run."
+    false
+  fi
+  [ -n "$build_ok" ] || { echo "exact-build.sh failed; its output is above."; false; }
+fi
 
 # Every file above came from $COMMIT only if the checkout didn't move during
 # the run (an owner `git checkout` while first boot was still going).
