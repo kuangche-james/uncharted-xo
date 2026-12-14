@@ -256,9 +256,9 @@ if [ -z "$CONTAINER" ]; then
   build_ok=1
   runuser -u arch -- env PATH="$ARCH_HOME/.cargo/bin:$PATH" bash "$OMARCHY_DIR/exact-build.sh" || build_ok=
   # exact-app runs only on demand (#81 Q7): if it was running when this run
-  # began, it restarts, on the new copy if the build made one; if not, it
-  # stays stopped.
-  if [ -n "$exact_app_was_running" ] || running exact-app.service; then
+  # began, it restarts, on the new copy if the build made one; if not, it is
+  # left as it is.
+  if [ -n "$exact_app_was_running" ]; then
     user_systemctl restart exact-app.service
   fi
   # The 30 GB disk is not grown (#81 Q5): say what is left, and stop below

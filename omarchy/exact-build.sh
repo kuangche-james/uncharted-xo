@@ -19,7 +19,8 @@ step() { printf '\n== %s\n' "$*"; }
 # SHA, into the checkout that is there if there is one (#81 Q2).
 step "Exact at $EXACT_SHA"
 mkdir -p "$EXACT_DIR"
-if [[ ! -d $EXACT_DIR/.git ]]; then
+# .git is a folder in a clone and a file in a linked worktree.
+if [[ ! -e $EXACT_DIR/.git ]]; then
   (cd "$EXACT_DIR" && git init -q)
   git -C "$EXACT_DIR" remote add origin "$EXACT_REPO"
 else
@@ -35,8 +36,10 @@ if [[ $head != "$EXACT_SHA" ]]; then
   printf 'exact-build: %s is at %s, not at exact.pin (%s)\n' "$EXACT_DIR" "$head" "$EXACT_SHA" >&2
   exit 1
 fi
-# A detached checkout keeps local edits, so the SHA alone doesn't prove the files.
-if [[ -n $(git -C "$EXACT_DIR" status --porcelain --untracked-files=no) ]]; then
+# A detached checkout keeps local edits, so the SHA alone doesn't prove the
+# files. Assigned first, so a failing `git status` stops the script.
+changes="$(git -C "$EXACT_DIR" status --porcelain --untracked-files=no)"
+if [[ -n $changes ]]; then
   printf 'exact-build: %s has local changes to Exact'"'"'s files; setup.sh builds only the pin as it is\n' "$EXACT_DIR" >&2
   git -C "$EXACT_DIR" status --short --untracked-files=no >&2
   exit 1
@@ -51,7 +54,9 @@ step "exact setup"
 # exact-app's production build, for exact-app.service (#81 Q4). At the pin both
 # builds land in target/host-dev/ (only the trust differs), so this one is
 # copied out before the dev build replaces it. The build prints the binary and
-# its desktop entry as its last two lines.
+# its desktop entry as its last two lines on stdout: scripts/build-linux.mjs
+# at the pin, lines 92-93, which app-cli.mjs runs with stdout inherited and
+# prints nothing after.
 step "exact-app production build"
 LIB_DIR="$HOME/.local/lib/exact-app"
 BUILD_OUT="$(mktemp)"

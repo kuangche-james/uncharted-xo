@@ -17,9 +17,11 @@ setup() {
   export HOME="$WORK/home"
   mkdir -p "$WORK/bin" "$FAKE_STATE" "$FAKE_TARGET" "$HOME"
   : > "$FAKE_CALLS"
-  # git: `fetch … origin <sha>` remembers the SHA, `checkout` moves HEAD to it,
-  # and `rev-parse HEAD` gives HEAD back, unless FAKE_HEAD says the checkout
-  # ended up somewhere else. FAKE_DIRTY names a locally changed file.
+  # git: `fetch … origin <sha>` remembers the SHA, `checkout -q --detach
+  # FETCH_HEAD` (and no other checkout) moves HEAD to it, and `rev-parse HEAD`
+  # gives HEAD back, unless FAKE_HEAD says the checkout ended up somewhere
+  # else. FAKE_DIRTY names a locally changed file; FAKE_STATUS_FAILS makes
+  # `status` fail.
   cat > "$WORK/bin/git" <<'FAKE'
 #!/usr/bin/env bash
 printf '%s\n' "git $*" >> "$FAKE_CALLS"
@@ -31,8 +33,12 @@ case "${args[0]}" in
     if [[ -n ${FAKE_HEAD:-} ]]; then printf '%s\n' "$FAKE_HEAD"
     elif [[ -f $FAKE_STATE/checked-out ]]; then cat "$FAKE_STATE/checked-out"
     else exit 128; fi ;;
-  checkout) cp "$FAKE_STATE/fetched" "$FAKE_STATE/checked-out" ;;
-  status) [[ -n ${FAKE_DIRTY:-} ]] && printf ' M %s\n' "$FAKE_DIRTY" ;;
+  checkout)
+    [[ "${args[*]}" == "checkout -q --detach FETCH_HEAD" ]] || exit 1
+    cp "$FAKE_STATE/fetched" "$FAKE_STATE/checked-out" ;;
+  status)
+    [[ -n ${FAKE_STATUS_FAILS:-} ]] && exit 128
+    [[ -n ${FAKE_DIRTY:-} ]] && printf ' M %s\n' "$FAKE_DIRTY" ;;
   init) mkdir -p .git ;;
 esac
 exit 0
@@ -196,5 +202,24 @@ pin_repo() {
 
   [ "$status" -ne 0 ]
   [[ $output == *"not at exact.pin"* ]]
+  run ! grep -q '^bun ' "$FAKE_CALLS"
+}
+
+@test "with ~/exact a linked worktree (.git a file), it reuses that checkout" {
+  mkdir -p "$HOME/exact"
+  echo 'gitdir: /elsewhere/.git/worktrees/exact' > "$HOME/exact/.git"
+
+  run bash "$BUILD"
+
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  run ! grep -qE '^git .*(init|remote add)' "$FAKE_CALLS"
+}
+
+@test "if git can't say whether Exact has local changes, it builds nothing" {
+  export FAKE_STATUS_FAILS=1
+
+  run bash "$BUILD"
+
+  [ "$status" -ne 0 ]
   run ! grep -q '^bun ' "$FAKE_CALLS"
 }
