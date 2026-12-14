@@ -13,7 +13,7 @@
 - **Arch image build** (`docs/research/arch-image-builder.md`): Read when working on `infra/gcp/build-image.sh`, the `arch-base-xo` image, cloud-init, or SSH keys on the VM.
 - **Omarchy & headless Wayland** (`docs/research/omarchy-headless-wayland.md`): Read when working on the `omarchy/` display stack: Hyprland configs, Lavapipe, `vkms`, or `wayvnc`.
 - **Omarchy theme engine** (`docs/research/omarchy-theme-engine-lite.md`): Read when working on `omarchy/` theming: `omarchy/vendor/`, `omarchy-theme-set`, `colors.toml`, or the `theme-set` hook.
-- **Exact runtime & Contract** (`docs/research/expo-exact-framework.md`): Read when working on `exact-app/`, `app.contract`, capability `grants`, or `host/linux` builds.
+- **Exact HUD** (`docs/adr/0005-declared-source-seam-with-rust-fallback.md`, then in `docs/research/`: `exact-data-seam.md` for `app.contract` sources, `exact-linux-setup.md` for the pin, setup and painters, `exact-spike.md` for what ran on our stack): Read when working on `exact-app/`, `exact.pin`, or Exact builds on the VM or in CI.
 - **Polars, Marimo & Taipei feeds** (`docs/research/polars-marimo-taipei-viz.md`): Read when working on `analytics/`, Taipei JSON ingestion, Parquet schemas, or Altair charts.
 
 ## Python (`analytics/`)
@@ -28,6 +28,10 @@
 - **Test (offline):** `infra/gcp/test/run.sh` (bats; needs `qemu-utils` and `python3-yaml`) — tests run against the fake `gcloud` in `infra/gcp/test/bin/` or the fake `curl` in `infra/gcp/test/curl-bin/`, never the network; how to use them: `infra/gcp/README.md`.
 - **Test (offline):** `omarchy/test/run.sh` (bats) — runs the vendored theme engine in a throwaway `$HOME`, and `omarchy/setup.sh` against a throwaway root with fake system commands; rules, SHA bumps and the networked Arch container check (`omarchy/test/container.sh`): `omarchy/README.md`.
 
+## Exact HUD (`exact-app/`)
+
+- **Check (networked, Arch only):** `exact-app/scripts/check.sh` (added by [#87](https://github.com/kuangche-james/uncharted-xo/issues/87)) — Exact at `exact-app/exact.pin`, the lean setup, a build, then `bun exact.mjs test linux` against the Writer on fixtures. The `exact-app` CI check (`.github/workflows/exact-app-ci.yml`, not required; [#91](https://github.com/kuangche-james/uncharted-xo/issues/91)) runs it in `archlinux:latest`.
+
 ## Workflow (`mattpocock-skills`)
 
 Invoke as `mattpocock-skills:<name>`. `code-review` is the plugin's Standards + Spec review, distinct from the built-in `/code-review`.
@@ -37,7 +41,7 @@ Invoke as `mattpocock-skills:<name>`. `code-review` is the plugin's Standards + 
 - **Module boundaries & seams** (`analytics/`, `exact-app/`, `omarchy/`) → `codebase-design`.
 - **Python analytics & theme logic** (`analytics/src/analytics/`) → red-green-refactor with `tdd`.
 - **Human-only GCP/OS setup** (auth, billing alerts, image build, VNC connect) → generate interactive bash scripts with `wizard` (`gcloud` only).
-- **Unproven rendering or host seam** (`expo/exact` Canvas 2D under Lavapipe) → run a throwaway spike with `prototype`.
+- **Unproven rendering or host seam** (`expo/exact` Contract drawing under Lavapipe) → run a throwaway spike with `prototype`.
 - **Self-review** a branch before its PR → `code-review`, plus the built-in `/code-review` and Addy Osmani's `code-review-and-quality` and `security-and-hardening` (`docs/agents/sdlc.md` step 4). **Sign off** a milestone → `code-review`.
 - **Wayland, Lavapipe, `wgpu`, or pipeline failures** → isolate root cause with `diagnosing-bugs`.
 - **New external technology questions** → record primary-source findings under `docs/research/` with `research`.
@@ -46,8 +50,8 @@ Invoke as `mattpocock-skills:<name>`. `code-review` is the plugin's Standards + 
 ## Project Invariants
 
 - **GCP cost & access:** Provision x86_64 Spot VMs (`--instance-termination-action=STOP`; the one exception is `build-image.sh`'s throwaway builder: `DELETE`, `--max-run-duration=30m`, no service account, two 10 GB `pd-balanced` disks) in `us-central1` with `30 GB pd-standard` and ephemeral IPv4; enforce an NTD 100 (`100TWD`) billing alert; restrict SSH to `--tunnel-through-iap` (`35.235.240.0/20`, zero public port 22); bind `wayvnc` (`:5900`), Polars API (`:8787`), and Marimo (`:2718`) strictly to `127.0.0.1`; stop the VM after every session and run `teardown.sh` at M4 close.
-- **Omarchy-Lite cloud mode:** Target x86_64 Arch without LUKS (self-built `arch-base-xo`); run Hyprland on the `vkms` virtual display through `seatd` (`arch` in the `seat` and `video` groups; [#65](https://github.com/kuangche-james/uncharted-xo/issues/65)), rendered by Mesa in software, with Lavapipe (`vulkan-swrast`) for Vulkan, using `tiny-skia` if `vello`/Lavapipe glitches.
-- **Exact pinning, seam & grants:** Pin `expo/exact` to one verified Git SHA; start with `app.ts` + Hermes over `127.0.0.1:8787` (pivot to a Rust data crate if Arch Hermes blocks); declare every permission in `app.ts` `grants`.
+- **Omarchy-Lite cloud mode:** Target x86_64 Arch without LUKS (self-built `arch-base-xo`); run Hyprland on the `vkms` virtual display through `seatd` (`arch` in the `seat` and `video` groups; [#65](https://github.com/kuangche-james/uncharted-xo/issues/65)), rendered by Mesa in software, with Lavapipe (`vulkan-swrast`) for Vulkan; the HUD paints with `tiny-skia` (`EXACT_PAINTER=cpu`) by default, and any `vello` run sets `NODEVICE_SELECT=1`.
+- **Exact pin & seam ([ADR-0005](docs/adr/0005-declared-source-seam-with-rust-fallback.md)):** Hold `expo/exact` at the SHA in `exact-app/exact.pin` (`e525fdb`) through M4. Bump it only for a blocker fixed upstream, through its own `diagnosing-bugs` issue that edits `exact.pin`, records the reason there, and passes `check.sh` and the `exact-app` CI check. Call the Writer on `127.0.0.1:8787` only through Contract declared sources, so the app has no `app.ts` and no `grants` line, and the Rust data crate the Linux build requires stays empty. A call that fails as a source moves into that crate; Hermes comes back only for what sources can't do (streams, retries, an `env`-driven origin). Draw Zone 2 in Contract: bar rows and an SVG `polyline` trend.
 - **Polars, state sync & Taipei hygiene:** Query `data/taipei_pulse.parquet` (24h rolling retention) with `pl.scan_parquet()` + `collect(engine="streaming")`; publish Parquet snapshots and `data/surface_state.json` via atomic write-and-rename so `mo.watch.file()` fires cleanly; compute immediate cross-district spatial z-scores on snapshot 1 (synthetic history only via `--backfill-demo`); isolate all 3 feeds with fixture fallback; filter `-9` parking sentinels and validate WGS84 bounds (`24.95–25.22°N, 121.45–121.67°E`).
 - **Live theme sync:** Load `~/.local/state/omarchy/current/theme/colors.toml` (Tokyo Night fallback) in `analytics/src/analytics/theme.py`, serve `/theme`, and reload via `POST /theme/reload` from `~/.config/omarchy/hooks/theme-set`; run `omarchy-theme-set` in its normal mode and never set `OMARCHY_THEME_HEADLESS=1`, which skips that hook.
 - **PR AI disclosure:** Include an `## AI Disclosure` section in every pull request description (following `.github/PULL_REQUEST_TEMPLATE.md`) naming contributing AI agents and verification steps.

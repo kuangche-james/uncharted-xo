@@ -1,0 +1,29 @@
+// Runs against a live Writer on 127.0.0.1:8787 (the spike's seam checks).
+test "reads /kpi and /theme through declared sources"
+  clock data
+  expect tree has "kpi"
+  expect tree has "palette"
+  expect text "filter" == "filter idle"
+
+test "a district filter, then none, which clears it"
+  clock data
+  tap "zhongzheng-parking"
+  clock data
+  expect state k.state.district == "中正區"
+  tap "all-youbike"
+  clock data
+  expect state k.state.layer == "YouBike"
+
+test "a 400 from /filter shows as failed"
+  clock data
+  tap "bad-layer"
+  clock data
+  expect text "filter" == "filter failed: error"
+
+test "the timer refreshes /kpi"
+  clock data
+  clock +2000
+  clock data
+  clock +2000
+  clock data
+  expect state ticks == 2
