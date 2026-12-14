@@ -152,6 +152,17 @@ writer_running() {
   run ! grep -q "bun exact.mjs test linux" "$FAKE_CALLS"
 }
 
+@test "a Pulse Snapshot that comes only after WRITER_TIMEOUT still fails the check" {
+  # The loop's first try comes after a 1 s sleep, so with a 1 s budget the
+  # fake Writer's first answer always lands at or past the deadline.
+  export WRITER_TIMEOUT=1
+  run --separate-stderr "$CHECK"
+  [ "$status" -ne 0 ]
+  [[ $stderr == *"no answer on /kpi after 1 s"* ]]
+  run ! grep -q "bun exact.mjs test linux" "$FAKE_CALLS"
+  run ! writer_running
+}
+
 @test "a failing smoke test fails the check, prints the Writer's log and still stops the Writer" {
   export FAKE_TEST_STATUS=3
   run --separate-stderr "$CHECK"

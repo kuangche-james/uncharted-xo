@@ -111,9 +111,10 @@ until [[ $answered =~ \"captured_at\":[[:space:]]*\" ]]; do
     exit 1
   fi
   sleep 1
-  # Each try may take at most what is left of WRITER_TIMEOUT (and 5 s).
+  # Each try may take at most what is left of WRITER_TIMEOUT (and 5 s); with
+  # nothing left, go back to the top, which reports the timeout.
   left=$((deadline - SECONDS))
-  ((left < 1)) && left=1
+  ((left < 1)) && continue
   ((left > 5)) && left=5
   answered="$(curl -fsS --max-time "$left" "$KPI_URL" 2>/dev/null)" || answered=""
 done
