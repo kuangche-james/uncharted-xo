@@ -1,0 +1,24 @@
+// The HUD's smoke test (#87; #82 Q1). check.sh runs it with `bun exact.mjs test
+// linux` against the real Writer on fixtures at 127.0.0.1:8787.
+size 960x1080
+
+test "zones 1 and 3 are on screen"
+  expect tree has "title"
+  expect tree has "polars-ms"
+  expect tree has "zone1"
+  expect tree has "zone3"
+  screenshot "hud.png"
+
+test "a District tap changes the Surface State on the Writer"
+  tap "district-中正區"
+  clock data
+  expect state k.state.district == "中正區"
+  expect text "title" == "YouBike · 中正區"
+  tap "district-all"
+  clock data
+  expect state k.state.district == none
+
+test "a Writer that can't be reached says so"
+  fail fetch "http://127.0.0.1:8787/kpi"
+  expect text "writer-unreachable" == "Writer unreachable on 127.0.0.1:8787"
+  expect tree missing "zone1"

@@ -1,0 +1,13 @@
+[package]
+name = "exact-app-data"
+version.workspace = true
+edition.workspace = true
+workspace = "../.exact/shells"
+publish = false
+
+[lib]
+name = "exact_app_data"
+
+[dependencies]
+exact-plan.workspace = true
+exact-runner.workspace = true
