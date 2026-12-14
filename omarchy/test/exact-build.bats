@@ -93,6 +93,13 @@ pin_repo() {
   [ "$(cat "$FAKE_STATE/checked-out")" = "$(pin_sha)" ]
 }
 
+@test "a new checkout gets exact.pin's repo as origin, the remote check.sh fetches from" {
+  run bash "$BUILD"
+
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -qxF "git -C $HOME/exact remote add origin $(pin_repo)" "$FAKE_CALLS"
+}
+
 @test "with ~/exact at another commit, it moves that checkout to the pin" {
   mkdir -p "$HOME/exact/.git"
   echo 0000000000000000000000000000000000000000 > "$FAKE_STATE/checked-out"

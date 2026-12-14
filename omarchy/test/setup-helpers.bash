@@ -40,6 +40,8 @@ printf 'fake: %s\n' "$cmd \$*" >&2
 [ "\${FAKE_FAIL:-}" = "$cmd" ] && exit 1
 # FAKE_FAIL=exact-build fails only the runuser call that runs exact-build.sh.
 [ "$cmd" = runuser ] && [ "\${FAKE_FAIL:-}" = exact-build ] && [[ "\$*" == *exact-build.sh* ]] && exit 1
+# FAKE_FAIL=exact-app-restart fails only the restart of exact-app.service.
+[ "$cmd" = systemctl ] && [ "\${FAKE_FAIL:-}" = exact-app-restart ] && [[ " \$* " == *" restart exact-app.service "* ]] && exit 1
 if [ "$cmd" = systemctl ]; then
   case " \$* " in
     *" is-active "*)

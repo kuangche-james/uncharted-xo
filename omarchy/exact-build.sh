@@ -16,13 +16,15 @@ source "$APP/exact.pin"
 step() { printf '\n== %s\n' "$*"; }
 
 # Exact at the pin, fetched by SHA straight from EXACT_REPO into the checkout
-# that is there if there is one (#81 Q2). Fetching by URL leaves the
-# checkout's remotes, which a linked worktree shares, as they were.
+# that is there if there is one (#81 Q2). Fetching by URL leaves an existing
+# checkout's remotes, which a linked worktree shares, as they were; a new one
+# gets EXACT_REPO as origin, which exact-app/scripts/check.sh fetches from.
 step "Exact at $EXACT_SHA"
 mkdir -p "$EXACT_DIR"
 # .git is a folder in a clone and a file in a linked worktree.
 if [[ ! -e $EXACT_DIR/.git ]]; then
   (cd "$EXACT_DIR" && git init -q)
+  git -C "$EXACT_DIR" remote add origin "$EXACT_REPO"
 fi
 git -C "$EXACT_DIR" fetch --depth 1 "$EXACT_REPO" "$EXACT_SHA"
 git -C "$EXACT_DIR" checkout -q --detach FETCH_HEAD

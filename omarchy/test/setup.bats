@@ -637,6 +637,17 @@ unit() {
   [ "$(tail -n1 "$ROOT/dev/console")" = "OMARCHY-LITE FAILED exact" ]
 }
 
+@test "a failed restart of exact-app still prints the free space, then fails the exact step" {
+  echo exact-app.service >> "$CALLS.active"
+
+  FAKE_FAIL=exact-app-restart FAKE_FREE_MB=22733 run_setup
+
+  [ "$status" -ne 0 ]
+  grep -qxF "exact-app.service didn't restart; journalctl --user -u exact-app says why." "$ROOT/var/log/omarchy-setup.log"
+  grep -qxF "Free space in /home/arch after the exact step: 22.2 GiB" "$ROOT/var/log/omarchy-setup.log"
+  [ "$(tail -n1 "$ROOT/dev/console")" = "OMARCHY-LITE FAILED exact" ]
+}
+
 @test "at first boot with a new kernel, a failed exact step still reboots into it, then reports FAILED exact" {
   rm -r "$ROOT/usr/lib/modules/$KERNEL"
 
@@ -652,5 +663,6 @@ unit() {
   FAKE_FAIL=exact-build FAKE_HEAD_MOVES_TO=0000000000000000000000000000000000000000 run_setup
 
   [ "$status" -ne 0 ]
+  grep -qxF "exact-build.sh failed; its output is above." "$ROOT/var/log/omarchy-setup.log"
   [ "$(tail -n1 "$ROOT/dev/console")" = "OMARCHY-LITE FAILED checkout_moved" ]
 }

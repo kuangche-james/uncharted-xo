@@ -261,9 +261,12 @@ if [ -z "$CONTAINER" ]; then
   runuser -u arch -- env PATH="$ARCH_HOME/.cargo/bin:$PATH" bash "$OMARCHY_DIR/exact-build.sh" || build_ok=
   # exact-app runs only on demand (#81 Q7): if it was running when this run
   # began, it restarts, on the new copy if the build made one; if not, it is
-  # left as it is.
+  # left as it is. A failed restart fails the step, not the run.
   if [ -n "$exact_app_was_running" ]; then
-    user_systemctl restart exact-app.service
+    user_systemctl restart exact-app.service || {
+      echo "exact-app.service didn't restart; journalctl --user -u exact-app says why."
+      exact_failed=1
+    }
   fi
   # The 30 GB disk is not grown (#81 Q5): say what is left, and fail below
   # 5 GiB so the next build doesn't fill it. Tenths of a GiB, rounded down.
