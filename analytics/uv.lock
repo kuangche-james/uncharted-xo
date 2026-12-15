@@ -661,7 +661,7 @@ requires-dist = [
     { name = "altair", specifier = ">=5.5" },
     { name = "httpx", specifier = ">=0.28" },
     { name = "marimo", specifier = ">=0.11" },
-    { name = "polars", specifier = ">=1.25" },
+    { name = "polars", specifier = ">=1.31" },
 ]
 
 [package.metadata.requires-dev]

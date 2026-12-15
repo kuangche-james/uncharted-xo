@@ -36,14 +36,14 @@ from analytics.transforms import (
     WGS84_LON_BOUNDS,
     District,
     Layer,
+    SourceOrigin,
+    count_live_snapshots,
     newest_snapshot,
     query_latest_entities,
     query_temporal_series,
     summarize_district_pulses,
     synthesize_demo_backfill,
 )
-
-type SourceOrigin = Literal["live", "last_good", "fixture", "empty"]
 
 LOG = logging.getLogger(__name__)
 PACKAGE_FIXTURES_DIR = Path(__file__).resolve().parents[2] / "fixtures"
@@ -253,7 +253,10 @@ class SnapshotReport:
 class HudReadout:
     captured_at: datetime | None
     snapshot_count: int
-    has_temporal_history: bool  # True once snapshot_count >= 3
+    # Stored, non-synthetic Pulse Snapshots whose active Layer is not from a fallback (the HUD's n/3)
+    live_snapshot_count: int
+    # True once the sparkline has 3 points: live ones plus opt-in --backfill-demo ones (ADR-0003)
+    has_temporal_history: bool
     state: SurfaceState
     citywide_bikes: int
     citywide_open_parking: int
@@ -262,6 +265,8 @@ class HudReadout:
     top_districts: tuple[DistrictPulse, ...]  # up to 8, ranked by the active Layer's severity
     sparkline: tuple[float, ...]  # the active Layer's metric per snapshot; empty while warming up
     degraded_layers: tuple[Layer, ...]
+    # Each Layer's origin in the newest snapshot; None if stored before origins were recorded
+    layer_origins: dict[Layer, SourceOrigin | None]
     polars_ms: float
 
 
@@ -291,8 +296,11 @@ class WorkbenchView:
     palette: ThemePalette
     entities: pl.DataFrame  # the active Layer's newest Pulse Snapshot rows in view
     district_pulses: pl.DataFrame  # one row per District in view
-    history: pl.DataFrame | None  # captured_at, value; None while snapshot_count < 3
+    history: pl.DataFrame | None  # captured_at, value; None while it would have under 3 points
     snapshot_count: int
+    live_snapshot_count: int  # as in HudReadout, for state.layer
+    degraded_layers: tuple[Layer, ...]  # lacking, or filled from a fallback, in the newest snapshot
+    layer_origins: dict[Layer, SourceOrigin | None]  # as in HudReadout
     polars_ms: float
     layer_display: LayerDisplay  # metric columns and chart titles for state.layer
     map_bounds: tuple[Bounds, Bounds]  # ((lat_min, lat_max), (lon_min, lon_max)): Taipei City
@@ -572,6 +580,7 @@ class PulseEngine:
             # A parse that raises still cost its time.
             parse_ms += (time.perf_counter() - started) * 1000
             if frame is not None and not frame.is_empty():
+                frame = frame.with_columns(pl.lit(origin, PULSE_SCHEMA["origin"]).alias("origin"))
                 if origin == primary:
                     self._last_good[layer] = payload
                 return _LayerCapture(origin, frame, parse_ms)
@@ -589,14 +598,16 @@ class PulseEngine:
     def hud_readout(self) -> HudReadout:
         started = time.perf_counter()
         # The HUD process is the Surface State's writer, so its in-memory state is current.
+        state = self._state
         with self._pinned_pulse() as pulse:
             snapshot_count = pulse.snapshot_count
             if snapshot_count == 0:
                 return HudReadout(
                     captured_at=None,
                     snapshot_count=0,
+                    live_snapshot_count=0,
                     has_temporal_history=False,
-                    state=self._state,
+                    state=state,
                     citywide_bikes=0,
                     citywide_open_parking=0,
                     citywide_avg_pm25=None,
@@ -604,6 +615,7 @@ class PulseEngine:
                     top_districts=(),
                     sparkline=(),
                     degraded_layers=(),
+                    layer_origins=dict.fromkeys(LAYERS, "empty"),
                     polars_ms=0.0,
                 )
             layer = pl.col("layer")
@@ -616,20 +628,19 @@ class PulseEngine:
                 )
                 .collect(engine="streaming")
             )
-            state = self._state
-            has_temporal_history = snapshot_count >= TEMPORAL_HISTORY_MIN_SNAPSHOTS
-            sparkline = ()
-            if has_temporal_history:
-                series = query_temporal_series(
-                    pulse.all, active_layer=state.layer, selected_district=state.district
-                )
-                sparkline = tuple(series["value"])
+            series = query_temporal_series(
+                pulse.all, active_layer=state.layer, selected_district=state.district
+            )
+            # On once the trend has 3 points to draw, so n/3 and the trend never disagree.
+            has_temporal_history = series.height >= TEMPORAL_HISTORY_MIN_SNAPSHOTS
+            sparkline = tuple(series["value"]) if has_temporal_history else ()
             pulses = summarize_district_pulses(pulse.newest, active_layer=state.layer).sort(
                 LAYER_TABLE[state.layer].district_metric, descending=True, nulls_last=True
             )
             return HudReadout(
                 captured_at=pulse.captured_at,
                 snapshot_count=snapshot_count,
+                live_snapshot_count=count_live_snapshots(pulse.all, active_layer=state.layer),
                 has_temporal_history=has_temporal_history,
                 state=state,
                 citywide_bikes=stats["bikes"].item(),
@@ -641,6 +652,7 @@ class PulseEngine:
                 ),
                 sparkline=sparkline,
                 degraded_layers=_degraded_layers(pulse.newest),
+                layer_origins=_layer_origins(pulse.newest),
                 polars_ms=(time.perf_counter() - started) * 1000,
             )
 
@@ -675,11 +687,11 @@ class PulseEngine:
                 district_pulses = district_pulses.filter(
                     pl.col("district").is_in(entities["district"].unique().implode())
                 )
-            history = None
-            if snapshot_count >= TEMPORAL_HISTORY_MIN_SNAPSHOTS:
-                history = query_temporal_series(
-                    pulse.all, active_layer=state.layer, selected_district=district
-                )
+            history = query_temporal_series(
+                pulse.all, active_layer=state.layer, selected_district=district
+            )
+            if history.height < TEMPORAL_HISTORY_MIN_SNAPSHOTS:
+                history = None
             return WorkbenchView(
                 captured_at=pulse.captured_at,
                 state=state,
@@ -688,6 +700,10 @@ class PulseEngine:
                 district_pulses=district_pulses,
                 history=history,
                 snapshot_count=snapshot_count,
+                live_snapshot_count=count_live_snapshots(pulse.all, active_layer=state.layer),
+                # Before the first capture nothing is degraded, as in hud_readout.
+                degraded_layers=_degraded_layers(pulse.newest) if snapshot_count else (),
+                layer_origins=_layer_origins(pulse.newest),
                 polars_ms=(time.perf_counter() - started) * 1000,
                 layer_display=LayerDisplay.of(state.layer),
                 map_bounds=MAP_BOUNDS,
@@ -866,6 +882,18 @@ def _degraded_layers(pulse_lf: pl.LazyFrame) -> tuple[Layer, ...]:
     return tuple(layer for layer in LAYERS if layer not in healthy)
 
 
+def _layer_origins(pulse_lf: pl.LazyFrame) -> dict[Layer, SourceOrigin | None]:
+    """Each Layer's origin in the newest Pulse Snapshot: `empty` when it stored no rows."""
+    stored = dict(
+        newest_snapshot(pulse_lf)
+        .group_by("layer")
+        .agg(pl.col("origin").first())
+        .collect(engine="streaming")
+        .iter_rows()
+    )
+    return {layer: stored.get(layer, "empty") for layer in LAYERS}
+
+
 def _jsonable(value: object) -> object:
     if isinstance(value, dict):
         return {key: _jsonable(item) for key, item in value.items()}
@@ -902,10 +930,13 @@ def pinned_scan(path: Path) -> Iterator[pl.LazyFrame]:
     """A lazy scan of the Parquet file at `path` as it is now, for every query collected
     inside the block: the file is opened once and scanned through `/dev/fd/N`, so an atomic
     rename over `path` mid-read can't mix two published versions. Raises FileNotFoundError
-    if `path` is missing. `/dev/fd/N` assumes Linux (the Arch VM) or macOS."""
+    if `path` is missing. `/dev/fd/N` assumes Linux (the Arch VM) or macOS.
+
+    The scan has PULSE_SCHEMA: a column the file lacks (`origin`, in a file stored before
+    origins were recorded) reads as null."""
     fd = os.open(path, os.O_RDONLY)
     try:
-        yield pl.scan_parquet(f"/dev/fd/{fd}")
+        yield pl.scan_parquet(f"/dev/fd/{fd}", schema=PULSE_SCHEMA, missing_columns="insert")
     finally:
         os.close(fd)
 

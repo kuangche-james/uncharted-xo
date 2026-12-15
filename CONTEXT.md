@@ -34,6 +34,10 @@ _Avoid_: Feed, tab, mode, channel
 A municipal open-data endpoint that a Layer's observations come from; the Parking Layer draws on two (live availability and lot metadata).
 _Avoid_: API, source, stream
 
+**Layer Origin**:
+Where a Layer's rows in one Pulse Snapshot came from: `live` (its Feed), `last_good` (the last payload that parsed in this process, as a fallback), `fixture` (the committed fixture), or `empty` (nothing usable, so no rows). A live Writer's primary source is `live`; a Writer run on fixtures (`--fixtures`) has `fixture` as its primary source. A Layer not from its primary source is a **Degraded Layer**, so a Layer Origin of `fixture` is degraded only on a live Writer.
+_Avoid_: Source, provenance, status
+
 ### Metrics & Snapshots
 
 **Bike Fill**:
@@ -59,6 +63,10 @@ _Avoid_: Drift, spike, temporal z-score
 **Pulse Snapshot**:
 A single timestamped point-in-time capture of Taipei's Bike Stations, Parking Lots, and Air Sensors retained within a rolling 24-hour window.
 _Avoid_: Dump, batch, tick
+
+**Live Pulse Snapshot**:
+For one Layer, a Pulse Snapshot whose rows for that Layer came from its primary source, not made up by `--backfill-demo`. The active Layer's temporal history waits for three, unless `--backfill-demo` points fill the gap (ADR-0003).
+_Avoid_: Real snapshot, fresh snapshot
 
 **District Pulse**:
 The aggregated three-layer summary for one District at a given Pulse Snapshot, combining Rebalancing Urgency, Parking Saturation, average PM2.5, temperature, and humidity, and Spatial Anomaly scores.

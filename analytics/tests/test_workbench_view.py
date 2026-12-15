@@ -9,7 +9,7 @@ import polars as pl
 import pytest
 
 from analytics.engine import PulseConfig, PulseEngine
-from conftest import FIXTURES_DIR, GRUVBOX_TOML, T0
+from conftest import FIXTURES_DIR, GRUVBOX_TOML, T0, DownSource
 
 
 @pytest.fixture
@@ -25,6 +25,9 @@ def test_the_view_is_safe_before_the_first_pulse_snapshot(engine: PulseEngine) -
     view = engine.workbench_view()
 
     assert (view.captured_at, view.snapshot_count, view.history) == (None, 0, None)
+    # Nothing is captured yet, so nothing is degraded: the same as GET /kpi.
+    assert view.degraded_layers == ()
+    assert view.layer_origins == dict.fromkeys(("YouBike", "Parking", "AirBox"), "empty")
     assert view.entities.height == 0
     assert view.district_pulses.height == 0
     assert view.palette.is_fallback is True
@@ -65,6 +68,17 @@ def test_history_appears_at_the_third_pulse_snapshot(engine: PulseEngine) -> Non
     history = engine.workbench_view().history
     assert history is not None
     assert history["captured_at"].to_list() == [T0 + timedelta(minutes=m) for m in range(3)]
+
+
+def test_history_waits_for_three_live_pulse_snapshots(tmp_path: Path) -> None:
+    config = PulseConfig(data_dir=tmp_path / "data", fixtures_dir=FIXTURES_DIR)
+    engine = PulseEngine.open(config=config, source=DownSource(), clock=lambda: T0)
+    for minute in range(3):
+        engine.capture_snapshot(now=T0 + timedelta(minutes=minute))
+
+    view = engine.workbench_view()
+
+    assert (view.snapshot_count, view.live_snapshot_count, view.history) == (3, 0, None)
 
 
 def test_brushed_entities_narrow_the_view_but_keep_citywide_scores(engine: PulseEngine) -> None:

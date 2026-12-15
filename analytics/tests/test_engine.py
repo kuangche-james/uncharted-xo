@@ -289,6 +289,53 @@ def test_a_layer_that_fails_everywhere_is_left_empty(tmp_path: Path, clock: Cloc
     assert hud.degraded_layers == ("AirBox",)
 
 
+def test_each_pulse_snapshot_stores_where_every_layer_came_from(
+    tmp_path: Path, clock: Clock
+) -> None:
+    source = FlakySource()
+    source.failing = {"AirBox"}  # with no fixtures and no last good payload: empty
+    engine = live_engine(tmp_path, source, clock, fixtures_dir=tmp_path / "no-fixtures")
+    engine.capture_snapshot()
+    assert engine.hud_readout().layer_origins == {
+        "YouBike": "live",
+        "Parking": "live",
+        "AirBox": "empty",
+    }
+
+    source.failing = {"Parking", "AirBox"}
+    clock.advance(timedelta(minutes=1))
+    engine.capture_snapshot()
+    engine.close()
+
+    # A new process reads the origins back from the stored Pulse Snapshot.
+    reopened = live_engine(tmp_path, source, clock, fixtures_dir=tmp_path / "no-fixtures")
+    hud = reopened.hud_readout()
+    assert hud.layer_origins == {"YouBike": "live", "Parking": "last_good", "AirBox": "empty"}
+    assert hud.degraded_layers == ("Parking", "AirBox")
+
+
+def test_a_pulse_file_stored_before_origins_were_recorded_still_reads_and_grows(
+    tmp_path: Path, clock: Clock
+) -> None:
+    engine = live_engine(tmp_path, FlakySource(), clock)
+    engine.capture_snapshot()
+    engine.close()
+    pulse_path = engine.watch_paths[0]
+    # Rewrite the file as an older Writer stored it: no origin column.
+    pl.read_parquet(pulse_path).drop("origin").write_parquet(pulse_path)
+
+    reopened = live_engine(tmp_path, FlakySource(), clock)
+    assert reopened.hud_readout().layer_origins == dict.fromkeys(("YouBike", "Parking", "AirBox"))
+
+    clock.advance(timedelta(minutes=1))
+    report = reopened.capture_snapshot()
+
+    assert report.snapshot_count == 2
+    hud = reopened.hud_readout()
+    assert hud.live_snapshot_count == 2
+    assert hud.layer_origins == {"YouBike": "live", "Parking": "live", "AirBox": "live"}
+
+
 def test_a_capture_where_every_layer_fails_everywhere_raises_and_keeps_stored_data(
     tmp_path: Path, clock: Clock
 ) -> None:
@@ -395,6 +442,73 @@ def test_temporal_history_activates_at_the_third_pulse_snapshot(
     assert hud.sparkline == (0.0, 0.5, 1.0)
 
 
+def test_fallback_only_captures_never_activate_temporal_history(
+    tmp_path: Path, clock: Clock
+) -> None:
+    source = FlakySource()
+    source.failing = {"YouBike", "Parking", "AirBox"}
+    engine = live_engine(tmp_path, source, clock)
+    for _ in range(3):
+        engine.capture_snapshot()
+        clock.advance(timedelta(minutes=1))
+
+    hud = engine.hud_readout()
+
+    assert hud.snapshot_count == 3
+    assert hud.live_snapshot_count == 0
+    assert (hud.has_temporal_history, hud.sparkline) == (False, ())
+
+
+def test_the_sparkline_leaves_out_snapshots_whose_active_layer_fell_back(
+    tmp_path: Path, clock: Clock
+) -> None:
+    source = FlakySource()
+    engine = live_engine(tmp_path, source, clock)
+    source.payloads = {"YouBike": two_stations(0)}
+    engine.capture_snapshot()
+    clock.advance(timedelta(minutes=1))
+    source.failing = {"YouBike"}  # Parking and AirBox stay live
+    engine.capture_snapshot()
+    clock.advance(timedelta(minutes=1))
+    source.failing = set()
+    source.payloads = {"YouBike": two_stations(1)}
+    engine.capture_snapshot()
+
+    # The middle snapshot's YouBike rows are the last good payload: not live for YouBike.
+    warming = engine.hud_readout()
+    assert (warming.live_snapshot_count, warming.has_temporal_history) == (2, False)
+
+    clock.advance(timedelta(minutes=1))
+    source.payloads = {"YouBike": two_stations(2)}
+    engine.capture_snapshot()
+
+    hud = engine.hud_readout()
+    assert (hud.live_snapshot_count, hud.has_temporal_history) == (3, True)
+    assert hud.sparkline == (0.0, 0.5, 1.0)
+
+
+def test_the_live_count_follows_the_active_layer(tmp_path: Path, clock: Clock) -> None:
+    source = FlakySource()
+    source.failing = {"AirBox"}  # falls back to its fixture every time
+    engine = live_engine(tmp_path, source, clock)
+    for _ in range(3):
+        engine.capture_snapshot()
+        clock.advance(timedelta(minutes=1))
+
+    engine.set_state(layer="AirBox")
+    airbox = engine.hud_readout()
+    engine.set_state(layer="YouBike")
+    youbike = engine.hud_readout()
+
+    assert (airbox.live_snapshot_count, airbox.has_temporal_history, airbox.sparkline) == (
+        0,
+        False,
+        (),
+    )
+    assert (youbike.live_snapshot_count, youbike.has_temporal_history) == (3, True)
+    assert len(youbike.sparkline) == 3
+
+
 def test_backfill_demo_adds_flagged_synthetic_snapshots_before_the_real_one(
     engine: PulseEngine,
 ) -> None:
@@ -403,12 +517,61 @@ def test_backfill_demo_adds_flagged_synthetic_snapshots_before_the_real_one(
     assert report.snapshot_count == 4
     hud = engine.hud_readout()
     assert hud.captured_at == T0
+    # Opt-in demo points plot at once (ADR-0003) but are never counted as live.
+    assert hud.live_snapshot_count == 1
     assert hud.has_temporal_history is True
     assert len(hud.sparkline) == 4
     pulse = pl.scan_parquet(engine.watch_paths[0]).collect(engine="streaming")
     flags = pulse.group_by("captured_at").agg(pl.col("is_synthetic").all()).sort("captured_at")
     assert flags["captured_at"].to_list() == [T0 - timedelta(minutes=m) for m in (15, 10, 5, 0)]
     assert flags["is_synthetic"].to_list() == [True, True, True, False]
+
+
+def test_a_later_capture_without_backfill_keeps_plotting_the_seeded_points(
+    engine: PulseEngine,
+) -> None:
+    engine.capture_snapshot(now=T0, backfill_demo=3)
+
+    engine.capture_snapshot(now=T0 + timedelta(minutes=1))
+
+    hud = engine.hud_readout()
+    assert hud.live_snapshot_count == 2
+    assert hud.has_temporal_history is True
+    assert len(hud.sparkline) == 5  # seeded points stay until 24h retention drops them
+
+
+def test_seeded_points_stay_visible_even_when_the_real_capture_fell_back(
+    tmp_path: Path, clock: Clock
+) -> None:
+    source = FlakySource()
+    source.failing = {"AirBox"}
+    engine = live_engine(tmp_path, source, clock)
+    engine.set_state(layer="AirBox")
+
+    engine.capture_snapshot(backfill_demo=3)
+
+    hud = engine.hud_readout()
+    assert hud.live_snapshot_count == 0
+    assert hud.has_temporal_history is True
+    assert len(hud.sparkline) == 3  # the 3 seeded points; the fallback capture is left out
+
+
+def test_the_trend_waits_until_the_selected_district_has_three_points(
+    tmp_path: Path, clock: Clock
+) -> None:
+    source = FlakySource()
+    source.payloads = {"YouBike": two_stations(1)}  # both stations are in 大安區
+    engine = live_engine(tmp_path, source, clock)
+    for _ in range(3):
+        engine.capture_snapshot()
+        clock.advance(timedelta(minutes=1))
+
+    engine.set_state(district="中正區")
+    hud = engine.hud_readout()
+
+    assert hud.live_snapshot_count == 3  # counted citywide for the Layer
+    assert (hud.has_temporal_history, hud.sparkline) == (False, ())
+    assert engine.workbench_view().history is None
 
 
 def test_snapshots_are_authentic_unless_backfill_is_requested(engine: PulseEngine) -> None:

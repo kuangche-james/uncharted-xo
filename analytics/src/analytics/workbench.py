@@ -88,11 +88,17 @@ def _(all_districts, base_view, mo):
         if base_view.captured_at
         else "no Pulse Snapshot yet"
     )
+    # Each Layer not from its primary source, with the origin its rows came from.
+    _degraded = " · ".join(
+        f"{_layer} ({(base_view.layer_origins[_layer] or 'origin unknown').replace('_', ' ')})"
+        for _layer in base_view.degraded_layers
+    )
     # The M1 gate has the brush filter the bar chart and table; the trend follows the District.
     header = mo.md(
         f"# Taipei Urban Pulse · {layer} · {scope}\n\n"
         f"{captured} · {base_view.snapshot_count} Pulse Snapshots · "
         f"brush the map to filter the bar chart and table below"
+        + (f"\n\nDegraded Layers: {_degraded}" if _degraded else "")
     )
     mo.vstack([header, all_districts])
     return display, header, layer
@@ -171,8 +177,9 @@ def _(TEMPORAL_HISTORY_MIN_SNAPSHOTS, alt, display, mo, view):
     if view.history is None:
         trend_panel = mo.callout(
             mo.md(
-                f"**Collecting history:** {view.snapshot_count} of "
-                f"{TEMPORAL_HISTORY_MIN_SNAPSHOTS} Pulse Snapshots so far. "
+                f"**Collecting history:** {view.live_snapshot_count} of "
+                f"{TEMPORAL_HISTORY_MIN_SNAPSHOTS} live Pulse Snapshots of "
+                f"{view.state.layer} so far. "
                 "The rolling trend appears once there are enough."
             ),
             kind="info",

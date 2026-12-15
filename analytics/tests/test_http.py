@@ -33,6 +33,16 @@ def test_get_kpi_returns_the_hud_readout_as_json(engine: PulseEngine) -> None:
     json.dumps(response.body)  # serializable as-is for the loopback server
 
 
+def test_get_kpi_reports_the_live_count_and_each_layers_origin(engine: PulseEngine) -> None:
+    body = dispatch_http(engine, "GET", "/kpi").body
+
+    # The HUD's "n/3" and rail tags read these (#88). A fixtures Writer's own captures are
+    # not fallbacks, so they count as live and no Layer is degraded.
+    assert body["live_snapshot_count"] == 1
+    assert body["layer_origins"] == {"YouBike": "fixture", "Parking": "fixture", "AirBox": "fixture"}
+    assert body["degraded_layers"] == []
+
+
 def filter_body(**fields: object) -> bytes:
     return json.dumps(fields, ensure_ascii=False).encode("utf-8")
 

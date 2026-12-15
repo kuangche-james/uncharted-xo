@@ -11,8 +11,8 @@ import polars as pl
 import pytest
 
 from analytics import workbench
-from analytics.engine import PulseEngine
-from conftest import FIXTURES_DIR, T0
+from analytics.engine import PulseConfig, PulseEngine
+from conftest import FIXTURES_DIR, T0, DownSource
 
 WORKBENCH_SOURCE = Path(workbench.__file__).read_text(encoding="utf-8")
 
@@ -37,6 +37,52 @@ def test_snapshot_one_runs_clean_and_shows_the_collecting_history_notice(
     assert defs["view"].snapshot_count == 1
     assert defs["view"].entities.height == 72
     assert "Collecting history" in defs["trend_panel"].text
+
+
+def fallback_data(tmp_path: Path, snapshots: int, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A data folder whose every Layer fell back to the fixtures, for the Workbench."""
+    data_dir = tmp_path / "data"
+    config = PulseConfig(data_dir=data_dir, fixtures_dir=FIXTURES_DIR)
+    engine = PulseEngine.open(config=config, source=DownSource(), clock=lambda: T0)
+    for minute in range(snapshots):
+        engine.capture_snapshot(now=T0 + timedelta(minutes=minute))
+    engine.close()
+    monkeypatch.setenv("TAIPEI_PULSE_DATA_DIR", str(data_dir))
+    return data_dir
+
+
+def test_fallback_captures_keep_the_workbench_collecting_live_history(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fallback_data(tmp_path, snapshots=3, monkeypatch=monkeypatch)
+
+    _, defs = workbench.app.run()
+
+    assert "0 of 3 live Pulse Snapshots" in defs["trend_panel"].text
+
+
+def test_the_header_names_each_layer_not_from_its_primary_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fallback_data(tmp_path, snapshots=1, monkeypatch=monkeypatch)
+
+    _, defs = workbench.app.run()
+
+    assert defs["view"].layer_origins == dict.fromkeys(("YouBike", "Parking", "AirBox"), "fixture")
+    assert (
+        "Degraded Layers: YouBike (fixture) · Parking (fixture) · AirBox (fixture)"
+        in defs["header"].text
+    )
+
+
+def test_the_header_names_no_degraded_layer_when_every_layer_is_from_its_primary_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured_data(tmp_path, snapshots=1, monkeypatch=monkeypatch)
+
+    _, defs = workbench.app.run()
+
+    assert "Degraded" not in defs["header"].text
 
 
 def test_snapshot_three_runs_clean_and_shows_the_trend_chart(

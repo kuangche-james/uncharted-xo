@@ -75,9 +75,12 @@ PULSE_SCHEMA: dict[str, pl.DataType] = {
     "humidity_pct": pl.Float64,
     "is_fallback": pl.Boolean,
     "is_synthetic": pl.Boolean,
+    "origin": pl.Enum(["live", "last_good", "fixture"]),  # Layer Origin, set by PulseEngine after
+                                       # parsing (parsers leave it null); null in files stored before #17
 }
 
 LAYERS: tuple[Layer, ...] = ("YouBike", "Parking", "AirBox")
+STORED_ORIGINS: tuple[str, ...] = ("live", "last_good", "fixture")  # an `empty` Layer stores no rows
 
 # The one Layer table: everything that differs between Layers, from Feed to chart title. It lives here,
 # beside the parsers it names, so the engine's LayerSources and the Workbench read one source (#18).
@@ -150,7 +153,8 @@ def query_temporal_series(
     *,
     active_layer: Layer,
     selected_district: District | None = None,
-) -> pl.DataFrame: ...
+) -> pl.DataFrame: ...  # leaves out snapshots whose active Layer fell back; --backfill-demo points always plot
+def count_live_snapshots(pulse_lf: pl.LazyFrame, *, active_layer: Layer) -> int: ...  # citywide, not synthetic, not from a fallback
 def synthesize_demo_backfill(
     base_snapshot: pl.DataFrame,
     *,
@@ -171,7 +175,8 @@ from enum import Enum, auto
 from threading import Event
 from typing import Protocol
 
-type SourceOrigin = Literal["live", "last_good", "fixture", "empty"]
+# SourceOrigin (Layer Origin) is defined in transforms.py beside STORED_ORIGINS and imported here:
+# type SourceOrigin = Literal["live", "last_good", "fixture", "empty"]
 
 class _Unset(Enum):
     UNSET = auto()
@@ -238,15 +243,17 @@ class SnapshotReport:
 class HudReadout:
     captured_at: datetime | None
     snapshot_count: int
-    has_temporal_history: bool               # True iff snapshot_count >= 3
+    live_snapshot_count: int                 # non-synthetic snapshots whose active Layer is not from a fallback (the HUD's n/3)
+    has_temporal_history: bool               # True iff the sparkline has >= 3 points: live ones plus --backfill-demo ones
     state: SurfaceState
     citywide_bikes: int
     citywide_open_parking: int
     citywide_avg_pm25: float | None
     citywide_avg_temp_c: float | None
     top_districts: tuple[DistrictPulse, ...]  # up to 8 Districts ranked by active Layer severity
-    sparkline: tuple[float, ...]             # empty while has_temporal_history is False
+    sparkline: tuple[float, ...]             # empty while has_temporal_history is False; skips snapshots whose active Layer fell back
     degraded_layers: tuple[Layer, ...]
+    layer_origins: dict[Layer, SourceOrigin | None]  # newest snapshot; `empty` when a Layer stored no rows, None if stored before #17
     polars_ms: float
 
 @dataclass(frozen=True, slots=True)
@@ -256,8 +263,11 @@ class WorkbenchView:
     palette: ThemePalette
     entities: pl.DataFrame
     district_pulses: pl.DataFrame
-    history: pl.DataFrame | None             # None while snapshot_count < 3
+    history: pl.DataFrame | None             # None while it would have < 3 points
     snapshot_count: int
+    live_snapshot_count: int                 # as in HudReadout, for state.layer
+    degraded_layers: tuple[Layer, ...]
+    layer_origins: dict[Layer, SourceOrigin | None]  # the Workbench header names each degraded Layer with its origin
     polars_ms: float
     layer_display: LayerDisplay              # entity/district metric columns and chart titles for state.layer
     map_bounds: tuple[Bounds, Bounds]        # ((lat_min, lat_max), (lon_min, lon_max)): Taipei City
@@ -395,13 +405,13 @@ view.palette.apply_altair_theme()
 
 - **Atomic dual-file publication:** Both `data/taipei_pulse.parquet` and `data/surface_state.json` write to a same-directory temp file, `fsync`, and `os.replace()`. Independent Parquet and state locks keep `set_state()` (`< 5 ms`) unblocked during `capture_snapshot()`.
 - **Streaming & retention:** `taipei_pulse.parquet` retains at most `retention_hours` (24h) relative to newest `captured_at`. All Parquet reads use `pl.scan_parquet(...).collect(engine="streaming")`. The HUD readout and Workbench view complete in `< 100 ms` (best of five) across a full 24h window at live scale (about 20× fixture Entities, 4.6M rows; `tests/test_performance.py`). `capture_snapshot` still reads the whole file and has no timing target.
-- **One version per readout, with pushdown (#16):** Each readout opens `taipei_pulse.parquet` once and scans through that open file (`/dev/fd/N`, Linux or macOS), so an atomic rename mid-readout can't mix two published versions. It reads `captured_at` once for the newest time and `snapshot_count`, then scans the newest snapshot by that literal time and the history by **Layer**, so filters and columns reach the file. `publish_pulse` writes the file sorted by `captured_at` so row-group statistics skip every other snapshot.
+- **One version per readout, with pushdown (#16):** Each readout opens `taipei_pulse.parquet` once and scans through that open file (`/dev/fd/N`, Linux or macOS), so an atomic rename mid-readout can't mix two published versions. It reads `captured_at` once for the newest time and `snapshot_count`, then scans the newest snapshot by that literal time and the history by **Layer** (for the trend and `live_snapshot_count`), so filters and columns reach the file. `publish_pulse` writes the file sorted by `captured_at` so row-group statistics skip every other snapshot.
 - **Scratch live-scale data (`analytics/scale.py`):** `build_scale_folder(source, scratch_dir, snapshots=1440, entity_multiplier=1)` copies the newest Pulse Snapshot into a full 24h at one-minute spacing, every copy labelled `is_synthetic`, for the offline performance test (20×) and the M2 gate report script (1×, live station counts). It refuses a `scratch_dir` that is not new or empty, so it never overwrites a `data/` an engine has opened; callers pass a path separate from `data/`, since an empty, never-opened `data/` is accepted.
 - **Gate checks (`analytics/gate.py`, #48):** `python -m analytics.gate` is the Python half of `omarchy/gate-report.sh`. It runs one live `capture_snapshot()` in a scratch folder (PASS when `origins["YouBike"] == "live"`), then times `hud_readout` and `workbench_view` (best of five, `< 100 ms`) first on `build_scale_folder`'s synthetic 24h from the newest real snapshot (FAIL, untimed, unless that snapshot's YouBike came live), then on the real window so far, through a read-only reader. It prints `- PASS|FAIL <name>: <detail>` per check and exits 1 on any FAIL; a check that raises becomes a FAIL and the rest still run, and an empty window FAILs rather than timing nothing. Scratch folders are temporary; `data/` is only read. `--fixtures` is an offline dry run whose live check FAILs by design.
 - **Spatial invariants:** Parking excludes lots with a missing or `-9` sentinel count and non-positive capacities (`<= 0`) before converting TWD97 TM2 (`EPSG:3826`) → WGS84; all three **Layers** enforce `WGS84_LAT_BOUNDS` and `WGS84_LON_BOUNDS`; **Air Sensors** map to nearest `TAIPEI_DISTRICT_CENTROIDS`.
 - **Cross-district `Spatial Anomaly`:** Computed across all 12 **Districts** *prior* to any **District** filter (`0.0` when cross-district `std == 0`). Authentic live observations only (`is_synthetic=False` unless `backfill_demo > 0`).
-- **Cold start & warmup:** All read/state methods are safe when `taipei_pulse.parquet` does not exist yet (`snapshot_count=0`, `has_temporal_history=False`, `history=None`). Temporal sparklines and history activate automatically at `snapshot_count >= 3`.
-- **Per-Layer fault isolation:** `capture_snapshot` fetches all 3 **Layers** concurrently across 3 worker threads; a failing **Layer** falls back `live -> last_good -> fixture` and appears in `degraded_layers` / `origins`. Only if live, last-good, and fixture all fail for every **Layer** does `capture_snapshot` raise `RuntimeError`.
+- **Cold start & warmup:** All read/state methods are safe when `taipei_pulse.parquet` does not exist yet (`snapshot_count=0`, `has_temporal_history=False`, `history=None`). Temporal sparklines and history activate automatically once the active Layer's trend (for the selected District, if any) has three points: live ones (`live_snapshot_count` counts them citywide: the active Layer not from a fallback, not synthetic; it changes with the Layer) plus any opt-in `--backfill-demo` ones, which always plot and keep plotting in later runs until 24h retention drops them (ADR-0003). A point whose active Layer came from a fallback payload never plots, and a snapshot with no reading for the metric has no point.
+- **Per-Layer fault isolation:** `capture_snapshot` fetches all 3 **Layers** concurrently across 3 worker threads; a failing **Layer** falls back `live -> last_good -> fixture` and appears in `degraded_layers` / `origins`. Each Pulse Snapshot stores its **Layer Origin** in the `origin` column, so `hud_readout`, `GET /kpi` and `workbench_view` return `layer_origins` from the stored file, in any process. Only if live, last-good, and fixture all fail for every **Layer** does `capture_snapshot` raise `RuntimeError`.
 - **Loopback security & theme safety:** `serve_http` rejects any `host != "127.0.0.1"` with `ValueError`. `load_theme_palette` never raises on missing/corrupt `colors.toml` (returns Tokyo Night with `is_fallback=True`).
 
 ---
