@@ -179,8 +179,9 @@ def _(TEMPORAL_HISTORY_MIN_SNAPSHOTS, alt, display, mo, view):
             mo.md(
                 f"**Collecting history:** {view.live_snapshot_count} of "
                 f"{TEMPORAL_HISTORY_MIN_SNAPSHOTS} live Pulse Snapshots of "
-                f"{view.state.layer} so far. "
-                "The rolling trend appears once there are enough."
+                f"{view.state.layer} citywide so far. "
+                f"The rolling trend appears once the trend in view has "
+                f"{TEMPORAL_HISTORY_MIN_SNAPSHOTS} points."
             ),
             kind="info",
         )
