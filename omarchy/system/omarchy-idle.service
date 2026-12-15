@@ -2,5 +2,7 @@
 Description=Power off after 60 minutes with no SSH connection (#46)
 
 [Service]
+# No PrivatePIDs= or other PID namespace: the check finds a running setup.sh
+# through /proc/locks, which hides its lock from inside one (#89).
 Type=oneshot
 ExecStart=/usr/local/bin/omarchy-idle-check

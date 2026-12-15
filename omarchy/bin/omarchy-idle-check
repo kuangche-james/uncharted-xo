@@ -6,10 +6,28 @@
 #
 # The last time a connection was seen is the mtime of $OMARCHY_IDLE_STAMP, in
 # /run, so each boot starts the 60 minutes afresh.
+#
+# A running setup.sh (its lock held) also counts as activity, so a long run
+# such as the Exact build is never powered off and the 60 minutes start when
+# it ends (#89; #81 Q6).
 set -euo pipefail
 
 STAMP="${OMARCHY_IDLE_STAMP:-/run/omarchy-idle/last-active}"
+SETUP_LOCK="${OMARCHY_SETUP_LOCK:-/run/omarchy-setup.lock}"
 LIMIT_SECONDS=3600
+
+# Whether some process holds a flock on $SETUP_LOCK. It reads /proc/locks
+# rather than trying the lock: even a moment's hold could make a setup.sh
+# starting at that instant refuse to run, first boot's included. setup.sh's
+# lock was taken by a `flock` command that has exited; /proc/locks still
+# lists it in the initial PID namespace, where this timer's unit runs.
+setup_running() {
+  local id major minor inode
+  id="$(stat -c '%Hd %Ld %i' "$SETUP_LOCK" 2>/dev/null)" || return 1
+  read -r major minor inode <<< "$id"
+  # /proc/locks names the file as major:minor:inode, the first two in hex.
+  grep -q " FLOCK .* $(printf '%02x:%02x' "$major" "$minor"):$inode " /proc/locks
+}
 
 mkdir -p "$(dirname "$STAMP")"
 # An unknown answer must never count as no connection: when ss fails, count
@@ -19,7 +37,7 @@ if ! connections="$(ss -Htn state established '( sport = :22 )')"; then
   echo "ss failed: counting now as active." >&2
   exit 1
 fi
-if [ -n "$connections" ] || [ ! -e "$STAMP" ]; then
+if [ -n "$connections" ] || [ ! -e "$STAMP" ] || setup_running; then
   touch "$STAMP"
   exit 0
 fi
