@@ -1,0 +1,281 @@
+#!/usr/bin/env bash
+# The M3 window and keyboard checks for the HUD under Hyprland (#92, decided
+# in #82 Q3-Q6 and #83 Q6). Run on the VM as `arch` over SSH, while the owner
+# watches in noVNC; gate-report.sh's M3 section (#93) will call it.
+#
+# For each painter it starts the production build, runs the spike's loop
+# (#77) on its window and checks the result in `hyprctl clients -j`: tiny-skia
+# through exact-app.service, vello through a transient unit. On the tiny-skia
+# window it also checks the keyboard against the Writer's Surface State.
+# It prints one `- PASS NAME` or `- FAIL NAME` line per check, which the gate
+# report copies in, and `- RECORD NAME` lines (time to window, CPU, RSS) that
+# are data only. grim shots go to ~/gate-shots/, never posted (#49's rule).
+# It exits 1 if any check failed.
+set -uo pipefail
+
+# The Hyprland session: SSH gives none of these, so find them. Each instance
+# directory under $XDG_RUNTIME_DIR/hypr/ holds a hyprland.lock with its PID and
+# Wayland socket; a crashed Hyprland leaves its directory behind, so the live
+# instance is the one whose PID is still a running Hyprland. Values the shell
+# inherited are never trusted: they may name a Hyprland that has since died.
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+HYPRLAND_INSTANCE_SIGNATURE='' WAYLAND_DISPLAY=''
+for lock in "$XDG_RUNTIME_DIR"/hypr/*/hyprland.lock; do
+  { read -r pid && read -r socket; } < "$lock" 2>/dev/null || continue
+  [[ $pid =~ ^[0-9]+$ && $socket =~ ^wayland-[0-9]+$ ]] || continue
+  if [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = Hyprland ]; then
+    HYPRLAND_INSTANCE_SIGNATURE="$(basename "$(dirname "$lock")")"
+    WAYLAND_DISPLAY="$socket"
+    break
+  fi
+done
+if [ -z "$HYPRLAND_INSTANCE_SIGNATURE" ]; then
+  echo "- FAIL Hyprland session found: no live instance in $XDG_RUNTIME_DIR/hypr"
+  exit 1
+fi
+export HYPRLAND_INSTANCE_SIGNATURE WAYLAND_DISPLAY
+
+VELLO_UNIT=hud-window-check-vello
+HUD_BINARY="$HOME/.local/lib/exact-app/exact-app"
+HUD_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/exact-app"
+SHOTS="$HOME/gate-shots"
+WRITER=http://127.0.0.1:8787
+FAILED=0
+
+# line PASS|FAIL|RECORD TEXT: one check's line. RECORD lines are data only.
+line() {
+  echo "- $1 $2"
+  [ "$1" != FAIL ] || FAILED=1
+}
+
+# check_line NAME DETAIL COMMAND...: PASS when COMMAND succeeds.
+check_line() {
+  local name="$1" detail="$2"
+  shift 2
+  if "$@"; then line PASS "$name${detail:+: $detail}"; else line FAIL "$name"; fi
+}
+
+# dispatch LUA: one Hyprland dispatcher, as `hyprctl dispatch` takes them in
+# Hyprland 0.57. hyprctl's exit status can't be trusted, so anything but "ok"
+# is a failure, said on stderr.
+dispatch() {
+  local out
+  out="$(hyprctl dispatch "$1" 2>&1)"
+  [ "$out" = ok ] || { echo "hyprctl dispatch failed: $1: $out" >&2; return 1; }
+}
+
+# HEX_ADDRESS: a jq filter for windows whose address is plain hex, as
+# Hyprland's are. An address goes into Lua source, so nothing else may.
+HEX_ADDRESS='select(.address | test("^0x[0-9a-fA-F]+$"))'
+
+# window_is JQ: the HUD's window exists and JQ holds for it.
+# shellcheck disable=SC2329 # called through check_line
+window_is() {
+  hyprctl clients -j | jq -e --argjson pid "$PID" "any(.[]; .pid == \$pid and ($1))" > /dev/null
+}
+
+toggle_float() {
+  dispatch "hl.dsp.window.float({ action = \"toggle\", window = \"address:$1\" })"
+}
+
+# shot NAME: a grim shot for the owner; a failed one fails no check.
+shot() {
+  grim "$SHOTS/$PAINTER-$1.png" || echo "grim failed: $PAINTER-$1.png" >&2
+}
+
+# Every run starts clean, so a rerun after a dropped session or a Spot stop
+# just works: no HUD running, no failed transient unit blocking its name, and
+# nothing left floating.
+clean_start() {
+  local address
+  systemctl --user stop exact-app "$VELLO_UNIT" 2> /dev/null
+  systemctl --user reset-failed "$VELLO_UNIT" 2> /dev/null
+  for address in $(hyprctl clients -j | jq -r ".[] | select(.floating) | $HEX_ADDRESS | .address"); do
+    toggle_float "$address"
+  done
+}
+
+# window_loop PAINTER UNIT START...: starts UNIT with START and runs the
+# spike's loop on its window (#77): tile, float, 20 resizes 0.2 s apart,
+# re-tile, with a grim shot after each. It sets PAINTER, UNIT, PID, ADDRESS
+# (empty when no window mapped) and SINCE for the checks that follow, and
+# returns 1 when no window mapped.
+window_loop() {
+  PAINTER="$1" UNIT="$2"
+  shift 2
+  local t0 i w h
+  t0="$(date +%s%N)"
+  SINCE="@$(( t0 / 1000000000 ))"
+  "$@" > /dev/null
+  PID="$(systemctl --user show -p MainPID --value "$UNIT")"
+  for i in $(seq 120); do
+    ADDRESS="$(hyprctl clients -j |
+      jq -r --argjson pid "$PID" "first(.[] | select(.pid == \$pid) | $HEX_ADDRESS | .address) // empty")"
+    [ -z "$ADDRESS" ] || break
+    sleep 0.5
+  done
+  [ -n "$ADDRESS" ] || return 1
+  line RECORD "$PAINTER time to window: $(( ($(date +%s%N) - t0) / 1000000 )) ms"
+  sleep 4
+  shot tiled
+  toggle_float "$ADDRESS"
+  sleep 2
+  check_line "$PAINTER float took effect" "" window_is '.floating'
+  shot floating
+  for i in $(seq 20); do
+    w=$(( 500 + (i % 5) * 150 )) h=$(( 400 + (i % 4) * 120 ))
+    dispatch "hl.dsp.window.resize({ x = $w, y = $h, window = \"address:$ADDRESS\" })"
+    sleep 0.2
+  done
+  sleep 3
+  check_line "$PAINTER window followed the last resize" "${w}x$h" window_is ".size == [$w, $h]"
+  shot after-burst
+  toggle_float "$ADDRESS"
+  sleep 3
+  check_line "$PAINTER re-tile took effect" "" window_is '.floating | not'
+  shot retiled
+  return 0
+}
+
+# The Surface State on the Writer, as {district, layer}.
+surface_state() {
+  curl -fsS --max-time 5 "$WRITER/kpi" | jq -ce '.state | {district, layer}'
+}
+
+set_surface_state() {
+  curl -fsS --max-time 5 -X POST -H 'Content-Type: application/json' -d "$1" "$WRITER/filter" > /dev/null
+}
+
+# shellcheck disable=SC2329 # called through reaches_parking
+shortcut_key() {
+  dispatch "hl.dsp.send_shortcut({ mods = \"\", key = \"$1\", window = \"address:$ADDRESS\" })"
+}
+
+# shellcheck disable=SC2329 # called through reaches_parking
+wtype_key() {
+  wtype -k "$1"
+}
+
+# layer_becomes_parking: polls /kpi for 2 s, since the HUD's POST /filter
+# can land after the key.
+layer_becomes_parking() {
+  local i
+  for i in 1 2 3 4; do
+    sleep 0.5
+    [ "$(surface_state | jq -r .layer)" != Parking ] || return 0
+  done
+  return 1
+}
+
+# reaches_parking SEND: presses Tab, then Space, with SEND, and reads the
+# Layer from /kpi. Focus itself can't be read, so after each miss it moves
+# focus on, for a full lap of the rail (17 controls) from wherever focus
+# starts; a miss that pressed another control is undone by the final restore.
+reaches_parking() {
+  local i
+  for i in $(seq 20); do
+    "$1" Tab
+    "$1" space
+    ! layer_becomes_parking || return 0
+  done
+  return 1
+}
+
+# The keyboard check on the tiny-skia window (#82 Q5, #83 Q6): Hyprland's
+# send_shortcut first, then wtype with the HUD focused. It starts from the
+# YouBike Layer and always puts the Surface State back.
+keyboard_check() {
+  local name="Keyboard picks the Parking Layer" original
+  if ! original="$(surface_state)"; then
+    line FAIL "$name: Writer unreachable on $WRITER"
+    return
+  fi
+  # From here the Surface State is the check's to put back, also when the
+  # run is cancelled (on_cancel).
+  ORIGINAL_STATE="$original"
+  # Without the YouBike start, a Layer already on Parking would read as a
+  # pass. A failed POST may still have been applied, so restore anyway.
+  if ! set_surface_state "$(jq -c '.layer = "YouBike"' <<< "$original")"; then
+    line FAIL "$name: POST /filter to start from YouBike failed"
+  elif reaches_parking shortcut_key; then
+    line PASS "$name: via send_shortcut"
+  # wtype types into whatever has focus, so never without the HUD focused.
+  elif ! dispatch "hl.dsp.focus({ window = \"address:$ADDRESS\" })"; then
+    line FAIL "$name: send_shortcut changed nothing and the HUD could not be focused for wtype"
+  else
+    if reaches_parking wtype_key; then
+      line PASS "$name: via wtype (send_shortcut changed nothing)"
+    else
+      line FAIL "$name: neither send_shortcut nor wtype changed the Layer"
+    fi
+  fi
+  restore_surface_state "$original"
+  ORIGINAL_STATE=''
+  if [ "$(surface_state)" = "$original" ]; then
+    line PASS "Surface State restored after the keyboard check"
+  else
+    line FAIL "Surface State restored after the keyboard check: $original not put back"
+  fi
+}
+
+# restore_surface_state STATE: puts STATE back; a lost reply is checked by
+# reading /kpi afterwards.
+restore_surface_state() {
+  set_surface_state "$1" || true
+}
+
+# journal_line: no `panic` in the unit's journal since its start. A journal
+# that can't be read fails, rather than passing unread.
+journal_line() {
+  local name="$PAINTER journal has no panic" journal
+  if ! journal="$(journalctl --user -u "$UNIT" --since "$SINCE" -o cat --no-pager)"; then
+    line FAIL "$name: journalctl failed"
+  elif grep -qi panic <<< "$journal"; then
+    line FAIL "$name: $(grep -i -m1 panic <<< "$journal")"
+  else
+    line PASS "$name"
+  fi
+}
+
+# unit_checks: the unit's lines after the loop. With no window there was no
+# loop, but the unit and journal lines still say why.
+unit_checks() {
+  local usage
+  check_line "$PAINTER unit active after the burst" "" systemctl --user is-active --quiet "$UNIT"
+  if [ -n "$ADDRESS" ]; then
+    check_line "$PAINTER window mapped to its PID" "" window_is 'true'
+  else
+    line FAIL "$PAINTER window mapped to its PID: no window within 60 s"
+  fi
+  journal_line
+  read -r -a usage <<< "$(ps -o pcpu=,rss= -p "$PID")"
+  line RECORD "$PAINTER CPU and RSS: ${usage[0]:-?}% CPU, ${usage[1]:-?} kB RSS"
+}
+
+# on_cancel STATUS: a cancelled run (Ctrl-C, SIGTERM) leaves no HUD unit
+# running and puts back a Surface State the keyboard check changed.
+ORIGINAL_STATE=''
+# shellcheck disable=SC2329 # called through the traps below
+on_cancel() {
+  [ -z "$ORIGINAL_STATE" ] || restore_surface_state "$ORIGINAL_STATE"
+  systemctl --user stop exact-app "$VELLO_UNIT" 2> /dev/null
+  exit "$1"
+}
+trap 'on_cancel 130' INT
+trap 'on_cancel 143' TERM
+
+mkdir -p "$SHOTS"
+clean_start
+if window_loop tiny-skia exact-app systemctl --user start exact-app; then
+  keyboard_check
+else
+  line FAIL "Keyboard picks the Parking Layer: no tiny-skia window"
+fi
+unit_checks
+systemctl --user stop exact-app
+window_loop vello "$VELLO_UNIT" systemd-run --user --unit="$VELLO_UNIT" \
+  --working-directory="$HUD_DIR" --setenv=WAYLAND_DISPLAY="$WAYLAND_DISPLAY" \
+  --setenv=EXACT_PAINTER=gpu --setenv=NODEVICE_SELECT=1 "$HUD_BINARY"
+unit_checks
+systemctl --user stop "$VELLO_UNIT"
+exit "$FAILED"
