@@ -19,6 +19,10 @@ type District = Literal[
 ]  # fmt: skip
 
 LAYERS: tuple[Layer, ...] = ("YouBike", "Parking", "AirBox")
+# Where a Layer's rows in a Pulse Snapshot came from: its Layer Origin.
+type SourceOrigin = Literal["live", "last_good", "fixture", "empty"]
+# The origins a Pulse file stores; an `empty` Layer stores no rows.
+STORED_ORIGINS: tuple[SourceOrigin, ...] = ("live", "last_good", "fixture")
 TAIPEI_DISTRICTS: tuple[District, ...] = (
     "中正區", "大同區", "中山區", "松山區", "大安區", "萬華區",
     "信義區", "士林區", "北投區", "內湖區", "南港區", "文山區",
@@ -64,6 +68,8 @@ PULSE_SCHEMA: dict[str, pl.DataType] = {
     "humidity_pct": pl.Float64(),
     "is_fallback": pl.Boolean(),
     "is_synthetic": pl.Boolean(),
+    # Set by PulseEngine after parsing; null in files stored before origins were recorded.
+    "origin": pl.Enum(list(STORED_ORIGINS)),
 }
 
 
@@ -96,6 +102,7 @@ def parse_youbike(raw_json: bytes, captured_at: datetime, *, is_fallback: bool =
         pl.lit(None, PULSE_SCHEMA["humidity_pct"]).alias("humidity_pct"),
         pl.lit(is_fallback).alias("is_fallback"),
         pl.lit(False).alias("is_synthetic"),
+        pl.lit(None, PULSE_SCHEMA["origin"]).alias("origin"),
     )
 
 
@@ -157,6 +164,7 @@ def parse_parking(
         pl.lit(None, PULSE_SCHEMA["humidity_pct"]).alias("humidity_pct"),
         pl.lit(is_fallback).alias("is_fallback"),
         pl.lit(False).alias("is_synthetic"),
+        pl.lit(None, PULSE_SCHEMA["origin"]).alias("origin"),
     )
 
 
@@ -208,6 +216,7 @@ def parse_airbox(raw: bytes, captured_at: datetime, *, is_fallback: bool = False
         pl.col("humidity_pct"),
         pl.lit(is_fallback).alias("is_fallback"),
         pl.lit(False).alias("is_synthetic"),
+        pl.lit(None, PULSE_SCHEMA["origin"]).alias("origin"),
     )
 
 
@@ -391,9 +400,13 @@ def query_temporal_series(
     """The active Layer's citywide (or selected District's) metric per Pulse Snapshot, oldest first.
 
     Columns: `captured_at` and `value` (Rebalancing Urgency, Parking Saturation, or mean PM2.5).
-    Snapshots without a reading for the metric are left out rather than plotted as zero.
+    Snapshots without a reading for the metric are left out rather than plotted as zero, and so
+    are snapshots whose active Layer came from a fallback payload (ADR-0003: live points only).
+    Opt-in `--backfill-demo` points always plot, whatever they were copied from.
     """
-    rows = pulse_lf.filter(pl.col("layer") == active_layer)
+    rows = pulse_lf.filter(
+        (pl.col("layer") == active_layer) & (pl.col("is_synthetic") | ~pl.col("is_fallback"))
+    )
     if selected_district is not None:
         rows = rows.filter(pl.col("district") == selected_district)
     return (
@@ -403,6 +416,19 @@ def query_temporal_series(
         .drop_nulls("value")
         .sort("captured_at")
         .collect(engine="streaming")
+    )
+
+
+def count_live_snapshots(pulse_lf: pl.LazyFrame, *, active_layer: Layer) -> int:
+    """Live Pulse Snapshots for `active_layer`: stored, not synthetic, and the Layer's rows came
+    from its primary source (not a fallback). Counted citywide."""
+    return (
+        pulse_lf.filter(
+            (pl.col("layer") == active_layer) & ~pl.col("is_fallback") & ~pl.col("is_synthetic")
+        )
+        .select(pl.col("captured_at").n_unique())
+        .collect(engine="streaming")
+        .item()
     )
 
 

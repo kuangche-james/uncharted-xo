@@ -7,6 +7,9 @@ from pathlib import Path
 
 import pytest
 
+from analytics.engine import RawLayerPayload
+from analytics.transforms import Layer
+
 FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures"
 T0 = datetime(2026, 12, 6, 8, 0, tzinfo=UTC)  # the instant every test captures at
 
@@ -23,6 +26,16 @@ blue = "#458588"
 magenta = "#b16286"
 cyan = "#689d6a"
 """
+
+
+class DownSource:
+    """Every live feed is down, so each capture falls back to the fixtures."""
+
+    def fetch_layer(self, layer: Layer) -> RawLayerPayload:
+        raise OSError(f"{layer} feed is down")
+
+    def reject(self, layer: Layer) -> None:
+        pass
 
 
 @pytest.fixture(autouse=True)
