@@ -84,6 +84,8 @@ case "$lua" in
         'map(if .address == $a and .floating then .size = [$x, $y] else . end)' \
         "$clients" > "$clients.new" && mv "$clients.new" "$clients"
     fi ;;
+  *hl.dsp.focus*)
+    if [ -e "$FAKES/focus-rejected" ]; then echo 'error: window not found'; exit 0; fi ;;
   *hl.dsp.send_shortcut*)
     key="$(sed -n 's/.*key = "\([^"]*\)".*/\1/p' <<< "$lua")"
     [ -e "$FAKES/shortcut-ignored" ] || [ -e "$FAKES/shortcut-ignored.$key" ] || fake-hud-key "$key" ;;
@@ -199,9 +201,11 @@ case "$url" in
     fi
     jq '{state: .}' "$FAKES/state.json" ;;
   */filter)
+    # filter-fails: refused; filter-lost-reply: committed, then the reply is lost.
     [ ! -e "$FAKES/filter-fails" ] || exit 22
     jq --argjson b "$body" '. + ($b | {district, layer})' "$FAKES/state.json" > "$FAKES/state.new" \
       && mv "$FAKES/state.new" "$FAKES/state.json"
+    [ ! -e "$FAKES/filter-lost-reply" ] || exit 28
     jq '{state: .}' "$FAKES/state.json" ;;
   *) exit 7 ;;
 esac
@@ -461,7 +465,7 @@ state_is() {
   touch "$FAKES/filter-fails"
   check
   [ "$status" -eq 1 ]
-  grep -qx -- "- FAIL Keyboard picks the Parking Layer: the Writer refused POST /filter to start from YouBike" <<< "$output"
+  grep -qx -- "- FAIL Keyboard picks the Parking Layer: POST /filter to start from YouBike failed" <<< "$output"
   no_line '^- PASS Keyboard'
 }
 
@@ -475,4 +479,30 @@ state_is() {
     grep -qx -- "- FAIL $painter unit active after the burst" <<< "$output"
   done
   no_line '^- PASS .*float'
+}
+
+@test "inherited session variables from a crashed Hyprland are ignored" {
+  run --separate-stderr env -i HOME="$WORK/home" PATH="$WORK/bin:/usr/bin:/bin" \
+    FAKES="$FAKES" FAKE_CALLS="$CALLS" XDG_RUNTIME_DIR="$RUNTIME" \
+    HYPRLAND_INSTANCE_SIGNATURE=crashed_1700000500_2 WAYLAND_DISPLAY=wayland-2 \
+    "$BATS_TEST_DIRNAME/../bin/hud-window-check"
+  grep -q "hyprctl clients -j \[sig=live_1700000000_1 rt=$RUNTIME way=wayland-1\]" "$CALLS"
+  [ "$(grep -c 'sig=crashed' "$CALLS")" -eq 0 ]
+}
+
+@test "a YouBike start whose reply is lost still gets the Surface State put back" {
+  touch "$FAKES/filter-lost-reply"
+  check
+  [ "$status" -eq 1 ]
+  grep -qx -- "- FAIL Keyboard picks the Parking Layer: POST /filter to start from YouBike failed" <<< "$output"
+  state_is 大安區 AirBox
+}
+
+@test "wtype is never used when Hyprland won't focus the HUD" {
+  touch "$FAKES/shortcut-ignored" "$FAKES/focus-rejected"
+  check
+  [ "$status" -eq 1 ]
+  grep -qx -- "- FAIL Keyboard picks the Parking Layer: send_shortcut changed nothing and the HUD could not be focused for wtype" <<< "$output"
+  [ "$(grep -c '^wtype' "$CALLS")" -eq 0 ]
+  state_is 大安區 AirBox
 }

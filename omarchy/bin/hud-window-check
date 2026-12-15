@@ -16,20 +16,20 @@ set -uo pipefail
 # The Hyprland session: SSH gives none of these, so find them. Each instance
 # directory under $XDG_RUNTIME_DIR/hypr/ holds a hyprland.lock with its PID and
 # Wayland socket; a crashed Hyprland leaves its directory behind, so the live
-# instance is the one whose PID is still a running Hyprland.
+# instance is the one whose PID is still a running Hyprland. Values the shell
+# inherited are never trusted: they may name a Hyprland that has since died.
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-if [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || [ -z "${WAYLAND_DISPLAY:-}" ]; then
-  for lock in "$XDG_RUNTIME_DIR"/hypr/*/hyprland.lock; do
-    { read -r pid && read -r socket; } < "$lock" 2>/dev/null || continue
-    [[ $pid =~ ^[0-9]+$ && $socket =~ ^wayland-[0-9]+$ ]] || continue
-    if [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = Hyprland ]; then
-      HYPRLAND_INSTANCE_SIGNATURE="$(basename "$(dirname "$lock")")"
-      WAYLAND_DISPLAY="$socket"
-      break
-    fi
-  done
-fi
-if [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || [ -z "${WAYLAND_DISPLAY:-}" ]; then
+HYPRLAND_INSTANCE_SIGNATURE='' WAYLAND_DISPLAY=''
+for lock in "$XDG_RUNTIME_DIR"/hypr/*/hyprland.lock; do
+  { read -r pid && read -r socket; } < "$lock" 2>/dev/null || continue
+  [[ $pid =~ ^[0-9]+$ && $socket =~ ^wayland-[0-9]+$ ]] || continue
+  if [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = Hyprland ]; then
+    HYPRLAND_INSTANCE_SIGNATURE="$(basename "$(dirname "$lock")")"
+    WAYLAND_DISPLAY="$socket"
+    break
+  fi
+done
+if [ -z "$HYPRLAND_INSTANCE_SIGNATURE" ]; then
   echo "- FAIL Hyprland session found: no live instance in $XDG_RUNTIME_DIR/hypr"
   exit 1
 fi
@@ -190,27 +190,38 @@ keyboard_check() {
     line FAIL "$name: Writer unreachable on $WRITER"
     return
   fi
-  # Without the YouBike start, a Layer already on Parking would read as a pass.
+  # From here the Surface State is the check's to put back, also when the
+  # run is interrupted.
+  trap 'restore_surface_state "$original"; exit 130' INT TERM
+  # Without the YouBike start, a Layer already on Parking would read as a
+  # pass. A failed POST may still have been applied, so restore anyway.
   if ! set_surface_state "$(jq -c '.layer = "YouBike"' <<< "$original")"; then
-    line FAIL "$name: the Writer refused POST /filter to start from YouBike"
-    return
-  fi
-  if reaches_parking shortcut_key; then
+    line FAIL "$name: POST /filter to start from YouBike failed"
+  elif reaches_parking shortcut_key; then
     line PASS "$name: via send_shortcut"
+  # wtype types into whatever has focus, so never without the HUD focused.
+  elif ! dispatch "hl.dsp.focus({ window = \"address:$ADDRESS\" })"; then
+    line FAIL "$name: send_shortcut changed nothing and the HUD could not be focused for wtype"
   else
-    dispatch "hl.dsp.focus({ window = \"address:$ADDRESS\" })"
     if reaches_parking wtype_key; then
       line PASS "$name: via wtype (send_shortcut changed nothing)"
     else
       line FAIL "$name: neither send_shortcut nor wtype changed the Layer"
     fi
   fi
-  set_surface_state "$original"
+  restore_surface_state "$original"
+  trap - INT TERM
   if [ "$(surface_state)" = "$original" ]; then
     line PASS "Surface State restored after the keyboard check"
   else
     line FAIL "Surface State restored after the keyboard check: $original not put back"
   fi
+}
+
+# restore_surface_state STATE: puts STATE back; a lost reply is checked by
+# reading /kpi afterwards.
+restore_surface_state() {
+  set_surface_state "$1" || true
 }
 
 # journal_line: no `panic` in the unit's journal since its start. A journal
