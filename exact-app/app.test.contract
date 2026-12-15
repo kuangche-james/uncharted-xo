@@ -1,12 +1,17 @@
-// The HUD's smoke test (#87; #82 Q1). check.sh runs it with `bun exact.mjs test
-// linux` against the real Writer on fixtures at 127.0.0.1:8787.
+// The HUD's smoke test (#87; #82 Q1) and Zone 2's states (#88). check.sh runs it
+// with `bun exact.mjs test linux` against the real Writer on fixtures at
+// 127.0.0.1:8787. The Writer's Surface State outlives a test, so a test that
+// changes it puts it back.
 size 960x1080
 
-test "zones 1 and 3 are on screen"
+test "zones 1, 2 and 3 are on screen"
   expect tree has "title"
   expect tree has "polars-ms"
   expect tree has "zone1"
   expect tree has "zone3"
+  expect tree has "zone2"
+  expect tree has "trend"
+  expect tree has "top8"
   screenshot "hud.png"
 
 test "a District tap changes the Surface State on the Writer"
@@ -22,3 +27,86 @@ test "a Writer that can't be reached says so"
   fail fetch "http://127.0.0.1:8787/kpi"
   expect text "writer-unreachable" == "Writer unreachable on 127.0.0.1:8787"
   expect tree missing "zone1"
+
+test "one screenshot per Layer"
+  tap "layer-Parking"
+  clock data
+  expect text "title" == "Parking · All Taipei"
+  expect tree has "zone2"
+  screenshot "hud-Parking.png"
+  tap "layer-AirBox"
+  clock data
+  expect text "title" == "AirBox · All Taipei"
+  expect tree has "zone2"
+  screenshot "hud-AirBox.png"
+  tap "layer-YouBike"
+  clock data
+  expect state k.state.layer == "YouBike"
+
+// Zone 2's states, each fed a made-up /kpi; /theme still comes from the Writer.
+test "the trend is a line through every point, with its range"
+  answer fetch "http://127.0.0.1:8787/kpi" with 200 { "captured_at": "2026-12-15T10:00:00+00:00", "state": { "district": null, "layer": "YouBike", "theme_version": 0 }, "citywide_bikes": 100, "citywide_open_parking": 50, "citywide_avg_pm25": 12.5, "citywide_avg_temp_c": 20.0, "polars_ms": 3.0, "live_snapshot_count": 4, "sparkline": [0.2, 0.12, 0.48, 0.3], "top_districts": [], "degraded_layers": [], "layer_origins": { "YouBike": "live", "Parking": "live", "AirBox": "live" } }
+  expect tree has "sparkline"
+  expect text "trend-range" == "12% – 48%"
+  expect tree missing "trend-warming"
+  expect tree missing "trend-flat"
+
+test "a flat trend is drawn and says its one value"
+  answer fetch "http://127.0.0.1:8787/kpi" with 200 { "captured_at": "2026-12-15T10:00:00+00:00", "state": { "district": "大安區", "layer": "AirBox", "theme_version": 0 }, "citywide_bikes": 100, "citywide_open_parking": 50, "citywide_avg_pm25": 12.5, "citywide_avg_temp_c": 20.0, "polars_ms": 3.0, "live_snapshot_count": 3, "sparkline": [0.0, 0.0, 0.0], "top_districts": [], "degraded_layers": [], "layer_origins": { "YouBike": "live", "Parking": "live", "AirBox": "live" } }
+  expect tree has "sparkline"
+  expect text "trend-flat" == "flat at 0 µg/m³"
+  expect tree missing "trend-range"
+
+test "a trend whose ends round to the same label is flat"
+  answer fetch "http://127.0.0.1:8787/kpi" with 200 { "captured_at": "2026-12-15T10:00:00+00:00", "state": { "district": null, "layer": "YouBike", "theme_version": 0 }, "citywide_bikes": 100, "citywide_open_parking": 50, "citywide_avg_pm25": 12.5, "citywide_avg_temp_c": 20.0, "polars_ms": 3.0, "live_snapshot_count": 3, "sparkline": [0.1201, 0.1203, 0.1202], "top_districts": [], "degraded_layers": [], "layer_origins": { "YouBike": "live", "Parking": "live", "AirBox": "live" } }
+  expect text "trend-flat" == "flat at 12%"
+  expect tree missing "trend-range"
+
+test "under 3 points the trend says how many live snapshots it has"
+  answer fetch "http://127.0.0.1:8787/kpi" with 200 { "captured_at": "2026-12-15T10:00:00+00:00", "state": { "district": null, "layer": "Parking", "theme_version": 0 }, "citywide_bikes": 100, "citywide_open_parking": 50, "citywide_avg_pm25": 12.5, "citywide_avg_temp_c": 20.0, "polars_ms": 3.0, "live_snapshot_count": 1, "sparkline": [], "top_districts": [], "degraded_layers": [], "layer_origins": { "YouBike": "live", "Parking": "live", "AirBox": "live" } }
+  expect text "trend-warming" == "Trend after 3 live snapshots (1/3)"
+  expect tree missing "sparkline"
+  expect tree missing "trend-range"
+  expect tree missing "trend-flat"
+
+test "the top 8 are rows of District, bar and value; AirBox bars fill at 35 µg/m³"
+  answer fetch "http://127.0.0.1:8787/kpi" with 200 { "captured_at": "2026-12-15T10:00:00+00:00", "state": { "district": null, "layer": "AirBox", "theme_version": 0 }, "citywide_bikes": 100, "citywide_open_parking": 50, "citywide_avg_pm25": 12.5, "citywide_avg_temp_c": 20.0, "polars_ms": 3.0, "live_snapshot_count": 3, "sparkline": [10.0, 12.0, 11.0], "top_districts": [{ "district": "中正區", "rebalancing_urgency": 0.5, "parking_saturation": 0.5, "avg_pm25": 52.0, "avg_temp_c": 20.0, "avg_humidity_pct": 70.0, "spatial_anomaly": 0.0, "active_entities": 10 }, { "district": "大安區", "rebalancing_urgency": 0.5, "parking_saturation": 0.5, "avg_pm25": 35.0, "avg_temp_c": 20.0, "avg_humidity_pct": 70.0, "spatial_anomaly": 0.0, "active_entities": 10 }, { "district": "信義區", "rebalancing_urgency": 0.5, "parking_saturation": 0.5, "avg_pm25": 17.5, "avg_temp_c": 20.0, "avg_humidity_pct": 70.0, "spatial_anomaly": 0.0, "active_entities": 10 }, { "district": "中山區", "rebalancing_urgency": 0.5, "parking_saturation": 0.5, "avg_pm25": 15.0, "avg_temp_c": 20.0, "avg_humidity_pct": 70.0, "spatial_anomaly": 0.0, "active_entities": 10 }, { "district": "內湖區", "rebalancing_urgency": 0.5, "parking_saturation": 0.5, "avg_pm25": 12.0, "avg_temp_c": 20.0, "avg_humidity_pct": 70.0, "spatial_anomaly": 0.0, "active_entities": 10 }, { "district": "松山區", "rebalancing_urgency": 0.5, "parking_saturation": 0.5, "avg_pm25": 10.0, "avg_temp_c": 20.0, "avg_humidity_pct": 70.0, "spatial_anomaly": 0.0, "active_entities": 10 }, { "district": "大同區", "rebalancing_urgency": 0.5, "parking_saturation": 0.5, "avg_pm25": null, "avg_temp_c": 20.0, "avg_humidity_pct": 70.0, "spatial_anomaly": 0.0, "active_entities": 10 }, { "district": "萬華區", "rebalancing_urgency": 0.5, "parking_saturation": 0.5, "avg_pm25": 0.0, "avg_temp_c": 20.0, "avg_humidity_pct": 70.0, "spatial_anomaly": 0.0, "active_entities": 10 }], "degraded_layers": [], "layer_origins": { "YouBike": "live", "Parking": "live", "AirBox": "live" } }
+  answer fetch "http://127.0.0.1:8787/theme" with 200 { "name": "test", "background": "#000000", "foreground": "#ffffff", "accent": "#00ff00", "muted": "#0000ff", "alert": "#ff0000" }
+  expect tree has "top8-row-7"
+  expect tree missing "top8-row-8"
+  expect text "top8-district-0" == "中正區"
+  expect text "top8-value-0" == "52 µg/m³"
+  // A District with no reading shows a dash and no bar, not a zero.
+  expect text "top8-value-6" == "–"
+  expect layout "top8-bar-6" width == 0
+  expect text "top8-district-7" == "萬華區"
+  expect text "top8-value-7" == "0 µg/m³"
+  // Over the scale stays full; at the scale is full; half the scale is half. A
+  // layout check can't multiply, so the half check names the track's width at 960 px.
+  expect layout "top8-bar-0" width == layout "top8-track-0" width
+  expect layout "top8-bar-1" width == layout "top8-track-1" width
+  expect layout "top8-track-2" width == 540
+  expect layout "top8-bar-2" width == 270 within 1
+  expect layout "top8-bar-7" width == 0
+  // The first bar is alert, the rest accent, on a muted track.
+  expect sample "top8-bar-0" at 4 7 == "#ff0000" within 8
+  expect sample "top8-bar-2" at 4 7 == "#00ff00" within 8
+  expect sample "top8-track-2" at 530 7 == "#0000ff" within 8
+
+test "a Degraded Layer is tagged in the rail with its origin"
+  answer fetch "http://127.0.0.1:8787/kpi" with 200 { "captured_at": "2026-12-15T10:00:00+00:00", "state": { "district": null, "layer": "YouBike", "theme_version": 0 }, "citywide_bikes": 100, "citywide_open_parking": 50, "citywide_avg_pm25": 12.5, "citywide_avg_temp_c": 20.0, "polars_ms": 3.0, "live_snapshot_count": 3, "sparkline": [0.1, 0.2, 0.3], "top_districts": [], "degraded_layers": ["Parking", "AirBox"], "layer_origins": { "YouBike": "live", "Parking": "last_good", "AirBox": "empty" } }
+  expect text "origin-Parking" == "last good"
+  expect text "origin-AirBox" == "empty"
+  expect tree missing "origin-YouBike"
+
+test "a Layer on its primary source has no tag, and an unrecorded origin reads unknown"
+  answer fetch "http://127.0.0.1:8787/kpi" with 200 { "captured_at": "2026-12-15T10:00:00+00:00", "state": { "district": null, "layer": "YouBike", "theme_version": 0 }, "citywide_bikes": 100, "citywide_open_parking": 50, "citywide_avg_pm25": 12.5, "citywide_avg_temp_c": 20.0, "polars_ms": 3.0, "live_snapshot_count": 3, "sparkline": [0.1, 0.2, 0.3], "top_districts": [], "degraded_layers": ["YouBike"], "layer_origins": { "YouBike": null, "Parking": "fixture", "AirBox": "fixture" } }
+  expect text "origin-YouBike" == "unknown"
+  expect tree missing "origin-Parking"
+  expect tree missing "origin-AirBox"
+
+test "a District with no readings says so once the city has 3 live snapshots"
+  answer fetch "http://127.0.0.1:8787/kpi" with 200 { "captured_at": "2026-12-15T10:00:00+00:00", "state": { "district": "大安區", "layer": "AirBox", "theme_version": 0 }, "citywide_bikes": 100, "citywide_open_parking": 50, "citywide_avg_pm25": 12.5, "citywide_avg_temp_c": 20.0, "polars_ms": 3.0, "live_snapshot_count": 7, "sparkline": [], "top_districts": [], "degraded_layers": [], "layer_origins": { "YouBike": "live", "Parking": "live", "AirBox": "live" } }
+  expect text "trend-no-readings" == "No AirBox readings in 大安區 yet"
+  expect tree missing "trend-warming"
+  expect tree missing "sparkline"

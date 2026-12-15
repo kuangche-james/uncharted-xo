@@ -9,3 +9,4 @@
 /rust-toolchain.toml
 /.cargo/config.toml
 /hud.png
+/hud-*.png
