@@ -88,7 +88,9 @@ case "$lua" in
     if [ -e "$FAKES/focus-rejected" ]; then echo 'error: window not found'; exit 0; fi ;;
   *hl.dsp.send_shortcut*)
     key="$(sed -n 's/.*key = "\([^"]*\)".*/\1/p' <<< "$lua")"
-    [ -e "$FAKES/shortcut-ignored" ] || [ -e "$FAKES/shortcut-ignored.$key" ] || fake-hud-key "$key" ;;
+    [ -e "$FAKES/shortcut-ignored" ] || [ -e "$FAKES/shortcut-ignored.$key" ] || fake-hud-key "$key"
+    # term-at-key: the run is cancelled (SIGTERM) during the keyboard check.
+    [ ! -e "$FAKES/term-at-key" ] || fake-cancel ;;
 esac
 echo ok
 FAKE
@@ -211,10 +213,31 @@ case "$url" in
 esac
 FAKE
 
+  # fake-cancel: sends SIGTERM to the hud-window-check run that called this
+  # fake, found by walking up the parent PIDs (a fake can run inside a
+  # command substitution, so $PPID may be a subshell of the run).
+  cat > "$WORK/bin/fake-cancel" <<'FAKE'
+#!/usr/bin/env bash
+# A subshell keeps its parent's command line, so the run is the last match
+# before the first ancestor that isn't one.
+pid=$PPID run=''
+while [ "$pid" -gt 1 ]; do
+  if tr '\0' ' ' < "/proc/$pid/cmdline" | grep -q 'bin/hud-window-check'; then
+    run=$pid
+  elif [ -n "$run" ]; then
+    break
+  fi
+  pid="$(awk '{print $4}' "/proc/$pid/stat")"
+done
+[ -n "$run" ] && kill -TERM "$run"
+FAKE
+
   # grim PATH: writes the shot.
   cat > "$WORK/bin/grim" <<'FAKE'
 #!/usr/bin/env bash
 fake-log "grim $*"
+# term-at-shot: the run is cancelled (SIGTERM) while this shot is taken.
+[ ! -e "$FAKES/term-at-shot" ] || fake-cancel
 [ ! -e "$FAKES/grim-fails" ] || exit 1
 echo png > "${@: -1}"
 FAKE
@@ -505,4 +528,20 @@ state_is() {
   grep -qx -- "- FAIL Keyboard picks the Parking Layer: send_shortcut changed nothing and the HUD could not be focused for wtype" <<< "$output"
   [ "$(grep -c '^wtype' "$CALLS")" -eq 0 ]
   state_is 大安區 AirBox
+}
+
+@test "a cancelled run stops the HUD unit it started" {
+  touch "$FAKES/term-at-shot"
+  check
+  [ "$status" -eq 143 ]
+  grep -q 'systemctl --user stop exact-app hud-window-check-vello$' <(tail -n 3 "$CALLS")
+  [ "$(jq length "$FAKES/clients.json")" -eq 0 ]
+}
+
+@test "a run cancelled during the keyboard check still puts the Surface State back" {
+  touch "$FAKES/term-at-key"
+  check
+  [ "$status" -eq 143 ]
+  state_is 大安區 AirBox
+  [ "$(jq length "$FAKES/clients.json")" -eq 0 ]
 }

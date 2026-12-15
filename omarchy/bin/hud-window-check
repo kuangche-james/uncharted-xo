@@ -191,8 +191,8 @@ keyboard_check() {
     return
   fi
   # From here the Surface State is the check's to put back, also when the
-  # run is interrupted.
-  trap 'restore_surface_state "$original"; exit 130' INT TERM
+  # run is cancelled (on_cancel).
+  ORIGINAL_STATE="$original"
   # Without the YouBike start, a Layer already on Parking would read as a
   # pass. A failed POST may still have been applied, so restore anyway.
   if ! set_surface_state "$(jq -c '.layer = "YouBike"' <<< "$original")"; then
@@ -210,7 +210,7 @@ keyboard_check() {
     fi
   fi
   restore_surface_state "$original"
-  trap - INT TERM
+  ORIGINAL_STATE=''
   if [ "$(surface_state)" = "$original" ]; then
     line PASS "Surface State restored after the keyboard check"
   else
@@ -251,6 +251,18 @@ unit_checks() {
   read -r -a usage <<< "$(ps -o pcpu=,rss= -p "$PID")"
   line RECORD "$PAINTER CPU and RSS: ${usage[0]:-?}% CPU, ${usage[1]:-?} kB RSS"
 }
+
+# on_cancel STATUS: a cancelled run (Ctrl-C, SIGTERM) leaves no HUD unit
+# running and puts back a Surface State the keyboard check changed.
+ORIGINAL_STATE=''
+# shellcheck disable=SC2329 # called through the traps below
+on_cancel() {
+  [ -z "$ORIGINAL_STATE" ] || restore_surface_state "$ORIGINAL_STATE"
+  systemctl --user stop exact-app "$VELLO_UNIT" 2> /dev/null
+  exit "$1"
+}
+trap 'on_cancel 130' INT
+trap 'on_cancel 143' TERM
 
 mkdir -p "$SHOTS"
 clean_start
