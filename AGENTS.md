@@ -30,7 +30,7 @@
 
 ## Exact HUD (`exact-app/`)
 
-- **Check (networked, Arch only, as root):** `exact-app/scripts/check.sh` — Exact at `exact-app/exact.pin`, the lean setup, a build, then `bun exact.mjs test linux` (`exact-app/app.test.contract`) against the Writer on fixtures. In an agent's sandbox, run it inside the Arch root that `exact-app/scripts/sandbox-root.sh` makes: `sudo exact-app/scripts/sandbox-root.sh exact-app/scripts/check.sh` (`exact-app/README.md`). The `exact-app` CI check (`.github/workflows/exact-app-ci.yml`, not required) will run it in `archlinux:latest` once [#91](https://github.com/kuangche-james/uncharted-xo/issues/91) adds it.
+- **Check (networked, Arch only, as root):** `exact-app/scripts/check.sh` — Exact at `exact-app/exact.pin`, the lean setup, a build, then `bun exact.mjs test linux` (`exact-app/app.test.contract`) against the Writer on fixtures. In an agent's sandbox, run it inside the Arch root that `exact-app/scripts/sandbox-root.sh` makes: `sudo exact-app/scripts/sandbox-root.sh exact-app/scripts/check.sh` (`exact-app/README.md`). The `exact-app` CI check (`.github/workflows/exact-app-ci.yml`, not required) runs the Lint and Test commands below, then `check.sh` in `archlinux:latest`, and uploads `hud.png` (`exact-app/README.md` § The CI job).
 - **Lint:** `shellcheck exact-app/scripts/*.sh exact-app/test/*.sh exact-app/test/*.bats`
 - **Test (offline):** `exact-app/test/run.sh` (bats) — `check.sh`'s own logic against fake `git`, `rustup`, `bun`, `cargo`, `uv`, `curl` and `pacman`, never the network.
 

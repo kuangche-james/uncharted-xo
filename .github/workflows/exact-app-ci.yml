@@ -1,0 +1,108 @@
+name: Exact app CI
+
+# exact-app's check (#84, built in #91): lint and the offline bats tests, then
+# exact-app/scripts/check.sh in archlinux:latest, the distribution the VM runs.
+# check.sh checks Exact out at exact-app/exact.pin, runs the lean setup, builds
+# the Linux host and runs the smoke test (app.test.contract) against the real
+# Writer on fixtures. Not a required check. The job itself runs in the
+# container (unlike omarchy-ci's docker run) so actions/cache and
+# upload-artifact see its home and the app's target/.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "exact-app/**"
+      - "analytics/**"
+      - ".github/workflows/exact-app-ci.yml"
+  pull_request:
+    paths:
+      - "exact-app/**"
+      - "analytics/**"
+      - ".github/workflows/exact-app-ci.yml"
+  # Mondays 01:00 UTC (09:00 Taipei): catches Arch drift and keeps the caches
+  # alive past GitHub's 7-day expiry.
+  schedule:
+    - cron: "0 1 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  exact-app:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    timeout-minutes: 60
+    env:
+      # Smaller target/ to cache; the smoke test needs no debug info.
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          # Nothing pushes, and Exact's install scripts run in this job.
+          persist-credentials: false
+
+      # Disk and cache sizes stay in the log so the Monday run shows them grow
+      # (#84 Q4: drop the target/ cache if the caches pass about 8 GB).
+      - name: Free disk before
+        run: df -h /
+
+      # The caches are keyed on the pinned SHA, not on exact.pin's bytes, so a
+      # comment or date change there keeps them.
+      - name: Read the pin and the week
+        id: keys
+        run: |
+          # shellcheck source=/dev/null
+          source exact-app/exact.pin
+          echo "sha=$EXACT_SHA" >> "$GITHUB_OUTPUT"
+          echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+
+      # Toolchains, the cargo registry and the Hermes bundle, plus Exact's
+      # checkout (check.sh's default EXACT_DIR): a fresh clone gives Exact's
+      # crates new mtimes, and Cargo would rebuild them all.
+      - name: Cache the Rust toolchain, cargo home and Exact's checkout
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.rustup
+            ~/.cargo
+            ~/exact
+          key: exact-app-home-${{ steps.keys.outputs.sha }}
+
+      # The app's Cargo.lock is written by the build, so the key uses what
+      # decides it: the pin and the data crate's manifest. Cargo doesn't see
+      # Arch's libraries change, so the key also holds the ISO week, with no
+      # restore-keys: Monday's cron builds from scratch against that week's
+      # Arch, and the week's other runs reuse its target/.
+      - name: Cache exact-app/target
+        uses: actions/cache@v4
+        with:
+          path: exact-app/target
+          key: exact-app-target-${{ steps.keys.outputs.sha }}-${{ hashFiles('exact-app/data/Cargo.toml') }}-${{ steps.keys.outputs.week }}
+
+      - name: Install shellcheck and bats
+        run: pacman -Syu --needed --noconfirm shellcheck bats
+
+      - name: Lint with shellcheck
+        run: shellcheck exact-app/scripts/*.sh exact-app/test/*.sh exact-app/test/*.bats
+
+      - name: Run the offline tests (check.sh with fake tools)
+        run: exact-app/test/run.sh
+
+      - name: Run check.sh (setup, build, smoke test)
+        run: exact-app/scripts/check.sh
+
+      - name: Upload the smoke test's screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hud-screenshot
+          path: exact-app/hud.png
+          if-no-files-found: warn
+
+      - name: Free disk and cache sizes after
+        if: always()
+        run: |
+          df -h /
+          du -sh ~/.rustup ~/.cargo ~/exact exact-app/target 2>/dev/null || true
