@@ -43,7 +43,10 @@ die() { printf 'sandbox-root: %s\n' "$*" >&2; exit 1; }
 if [[ ${1:-} == --unmount ]]; then
   # Lazy: a busy /dev inside is detached now and let go once nothing uses it.
   if mountpoint -q "$ARCH_ROOT"; then umount -R --lazy "$ARCH_ROOT"; fi
-  if findmnt -rn -o TARGET | grep -q "^$ARCH_ROOT"; then
+  # Read findmnt first: piped into grep -q, its SIGPIPE under pipefail would
+  # turn a match into a pass, and a failed findmnt must not read as "nothing".
+  mounts="$(findmnt -rn -o TARGET)" || die "findmnt failed; cannot tell whether $ARCH_ROOT is unmounted"
+  if grep -q "^$ARCH_ROOT" <<< "$mounts"; then
     die "something under $ARCH_ROOT is still mounted (findmnt); do not delete it"
   fi
   printf 'sandbox-root: %s unmounted; it is now safe to delete\n' "$ARCH_ROOT"
