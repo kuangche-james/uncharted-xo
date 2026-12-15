@@ -105,8 +105,8 @@ test "a Layer on its primary source has no tag, and an unrecorded origin reads u
   expect tree missing "origin-Parking"
   expect tree missing "origin-AirBox"
 
-test "a District with no readings says so once the city has 3 live snapshots"
+test "a District with too few readings says so once the city has 3 live snapshots"
   answer fetch "http://127.0.0.1:8787/kpi" with 200 { "captured_at": "2026-12-15T10:00:00+00:00", "state": { "district": "大安區", "layer": "AirBox", "theme_version": 0 }, "citywide_bikes": 100, "citywide_open_parking": 50, "citywide_avg_pm25": 12.5, "citywide_avg_temp_c": 20.0, "polars_ms": 3.0, "live_snapshot_count": 7, "sparkline": [], "top_districts": [], "degraded_layers": [], "layer_origins": { "YouBike": "live", "Parking": "live", "AirBox": "live" } }
-  expect text "trend-no-readings" == "No AirBox readings in 大安區 yet"
+  expect text "trend-no-readings" == "Fewer than 3 AirBox readings in 大安區 yet"
   expect tree missing "trend-warming"
   expect tree missing "sparkline"

@@ -32,7 +32,7 @@ shape Kpi
   polars_ms: number
   // Live Pulse Snapshots of the active Layer (#13): the warming-up line's n.
   live_snapshot_count: number
-  // Up to 8 Districts, ranked by the active Layer's metric (ties by name, #86).
+  // Up to 8 Districts, ranked by the active Layer's metric (ties by name once #86 lands).
   top_districts: DistrictPulse[]
   // The active Layer's metric per Pulse Snapshot, oldest first; empty under 3 points.
   sparkline: number[]
@@ -144,9 +144,9 @@ component ExactApp
             column testId="trend" gap=4
               if k.sparkline.length == 0
                 text "24h trend" font-size=13 opacity=0.75
-                // n counts the whole city (#13), so a District can have none of its points.
+                // n counts the whole city (#13), so a District can still have under 3 points.
                 if k.live_snapshot_count >= 3
-                  text `No ${k.state.layer} readings in ${placeName(k.state.district)} yet` testId="trend-no-readings" font-size=15
+                  text `Fewer than 3 ${k.state.layer} readings in ${placeName(k.state.district)} yet` testId="trend-no-readings" font-size=15
                 else
                   text `Trend after 3 live snapshots (${k.live_snapshot_count}/3)` testId="trend-warming" font-size=15
               else
