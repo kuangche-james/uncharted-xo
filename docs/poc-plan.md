@@ -132,7 +132,7 @@ uncharted-xo/
      - Endpoints: `/kpi`, `/filter`, `/theme`, `/theme/reload`, plus explicit `--backfill-demo` CLI flag for optional demo history, with integration tests.
   3. **PR 3 (`workbench.py`):**
      - Marimo reactive workbook watching **both** `data/taipei_pulse.parquet` and `data/surface_state.json` via `mo.watch.file()`.
-     - Omarchy-themed linked `mo.ui.altair_chart` panels (Taipei geo-scatter map with brush selection, District bar chart, rolling time-series activating after 3 snapshots; since M3 it counts only live snapshots of the active Layer, [#13](https://github.com/kuangche-james/uncharted-xo/issues/13)) + `mo.ui.table`, with smoke tests.
+     - Omarchy-themed linked `mo.ui.altair_chart` panels (Taipei geo-scatter map with brush selection, District bar chart, rolling time-series activating once it has 3 points; since M3 a point is a live snapshot of the active Layer or an opt-in `--backfill-demo` point, and the live count shown while it warms up counts live snapshots only, [#13](https://github.com/kuangche-james/uncharted-xo/issues/13)) + `mo.ui.table`, with smoke tests.
 - **Verification Gate (M1):**
   - `uv sync --locked && uv run pytest && uv run ruff check .` passes offline across all 3 PRs.
   - Polars LazyFrame queries complete in `< 100 ms` (`collect(engine="streaming")`): **met at fixture scale** (HUD readout ~21 ms, Workbench view ~16–18 ms over a full 24h window). At about 20× the fixture rows (live station counts) both readouts measured 100–125 ms, so the live-scale check **moves to the M2 gate** ([#16](https://github.com/kuangche-james/uncharted-xo/issues/16), owner decision, 2026-12-06).
