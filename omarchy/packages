@@ -39,3 +39,10 @@ noto-fonts-cjk
 # setup.sh's own tools: cmp, to leave unchanged files alone. Arch's `base`
 # does not include it.
 diffutils
+
+# The M3 window and keyboard check, omarchy/bin/hud-window-check (#92): jq
+# reads `hyprctl clients -j` and the Writer's /kpi, grim takes the gate shots,
+# and wtype is the keyboard fallback.
+jq
+grim
+wtype

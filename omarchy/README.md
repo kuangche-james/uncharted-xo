@@ -13,6 +13,7 @@ Omarchy-Lite: what turns `arch-base-xo` into the headless desktop. `setup.sh` do
 | `system/`, `bin/omarchy-idle-check` | The idle poweroff timer and its check, installed in `/etc/systemd/system/` and `/usr/local/bin/`. |
 | `config/` | Our Hyprland config (`hypr/hyprland.lua`), the shared env file (`pulse.env`) and its login-shell loader (`profile.sh`, which also puts `~/.cargo/bin` on `PATH`), and the sshd ClientAlive drop-in. |
 | `gate-report.sh` | The M2 gate report, run on the VM as `arch`. See [gate-report.sh](#gate-reportsh) below. |
+| `bin/hud-window-check` | The M3 window and keyboard check for the HUD, run from the checkout as `arch` (not installed). See [hud-window-check](#hud-window-check) below. |
 | `test/` | Offline bats tests (`run.sh`) and the Arch container check (`container.sh`). |
 
 ## Why a vendored copy
@@ -92,6 +93,21 @@ It reads `TAIPEI_PULSE_DATA_DIR` from `/etc/uncharted-xo/pulse.env` when the she
 
 A failing monitor line names the monitors it saw, so bring-up ([#49](https://github.com/kuangche-james/uncharted-xo/issues/49)) can tell a wrong name from a missing output. The `stop.sh` proof, the VNC look and the Chromium smoke check are owner lines in the bring-up checklist; the first-invoice check moved to [#68](https://github.com/kuangche-james/uncharted-xo/issues/68).
 
+## hud-window-check
+
+The M3 window and keyboard checks for the HUD under Hyprland ([#92](https://github.com/kuangche-james/uncharted-xo/issues/92), decided in [#82](https://github.com/kuangche-james/uncharted-xo/issues/82) Q3–Q6 and [#83](https://github.com/kuangche-james/uncharted-xo/issues/83) Q6). The gate report's M3 section ([#93](https://github.com/kuangche-james/uncharted-xo/issues/93)) will call it and copy its PASS/FAIL lines in. It also runs alone, over IAP SSH as `arch`, while you watch in noVNC:
+
+```bash
+~/uncharted-xo/omarchy/bin/hud-window-check
+```
+
+- **Session:** it finds `XDG_RUNTIME_DIR`, `WAYLAND_DISPLAY` and `HYPRLAND_INSTANCE_SIGNATURE` itself. Each instance directory in `$XDG_RUNTIME_DIR/hypr/` holds a `hyprland.lock` with Hyprland's PID and Wayland socket; the live instance is the one whose PID is still a running `Hyprland`, since a crashed Hyprland leaves its directory behind. With none, it prints one FAIL line and starts nothing.
+- **Clean start:** it stops `exact-app` and the vello unit `hud-window-check-vello`, clears that unit's failed state, and re-tiles any window left floating, so a rerun after a dropped session or a Spot stop just works.
+- **Each painter:** `tiny-skia` through `systemctl --user start exact-app`; `vello` through `systemd-run --user --unit=hud-window-check-vello` on the same production binary with `EXACT_PAINTER=gpu NODEVICE_SELECT=1`, in `exact-app/` of the checkout the script runs from. On the window mapped to the unit's PID it runs the spike's loop through Lua `hyprctl dispatch`, each naming the window by `address:`: tile, float, 20 resizes 0.2 s apart, re-tile. A dispatch that doesn't answer `ok` is reported on stderr. PASS lines: float, last resize and re-tile took effect in `hyprctl clients -j`, the unit is still active, the window is still mapped to its PID, and the unit's journal since the start has no `panic` (a journal that can't be read FAILs). A failed `grim` shot fails no check. A window that doesn't map within 60 s FAILs that painter's window line, its unit and journal lines still print, and the other painter still runs. Time to window, CPU and RSS are `- RECORD` lines (data for M4). `grim` saves `<painter>-{tiled,floating,after-burst,retiled}.png` to `~/gate-shots/`; they are never posted.
+- **Keyboard:** on the tiny-skia window, from the YouBike Layer, it sends Tab then Space with `hl.dsp.send_shortcut` and polls `GET /kpi` for 2 s for the Layer. Focus can't be read, so after each miss it moves focus on, for a full lap of the rail's 17 controls. When `send_shortcut` never reaches Parking it focuses the HUD and repeats with `wtype`. The line says which path worked and FAILs only if both did not. The Surface State is put back with `POST /filter` either way, and its own line checks that `/kpi` shows it back.
+
+It exits 1 if any line FAILed. `jq`, `grim` and `wtype` come from `packages`.
+
 ## Testing
 
 ```bash
@@ -99,12 +115,13 @@ omarchy/test/run.sh   # offline; needs bats-core
 docker run --rm -v "$PWD:/src:ro" archlinux:latest bash /src/omarchy/test/container.sh   # needs the network
 ```
 
-`run.sh` runs five offline suites:
+`run.sh` runs six offline suites:
 
 - **Theme engine** (`theme-engine.bats`): each test gets a throwaway `$HOME` laid out like the VM's `arch` user, with the stand-ins on `PATH` and `OMARCHY_THEME_WAIT=1`. It checks that a switch writes `current/theme/colors.toml` and `theme.name`, that the hook at the exact path runs, that stderr has no `command not found`, and that every vendored theme switches with nothing on stderr.
 - **setup.sh** (`setup.bats`): runs `setup.sh` as a black box against a throwaway `OMARCHY_ROOT`, with fake `pacman`, `systemctl`, `loginctl`, `runuser`, `chown`, `id`, `uname`, `reboot` and `df` that only record their calls (`setup-helpers.bash`); the fake `systemctl` also remembers which units it started, for `is-active`. It checks the files written, the calls made, the rerun and restart rules and the final line.
 - **The exact step** (`exact-build.bats`): `exact-build.sh` with a fake `git` and a fake `bun` whose `exact.mjs linux` writes a binary holding its trust and a desktop entry, as Exact's build does at the pin. It checks the fresh checkout, the move to the pin, the refusal of local edits, `exact setup`, the production copy and its `Exec=`, and that the dev build comes after the copy.
 - **Idle check** (`idle-check.bats`): `omarchy-idle-check` with a fake `ss` and file times set back, and a real `flock` holding a throwaway setup lock for a running `setup.sh`.
+- **Window check** (`hud-window-check.bats`): `hud-window-check` with fake `hyprctl`, `systemctl`, `systemd-run`, `journalctl`, `curl`, `wtype`, `grim`, `ps` and `sleep` that keep state: `hyprctl`'s dispatches change what `clients -j` reports, starting a HUD unit maps its window, a fake HUD turns Tab and Space into Surface State changes on a fake Writer (`curl`), and `sleep` is instant. A `sleep` run as `Hyprland` stands in for the live compositor's PID. It checks the session it finds, the clean start, every PASS line for both painters, the vello unit, the FAIL lines for an unmapped window, a panic, an unreadable journal, a dead unit and an ignored resize, that a failed shot skips nothing, a rejected dispatch, a window that stays floating, each keyboard path (also with the HUD's change reaching the Writer late), that the Surface State is restored, and that a window address that isn't hex never reaches a Lua dispatch.
 - **Gate report** (`gate-report.bats`): `gate-report.sh` with fake `vulkaninfo`, `hyprctl`, `ss`, `systemctl`, `journalctl`, `curl`, `df`, `fc-list` and Python gate helper, checking each PASS and FAIL line, that every check runs, and the exit code.
 
 `container.sh` runs `setup.sh` for real in container mode, twice, as a fresh `arch` user. It fails on a package missing from Arch's official repos (or only in the AUR), on a failed run, if the second run changes anything, on `systemd-analyze verify` errors, if the Lavapipe manifest the Hyprland unit names is missing, if `Hyprland --verify-config` rejects our config, or if `sshd -T` does not show the ClientAlive settings. Behind a TLS-intercepting proxy, mount its CA into the container's trust store and pass `-e UV_SYSTEM_CERTS=1`.
