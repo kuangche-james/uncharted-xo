@@ -145,7 +145,10 @@ shift
 verb="$1"; shift
 pid_of() { case "$1" in exact-app|exact-app.service) echo 4242 ;; *) echo 4343 ;; esac; }
 case "$verb" in
-  start) fake-map-window 4242 exact-app ;;
+  start)
+    # start-fails: the unit fails to start, so it is dead and maps nothing.
+    if [ -e "$FAKES/start-fails" ]; then touch "$FAKES/dead.exact-app"; exit 1; fi
+    fake-map-window 4242 exact-app ;;
   stop)
     for unit in "$@"; do
       jq --argjson pid "$(pid_of "$unit")" 'map(select(.pid != $pid))' "$FAKES/clients.json" \
@@ -163,6 +166,7 @@ FAKE
   cat > "$WORK/bin/systemd-run" <<'FAKE'
 #!/usr/bin/env bash
 fake-log "systemd-run $*"
+if [ -e "$FAKES/run-fails" ]; then touch "$FAKES/dead.hud-window-check-vello"; exit 1; fi
 fake-map-window 4343 hud-window-check-vello
 FAKE
 
@@ -459,4 +463,16 @@ state_is() {
   [ "$status" -eq 1 ]
   grep -qx -- "- FAIL Keyboard picks the Parking Layer: the Writer refused POST /filter to start from YouBike" <<< "$output"
   no_line '^- PASS Keyboard'
+}
+
+@test "a unit that fails to start fails its window and active lines" {
+  touch "$FAKES/start-fails" "$FAKES/run-fails"
+  check
+  [ "$status" -eq 1 ]
+  local painter
+  for painter in tiny-skia vello; do
+    grep -qx -- "- FAIL $painter window mapped to its PID: no window within 60 s" <<< "$output"
+    grep -qx -- "- FAIL $painter unit active after the burst" <<< "$output"
+  done
+  no_line '^- PASS .*float'
 }
