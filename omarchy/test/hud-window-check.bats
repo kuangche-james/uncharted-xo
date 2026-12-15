@@ -21,11 +21,14 @@ setup() {
   echo 0 > "$FAKES/focus"
 
   # A live Hyprland session, as $XDG_RUNTIME_DIR holds it on the VM: the live
-  # instance, whose hyprland.lock names its PID (a `sleep` run as `Hyprland`,
-  # so its process name matches) and Wayland socket, and a newer one left by a
-  # Hyprland that crashed.
-  ln -s "$(command -v sleep)" "$WORK/Hyprland"
-  "$WORK/Hyprland" 300 3>&- &
+  # instance, whose hyprland.lock names its PID and Wayland socket, and a
+  # newer one left by a Hyprland that crashed. The stand-in is a script named
+  # Hyprland, so its process name matches; it waits on a FIFO with bash's own
+  # `read`, as a symlinked `sleep` is refused by multicall coreutils (uutils).
+  mkfifo "$WORK/hyprland-fifo"
+  printf '#!/bin/bash\nread -r -t 300 _ <> "$1"\n' > "$WORK/Hyprland"
+  chmod +x "$WORK/Hyprland"
+  "$WORK/Hyprland" "$WORK/hyprland-fifo" 3>&- &
   HYPRLAND_PID=$!
   mkdir -p "$RUNTIME/hypr/live_1700000000_1" "$RUNTIME/hypr/crashed_1700000500_2"
   printf '%s\nwayland-1\n' "$HYPRLAND_PID" > "$RUNTIME/hypr/live_1700000000_1/hyprland.lock"
