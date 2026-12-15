@@ -195,6 +195,7 @@ case "$url" in
     fi
     jq '{state: .}' "$FAKES/state.json" ;;
   */filter)
+    [ ! -e "$FAKES/filter-fails" ] || exit 22
     jq --argjson b "$body" '. + ($b | {district, layer})' "$FAKES/state.json" > "$FAKES/state.new" \
       && mv "$FAKES/state.new" "$FAKES/state.json"
     jq '{state: .}' "$FAKES/state.json" ;;
@@ -396,6 +397,7 @@ state_is() {
 @test "a failed grim shot skips no check" {
   touch "$FAKES/grim-fails"
   check
+  [ "$status" -eq 0 ]
   grep -qx -- "- PASS Keyboard picks the Parking Layer: via send_shortcut" <<< "$output"
   grep -qx -- "- PASS tiny-skia journal has no panic" <<< "$output"
   grep -qx -- "- PASS vello journal has no panic" <<< "$output"
@@ -448,4 +450,13 @@ state_is() {
     > "$FAKES/clients.json"
   check
   [ "$(grep -c 'exec_cmd' "$CALLS")" -eq 0 ]
+}
+
+@test "a Writer that refuses the YouBike start fails the keyboard line instead of reading Parking as a pass" {
+  echo '{"district":"大安區","layer":"Parking","theme_version":0}' > "$FAKES/state.json"
+  touch "$FAKES/filter-fails"
+  check
+  [ "$status" -eq 1 ]
+  grep -qx -- "- FAIL Keyboard picks the Parking Layer: the Writer refused POST /filter to start from YouBike" <<< "$output"
+  no_line '^- PASS Keyboard'
 }

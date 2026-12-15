@@ -190,7 +190,11 @@ keyboard_check() {
     line FAIL "$name: Writer unreachable on $WRITER"
     return
   fi
-  set_surface_state "$(jq -c '.layer = "YouBike"' <<< "$original")"
+  # Without the YouBike start, a Layer already on Parking would read as a pass.
+  if ! set_surface_state "$(jq -c '.layer = "YouBike"' <<< "$original")"; then
+    line FAIL "$name: the Writer refused POST /filter to start from YouBike"
+    return
+  fi
   if reaches_parking shortcut_key; then
     line PASS "$name: via send_shortcut"
   else
