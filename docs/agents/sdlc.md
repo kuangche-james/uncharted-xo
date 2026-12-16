@@ -18,6 +18,7 @@ How one unit of work moves from a GitHub issue to `main`. Agents do the work and
 | **Secret scanning + push protection** | Rejects pushes containing recognised secrets. | At push |
 | **Dependabot** | Alerts on `analytics/uv.lock` and opens security-update PRs. | No |
 | **Skills** (`mattpocock-skills:<name>`) | The owner invokes `tdd` (step 2); the agent runs the step-4 reviews itself. See `AGENTS.md` § Workflow. | |
+| **Vendored skills** (`.claude/skills/<name>/`) | Review and quality skills copied unchanged from upstream, so any agent can follow them by reading the file: Addy Osmani's two (step 4); from `cursor/plugins`, `thermo-nuclear-review` (step 4), `make-pr-easy-to-review` (step 6) and `correct` (milestone close); and Ponytail's `ponytail-review` (step 6) and `ponytail-audit` (milestone close). The `cursor/plugins` and Ponytail ones are an M4 trial, judged at the M4 retro. Run each only at the step named here. | No |
 | **Slack** `#p-uncharted-xo` | Linear project updates, GitHub PR/CI events if subscribed, and `@Linear` for Linear-only issues. | |
 
 ## Per-issue steps
@@ -38,11 +39,11 @@ These steps are for code work, which always has a GitHub issue. Linear-only issu
 4. **Self-review before the PR** (the agent runs it without waiting for the owner)
    - Run `git fetch origin +main:refs/remotes/origin/main` first and give every review the range `origin/main...HEAD`. A fresh clone has no local `main`, its `origin/main` can be stale, and a single-branch clone's plain `git fetch origin main` updates only `FETCH_HEAD`; any of these makes a review read merged code instead of this branch.
    - Run four reviews:
-     - the built-in `/code-review` (correctness bugs);
+     - `thermo-nuclear-review` (bugs, breakage the diff causes elsewhere, security, devex). It replaces the built-in `/code-review` from M4 (owner, 2026-12-16), so the review doesn't depend on one agent. No PR exists yet, so skip its check of PR comments;
      - `mattpocock-skills:code-review` (Standards + Spec, against the issue and the design doc). Standards also checks the diff against `CODING_STANDARDS.md`, `docs/poc-plan.md`, `docs/architecture/analytics-design.md` and `CONTEXT.md`; fix any drift in the same PR;
      - `code-review-and-quality` (five axes);
      - `security-and-hardening` (threat model, OWASP Top 10, dependencies).
-   - The last two are Addy Osmani's skills from `addyosmani/agent-skills`, vendored unchanged under `.claude/skills/<name>/` from the commit in each `SOURCE` (the full SHA). To update one, copy its upstream `skills/<name>/` files and the repo's `LICENSE` from a new commit and write its SHA to `SOURCE`. If the session lacks a skill, tell the owner before opening the PR.
+   - Run a vendored skill by reading `.claude/skills/<name>/SKILL.md` and following it; some (`thermo-nuclear-review`, `correct`) can't be started as a skill by the agent. `code-review-and-quality` and `security-and-hardening` are Addy Osmani's, from `addyosmani/agent-skills` at the full SHA in their `SOURCE`. The others come from `cursor/plugins` and `DietrichGebert/ponytail`, and each `SOURCE` holds the upstream skill folder's URL at the pinned commit. To update one, copy its upstream `SKILL.md` (and any files beside it) from a new commit, with the `LICENSE` of its plugin folder (`cursor/plugins`) or repo root (Ponytail), and update `SOURCE`. If the session lacks a skill, tell the owner before opening the PR.
    - Every finding fixed or answered; re-run step 3 and push.
    - A real bug outside the diff, found by any review, gets its own `needs-triage` issue in the current milestone in the same session, and the PR description links it.
    - In the PR description, give one line per skill: the real findings only it caught (buckets in `docs/retros/m1-coderabbit.md`).
@@ -51,11 +52,13 @@ These steps are for code work, which always has a GitHub issue. Linear-only issu
    - Tick the Verification boxes you actually ran.
    - Fill `## AI Disclosure`: name every agent and model, and say what was verified by hand. CodeRabbit flags a missing or placeholder section.
 6. **Respond to automated review**
-   - CodeRabbit reviews on PR open and on later pushes; no comment is needed to start it. It pauses automatic reviews after several reviewed commits (5 by default; `.coderabbit.yaml` does not change this). If its summary says reviews are paused, or no review appears for the latest push, post `@coderabbitai review` as its own comment. It never reviews excluded paths (`analytics/uv.lock`, `analytics/fixtures/**`, `omarchy/vendor/**`, `.claude/skills/code-review-and-quality/**`, `.claude/skills/security-and-hardening/**`) and skips PRs that change only those; the owner reviews those diffs, in mixed PRs too.
+   - Right after the PR opens, start a fresh sub-agent that has not seen this session. Before each round, fetch `main` as in step 4. It applies `.claude/skills/ponytail-review/SKILL.md` to `origin/main...HEAD` and changes no code. Post its report as one PR comment headed `ponytail-review (round <N>)`, and handle its findings by the CodeRabbit rules below. Run it once more on the last push if fixes changed code; no more than two rounds. If the agent can't start a sub-agent, run a fresh headless session instead, and if that is not possible either, say in the comment that the review was not independent.
+   - CodeRabbit reviews on PR open and on later pushes; no comment is needed to start it. It pauses automatic reviews after several reviewed commits (5 by default; `.coderabbit.yaml` does not change this). If its summary says reviews are paused, or no review appears for the latest push, post `@coderabbitai review` as its own comment. It never reviews excluded paths (`analytics/uv.lock`, `analytics/fixtures/**`, `omarchy/vendor/**`, and the vendored skill folders under `.claude/skills/` listed in `.coderabbit.yaml`) and skips PRs that change only those; the owner reviews those diffs, in mixed PRs too.
    - Verify each CodeRabbit finding against the code. Push a fix for a Major finding you can reproduce with a failing test (for a race, force the interleaving, e.g. with a barrier; for memory or time, test a bound at scale; for a doc change, show it contradicts the code or an agreed rule), or for an inline Minor that is a real bug in this PR's scope. If a Major does not reproduce, answer with what you traced and leave the thread open for the owner. Answer every other finding once on the PR (architecture notes, Trivial findings, out-of-scope Minors, and Minors raised only in the review body), and if the point is a real bug, file a `needs-triage` issue in the current milestone and link it in the reply; these alone never start a push. Leave security findings open for the owner.
    - Fix red CI or CodeQL at the root cause, keeping every test enabled.
-   - In the PR description, give one line for CodeRabbit: the real findings it caught (buckets in `docs/retros/m1-coderabbit.md`). Rewrite the line after each review round, so it covers the latest push. No per-push tables.
-   - Done when CI is green, CodeRabbit has finished reviewing the latest push (or skipped it as above), every thread is fixed or answered, and the CodeRabbit line covers the latest push.
+   - In the PR description, give one line for CodeRabbit: the real findings it caught. Give one line for `ponytail-review`: the real findings it caught, and which of them no other review caught. Buckets are in `docs/retros/m1-coderabbit.md`. Rewrite the lines after each review round, so they cover the latest push. No per-push tables.
+   - Last, apply the Reviewer Guidance section of `.claude/skills/make-pr-easy-to-review/SKILL.md` to the PR description, so its summary, reviewer lines and test notes match the latest push. Skip its History Cleanup section: the commit layout stays as steps 4 and 6 set it.
+   - Done when CI is green, CodeRabbit has finished reviewing the latest push (or skipped it as above), `ponytail-review` has reviewed the last push that changed code (or used its two rounds; it never blocks a merge), every thread is fixed or answered, and the description matches the latest push.
 7. **Merge (owner only):** squash with a conventional-commit title ending in `(#<n>)`.
 8. **After merge**
    - Confirm the GitHub issue closed and its Linear issue reached Done. If Linear has not moved it within 10 minutes, move it by hand.
@@ -70,7 +73,9 @@ Security-update PRs go through the same CI and ruleset, and the owner merges the
 
 - Check the exit gate in `docs/poc-plan.md`.
 - Close the spec issue with a summary comment, then the GitHub milestone. Set the spec's Linear issue to Done by hand: closing a GitHub issue does not reach Linear, while title and body edits do, so mirror nothing else.
-- Write a short retro as `docs/retros/m<n>.md`: what went well, what did not, and the changes agreed with the owner.
+- Before the retro, run `.claude/skills/ponytail-audit/SKILL.md` on the whole repo. File each real bug it finds as a `needs-triage` issue in the next milestone, and link the issues from the retro.
+- Write a short retro as `docs/retros/m<n>.md`: what went well, what did not, and the changes agreed with the owner. Tally each review's unique real findings from the PR lines, as `docs/retros/m3-reviewers.md` did.
+- For each mistake class the retro finds twice or more, and the owner agrees to, file a `needs-triage` issue in the next milestone. Build it through the per-issue steps, following `.claude/skills/correct/SKILL.md`: make the class fail a check (lint, test or CI step) where it can, and prove the check on a real past bug. Keep its rule table in `CODING_STANDARDS.md`, not `AGENTS.md`; only judgement calls stay there as text.
 
 ## Not enforced yet
 

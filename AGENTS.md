@@ -36,7 +36,7 @@
 
 ## Workflow (`mattpocock-skills`)
 
-Invoke as `mattpocock-skills:<name>`. `code-review` is the plugin's Standards + Spec review, distinct from the built-in `/code-review`.
+Invoke as `mattpocock-skills:<name>`. `code-review` is the plugin's Standards + Spec review. The skills under `.claude/skills/` are vendored: read the `SKILL.md` and follow it, only at the step `docs/agents/sdlc.md` names. A request like "review my PR" doesn't start `ponytail-review` in the session itself, and `make-pr-easy-to-review`'s History Cleanup never runs.
 
 - **Stress-test** a milestone plan or design assumption → `grilling` (question form: `docs/agents/issue-tracker.md` § Wayfinding operations).
 - **Domain terms or ADRs** (`CONTEXT.md`, `docs/adr/`) → `domain-modeling`.
@@ -44,7 +44,7 @@ Invoke as `mattpocock-skills:<name>`. `code-review` is the plugin's Standards + 
 - **Python analytics & theme logic** (`analytics/src/analytics/`) → red-green-refactor with `tdd`.
 - **Human-only GCP/OS setup** (auth, billing alerts, image build, VNC connect) → generate interactive bash scripts with `wizard` (`gcloud` only).
 - **Unproven rendering or host seam** (`expo/exact` Contract drawing under Lavapipe) → run a throwaway spike with `prototype`.
-- **Self-review** a branch before its PR → `code-review`, plus the built-in `/code-review` and Addy Osmani's `code-review-and-quality` and `security-and-hardening` (`docs/agents/sdlc.md` step 4). **Sign off** a milestone → `code-review`.
+- **Self-review** a branch before its PR → `code-review`, plus the vendored `thermo-nuclear-review`, `code-review-and-quality` and `security-and-hardening` (`.claude/skills/`, `docs/agents/sdlc.md` step 4). **After the PR opens** → `ponytail-review` in a fresh sub-agent, then `make-pr-easy-to-review` for the description (step 6). **Sign off** a milestone → `code-review`, then `ponytail-audit` and `correct` (§ Milestone close).
 - **Wayland, Lavapipe, `wgpu`, or pipeline failures** → isolate root cause with `diagnosing-bugs`.
 - **New external technology questions** → record primary-source findings under `docs/research/` with `research`.
 - **Editing** `AGENTS.md`, `docs/agents/`, or skills → `writing-for-agents`.
