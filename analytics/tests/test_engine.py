@@ -411,13 +411,56 @@ def test_reopening_reloads_the_theme_and_bumps_theme_version(
     assert reopened.hud_readout().state.theme_version == 1
 
 
-def two_stations(stressed: int) -> bytes:
-    """Two active Bike Stations, the first `stressed` of them bike-starved."""
+def stations_by_district(stressed_and_total: dict[str, tuple[int, int]]) -> bytes:
+    """Active Bike Stations per District: `(stressed, total)`, the stressed ones bike-starved."""
     stations = [
-        {**INACTIVE_STATION, "sno": str(i), "act": "1", "available_rent_bikes": 0 if i < stressed else 5}
-        for i in range(2)
+        {
+            **INACTIVE_STATION,
+            "sno": f"{district}-{i}",
+            "sarea": district,
+            "act": "1",
+            "available_rent_bikes": 0 if i < stressed else 5,
+        }
+        for district, (stressed, total) in stressed_and_total.items()
+        for i in range(total)
     ]
     return json.dumps(stations, ensure_ascii=False).encode("utf-8")
+
+
+def two_stations(stressed: int) -> bytes:
+    """Two active Bike Stations in 大安區, the first `stressed` of them bike-starved."""
+    return stations_by_district({"大安區": (stressed, 2)})
+
+
+def test_top_districts_tied_on_the_metric_are_ordered_by_district_name(
+    tmp_path: Path, clock: Clock
+) -> None:
+    source = FlakySource()
+    # Eight Districts tie at Rebalancing Urgency 0.5 across places 3 to 10, listed here (and
+    # in TAIPEI_DISTRICTS) out of name order, so only a name tie-break picks the same six.
+    source.payloads = {
+        "YouBike": stations_by_district(
+            {
+                "萬華區": (1, 1),
+                "文山區": (2, 3),
+                **dict.fromkeys(
+                    ("中正區", "大同區", "中山區", "松山區", "大安區", "信義區", "士林區", "北投區"),
+                    (1, 2),
+                ),
+                "內湖區": (0, 1),
+                "南港區": (0, 1),
+            }
+        )
+    }
+    engine = live_engine(tmp_path, source, clock)
+    engine.capture_snapshot()
+
+    reads = [[pulse.district for pulse in engine.hud_readout().top_districts] for _ in range(5)]
+
+    # The tied six by code point: 中山 U+4E2D U+5C71, 中正 U+4E2D U+6B63, 信 U+4FE1,
+    # 北 U+5317, 士 U+58EB, 大同 U+5927 U+540C; 大安 U+5927 U+5B89 and 松 U+677E miss out.
+    expected = ["萬華區", "文山區", "中山區", "中正區", "信義區", "北投區", "士林區", "大同區"]
+    assert reads == [expected] * 5
 
 
 def test_temporal_history_activates_at_the_third_pulse_snapshot(
