@@ -13,7 +13,7 @@ How one unit of work moves from a GitHub issue to `main`. Agents do the work and
 | **Infra CI** (`infra` check) | Runs the `AGENTS.md` Shell Lint and Test commands for `infra/gcp/` on PRs that change `infra/**`, then `infra/gcp/check-pin.sh`, which only warns. Also runs weekly (Mondays) to warn when the arch-boxes pin ages out. | No |
 | **Omarchy CI** (`omarchy` and `setup-container` checks) | Runs the `AGENTS.md` Shell Lint and Test commands for `omarchy/` and, as a separate job, `omarchy/setup.sh` twice in an `archlinux:latest` container, on PRs that change `omarchy/**`. | No |
 | **Exact app CI** (`exact-app` check, [#91](https://github.com/kuangche-james/uncharted-xo/issues/91)) | Runs the `AGENTS.md` Exact HUD Lint and Test commands, then its check in an `archlinux:latest` container, and uploads the smoke test's screenshots (one per Layer), on PRs and pushes to `main` that change `exact-app/**`, `analytics/**` or its workflow, and on Mondays to catch Arch drift. | No |
-| **CodeRabbit** (`.coderabbit.yaml`) | Automatic PR review and a warning-mode "AI Disclosure" pre-merge check. The only automated reviewer from M4: cubic was dropped when its free trial ended (`docs/retros/m3-reviewers.md`). | No |
+| **CodeRabbit** (`.coderabbit.yaml`) | Automatic PR review and a warning-mode "AI Disclosure" pre-merge check. The one automated reviewer from M4 (`docs/retros/m3-reviewers.md`). | No |
 | **CodeQL** (default setup) | Static analysis of Python and Actions on PRs, pushes to `main`, and weekly. | No |
 | **Secret scanning + push protection** | Rejects pushes containing recognised secrets. | At push |
 | **Dependabot** | Alerts on `analytics/uv.lock` and opens security-update PRs. | No |
@@ -31,7 +31,7 @@ These steps are for code work, which always has a GitHub issue. Linear-only issu
    - Work on a branch from `main`.
 2. **Build** (owner invokes `tdd`)
    - Red-green-refactor until every acceptance criterion in the issue has a passing test.
-   - Follow `docs/architecture/analytics-design.md` for names and signatures, the issue for scope, and `CONTEXT.md` for domain terms.
+   - Follow `CODING_STANDARDS.md` for shell scripts, `docs/architecture/analytics-design.md` for names and signatures, the issue for scope, and `CONTEXT.md` for domain terms.
    - Use only the locked dependencies.
    - Test every time budget in an acceptance criterion or exit gate at live-like scale (about 20× the fixture rows) as well as at fixture scale.
 3. **Verify locally:** Setup, Lint (zero errors) and Test all green.
@@ -41,7 +41,7 @@ These steps are for code work, which always has a GitHub issue. Linear-only issu
      - the built-in `/code-review` (correctness bugs);
      - `mattpocock-skills:code-review` (Standards + Spec, against the issue and the design doc). Standards also checks the diff against `CODING_STANDARDS.md`, `docs/poc-plan.md`, `docs/architecture/analytics-design.md` and `CONTEXT.md`; fix any drift in the same PR;
      - `code-review-and-quality` (five axes);
-     - `security-and-hardening` (threat model, OWASP Top 10, dependencies), run on the branch's diff.
+     - `security-and-hardening` (threat model, OWASP Top 10, dependencies).
    - The last two are Addy Osmani's skills from `addyosmani/agent-skills`, vendored unchanged under `.claude/skills/<name>/` from the commit in each `SOURCE` (the full SHA). To update one, copy its upstream `skills/<name>/` files and the repo's `LICENSE` from a new commit and write its SHA to `SOURCE`. If the session lacks a skill, tell the owner before opening the PR.
    - Every finding fixed or answered; re-run step 3 and push.
    - A real bug outside the diff, found by any review, gets its own `needs-triage` issue in the current milestone in the same session, and the PR description links it.
@@ -52,7 +52,7 @@ These steps are for code work, which always has a GitHub issue. Linear-only issu
    - Fill `## AI Disclosure`: name every agent and model, and say what was verified by hand. CodeRabbit flags a missing or placeholder section.
 6. **Respond to automated review**
    - CodeRabbit reviews on PR open and on later pushes; no comment is needed to start it. It pauses automatic reviews after several reviewed commits (5 by default; `.coderabbit.yaml` does not change this). If its summary says reviews are paused, or no review appears for the latest push, post `@coderabbitai review` as its own comment. It never reviews excluded paths (`analytics/uv.lock`, `analytics/fixtures/**`, `omarchy/vendor/**`, `.claude/skills/code-review-and-quality/**`, `.claude/skills/security-and-hardening/**`) and skips PRs that change only those; the owner reviews those diffs, in mixed PRs too.
-   - Verify each CodeRabbit finding against the code. Push a fix for a Major finding you can reproduce with a failing test (for a race, force the interleaving, e.g. with a barrier; for memory or time, test a bound at scale; for a doc change, show it contradicts the code or an agreed rule), or for an inline Minor that is a real bug in this PR's scope. If a Major does not reproduce, answer with what you traced and leave the thread open for the owner. Answer every other finding once on the PR (architecture notes, Trivial findings, out-of-scope Minors, and Minors raised only in the review body), and file an issue if the point is real; these alone never start a push. Leave security findings open for the owner.
+   - Verify each CodeRabbit finding against the code. Push a fix for a Major finding you can reproduce with a failing test (for a race, force the interleaving, e.g. with a barrier; for memory or time, test a bound at scale; for a doc change, show it contradicts the code or an agreed rule), or for an inline Minor that is a real bug in this PR's scope. If a Major does not reproduce, answer with what you traced and leave the thread open for the owner. Answer every other finding once on the PR (architecture notes, Trivial findings, out-of-scope Minors, and Minors raised only in the review body), and file an issue as in step 4 if the point is real; these alone never start a push. Leave security findings open for the owner.
    - Fix red CI or CodeQL at the root cause, keeping every test enabled.
    - In the PR description, give one line for CodeRabbit: the real findings it caught (buckets in `docs/retros/m1-coderabbit.md`). Rewrite the line after each review round, so it covers the latest push. No per-push tables.
    - Done when CI is green, CodeRabbit has finished reviewing the latest push (or skipped it as above), every thread is fixed or answered, and the CodeRabbit line covers the latest push.

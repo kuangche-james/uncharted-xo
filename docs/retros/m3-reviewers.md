@@ -4,12 +4,12 @@ Written 2026-12-16 from the self-review and reviewer sections of the 11 M3 PRs (
 
 ## Self-review skills (`sdlc.md` step 4)
 
-Every PR ran all four before it opened. Their real findings were fixed in the PR's first commit.
+Every PR ran all four before it opened. Their real findings in scope were fixed before the PR opened, or put to the owner as a question (PR 102's trend gate). The out-of-diff ones became #107 and #108.
 
 | | Built-in `/code-review` | `mattpocock-skills:code-review` | Addy `code-review-and-quality` | Addy `security-and-hardening` |
 | :--- | :--- | :--- | :--- | :--- |
-| Unique real findings | ~19 | ~28 | 9 | 2 |
-| Kind of unique real | code bugs (~16): races, exit codes, edge states | doc drift (~18), spec and code bugs (~10) | test gaps, all from its mutation step | hardening |
+| Unique real findings | ~19 | ~25 | 9 | 2 |
+| Kind of unique real | code bugs (~16): races, exit codes, edge states | doc drift (~17), spec and code bugs (~8) | test gaps, all from its mutation step | hardening |
 | Shared real (with another skill) | ~6 | ~4 | 1 | 0 |
 | Design notes, nits | ~12 | ~85 | ~4 FYIs | 2 accepted risks |
 | Speculative or hallucinated | 6 | 3 | 0 | 0 |
@@ -23,7 +23,7 @@ Per PR (unique real):
 | 97 HUD skeleton | 4 code, 1 doc | 1 code, 1 doc | 1 test | 0 (tarball signature: accepted risk) |
 | 98 exact step | 1 code | 3 code | 1 test | 0 |
 | 99 idle lock | 0 (1 shared) | 0 (1 shared) | 0 | 0 (lock mode 644: design note) |
-| 100 window check | 3 code | ~6 (4 doc, 2 code) | 4 test | 1 (Lua interpolation) |
+| 100 window check | 3 code | 3 (1 doc, 2 code) | 4 test | 1 (Lua interpolation) |
 | 101 exact-app CI | 2 code | 3 doc | 0 (1 shared) | 1 (`persist-credentials`) |
 | 102 live count, origins | 3 code | ~4 (2 code, 2 doc) | 0 | 0 |
 | 103 Zone 2 | 1 code | 1 doc | 1 test | 0 |
@@ -40,20 +40,20 @@ Per PR (unique real):
 
 ### Against M2
 
-In M2 the one self-review (`mattpocock-skills:code-review`) caught none of the reviewers' findings on PRs 61–63 (`m2.md`, "What did not" 5). In M3 the four skills found about 58 unique real issues before any PR opened, and the automated reviewers still found about 48 more after them (below).
+In M2 the one self-review (`mattpocock-skills:code-review`) caught none of the reviewers' findings on PRs 61–63 (`m2.md`, "What did not" 5). In M3 the four skills found about 55 unique real issues before any PR opened, and the automated reviewers still found about 47 more after them (below).
 
 ## Automated reviewers (`sdlc.md` step 6)
 
 | | cubic | CodeRabbit |
 | :--- | :--- | :--- |
 | Time to first review | 1.2–5.9 min, usually 2–5 | 4.5–19 min, usually 6–15 |
-| Real findings only it caught | ~18 (7 code, 4 test, 7 doc) | ~22 (18 code, 1 test, 3 doc) |
-| Real findings both caught | ~8 | ~8 |
+| Real findings only it caught | ~16 (7 code, 3 test, 6 doc) | ~22 (18 code, 1 test, 3 doc) |
+| Real findings both caught | ~9 | ~9 |
 | Design notes | ~3 (plus 18 on 96 about spike files merged as written) | ~21 |
 | Hallucinated | 1 (103: "warming doesn't show under 3 points", contradicted by `hud_readout`) | 0 |
-| PRs where it found nothing real | 101 (no review), 104, 105, 106 | 96, 99, 101, 103, 104 |
+| PRs with no unique real finding | 101 (no review), 104, 105, 106 | 96, 99, 101, 103, 104 |
 
-Per PR (unique real / shared):
+Per PR (unique real; shared means both reviewers raised it):
 
 | PR | cubic | CodeRabbit | Shared |
 | :--- | :--- | :--- | :--- |
@@ -61,7 +61,7 @@ Per PR (unique real / shared):
 | 97 | 3 code | 5 code | 4 |
 | 98 | 1 code, 2 test, 1 doc | 6 code | 0 |
 | 99 | 1 doc | 0 | 0 |
-| 100 | 1 code, 2 test, 2 doc | 4 code | 1 |
+| 100 | 1 code, 1 test, 1 doc | 4 code | 2 |
 | 101 | no review (skipped after a force-push) | 0 | 0 |
 | 102 | 1 code, 1 doc | 1 doc | 0 |
 | 103 | 1 code, 1 doc | 0 | 1 |
@@ -70,12 +70,12 @@ Per PR (unique real / shared):
 | 106 | 0 | 2 doc | 0 |
 
 - **CodeRabbit kept its M2 edge on systems bugs**: a dirty or linked Exact worktree (98), a failing `git status` read as clean (98), inherited session variables trusted (100), and every cancel and hang-up cleanup on 100 and 105.
-- **cubic kept its M2 edge on docs against code and on tests**: README claims (98, 100), `poc-plan.md`'s idle definition (99), fakes that never fail (100), and two wrong HUD lines (102, 103). Its share fell: about 38 of M2's ~87 real findings, about 18 of M3's ~48.
-- **The two PR descriptions that went stale were both about cubic.** 103 has no reviewer line, and 105 says cubic found nothing, though its SIGHUP P1 on the second push became 55232b8.
+- **cubic kept its M2 edge on docs against code and on tests**: README claims (98, 100), `poc-plan.md`'s idle definition (99), fakes that never fail (100), and two wrong HUD lines (102, 103). Its share fell: about 38 of M2's ~87 real findings, about 16 of M3's ~47.
+- **Two PR descriptions went stale.** 103 has no reviewer line, and 105 says cubic found nothing, though its SIGHUP P1 on the second push became 55232b8. This table counts from the threads and fix commits, not those lines.
 
 ## Recurring classes
 
-Three kinds of bug came up on more than one PR, across all reviewers:
+Three kinds of bug came up again and again, across all reviewers:
 
 - **A failed probe read as a pass or as "nothing found"** (about 9, on 96, 98, 100, 101, 105): `hyprctl`'s exit status trusted, a failing `git status` as clean, a failed `grim` or an unreadable journal as PASS, a refused POST as a pass, a failed `findmnt` as "nothing mounted", an unwritable `~/gate.md` exiting 0.
 - **A cancelled or hung-up run left shared state behind** (about 6, on 97, 100, 105): staging folders, HUD units, and the Writer's Surface State after INT, TERM or HUP.
@@ -83,4 +83,4 @@ Three kinds of bug came up on more than one PR, across all reviewers:
 
 ## Decision
 
-cubic's free trial ended on 2026-12-16 (it still reviewed PR 106 that day). The owner chose not to pay: cubic is dropped from M4, and CodeRabbit stays as the one automated reviewer. Without cubic, M3 would have lost about 18 of its 48 reviewer-found real issues (7 code bugs, 4 test gaps, 7 doc errors). Matt's Standards review and Addy's mutation step already find those last two kinds before the PR opens.
+M2's retro read cubic's pricing as free for public repos, but its free trial on this repo ended on 2026-12-16 (it still reviewed PR 106 that day). The owner chose not to pay: cubic is dropped from M4, and CodeRabbit stays as the one automated reviewer. Without cubic, about 16 of M3's 47 reviewer-found real issues (7 code bugs, 3 test gaps, 6 doc errors) would have reached `main`. M4 relies on the self-reviews to catch more of them before the PR opens: Matt's Standards review for doc errors, Addy's mutation step for test gaps, and `CODING_STANDARDS.md` for the recurring code bugs.

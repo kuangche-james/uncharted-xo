@@ -1,6 +1,6 @@
 # Coding standards
 
-Read during review (`docs/agents/sdlc.md` step 4: the Standards axis of `mattpocock-skills:code-review`, and the other self-reviews). Each rule is a judgement call that linters can't make. Each came from real bugs that the M3 reviewers found on several PRs (`docs/retros/m3-reviewers.md` § Recurring classes). Cite the rule by its heading.
+Read when writing a script (`docs/agents/sdlc.md` step 2) and when reviewing one (step 4: the Standards axis of `mattpocock-skills:code-review` reads this file). Each rule is a judgement call that linters can't make. Each covers a kind of real bug that the M3 reviewers found again and again (`docs/retros/m3-reviewers.md` § Recurring classes). Cite the rule by its heading.
 
 ## Shell scripts (`omarchy/`, `infra/gcp/`, `exact-app/scripts/`)
 
@@ -14,7 +14,7 @@ M3 examples: `hyprctl`'s status trusted (96), a failing `git status` read as cle
 
 A script that changes shared state (the Writer's Surface State, user units, mounts, staging folders) undoes it on every way out: normal exit, failure, and INT, TERM and HUP. A dropped SSH session sends HUP, so the owner's scripts over IAP need that trap too. Each signal exits with its own status (130, 143, 129). Each cleanup path has a bats test that sends that signal.
 
-M3 examples: staging folders left on early exit (97), HUD units left running after a cancel (100), the smoke test's Surface State left behind after Ctrl-C or a hang-up, in the gate report and in `hud-window-check` (105).
+M3 examples: staging folders left on early exit (97), HUD units left running after a cancel (100), the Writer's Surface State left as the smoke test set it after Ctrl-C or a hang-up, in the gate report and in `hud-window-check` (105).
 
 ### Every wait has a deadline
 
