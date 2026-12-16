@@ -389,9 +389,10 @@ check_setup_log() {
   fi
 }
 
-# on_cancel STATUS: a run cancelled (Ctrl-C, SIGTERM) during the smoke test
-# puts the saved Surface State back. Bash runs the trap once the foreground
-# command ends; Ctrl-C reaches the test too, as it is in the same group.
+# on_cancel STATUS: a run cancelled (Ctrl-C, SIGTERM, or SIGHUP from a
+# dropped SSH session) during the smoke test puts the saved Surface State
+# back. Bash runs the trap once the foreground command ends; Ctrl-C and a
+# hang-up reach the test too, as it is in the same group.
 # shellcheck disable=SC2329 # called through the traps below
 on_cancel() {
   [ -z "$SMOKE_ORIGINAL" ] || set_surface_state "$SMOKE_ORIGINAL"
@@ -400,6 +401,7 @@ on_cancel() {
 SMOKE_ORIGINAL=""
 trap 'on_cancel 130' INT
 trap 'on_cancel 143' TERM
+trap 'on_cancel 129' HUP
 
 # M3 first (#93, decided in #82), then M2's checks as regression lines.
 check_monitor_scale

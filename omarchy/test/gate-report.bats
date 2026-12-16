@@ -52,10 +52,11 @@ echo "\$PWD: \$* (EXACT=\${EXACT:-})" >> "$WORK/bun-calls"
 if [ "\$2" = test ]; then
   cat "$FAKES/state.json" > "$WORK/state-at-test"
   [ ! -e "$FAKES/test-leaves-state" ] || cp "$FAKES/test-leaves-state" "$FAKES/state.json"
-  # term-in-test: the run is sent SIGTERM mid-test. A subshell keeps its
-  # parent's command line, so the run is the last ancestor running
-  # gate-report.sh before the first one that isn't.
-  if [ -e "$FAKES/term-in-test" ]; then
+  # signal-in-test: the run is sent the signal named in the file (TERM,
+  # HUP) mid-test. A subshell keeps its parent's command line, so the run
+  # is the last ancestor running gate-report.sh before the first one that
+  # isn't.
+  if [ -e "$FAKES/signal-in-test" ]; then
     pid=\$PPID run=''
     while [ "\$pid" -gt 1 ]; do
       if tr '\\0' ' ' < "/proc/\$pid/cmdline" | grep -q 'gate-report.sh'; then
@@ -65,7 +66,7 @@ if [ "\$2" = test ]; then
       fi
       pid="\$(awk '{ print \$4 }' "/proc/\$pid/stat")"
     done
-    kill -TERM "\$run"
+    kill -"\$(cat "$FAKES/signal-in-test")" "\$run"
   fi
 fi
 [ -e "$FAKES/bun-\$2.out" ] && cat "$FAKES/bun-\$2.out"
@@ -735,11 +736,21 @@ FAKE
 
 @test "M3: a run cancelled during the smoke test puts the saved Surface State back" {
   echo '{"district":"大安區","layer":"AirBox"}' > "$FAKES/test-leaves-state"
-  touch "$FAKES/term-in-test"
+  echo TERM > "$FAKES/signal-in-test"
 
   gate_report
 
   [ "$status" -eq 143 ]
+  [ "$(jq -c . "$FAKES/state.json")" = '{"district":"中正區","layer":"Parking"}' ]
+}
+
+@test "M3: a run whose SSH session drops during the smoke test puts the saved Surface State back" {
+  echo '{"district":"大安區","layer":"AirBox"}' > "$FAKES/test-leaves-state"
+  echo HUP > "$FAKES/signal-in-test"
+
+  gate_report
+
+  [ "$status" -eq 129 ]
   [ "$(jq -c . "$FAKES/state.json")" = '{"district":"中正區","layer":"Parking"}' ]
 }
 
