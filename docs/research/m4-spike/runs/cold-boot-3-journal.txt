@@ -1,0 +1,13 @@
+[   75.194257] spikeguest systemd[359]: Started Hyprland on the vkms virtual display, rendered in software (#38, #65).
+[   75.218629] spikeguest systemd[359]: Started wayvnc on 127.0.0.1:5900, reached only through ssh -L (#38).
+[   75.234831] spikeguest systemd[359]: Started Marimo Workbench on 127.0.0.1:2718 (#38).
+[   75.248495] spikeguest systemd[359]: Started Taipei Pulse Writer: poller and HUD HTTP API on 127.0.0.1:8787 (#15).
+[   79.864284] spikeguest systemd[359]: Started wayvnc on 127.0.0.1:5900, reached only through ssh -L (#38).
+[   81.249921] spikeguest systemd[359]: Started exact-app, the Taipei Pulse HUD, in Hyprland; started on demand (#81 Q7).
+[   88.478635] spikeguest python[373]: 2026-12-16 23:53:31,288 INFO Pulse Snapshot 2026-12-16T15:53:29.311434+00:00: {'YouBike': 'fixture', 'Parking': 'fixture', 'AirBox': 'fixture'}
+[  108.647600] spikeguest marimo[372]:         ➜  URL: http://localhost:2718
+[  112.165743] spikeguest systemd[359]: Started [systemd-run] /usr/bin/chromium --ozone-platform=wayland --user-data-dir=/home/arch/.cache/workbench-window --no-first-run --no-default-browser-check --app=http://127.0.0.1:2718/.
+[  150.319558] spikeguest python[373]: 2026-12-16 23:54:33,123 INFO Pulse Snapshot 2026-12-16T15:54:31.306531+00:00: {'YouBike': 'fixture', 'Parking': 'fixture', 'AirBox': 'fixture'}
+[  206.659917] spikeguest python[373]: 2026-12-16 23:55:29,467 INFO ack 703c5756df46 s_heke9w first=True
+[  213.503752] spikeguest python[373]: 2026-12-16 23:55:36,313 INFO Pulse Snapshot 2026-12-16T15:55:33.154470+00:00: {'YouBike': 'fixture', 'Parking': 'fixture', 'AirBox': 'fixture'}
+Startup finished in 4.010s (kernel) + 8.423s (initrd) + 1min 2.755s (userspace) = 1min 15.189s 

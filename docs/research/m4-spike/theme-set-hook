@@ -1,0 +1,7 @@
+# Spike (#119): omarchy-hook runs this with `bash <file> <theme-name>` after
+# colors.toml is in place. It tells the Writer, which re-reads colors.toml,
+# bumps theme_version in surface_state.json (the Workbench's watch) and serves
+# the new palette on /theme (the HUD's next poll).
+printf '%s theme-set %s\n' "$(date +%s.%N)" "$1" >> "$HOME/.local/state/omarchy/spike-hook.log"
+curl -fsS --max-time 2 -X POST http://127.0.0.1:8787/theme/reload >> "$HOME/.local/state/omarchy/spike-hook.log" 2>&1
+echo >> "$HOME/.local/state/omarchy/spike-hook.log"

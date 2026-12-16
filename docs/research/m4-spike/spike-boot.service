@@ -1,0 +1,11 @@
+[Unit]
+Description=SPIKE (#119): boot-time start probe and console launcher
+After=hyprland-headless.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash -c '/home/arch/start-probe.sh cold-boot 0 & sleep 1; /home/arch/console-launch.sh; wait'
+TimeoutStartSec=900
+
+[Install]
+WantedBy=default.target

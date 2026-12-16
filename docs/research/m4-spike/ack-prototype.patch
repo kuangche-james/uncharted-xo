@@ -1,0 +1,124 @@
+diff --git a/analytics/src/analytics/engine.py b/analytics/src/analytics/engine.py
+index 3a3b347..b7a55f5 100644
+--- a/analytics/src/analytics/engine.py
++++ b/analytics/src/analytics/engine.py
+@@ -8,6 +8,7 @@ from __future__ import annotations
+ 
+ import fcntl
+ import json
++import uuid
+ import logging
+ import os
+ import tempfile
+@@ -196,6 +197,7 @@ class SurfaceState:
+     layer: Layer
+     theme_version: int
+     updated_at: datetime
++    state_id: str = ""  # SPIKE (#119): minted by the Writer on every commit
+ 
+     @classmethod
+     def default(cls, updated_at: datetime) -> SurfaceState:
+@@ -213,6 +215,7 @@ class SurfaceState:
+             layer=doc["layer"],
+             theme_version=int(doc["theme_version"]),
+             updated_at=datetime.fromisoformat(doc["updated_at"]),
++            state_id=str(doc.get("state_id", "")),
+         )
+ 
+ 
+@@ -474,6 +477,7 @@ class PulseEngine:
+ 
+     def _commit_state(self, state: SurfaceState, palette: ThemePalette) -> StateUpdate:
+         """Publish `state`, then adopt it in memory; the caller holds _state_lock."""
++        state = replace(state, state_id=uuid.uuid4().hex[:12])  # SPIKE (#119)
+         _publish_text(state.to_json(), self._state_path)
+         # Commit in memory only once the new theme_version is on disk.
+         self._state, self._palette = state, palette
+@@ -756,6 +760,9 @@ class HttpResponse:
+     body: dict[str, object]
+ 
+ 
++_SPIKE_ACKS: dict[str, dict[str, dict]] = {}  # SPIKE (#119)
++
++
+ def dispatch_http(engine: PulseEngine, method: str, path: str, body: bytes = b"") -> HttpResponse:
+     """In-memory Driving Adapter: one HTTP request against the engine, no socket."""
+     if (method, path) == ("GET", "/kpi"):
+@@ -775,6 +782,24 @@ def dispatch_http(engine: PulseEngine, method: str, path: str, body: bytes = b""
+         return HttpResponse(200, _jsonable(asdict(engine.theme())))
+     if (method, path) == ("POST", "/theme/reload"):
+         return HttpResponse(200, _jsonable(asdict(engine.set_state(reload_theme=True))))
++    # SPIKE (#119): per-session acknowledgement of a committed Surface State. In memory only.
++    if (method, path) == ("POST", "/ack"):
++        try:
++            ack = json.loads(body or b"{}")
++            state_id, session_id = str(ack["state_id"]), str(ack["session_id"])
++        except (ValueError, TypeError, KeyError) as error:
++            return HttpResponse(400, {"error": str(error)})
++        ack["received_at"] = datetime.now(UTC).isoformat()
++        per_state = _SPIKE_ACKS.setdefault(state_id, {})
++        first = session_id not in per_state
++        if first:
++            per_state[session_id] = ack
++        LOG.info("ack %s %s first=%s", state_id, session_id, first)
++        return HttpResponse(200, {"first": first})
++    if (method, path) == ("GET", "/acks"):
++        current = engine._state  # the Writer's own engine holds the committed state
++        acks = list(_SPIKE_ACKS.get(current.state_id, {}).values())
++        return HttpResponse(200, {"state_id": current.state_id, "committed_at": current.updated_at.isoformat(), "acks": acks})
+     return HttpResponse(404, {"error": f"no route for {method} {path}"})
+ 
+ 
+diff --git a/analytics/src/analytics/workbench.py b/analytics/src/analytics/workbench.py
+index 9b34dec..ac8e6cd 100644
+--- a/analytics/src/analytics/workbench.py
++++ b/analytics/src/analytics/workbench.py
+@@ -204,5 +204,48 @@ def _(TEMPORAL_HISTORY_MIN_SNAPSHOTS, alt, display, mo, view):
+     return (trend_panel,)
+ 
+ 
++@app.cell
++def _(mo):
++    # SPIKE (#119): this kernel's identity. marimo mints session_id per page load (unofficial:
++    # the WebSocket's query param, #117); kernel_id is minted here, once per kernel.
++    import uuid as _uuid
++
++    _req = mo.app_meta().request
++    spike_session_id = (_req.query_params.get("session_id") or [None])[0] if _req else None
++    spike_kernel_id = _uuid.uuid4().hex[:8]
++    spike_acked = set()
++    return spike_acked, spike_kernel_id, spike_session_id
++
++
++@app.cell
++def _(base_view, header, map_chart, spike_acked, spike_kernel_id, spike_session_id, trend_panel):
++    # SPIKE (#119): ack the applied Surface State once per (state_id, session). Depends on the
++    # drawn cells, so it runs after them.
++    import datetime as _dt
++
++    import httpx as _httpx
++
++    _drawn = (header, map_chart, trend_panel)
++    _sid = base_view.state.state_id
++    if _sid and _sid not in spike_acked:
++        spike_acked.add(_sid)
++        _now = _dt.datetime.now(_dt.UTC)
++        try:
++            _httpx.post(
++                "http://127.0.0.1:8787/ack",
++                json={
++                    "state_id": _sid,
++                    "session_id": spike_session_id or spike_kernel_id,
++                    "kernel_id": spike_kernel_id,
++                    "applied_at": _now.isoformat(),
++                    "latency_ms": round((_now - base_view.state.updated_at).total_seconds() * 1000),
++                },
++                timeout=0.5,
++            )
++        except _httpx.HTTPError:
++            spike_acked.discard(_sid)  # try again on the next run
++    return
++
++
+ if __name__ == "__main__":
+     app.run()

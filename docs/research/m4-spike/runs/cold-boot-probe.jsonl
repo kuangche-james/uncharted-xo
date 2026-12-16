@@ -1,0 +1,16 @@
+{"label":"cold-boot-1","event":"writer_kpi","uptime":97.43,"since_mark":97.43}
+{"label":"cold-boot-1","event":"hyprland_ipc","uptime":111.73,"since_mark":111.73}
+{"label":"cold-boot-1","event":"chromium_window","uptime":156.27,"since_mark":156.27}
+{"label":"cold-boot-1","event":"first_ack","uptime":253.63,"since_mark":253.63}
+{"label":"cold-boot-1","event":"workbench_listen","uptime":313.29,"since_mark":313.29}
+{"label":"cold-boot-2","event":"hyprland_ipc","uptime":119.12,"since_mark":119.12}
+{"label":"cold-boot-2","event":"writer_kpi","uptime":122.89,"since_mark":122.89}
+{"label":"cold-boot-2","event":"hud_window","uptime":138.30,"since_mark":138.3}
+{"label":"cold-boot-2","event":"chromium_window","uptime":199.81,"since_mark":199.81}
+{"label":"cold-boot-2","event":"first_ack","uptime":294.39,"since_mark":294.39}
+{"label":"cold-boot-3","event":"writer_kpi","uptime":100.42,"since_mark":100.42}
+{"label":"cold-boot-3","event":"hyprland_ipc","uptime":104.91,"since_mark":104.91}
+{"label":"cold-boot-3","event":"workbench_listen","uptime":112.53,"since_mark":112.53}
+{"label":"cold-boot-3","event":"hud_window","uptime":116.44,"since_mark":116.44}
+{"label":"cold-boot-3","event":"chromium_window","uptime":151.52,"since_mark":151.52}
+{"label":"cold-boot-3","event":"first_ack","uptime":213.89,"since_mark":213.89}
