@@ -252,8 +252,9 @@ unit_checks() {
   line RECORD "$PAINTER CPU and RSS: ${usage[0]:-?}% CPU, ${usage[1]:-?} kB RSS"
 }
 
-# on_cancel STATUS: a cancelled run (Ctrl-C, SIGTERM) leaves no HUD unit
-# running and puts back a Surface State the keyboard check changed.
+# on_cancel STATUS: a cancelled run (Ctrl-C, SIGTERM, or SIGHUP from a
+# dropped SSH session) leaves no HUD unit running and puts back a Surface
+# State the keyboard check changed.
 ORIGINAL_STATE=''
 # shellcheck disable=SC2329 # called through the traps below
 on_cancel() {
@@ -263,6 +264,7 @@ on_cancel() {
 }
 trap 'on_cancel 130' INT
 trap 'on_cancel 143' TERM
+trap 'on_cancel 129' HUP
 
 mkdir -p "$SHOTS"
 clean_start

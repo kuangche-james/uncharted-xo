@@ -213,8 +213,8 @@ case "$url" in
 esac
 FAKE
 
-  # fake-cancel: sends SIGTERM to the hud-window-check run that called this
-  # fake, found by walking up the parent PIDs (a fake can run inside a
+  # fake-cancel: sends SIGTERM (or the signal named in $FAKES/cancel-signal)
+  # to the hud-window-check run that called this fake, found by walking up the parent PIDs (a fake can run inside a
   # command substitution, so $PPID may be a subshell of the run).
   cat > "$WORK/bin/fake-cancel" <<'FAKE'
 #!/usr/bin/env bash
@@ -229,7 +229,7 @@ while [ "$pid" -gt 1 ]; do
   fi
   pid="$(awk '{print $4}' "/proc/$pid/stat")"
 done
-[ -n "$run" ] && kill -TERM "$run"
+[ -n "$run" ] && kill -"$(cat "$FAKES/cancel-signal" 2> /dev/null || echo TERM)" "$run"
 FAKE
 
   # grim PATH: writes the shot.
@@ -542,6 +542,15 @@ state_is() {
   touch "$FAKES/term-at-key"
   check
   [ "$status" -eq 143 ]
+  state_is 大安區 AirBox
+  [ "$(jq length "$FAKES/clients.json")" -eq 0 ]
+}
+
+@test "a run whose SSH session drops during the keyboard check cleans up like a cancelled one" {
+  touch "$FAKES/term-at-key"
+  echo HUP > "$FAKES/cancel-signal"
+  check
+  [ "$status" -eq 129 ]
   state_is 大安區 AirBox
   [ "$(jq length "$FAKES/clients.json")" -eq 0 ]
 }
