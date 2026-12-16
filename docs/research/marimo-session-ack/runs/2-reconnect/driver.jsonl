@@ -1,0 +1,28 @@
+{"t":"2026-12-16T14:07:41.743Z","s":"1.1","event":"marimo_up","url":"http://127.0.0.1:2718/"}
+{"t":"2026-12-16T14:07:42.862Z","s":"2.2","event":"console","tab":"A","text":"Starting a new session {sessionId: null}"}
+{"t":"2026-12-16T14:07:44.148Z","s":"3.5","event":"first_render_ms","A":1479}
+{"t":"2026-12-16T14:07:44.155Z","s":"3.5","event":"tab","label":"initial","tab":"A","session_id":"s_e8u5xi","kernel_id":"7f07bca2","h1":"Taipei Urban Pulse · YouBike · all of Taipei","state_key":"2026-12-16T14:07:40.278429+00:00|tv=0","dup":false,"layer":"YouBike","palette_bg":"#101010","altair_theme":"omarchy-probe-a","banner":""}
+{"t":"2026-12-16T14:07:44.856Z","s":"4.2","event":"switch_on_ack_ms","A":410}
+{"t":"2026-12-16T14:07:44.889Z","s":"4.2","event":"tab","label":"after switch on","tab":"A","session_id":"s_e8u5xi","kernel_id":"7f07bca2","h1":"Taipei Urban Pulse · YouBike · all of Taipei","state_key":"2026-12-16T14:07:40.278429+00:00|tv=0","dup":true,"layer":"YouBike","palette_bg":"#101010","altair_theme":"omarchy-probe-a","banner":""}
+{"t":"2026-12-16T14:07:44.912Z","s":"4.2","event":"writer_post","path":"/filter","body":{"district":"大安區"},"status":200,"state":{"district":"大安區","layer":"YouBike","theme_version":0,"updated_at":"2026-12-16T14:07:44.904681+00:00"}}
+{"t":"2026-12-16T14:07:47.419Z","s":"6.7","event":"tab","label":"after filter with switch on","tab":"A","session_id":"s_e8u5xi","kernel_id":"7f07bca2","h1":"Taipei Urban Pulse · YouBike · all of Taipei","state_key":"2026-12-16T14:07:44.904681+00:00|tv=0","dup":false,"layer":"YouBike","palette_bg":"#101010","altair_theme":"omarchy-probe-a","banner":""}
+{"t":"2026-12-16T14:07:47.426Z","s":"6.7","event":"offline"}
+{"t":"2026-12-16T14:07:52.433Z","s":"11.7","event":"online"}
+{"t":"2026-12-16T14:07:58.439Z","s":"17.7","event":"tab","label":"after network blip","tab":"A","session_id":"s_e8u5xi","kernel_id":"7f07bca2","h1":"Taipei Urban Pulse · YouBike · all of Taipei","state_key":"2026-12-16T14:07:44.904681+00:00|tv=0","dup":false,"layer":"YouBike","palette_bg":"#101010","altair_theme":"omarchy-probe-a","banner":""}
+{"t":"2026-12-16T14:07:58.445Z","s":"17.8","event":"writer_post","path":"/filter","body":{"layer":"Parking"},"status":200,"state":{"district":"大安區","layer":"Parking","theme_version":0,"updated_at":"2026-12-16T14:07:58.442105+00:00"}}
+{"t":"2026-12-16T14:08:00.953Z","s":"20.3","event":"tab","label":"after filter post-blip","tab":"A","session_id":"s_e8u5xi","kernel_id":"7f07bca2","h1":"Taipei Urban Pulse · Parking · all of Taipei","state_key":"2026-12-16T14:07:58.442105+00:00|tv=0","dup":false,"layer":"Parking","palette_bg":"#101010","altair_theme":"omarchy-probe-a","banner":""}
+{"t":"2026-12-16T14:08:01.140Z","s":"20.4","event":"marimo_stopped"}
+{"t":"2026-12-16T14:08:01.145Z","s":"20.5","event":"writer_post","path":"/filter","body":{"layer":"AirBox"},"status":200,"state":{"district":"大安區","layer":"AirBox","theme_version":0,"updated_at":"2026-12-16T14:08:01.143038+00:00"}}
+{"t":"2026-12-16T14:08:02.029Z","s":"21.3","event":"console","tab":"A","text":"WebSocket connection to 'ws://127.0.0.1:2718/ws?query_params=&session_id=s_e8u5xi&cursor=f9e9d3c4-283' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED"}
+{"t":"2026-12-16T14:08:03.394Z","s":"22.7","event":"marimo_restarted"}
+{"t":"2026-12-16T14:08:04.770Z","s":"24.1","event":"http_error","status":401,"url":"http://127.0.0.1:2718/api/kernel/function_call"}
+{"t":"2026-12-16T14:08:04.770Z","s":"24.1","event":"console","tab":"A","text":"Failed to load resource: the server responded with a status of 401 (Unauthorized)"}
+{"t":"2026-12-16T14:08:13.399Z","s":"32.7","event":"tab","label":"after marimo restart","tab":"A","session_id":"s_e8u5xi","kernel_id":"7117dbb0","h1":"Taipei Urban Pulse · AirBox · 大安區","state_key":"2026-12-16T14:08:01.143038+00:00|tv=0","dup":false,"layer":"AirBox","palette_bg":"#101010","altair_theme":"omarchy-probe-a","banner":""}
+{"t":"2026-12-16T14:08:13.441Z","s":"32.8","event":"http_error","status":401,"url":"http://127.0.0.1:2718/api/kernel/set_ui_element_value"}
+{"t":"2026-12-16T14:08:13.441Z","s":"32.8","event":"console","tab":"A","text":"Failed to load resource: the server responded with a status of 401 (Unauthorized)"}
+{"t":"2026-12-16T14:08:17.447Z","s":"36.8","event":"tab","label":"after switch click post-restart","tab":"A","session_id":"s_e8u5xi","kernel_id":"7117dbb0","h1":"Taipei Urban Pulse · AirBox · 大安區","state_key":"2026-12-16T14:08:01.143038+00:00|tv=0","dup":false,"layer":"AirBox","palette_bg":"#101010","altair_theme":"omarchy-probe-a","banner":""}
+{"t":"2026-12-16T14:08:17.997Z","s":"37.3","event":"console","tab":"A","text":"Starting a new session {sessionId: null}"}
+{"t":"2026-12-16T14:08:19.067Z","s":"38.4","event":"reload_ms","A":1120}
+{"t":"2026-12-16T14:08:19.092Z","s":"38.4","event":"tab","label":"after reload","tab":"A","session_id":"s_uo6fpj","kernel_id":"372e17bb","h1":"Taipei Urban Pulse · AirBox · 大安區","state_key":"2026-12-16T14:08:01.143038+00:00|tv=0","dup":false,"layer":"AirBox","palette_bg":"#101010","altair_theme":"omarchy-probe-a","banner":""}
+{"t":"2026-12-16T14:08:23.166Z","s":"42.5","event":"tab","label":"after switch click post-reload","tab":"A","session_id":"s_uo6fpj","kernel_id":"372e17bb","h1":"Taipei Urban Pulse · AirBox · all of Taipei","state_key":"2026-12-16T14:08:01.143038+00:00|tv=0","dup":true,"layer":"AirBox","palette_bg":"#101010","altair_theme":"omarchy-probe-a","banner":""}
+{"t":"2026-12-16T14:08:23.409Z","s":"42.7","event":"done"}

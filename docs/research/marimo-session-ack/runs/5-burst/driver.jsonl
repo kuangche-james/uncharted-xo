@@ -1,0 +1,5 @@
+{"event":"commit","body":{"layer":"Parking"},"updated_at":"2026-12-16T14:12:14.074889+00:00"}
+{"event":"commit","body":{"layer":"AirBox"},"updated_at":"2026-12-16T14:12:14.111892+00:00"}
+{"event":"commit","body":{"district":"北投區"},"updated_at":"2026-12-16T14:12:14.138611+00:00"}
+{"event":"ack","state_key":"2026-12-16T14:12:04.004539+00:00|tv=0","layer":"YouBike","district":null,"latency_ms":8195}
+{"event":"ack","state_key":"2026-12-16T14:12:14.138611+00:00|tv=0","layer":"AirBox","district":"北投區","latency_ms":965}

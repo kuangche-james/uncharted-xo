@@ -1,0 +1,2 @@
+A probe-identity session_id=s_v12aka kernel_id=5dc483db facts={"pid": 27493, "kernel_thread": 139957440063168, "altair_module_id": 139957686864048, "mode": "run", "ws_path": "/ws", "query_param_keys": ["query_params", "session_id"], "kernel_started": "2026-12-16T14:09:47.574270+00:00"}
+B probe-identity session_id=s_o3b3bv kernel_id=48d14cf7 facts={"pid": 27493, "kernel_thread": 139955187214016, "altair_module_id": 139957686864048, "mode": "run", "ws_path": "/ws", "query_param_keys": ["query_params", "session_id"], "kernel_started": "2026-12-16T14:09:50.232409+00:00"}

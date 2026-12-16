@@ -1,0 +1,12 @@
+2026-12-16 14:02:19,965 INFO Pulse Snapshot 2026-12-16T14:02:19.920469+00:00: {'YouBike': 'fixture', 'Parking': 'fixture', 'AirBox': 'fixture'}
+127.0.0.1 - - [16/Dec/2026 14:02:26] "POST /filter HTTP/1.1" 200 -
+127.0.0.1 - - [16/Dec/2026 14:02:27] "POST /filter HTTP/1.1" 200 -
+127.0.0.1 - - [16/Dec/2026 14:02:28] "POST /theme/reload HTTP/1.1" 200 -
+127.0.0.1 - - [16/Dec/2026 14:02:30] "POST /filter HTTP/1.1" 200 -
+127.0.0.1 - - [16/Dec/2026 14:02:36] "POST /filter HTTP/1.1" 200 -
+127.0.0.1 - - [16/Dec/2026 14:04:45] "POST /filter HTTP/1.1" 200 -
+127.0.0.1 - - [16/Dec/2026 14:05:01] "POST /filter HTTP/1.1" 200 -
+127.0.0.1 - - [16/Dec/2026 14:06:35] "POST /filter HTTP/1.1" 200 -
+127.0.0.1 - - [16/Dec/2026 14:06:49] "POST /filter HTTP/1.1" 200 -
+127.0.0.1 - - [16/Dec/2026 14:06:51] "POST /filter HTTP/1.1" 200 -
+2026-12-16 14:07:23,932 INFO SIGTERM: stopping the poller and the HTTP API

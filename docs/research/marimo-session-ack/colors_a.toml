@@ -1,0 +1,12 @@
+# probe theme A (copy of the Tokyo Night semantic keys, background changed)
+background = "#101010"
+foreground = "#a9b1d6"
+accent = "#7aa2f7"
+muted = "#414868"
+dark_background = "#13141c"
+red = "#f7768e"
+green = "#9ece6a"
+yellow = "#e0af68"
+blue = "#7aa2f7"
+magenta = "#ad8ee6"
+cyan = "#449dab"
