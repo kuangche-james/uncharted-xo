@@ -2,7 +2,7 @@
 
 Read when writing a script (`docs/agents/sdlc.md` step 2) and when reviewing one (step 4: the Standards axis of `mattpocock-skills:code-review` reads this file). Each rule is a judgement call that linters can't make. Each covers a kind of real bug that the M3 reviewers found again and again (`docs/retros/m3-reviewers.md` § Recurring classes). Cite the rule by its heading.
 
-## Shell scripts (`omarchy/` except `omarchy/vendor/`, `infra/gcp/`, `exact-app/scripts/`)
+## Shell scripts (`omarchy/`, `infra/gcp/` and `exact-app/scripts/`, but not `omarchy/vendor/`)
 
 ### A failed probe is a failure
 
