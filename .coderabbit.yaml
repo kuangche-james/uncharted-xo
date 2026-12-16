@@ -31,6 +31,12 @@ reviews:
     # Addy Osmani's skills, each copied unchanged from the commit in its SOURCE.
     - "!.claude/skills/code-review-and-quality/**"
     - "!.claude/skills/security-and-hardening/**"
+    # pstack and Ponytail skills, each copied unchanged from the commit in its SOURCE.
+    - "!.claude/skills/thermo-nuclear-review/**"
+    - "!.claude/skills/correct/**"
+    - "!.claude/skills/make-pr-easy-to-review/**"
+    - "!.claude/skills/ponytail-review/**"
+    - "!.claude/skills/ponytail-audit/**"
   path_instructions:
     - path: "analytics/**/*.py"
       instructions: |
