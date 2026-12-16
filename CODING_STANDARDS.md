@@ -12,7 +12,7 @@ M3 examples: `hyprctl`'s status trusted (96), a failing `git status` read as cle
 
 ### A cancelled run puts back what it changed
 
-A script that changes shared state (the Writer's Surface State, user units, mounts, staging folders) undoes it on every way out: normal exit, failure, and INT, TERM and HUP. A dropped SSH session sends HUP, so the owner's scripts over IAP need that trap too. Each signal exits with its own status (130, 143, 129). Each cleanup path has a bats test that sends that signal.
+A script that changes shared state only for the length of its run (the Writer's Surface State during a smoke test, HUD units it starts for a check, mounts, staging folders) undoes those temporary changes on every way out: normal exit, failure, and INT, TERM and HUP. What the script exists to leave behind, such as `setup.sh`'s enabled and restarted units, stays. A dropped SSH session sends HUP, so the owner's scripts over IAP need that trap too. Each signal exits with its own status (130, 143, 129). Each cleanup path has a bats test that sends that signal.
 
 M3 examples: staging folders left on early exit (97), HUD units left running after a cancel (100), the Writer's Surface State left as the smoke test set it after Ctrl-C or a hang-up, in the gate report and in `hud-window-check` (105).
 

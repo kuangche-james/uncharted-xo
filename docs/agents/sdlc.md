@@ -36,7 +36,7 @@ These steps are for code work, which always has a GitHub issue. Linear-only issu
    - Test every time budget in an acceptance criterion or exit gate at live-like scale (about 20× the fixture rows) as well as at fixture scale.
 3. **Verify locally:** Setup, Lint (zero errors) and Test all green.
 4. **Self-review before the PR** (the agent runs it without waiting for the owner)
-   - Run `git fetch origin main` first and give every review the range `origin/main...HEAD`. A fresh clone has no local `main`, and its `origin/main` can be stale; either way a review reads merged code instead of this branch.
+   - Run `git fetch origin +main:refs/remotes/origin/main` first and give every review the range `origin/main...HEAD`. A fresh clone has no local `main`, its `origin/main` can be stale, and a single-branch clone's plain `git fetch origin main` updates only `FETCH_HEAD`; any of these makes a review read merged code instead of this branch.
    - Run four reviews:
      - the built-in `/code-review` (correctness bugs);
      - `mattpocock-skills:code-review` (Standards + Spec, against the issue and the design doc). Standards also checks the diff against `CODING_STANDARDS.md`, `docs/poc-plan.md`, `docs/architecture/analytics-design.md` and `CONTEXT.md`; fix any drift in the same PR;
