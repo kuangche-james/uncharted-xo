@@ -744,6 +744,16 @@ FAKE
   [ "$(jq -c . "$FAKES/state.json")" = '{"district":"中正區","layer":"Parking"}' ]
 }
 
+@test "M3: a run stopped with Ctrl-C during the smoke test puts the saved Surface State back" {
+  echo '{"district":"大安區","layer":"AirBox"}' > "$FAKES/test-leaves-state"
+  echo INT > "$FAKES/signal-in-test"
+
+  gate_report
+
+  [ "$status" -eq 130 ]
+  [ "$(jq -c . "$FAKES/state.json")" = '{"district":"中正區","layer":"Parking"}' ]
+}
+
 @test "M3: a run whose SSH session drops during the smoke test puts the saved Surface State back" {
   echo '{"district":"大安區","layer":"AirBox"}' > "$FAKES/test-leaves-state"
   echo HUP > "$FAKES/signal-in-test"
