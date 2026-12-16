@@ -12,7 +12,7 @@ setup() {
 
   # A fake that prints $FAKES/<name>.out and exits with $FAKES/<name>.status.
   local name
-  for name in vulkaninfo hyprctl ss journalctl df fc-list curl gate-python; do
+  for name in vulkaninfo ss journalctl fc-list gate-python hud-window-check; do
     cat > "$WORK/bin/$name" <<FAKE
 #!/usr/bin/env bash
 [ -e "$FAKES/$name.out" ] && cat "$FAKES/$name.out"
@@ -33,7 +33,96 @@ for unit in "\$@"; do
 done
 exit "\$status"
 FAKE
+  # Fake hyprctl: `hyprctl [-i N] -j monitors` prints $FAKES/hyprctl-j.out,
+  # anything else $FAKES/hyprctl.out.
+  cat > "$WORK/bin/hyprctl" <<FAKE
+#!/usr/bin/env bash
+case " \$* " in
+  *" -j "*) cat "$FAKES/hyprctl-j.out" ;;
+  *) cat "$FAKES/hyprctl.out" ;;
+esac
+FAKE
+  # Fake bun: logs "<folder>: <args> (EXACT=…)" to $WORK/bun-calls, then prints
+  # $FAKES/bun-<first word after the script>.out and exits with its .status:
+  # bun-setup for `scripts/exact.mjs setup --check …`, bun-test for
+  # `exact.mjs test linux`.
+  cat > "$WORK/bin/bun" <<FAKE
+#!/usr/bin/env bash
+echo "\$PWD: \$* (EXACT=\${EXACT:-})" >> "$WORK/bun-calls"
+if [ "\$2" = test ]; then
+  cat "$FAKES/state.json" > "$WORK/state-at-test"
+  [ ! -e "$FAKES/test-leaves-state" ] || cp "$FAKES/test-leaves-state" "$FAKES/state.json"
+  # signal-in-test: the run is sent the signal named in the file (TERM,
+  # HUP) mid-test. A subshell keeps its parent's command line, so the run
+  # is the last ancestor running gate-report.sh before the first one that
+  # isn't.
+  if [ -e "$FAKES/signal-in-test" ]; then
+    pid=\$PPID run=''
+    while [ "\$pid" -gt 1 ]; do
+      if tr '\\0' ' ' < "/proc/\$pid/cmdline" | grep -q 'gate-report.sh'; then
+        run=\$pid
+      elif [ -n "\$run" ]; then
+        break
+      fi
+      pid="\$(awk '{ print \$4 }' "/proc/\$pid/stat")"
+    done
+    kill -"\$(cat "$FAKES/signal-in-test")" "\$run"
+  fi
+fi
+[ -e "$FAKES/bun-\$2.out" ] && cat "$FAKES/bun-\$2.out"
+exit "\$(cat "$FAKES/bun-\$2.status" 2>/dev/null || echo 0)"
+FAKE
+  # Fake dev build: a headless EXACT_SMOKE run prints
+  # $FAKES/painter-<EXACT_PAINTER>.out, and logs its folder and display env.
+  cat > "$WORK/bin/exact-app-linux" <<FAKE
+#!/usr/bin/env bash
+echo "\$EXACT_PAINTER in \$PWD: SMOKE=\${EXACT_SMOKE:-} WAYLAND_DISPLAY=\${WAYLAND_DISPLAY:-} NODEVICE_SELECT=\${NODEVICE_SELECT:-}" \
+  >> "$WORK/painter-calls"
+cat "$FAKES/painter-\$EXACT_PAINTER.out"
+exit "\$(cat "$FAKES/painter-\$EXACT_PAINTER.status" 2>/dev/null || echo 0)"
+FAKE
+  # Fake curl, a Writer with a Surface State: GET /kpi answers {"state":
+  # $FAKES/state.json} and POST /filter replaces that file, failing with 7
+  # while $FAKES/writer-down exists. Any other URL (GET /theme) prints
+  # $FAKES/curl.out and exits with $FAKES/curl.status.
+  cat > "$WORK/bin/curl" <<FAKE
+#!/usr/bin/env bash
+url="\${*: -1}"
+case "\$url" in
+  */kpi | */filter)
+    [ ! -e "$FAKES/writer-down" ] || exit 7
+    if [ "\${url##*/}" = filter ]; then
+      while [ "\$#" -gt 0 ] && [ "\$1" != -d ]; do shift; done
+      echo "\$2" > "$FAKES/state.json"
+    else
+      echo "{\"state\": \$(cat "$FAKES/state.json"), \"citywide_bikes\": 936}"
+    fi ;;
+  *)
+    [ -e "$FAKES/curl.out" ] && cat "$FAKES/curl.out"
+    exit "\$(cat "$FAKES/curl.status" 2>/dev/null || echo 0)" ;;
+esac
+FAKE
+  # Fake df: the home folder's free MiB (`-B1M`) from $FAKES/df-home.out, and
+  # anything else from $FAKES/df.out.
+  cat > "$WORK/bin/df" <<FAKE
+#!/usr/bin/env bash
+case " \$* " in
+  *" -B1M "*) cat "$FAKES/df-home.out" ;;
+  *) cat "$FAKES/df.out" ;;
+esac
+FAKE
+  # Fake git: `git -C <the Exact checkout> rev-parse HEAD` prints
+  # $FAKES/exact-head; any other call goes to the real git.
+  cat > "$WORK/bin/git" <<FAKE
+#!/usr/bin/env bash
+if [ "\$*" = "-C $WORK/home/exact rev-parse HEAD" ]; then
+  cat "$FAKES/exact-head" 2>/dev/null || { echo 'fatal: not a git repository' >&2; exit 128; }
+  exit 0
+fi
+exec /usr/bin/git "\$@"
+FAKE
   chmod +x "$WORK/bin/"*
+  mkdir -p "$WORK/home/exact"
 
   healthy_vm
 }
@@ -58,6 +147,8 @@ OUT
 Monitor Virtual-1 (ID 0):
 	1920x1080@60.00000 at 0x0
 OUT
+  echo '[{"id": 0, "name": "Virtual-1", "width": 1920, "height": 1080, "scale": 1.00}]' \
+    > "$FAKES/hyprctl-j.out"
   echo 'LISTEN 0      5          127.0.0.1:5900       0.0.0.0:*' > "$FAKES/ss.out"
   writer_logged "$(date -u -d '30 seconds ago' --iso-8601=ns | tr , .)" \
     "{'YouBike': 'live', 'Parking': 'live', 'AirBox': 'live'}"
@@ -68,9 +159,27 @@ OUT
   echo tokyo-night > "$WORK/home/.local/state/omarchy/current/theme.name"
   echo '{"name": "tokyo-night", "is_fallback": false}' > "$FAKES/curl.out"
   printf '%s\n' 'Size  Avail' ' 30G    21G' > "$FAKES/df.out"
+  printf '%s\n' 'Avail' '21504' > "$FAKES/df-home.out"
+  echo '{"district":"中正區","layer":"Parking"}' > "$FAKES/state.json"
   echo '/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc: Noto Sans CJK TC:style=Regular' \
     > "$FAKES/fc-list.out"
   printf '%s\n' 'installing packages' 'OMARCHY-LITE READY 5aa6bf4' > "$WORK/setup.log"
+  printf '%s\n' 'rustup  ok' 'Rust    ok' 'Bun     ok' 'Linux: ready' > "$FAKES/bun-setup.out"
+  printf '%s\n' 'smoke: zones present … ok' '12 passed, 0 failed' > "$FAKES/bun-test.out"
+  echo e525fdb8735f6fc44e4e97eb7c538ee1a2301853 > "$FAKES/exact-head"
+  printf '%s\n' \
+    '- RECORD tiny-skia time to window: 812 ms' \
+    '- PASS tiny-skia float took effect' \
+    '- PASS Keyboard picks the Parking Layer: via send_shortcut' \
+    '- RECORD tiny-skia CPU and RSS: 4.1% CPU, 70312 kB RSS' \
+    '- PASS vello unit active after the burst' \
+    'grim failed: vello-tiled.png' \
+    > "$FAKES/hud-window-check.out"
+  printf '%s\n' 'boot 32.0 ms; 212 nodes; root 960x1080; error none' 'painter: cpu' \
+    > "$FAKES/painter-cpu.out"
+  printf '%s\n' 'boot 356.0 ms; 212 nodes; root 960x1080; error none' \
+    'painter: gpu — llvmpipe (LLVM 23.1.5, 256 bits) (Vulkan); device 33.0 ms, shaders 151.0 ms (compiled)' \
+    > "$FAKES/painter-gpu.out"
 }
 
 # writer_logged TIME ORIGINS: the Writer's journal ends with that capture line.
@@ -84,7 +193,9 @@ writer_logged() {
 gate_report() {
   run --separate-stderr env -i PATH="$WORK/bin:/usr/bin:/bin" HOME="$WORK/home" \
     OMARCHY_GATE_PYTHON="$WORK/bin/gate-python" OMARCHY_SETUP_LOG="$WORK/setup.log" \
-    OMARCHY_PULSE_ENV="${OMARCHY_PULSE_ENV:-$WORK/no-pulse.env}" \
+    OMARCHY_PULSE_ENV="${OMARCHY_PULSE_ENV:-$WORK/no-pulse.env}" OMARCHY_EXACT_DIR="$WORK/home/exact" \
+    OMARCHY_HUD_DEV_BINARY="$WORK/bin/exact-app-linux" \
+    OMARCHY_HUD_WINDOW_CHECK="$WORK/bin/hud-window-check" ${DISPLAY_ENV:+"$DISPLAY_ENV"} \
     "$BATS_TEST_DIRNAME/../gate-report.sh"
 }
 
@@ -196,7 +307,8 @@ FAKE
   grep -Fqx -- '- FAIL Python gate checks: python -m analytics.gate exited 1' <<< "$output"
   grep -Fqx "ModuleNotFoundError: No module named 'analytics'" <<< "$output"
   # No blank line splits the gate list.
-  [ "$(sed -n '/^### Gate checks/,/^###/p' <<< "$output" | grep -c '^$')" -eq 2 ]
+  [ "$(sed -n '/^### Gate checks/,/^### Bring-up/p' <<< "$output" |
+    sed -n '/^#### M2 regression/,$p' | grep -c '^$')" -eq 2 ]
 }
 
 WRITER_CHECK="Writer's latest Pulse Snapshot under 2 minutes old with YouBike live"
@@ -281,7 +393,7 @@ WRITER_CHECK="Writer's latest Pulse Snapshot under 2 minutes old with YouBike li
 @test "the report opens with the commit it ran at and the gate result" {
   gate_report
 
-  [ "${lines[0]}" = '## M2 gate report' ]
+  [ "${lines[0]}" = '## M3 gate report' ]
   grep -Eq -- "^Commit \`[0-9a-f]{40}\`, run at [0-9-]+T[0-9:]+Z\.$" <<< "$output"
   grep -Fqx -- '**Gate: PASS**' <<< "$output"
 }
@@ -342,11 +454,322 @@ WRITER_CHECK="Writer's latest Pulse Snapshot under 2 minutes old with YouBike li
 @test "over SSH, with no Hyprland signature set, hyprctl asks the first instance" {
   cat > "$WORK/bin/hyprctl" <<FAKE
 #!/usr/bin/env bash
-echo "\$*" > "$WORK/hyprctl-args"
+echo "\$*" >> "$WORK/hyprctl-args"
 cat "$FAKES/hyprctl.out"
 FAKE
 
   gate_report
 
-  [ "$(cat "$WORK/hyprctl-args")" = '-i 0 monitors' ]
+  grep -Fqx -- '-i 0 monitors' "$WORK/hyprctl-args"
+  grep -Fqx -- '-i 0 -j monitors' "$WORK/hyprctl-args"
+}
+
+@test "M3: every monitor at scale 1.0 passes the scale gate" {
+  gate_report
+
+  [ "$status" -eq 0 ]
+  grep -Fqx -- '- PASS monitor scale 1.0: Virtual-1 at 1' <<< "$output"
+}
+
+@test "M3: a monitor at any other scale fails the scale gate" {
+  echo '[{"name": "Virtual-1", "scale": 1.25}, {"name": "HEADLESS-2", "scale": 1}]' \
+    > "$FAKES/hyprctl-j.out"
+
+  gate_report
+
+  [ "$status" -eq 1 ]
+  grep -Fqx -- '- FAIL monitor scale 1.0: Virtual-1 at 1.25, HEADLESS-2 at 1' <<< "$output"
+}
+
+@test "M3: no monitors in hyprctl's JSON fails the scale gate" {
+  echo 'HYPRLAND_INSTANCE_SIGNATURE invalid' > "$FAKES/hyprctl-j.out"
+
+  gate_report
+
+  [ "$status" -eq 1 ]
+  grep -Fqx -- '- FAIL monitor scale 1.0: no monitors in hyprctl -j monitors' <<< "$output"
+}
+
+@test "M3: exact setup --check passes when it exits 0, run in the Exact checkout" {
+  gate_report
+
+  [ "$status" -eq 0 ]
+  grep -Fqx -- '- PASS exact setup --check --platform linux: Linux: ready' <<< "$output"
+  grep -Fqx -- "$WORK/home/exact: scripts/exact.mjs setup --check --platform linux (EXACT=)" "$WORK/bun-calls"
+}
+
+@test "M3: exact setup --check exiting non-zero fails the gate with its output" {
+  printf '%s\n' 'rustup  missing' 'Linux: not ready' > "$FAKES/bun-setup.out"
+  echo 1 > "$FAKES/bun-setup.status"
+
+  gate_report
+
+  [ "$status" -eq 1 ]
+  grep -Fqx -- '- FAIL exact setup --check --platform linux: exited 1; Linux: not ready' <<< "$output"
+  grep -Fqx -- 'rustup  missing' <<< "$output"
+}
+
+@test "M3: Exact's commands find rustup in ~/.cargo/bin, which an SSH command's PATH lacks" {
+  cat > "$WORK/bin/bun" <<FAKE
+#!/usr/bin/env bash
+echo "\$PATH" >> "$WORK/bun-path"
+FAKE
+
+  gate_report
+
+  grep -q "^$WORK/home/.cargo/bin:" "$WORK/bun-path"
+}
+
+@test "M3: exact-app's smoke test passes when test linux exits 0, run in exact-app on the pin" {
+  gate_report
+
+  [ "$status" -eq 0 ]
+  grep -Fqx -- '- PASS bun exact.mjs test linux (smoke test): 12 passed, 0 failed' <<< "$output"
+  local app
+  app="$(cd "$BATS_TEST_DIRNAME/../../exact-app" && pwd)"
+  grep -Fqx -- "$app: exact.mjs test linux (EXACT=$WORK/home/exact)" "$WORK/bun-calls"
+}
+
+@test "M3: a failing smoke test fails the gate" {
+  printf '%s\n' 'tap 中正區 … FAILED: state.district is null' '11 passed, 1 failed' > "$FAKES/bun-test.out"
+  echo 1 > "$FAKES/bun-test.status"
+
+  gate_report
+
+  [ "$status" -eq 1 ]
+  grep -Fqx -- '- FAIL bun exact.mjs test linux (smoke test): exited 1; 11 passed, 1 failed' <<< "$output"
+}
+
+@test "M3: each painter's headless smoke run passes with its painter line" {
+  gate_report
+
+  [ "$status" -eq 0 ]
+  grep -Fqx -- '- PASS headless tiny-skia painter (EXACT_PAINTER=cpu): painter: cpu; boot 32.0 ms; 212 nodes; root 960x1080; error none' <<< "$output"
+  grep -Fqx -- '- PASS headless vello painter (EXACT_PAINTER=gpu): painter: gpu — llvmpipe (LLVM 23.1.5, 256 bits) (Vulkan); device 33.0 ms, shaders 151.0 ms (compiled); boot 356.0 ms; 212 nodes; root 960x1080; error none' <<< "$output"
+}
+
+@test "M3: the painter runs are headless: no Wayland display, no device-select layer" {
+  DISPLAY_ENV="WAYLAND_DISPLAY=wayland-1" gate_report
+
+  local app
+  app="$(cd "$BATS_TEST_DIRNAME/../../exact-app" && pwd)"
+  grep -Fqx -- "cpu in $app: SMOKE=1 WAYLAND_DISPLAY= NODEVICE_SELECT=1" "$WORK/painter-calls"
+  grep -Fqx -- "gpu in $app: SMOKE=1 WAYLAND_DISPLAY= NODEVICE_SELECT=1" "$WORK/painter-calls"
+}
+
+@test "M3: a painter that falls back or boots with an error fails its gate" {
+  printf '%s\n' 'boot 40.0 ms; 1 nodes; root 0x0; error no GPU: no adapter' 'painter: cpu' \
+    > "$FAKES/painter-gpu.out"
+  printf '%s\n' 'boot 32.0 ms; 212 nodes; root 960x1080; error source kpi failed' 'painter: cpu' \
+    > "$FAKES/painter-cpu.out"
+
+  gate_report
+
+  [ "$status" -eq 1 ]
+  grep -Fqx -- '- FAIL headless vello painter (EXACT_PAINTER=gpu): painter: cpu; boot 40.0 ms; 1 nodes; root 0x0; error no GPU: no adapter' <<< "$output"
+  grep -Fqx -- '- FAIL headless tiny-skia painter (EXACT_PAINTER=cpu): painter: cpu; boot 32.0 ms; 212 nodes; root 960x1080; error source kpi failed' <<< "$output"
+}
+
+@test "M3: a painter run that crashes or prints no painter line fails its gate" {
+  echo 'Segmentation fault' > "$FAKES/painter-gpu.out"
+  echo 139 > "$FAKES/painter-gpu.status"
+
+  gate_report
+
+  [ "$status" -eq 1 ]
+  grep -Fqx -- '- FAIL headless vello painter (EXACT_PAINTER=gpu): exited 139, no painter line' <<< "$output"
+  grep -Fqx -- 'Segmentation fault' <<< "$output"
+}
+
+@test "M3: hud-window-check's PASS lines join the gate list and its RECORD lines the record list" {
+  gate_report
+
+  [ "$status" -eq 0 ]
+  local gates records
+  gates="$(sed -n '/^### Gate checks/,/^### Bring-up/p' <<< "$output")"
+  records="$(sed -n '/^### Bring-up/,/^### Raw output/p' <<< "$output")"
+  grep -Fqx -- '- PASS tiny-skia float took effect' <<< "$gates"
+  grep -Fqx -- '- PASS Keyboard picks the Parking Layer: via send_shortcut' <<< "$gates"
+  grep -Fqx -- '- RECORD tiny-skia time to window: 812 ms' <<< "$records"
+  grep -Fqx -- '- RECORD tiny-skia CPU and RSS: 4.1% CPU, 70312 kB RSS' <<< "$records"
+  grep -Fqx -- 'grim failed: vello-tiled.png' <<< "$output"
+}
+
+@test "M3: a FAIL from hud-window-check fails the gate" {
+  printf '%s\n' '- PASS tiny-skia float took effect' '- FAIL vello window followed the last resize' \
+    > "$FAKES/hud-window-check.out"
+  echo 1 > "$FAKES/hud-window-check.status"
+
+  gate_report
+
+  [ "$status" -eq 1 ]
+  grep -Fqx -- '- FAIL vello window followed the last resize' <<< "$output"
+}
+
+@test "M3: a hud-window-check that prints no checks or exits non-zero alone fails the gate" {
+  : > "$FAKES/hud-window-check.out"
+  echo 2 > "$FAKES/hud-window-check.status"
+
+  gate_report
+
+  [ "$status" -eq 1 ]
+  grep -Fqx -- '- FAIL HUD window checks: hud-window-check printed no checks' <<< "$output"
+  grep -Fqx -- '- FAIL HUD window checks: hud-window-check exited 2' <<< "$output"
+}
+
+@test "M3: the Exact pin and the checkout's commit are recorded, and pass when they match" {
+  gate_report
+
+  grep -Fqx -- '- PASS Exact checkout at exact.pin: pin e525fdb8735f, ~/exact at e525fdb8735f' <<< "$output"
+}
+
+@test "M3: an Exact checkout off the pin, or missing, is recorded as a failure only" {
+  echo 0123456789abcdef0123456789abcdef01234567 > "$FAKES/exact-head"
+
+  gate_report
+
+  [ "$status" -eq 0 ]
+  grep -Fqx -- '- FAIL Exact checkout at exact.pin: pin e525fdb8735f, ~/exact at 0123456789ab' <<< "$output"
+
+  rm "$FAKES/exact-head"
+  gate_report
+  [ "$status" -eq 0 ]
+  grep -Fqx -- '- FAIL Exact checkout at exact.pin: pin e525fdb8735f, ~/exact at no commit' <<< "$output"
+}
+
+@test "M3: free space in the home folder is recorded, and fails under the 5 GiB the next build needs" {
+  gate_report
+  [ "$status" -eq 0 ]
+  grep -Fqx -- '- PASS free space in ~ for the next Exact build: 21.0 GiB (5 GiB needed)' <<< "$output"
+
+  # 5119 MiB: df -BG would round it up to 5G.
+  printf '%s\n' 'Avail' ' 5119' > "$FAKES/df-home.out"
+  gate_report
+  [ "$status" -eq 0 ]
+  grep -Fqx -- '- FAIL free space in ~ for the next Exact build: 4.9 GiB (5 GiB needed)' <<< "$output"
+}
+
+@test "M3: the report asks the owner to judge crispness in noVNC" {
+  gate_report
+
+  grep -Fqx -- '- OWNER crisp in noVNC (tick in the bring-up issue)' <<< "$output"
+}
+
+@test "M3: each list has the M3 lines first, then M2's under an M2 regression heading" {
+  gate_report
+
+  local gates records
+  gates="$(sed -n '/^### Gate checks/,/^### Bring-up/p' <<< "$output" | grep -E '^(#### |- )')"
+  records="$(sed -n '/^### Bring-up/,/^### Owner checks/p' <<< "$output" | grep -E '^(#### |- )')"
+  [ "$(head -n 2 <<< "$gates")" = $'#### M3\n- PASS monitor scale 1.0: Virtual-1 at 1' ]
+  grep -A1 -x '#### M2 regression' <<< "$gates" | grep -Fqx -- '- PASS Lavapipe in vulkaninfo: llvmpipe (LLVM 21.1.6, 256 bits)'
+  [ "$(head -n 1 <<< "$records")" = '#### M3' ]
+  grep -A1 -x '#### M2 regression' <<< "$records" | grep -Fq -- 'writer, hyprland-headless, wayvnc and workbench active'
+}
+
+@test "M3: the report is also written to ~/gate.md, word for word" {
+  gate_report
+
+  [ "$(cat "$WORK/home/gate.md")" = "$output" ]
+}
+
+@test "M3: a painter run with good lines that exits non-zero fails, naming the exit status" {
+  echo 124 > "$FAKES/painter-cpu.status"
+
+  gate_report
+
+  [ "$status" -eq 1 ]
+  grep -Fqx -- '- FAIL headless tiny-skia painter (EXACT_PAINTER=cpu): exited 124; painter: cpu; boot 32.0 ms; 212 nodes; root 960x1080; error none' <<< "$output"
+}
+
+@test "M3: the smoke test runs from YouBike and All Taipei, and the saved Surface State is put back" {
+  echo '{"district":null,"layer":"YouBike"}' > "$FAKES/test-leaves-state"
+
+  gate_report
+
+  [ "$status" -eq 0 ]
+  [ "$(jq -c . "$WORK/state-at-test")" = '{"district":null,"layer":"YouBike"}' ]
+  [ "$(jq -c . "$FAKES/state.json")" = '{"district":"中正區","layer":"Parking"}' ]
+  grep -Fqx -- '- PASS Surface State restored after the smoke test' <<< "$output"
+}
+
+@test "M3: a smoke test that fails partway still has the Surface State put back" {
+  echo '{"district":"大安區","layer":"AirBox"}' > "$FAKES/test-leaves-state"
+  echo 1 > "$FAKES/bun-test.status"
+
+  gate_report
+
+  [ "$(jq -c . "$FAKES/state.json")" = '{"district":"中正區","layer":"Parking"}' ]
+  grep -Fqx -- '- PASS Surface State restored after the smoke test' <<< "$output"
+}
+
+@test "M3: with the Writer unreachable, the smoke test fails without running" {
+  touch "$FAKES/writer-down"
+
+  gate_report
+
+  [ "$status" -eq 1 ]
+  grep -Fqx -- '- FAIL bun exact.mjs test linux (smoke test): Writer unreachable on http://127.0.0.1:8787' <<< "$output"
+  run grep -q 'exact.mjs test linux' "$WORK/bun-calls"
+  [ "$status" -eq 1 ]
+}
+
+@test "M3: a vello run that quietly fell back to the CPU fails its gate" {
+  printf '%s\n' 'boot 32.0 ms; 212 nodes; root 960x1080; error none' 'painter: cpu' \
+    > "$FAKES/painter-gpu.out"
+
+  gate_report
+
+  [ "$status" -eq 1 ]
+  grep -Fqx -- '- FAIL headless vello painter (EXACT_PAINTER=gpu): painter: cpu; boot 32.0 ms; 212 nodes; root 960x1080; error none' <<< "$output"
+}
+
+@test "M3: a FAIL line from hud-window-check fails the gate even if it exits 0" {
+  printf '%s\n' '- PASS tiny-skia float took effect' '- FAIL vello re-tile took effect' \
+    > "$FAKES/hud-window-check.out"
+
+  gate_report
+
+  [ "$status" -eq 1 ]
+  grep -Fqx -- '**Gate: FAIL**' <<< "$output"
+}
+
+@test "M3: a run cancelled during the smoke test puts the saved Surface State back" {
+  echo '{"district":"大安區","layer":"AirBox"}' > "$FAKES/test-leaves-state"
+  echo TERM > "$FAKES/signal-in-test"
+
+  gate_report
+
+  [ "$status" -eq 143 ]
+  [ "$(jq -c . "$FAKES/state.json")" = '{"district":"中正區","layer":"Parking"}' ]
+}
+
+@test "M3: a run stopped with Ctrl-C during the smoke test puts the saved Surface State back" {
+  echo '{"district":"大安區","layer":"AirBox"}' > "$FAKES/test-leaves-state"
+  echo INT > "$FAKES/signal-in-test"
+
+  gate_report
+
+  [ "$status" -eq 130 ]
+  [ "$(jq -c . "$FAKES/state.json")" = '{"district":"中正區","layer":"Parking"}' ]
+}
+
+@test "M3: a run whose SSH session drops during the smoke test puts the saved Surface State back" {
+  echo '{"district":"大安區","layer":"AirBox"}' > "$FAKES/test-leaves-state"
+  echo HUP > "$FAKES/signal-in-test"
+
+  gate_report
+
+  [ "$status" -eq 129 ]
+  [ "$(jq -c . "$FAKES/state.json")" = '{"district":"中正區","layer":"Parking"}' ]
+}
+
+@test "M3: a report that can't be saved to ~/gate.md exits 1 and says so" {
+  mkdir "$WORK/home/gate.md"
+
+  gate_report
+
+  [ "$status" -eq 1 ]
+  grep -Fqx -- '**Gate: PASS**' <<< "$output"
+  grep -Fq -- "could not save the report to $WORK/home/gate.md" <<< "$stderr"
 }
