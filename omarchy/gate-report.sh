@@ -178,6 +178,9 @@ check_smoke_test() {
     gate FAIL "$name" "Writer unreachable on $WRITER" "GET $WRITER/kpi failed"
     return
   fi
+  # From here the saved state is this check's to put back, also when the run
+  # is cancelled (on_cancel).
+  SMOKE_ORIGINAL="$original"
   if set_surface_state '{"district":null,"layer":"YouBike"}'; then
     EXACT="$OMARCHY_EXACT_DIR" gate_exit "$name" "$REPO_DIR/exact-app" bun exact.mjs test linux
   else
@@ -185,6 +188,7 @@ check_smoke_test() {
   fi
   # A failed POST may still have been applied, so put it back anyway.
   set_surface_state "$original"
+  SMOKE_ORIGINAL=""
   if [ "$(surface_state)" = "$original" ]; then
     gate PASS "Surface State restored after the smoke test" "" "$original"
   else
@@ -385,6 +389,18 @@ check_setup_log() {
   fi
 }
 
+# on_cancel STATUS: a run cancelled (Ctrl-C, SIGTERM) during the smoke test
+# puts the saved Surface State back. Bash runs the trap once the foreground
+# command ends; Ctrl-C reaches the test too, as it is in the same group.
+# shellcheck disable=SC2329 # called through the traps below
+on_cancel() {
+  [ -z "$SMOKE_ORIGINAL" ] || set_surface_state "$SMOKE_ORIGINAL"
+  exit "$1"
+}
+SMOKE_ORIGINAL=""
+trap 'on_cancel 130' INT
+trap 'on_cancel 143' TERM
+
 # M3 first (#93, decided in #82), then M2's checks as regression lines.
 check_monitor_scale
 check_exact_setup
@@ -447,6 +463,10 @@ report() {
   printf '%s' "$RAW"
 }
 
-# Printed and kept in ~/gate.md, which the next run replaces.
-report | tee "$HOME/gate.md"
+# Printed and kept in ~/gate.md, which the next run replaces. A report that
+# can't be saved fails the run, whatever the gate said.
+if ! report | tee "$HOME/gate.md"; then
+  echo "gate-report: could not save the report to $HOME/gate.md" >&2
+  exit 1
+fi
 exit "$GATE_FAILED"

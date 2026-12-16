@@ -52,6 +52,21 @@ echo "\$PWD: \$* (EXACT=\${EXACT:-})" >> "$WORK/bun-calls"
 if [ "\$2" = test ]; then
   cat "$FAKES/state.json" > "$WORK/state-at-test"
   [ ! -e "$FAKES/test-leaves-state" ] || cp "$FAKES/test-leaves-state" "$FAKES/state.json"
+  # term-in-test: the run is sent SIGTERM mid-test. A subshell keeps its
+  # parent's command line, so the run is the last ancestor running
+  # gate-report.sh before the first one that isn't.
+  if [ -e "$FAKES/term-in-test" ]; then
+    pid=\$PPID run=''
+    while [ "\$pid" -gt 1 ]; do
+      if tr '\\0' ' ' < "/proc/\$pid/cmdline" | grep -q 'gate-report.sh'; then
+        run=\$pid
+      elif [ -n "\$run" ]; then
+        break
+      fi
+      pid="\$(awk '{ print \$4 }' "/proc/\$pid/stat")"
+    done
+    kill -TERM "\$run"
+  fi
 fi
 [ -e "$FAKES/bun-\$2.out" ] && cat "$FAKES/bun-\$2.out"
 exit "\$(cat "$FAKES/bun-\$2.status" 2>/dev/null || echo 0)"
@@ -716,4 +731,24 @@ FAKE
 
   [ "$status" -eq 1 ]
   grep -Fqx -- '**Gate: FAIL**' <<< "$output"
+}
+
+@test "M3: a run cancelled during the smoke test puts the saved Surface State back" {
+  echo '{"district":"大安區","layer":"AirBox"}' > "$FAKES/test-leaves-state"
+  touch "$FAKES/term-in-test"
+
+  gate_report
+
+  [ "$status" -eq 143 ]
+  [ "$(jq -c . "$FAKES/state.json")" = '{"district":"中正區","layer":"Parking"}' ]
+}
+
+@test "M3: a report that can't be saved to ~/gate.md exits 1 and says so" {
+  mkdir "$WORK/home/gate.md"
+
+  gate_report
+
+  [ "$status" -eq 1 ]
+  grep -Fqx -- '**Gate: PASS**' <<< "$output"
+  grep -Fq -- "could not save the report to $WORK/home/gate.md" <<< "$stderr"
 }
