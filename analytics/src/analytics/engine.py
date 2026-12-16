@@ -262,7 +262,7 @@ class HudReadout:
     citywide_open_parking: int
     citywide_avg_pm25: float | None
     citywide_avg_temp_c: float | None
-    top_districts: tuple[DistrictPulse, ...]  # up to 8, ranked by the active Layer's severity
+    top_districts: tuple[DistrictPulse, ...]  # up to 8, by the active Layer's metric, ties by District name
     sparkline: tuple[float, ...]  # the active Layer's metric per snapshot; empty while warming up
     degraded_layers: tuple[Layer, ...]
     # Each Layer's origin in the newest snapshot; None if stored before origins were recorded
@@ -635,7 +635,9 @@ class PulseEngine:
             has_temporal_history = series.height >= TEMPORAL_HISTORY_MIN_SNAPSHOTS
             sparkline = tuple(series["value"]) if has_temporal_history else ()
             pulses = summarize_district_pulses(pulse.newest, active_layer=state.layer).sort(
-                LAYER_TABLE[state.layer].district_metric, descending=True, nulls_last=True
+                [LAYER_TABLE[state.layer].district_metric, "district"],
+                descending=[True, False],
+                nulls_last=True,
             )
             return HudReadout(
                 captured_at=pulse.captured_at,
