@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The M3 window and keyboard checks for the HUD under Hyprland (#92, decided
 # in #82 Q3-Q6 and #83 Q6). Run on the VM as `arch` over SSH, while the owner
-# watches in noVNC; gate-report.sh's M3 section (#93) will call it.
+# watches in noVNC; gate-report.sh's M3 section (#93) calls it.
 #
 # For each painter it starts the production build, runs the spike's loop
 # (#77) on its window and checks the result in `hyprctl clients -j`: tiny-skia

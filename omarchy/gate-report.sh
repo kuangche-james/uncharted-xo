@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
-# The M2 gate report (#48, decided in #39). Run it on the VM as `arch`, over
-# IAP SSH, and paste what it prints into the "M2 bring-up" issue:
+# The gate report: M3's checks (#93, decided in #82 Q1-Q4, Q6 and Q8), then
+# M2's (#48, decided in #39) as regression lines. Run it on the VM as `arch`,
+# over IAP SSH, in the foreground while you watch noVNC, and paste what it
+# prints into the "M3 bring-up" issue:
 #
 #   ~/uncharted-xo/omarchy/gate-report.sh
 #
 # It runs every check, never stopping at a failure, and prints one Markdown
-# block: a PASS/FAIL line per check, then each check's raw output. It exits 1
-# if any gate check failed; bring-up checks are recorded only. Nothing here
-# writes the Writer's data/: the Python checks work on scratch copies.
+# block: a PASS/FAIL line per check, the owner's line, then each check's raw
+# output. The same block goes to ~/gate.md. It exits 1 if any gate check
+# failed; bring-up checks are recorded only. Nothing here writes the Writer's
+# data/: the Python checks work on scratch copies. The smoke test and the
+# keyboard check change the Surface State through the Writer's API, which
+# saves it, and both put it back.
 set -uo pipefail
 
 OMARCHY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -25,6 +30,19 @@ if [ -z "${TAIPEI_PULSE_DATA_DIR:-}" ] && [ -r "$OMARCHY_PULSE_ENV" ]; then
   set +a
 fi
 
+OMARCHY_HUD_WINDOW_CHECK="${OMARCHY_HUD_WINDOW_CHECK:-$OMARCHY_DIR/bin/hud-window-check}"
+WRITER=http://127.0.0.1:8787
+# exact-app's dev build, which omarchy/exact-build.sh leaves in place.
+OMARCHY_HUD_DEV_BINARY="${OMARCHY_HUD_DEV_BINARY:-$REPO_DIR/exact-app/target/host-dev/exact-app-linux}"
+# Exact's checkout at exact-app/exact.pin, as omarchy/exact-build.sh makes it.
+OMARCHY_EXACT_DIR="${OMARCHY_EXACT_DIR:-$HOME/exact}"
+# rustup and the tools `exact setup` installs live in ~/.cargo/bin, which
+# profile.sh adds for login shells only; an SSH command reads no profile.
+case ":$PATH:" in
+  *":$HOME/.cargo/bin:"*) ;;
+  *) PATH="$HOME/.cargo/bin:$PATH" ;;
+esac
+
 THEME_NAME_FILE="$HOME/.local/state/omarchy/current/theme.name"
 OMARCHY_SETUP_LOG="${OMARCHY_SETUP_LOG:-/var/log/omarchy-setup.log}"
 
@@ -33,16 +51,17 @@ GATE_FAILED=0
 RECORD_LINES=""
 RAW=""
 
-# gate PASS|FAIL NAME DETAIL RAW: one gate check's line and raw output.
+# gate PASS|FAIL NAME DETAIL RAW: one gate check's line and raw output. An
+# empty DETAIL leaves the line at its name.
 gate() {
-  GATE_LINES+="- $1 $2: $3"$'\n'
+  GATE_LINES+="- $1 $2${3:+: $3}"$'\n'
   [ "$1" = PASS ] || GATE_FAILED=1
   raw "$2" "$4"
 }
 
 # record PASS|FAIL NAME DETAIL RAW: one bring-up check, recorded only.
 record() {
-  RECORD_LINES+="- $1 $2: $3"$'\n'
+  RECORD_LINES+="- $1 $2${3:+: $3}"$'\n'
   raw "$2" "$4"
 }
 
@@ -87,6 +106,22 @@ check_headless_monitor() {
   fi
 }
 
+# A blurry HUD's known cause on this stack is a scaled monitor (#82 Q6): every
+# monitor must be at scale 1.0. Adding 0 makes jq print 1.00 as 1.
+check_monitor_scale() {
+  local out monitors instance=()
+  [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || instance=(-i 0)
+  out="$(hyprctl "${instance[@]}" -j monitors 2>&1)"
+  monitors="$(jq -r '[.[] | "\(.name) at \(.scale + 0)"] | join(", ")' <<< "$out" 2>/dev/null)"
+  if [ -z "$monitors" ]; then
+    gate FAIL "monitor scale 1.0" "no monitors in hyprctl -j monitors" "$out"
+  elif jq -e 'all(.[]; .scale == 1)' <<< "$out" > /dev/null 2>&1; then
+    gate PASS "monitor scale 1.0" "$monitors" "$out"
+  else
+    gate FAIL "monitor scale 1.0" "$monitors" "$out"
+  fi
+}
+
 # Every listener on port 5900 must be 127.0.0.1: wayvnc on any other address
 # would be reachable without the IAP tunnel.
 check_vnc_bind() {
@@ -111,26 +146,151 @@ check_display_units() {
   gate "$(units_verdict "$out" hyprland-headless wayvnc)" "hyprland-headless and wayvnc active" "$(paste -sd ' ' <<< "$out")" "$out"
 }
 
+# gate_exit NAME DIR COMMAND...: a gate that passes when COMMAND, run in DIR,
+# exits 0. The detail is its last line of output, which states the result.
+gate_exit() {
+  local name="$1" dir="$2" out status last
+  shift 2
+  out="$(cd "$dir" && "$@" 2>&1)"
+  status=$?
+  last="$(grep . <<< "$out" | tail -n 1)"
+  if [ "$status" -eq 0 ]; then
+    gate PASS "$name" "$last" "$out"
+  else
+    gate FAIL "$name" "exited $status; $last" "$out"
+  fi
+}
+
+# Exact's Linux readiness table (#82 Q1): rustup, Rust, Bun, node_modules.
+check_exact_setup() {
+  gate_exit "exact setup --check --platform linux" "$OMARCHY_EXACT_DIR" \
+    bun scripts/exact.mjs setup --check --platform linux
+}
+
+# exact-app's smoke test against the running Writer (#82 Q1): the three zones,
+# a District tap that changes the Surface State, and a screenshot. It drives
+# the dev build headless, through Exact's agent. app.test.contract starts from
+# YouBike and All Taipei and leaves the Writer there, so the owner's saved
+# Surface State is set to that first and put back after, pass or fail.
+check_smoke_test() {
+  local name="bun exact.mjs test linux (smoke test)" original
+  if ! original="$(surface_state)"; then
+    gate FAIL "$name" "Writer unreachable on $WRITER" "GET $WRITER/kpi failed"
+    return
+  fi
+  if set_surface_state '{"district":null,"layer":"YouBike"}'; then
+    EXACT="$OMARCHY_EXACT_DIR" gate_exit "$name" "$REPO_DIR/exact-app" bun exact.mjs test linux
+  else
+    gate FAIL "$name" "POST /filter to start from YouBike and All Taipei failed" ""
+  fi
+  # A failed POST may still have been applied, so put it back anyway.
+  set_surface_state "$original"
+  if [ "$(surface_state)" = "$original" ]; then
+    gate PASS "Surface State restored after the smoke test" "" "$original"
+  else
+    gate FAIL "Surface State restored after the smoke test" "$original not put back" "$original"
+  fi
+}
+
+# The Surface State on the Writer, as {district, layer}.
+surface_state() {
+  curl -fsS --max-time 5 "$WRITER/kpi" | jq -ce '.state | {district, layer}'
+}
+
+set_surface_state() {
+  curl -fsS --max-time 5 -X POST -H 'Content-Type: application/json' -d "$1" "$WRITER/filter" > /dev/null
+}
+
+# check_painter PAINTER NAME: one headless EXACT_SMOKE run of the dev build
+# (#82 Q4). It passes when the host painted with PAINTER, so a gpu run that fell
+# back to the CPU fails, and booted with `error none`. Exact prints both lines
+# (host/painted/src/app.rs at the pin). WAYLAND_DISPLAY is unset and
+# NODEVICE_SELECT=1 keeps Mesa's device-select layer out of a vello run (F1).
+check_painter() {
+  local painter="$1" name="headless $2 painter (EXACT_PAINTER=$1)" out status painter_line boot
+  out="$(cd "$REPO_DIR/exact-app" && env -u WAYLAND_DISPLAY EXACT_PAINTER="$painter" EXACT_SMOKE=1 \
+    NODEVICE_SELECT=1 timeout 300 "$OMARCHY_HUD_DEV_BINARY" 2>&1)"
+  status=$?
+  painter_line="$(grep -m 1 '^painter: ' <<< "$out")"
+  boot="$(grep -m 1 '^boot ' <<< "$out")"
+  if [ -z "$painter_line" ]; then
+    gate FAIL "$name" "exited $status, no painter line" "$out"
+  elif [ "$status" -eq 0 ] && [[ $painter_line =~ ^painter:\ $painter($|\ ) && $boot == *"; error none" ]]; then
+    gate PASS "$name" "$painter_line; $boot" "$out"
+  elif [ "$status" -ne 0 ]; then
+    gate FAIL "$name" "exited $status; $painter_line; $boot" "$out"
+  else
+    gate FAIL "$name" "$painter_line; $boot" "$out"
+  fi
+}
+
+# The 30 GB disk is not grown (#81 Q5): setup.sh's exact step fails with
+# under 5 GiB free in the home folder, so say how much the next build has.
+# Measured as setup.sh does, in MiB, shown in tenths of a GiB rounded down:
+# df -BG rounds up, so 4.1 GiB would read as 5G.
+check_free_space() {
+  local out free_mb free=unknown result=FAIL
+  out="$(df -B1M --output=avail "$HOME" 2>&1)"
+  free_mb="$(awk 'END { print $NF }' <<< "$out")"
+  if [[ $free_mb =~ ^[0-9]+$ ]]; then
+    free="$((free_mb * 10 / 1024 / 10)).$((free_mb * 10 / 1024 % 10)) GiB"
+    [ "$free_mb" -lt 5120 ] || result=PASS
+  fi
+  record "$result" "free space in ~ for the next Exact build" "$free (5 GiB needed)" "$out"
+}
+
+# Exact checked out at the commit exact-app builds against (exact-app/exact.pin).
+check_exact_pin() {
+  local pin head at result=FAIL
+  pin="$(sed -n 's/^EXACT_SHA=//p' "$REPO_DIR/exact-app/exact.pin")"
+  head="$(git -C "$OMARCHY_EXACT_DIR" rev-parse HEAD 2>/dev/null)" || head=""
+  at="${head:0:12}"
+  [ -z "$pin" ] || [ "$head" != "$pin" ] || result=PASS
+  record "$result" "Exact checkout at exact.pin" \
+    "pin ${pin:0:12}, ${OMARCHY_EXACT_DIR/#"$HOME"/\~} at ${at:-no commit}" "pin $pin"$'\n'"HEAD ${head:-none}"
+}
+
 # The live capture and the readout timings, from `python -m analytics.gate`:
 # its PASS/FAIL lines join the gate list as printed.
 check_python() {
-  local out status lines
+  local out status
   out="$(cd "$REPO_DIR/analytics" && "$OMARCHY_GATE_PYTHON" -m analytics.gate 2>&1)"
   status=$?
+  copy_gate_lines "Python gate checks" "python -m analytics.gate" "$out" "$status"
+}
+
+# copy_gate_lines NAME COMMAND OUT STATUS: a helper's `- PASS|FAIL` lines join
+# the gate list as printed, and its `- RECORD` lines the record list. A helper
+# that ran no check, or exited non-zero with no FAIL line, fails the gate under
+# NAME: it must not let the gate pass without its checks.
+copy_gate_lines() {
+  local name="$1" command="$2" out="$3" status="$4" lines records
   lines="$(grep -E '^- (PASS|FAIL) ' <<< "$out")"
+  records="$(grep -E '^- RECORD ' <<< "$out")"
   if [ -n "$lines" ]; then
     GATE_LINES+="$lines"$'\n'
+    grep -q '^- FAIL ' <<< "$lines" && GATE_FAILED=1
   else
-    # A helper that ran no check must not let the gate pass without them.
-    GATE_LINES+="- FAIL Python gate checks: python -m analytics.gate printed no checks"$'\n'
+    GATE_LINES+="- FAIL $name: $command printed no checks"$'\n'
     GATE_FAILED=1
   fi
+  [ -z "$records" ] || RECORD_LINES+="$records"$'\n'
   if [ "$status" -ne 0 ]; then
     GATE_FAILED=1
     grep -q '^- FAIL ' <<< "$out" ||
-      GATE_LINES+="- FAIL Python gate checks: python -m analytics.gate exited $status"$'\n'
+      GATE_LINES+="- FAIL $name: $command exited $status"$'\n'
   fi
-  raw "python -m analytics.gate" "$out"
+  raw "$command" "$out"
+}
+
+# The window and keyboard checks (#92): both painters in a Hyprland window,
+# and the keyboard against the Writer's Surface State. Time to window, CPU and
+# RSS come back as RECORD lines.
+check_hud_window() {
+  local out status
+  out="$("$OMARCHY_HUD_WINDOW_CHECK" 2>&1)"
+  status=$?
+  copy_gate_lines "HUD window checks" "hud-window-check" "$out" "$status"
 }
 
 # The Writer logs one `Pulse Snapshot <ISO time>: {origins}` line per capture,
@@ -225,6 +385,18 @@ check_setup_log() {
   fi
 }
 
+# M3 first (#93, decided in #82), then M2's checks as regression lines.
+check_monitor_scale
+check_exact_setup
+check_smoke_test
+check_painter cpu tiny-skia
+check_painter gpu vello
+check_hud_window
+check_exact_pin
+check_free_space
+M3_GATE_LINES="$GATE_LINES" M3_RECORD_LINES="$RECORD_LINES"
+GATE_LINES="" RECORD_LINES=""
+
 check_lavapipe
 check_headless_monitor
 check_vnc_bind
@@ -238,21 +410,43 @@ check_disk
 check_cjk_font
 check_setup_log
 
-echo "## M2 gate report"
-echo
-echo "Commit \`$(git -C "$REPO_DIR" rev-parse HEAD 2>/dev/null || echo unknown)\`, run at $(date -u +%Y-%m-%dT%H:%M:%SZ)."
-echo
-if [ "$GATE_FAILED" -eq 0 ]; then echo "**Gate: PASS**"; else echo "**Gate: FAIL**"; fi
-echo
-echo "### Gate checks"
-echo
-printf '%s' "$GATE_LINES"
-echo
-echo "### Bring-up checks (record only)"
-echo
-printf '%s' "$RECORD_LINES"
-echo
-echo "### Raw output"
-echo
-printf '%s' "$RAW"
+# report: the Markdown block the owner pastes into the bring-up issue.
+report() {
+  echo "## M3 gate report"
+  echo
+  echo "Commit \`$(git -C "$REPO_DIR" rev-parse HEAD 2>/dev/null || echo unknown)\`, run at $(date -u +%Y-%m-%dT%H:%M:%SZ)."
+  echo
+  if [ "$GATE_FAILED" -eq 0 ]; then echo "**Gate: PASS**"; else echo "**Gate: FAIL**"; fi
+  echo
+  echo "### Gate checks"
+  echo
+  echo "#### M3"
+  echo
+  printf '%s' "$M3_GATE_LINES"
+  echo
+  echo "#### M2 regression"
+  echo
+  printf '%s' "$GATE_LINES"
+  echo
+  echo "### Bring-up checks (record only)"
+  echo
+  echo "#### M3"
+  echo
+  printf '%s' "$M3_RECORD_LINES"
+  echo
+  echo "#### M2 regression"
+  echo
+  printf '%s' "$RECORD_LINES"
+  echo
+  echo "### Owner checks"
+  echo
+  echo "- OWNER crisp in noVNC (tick in the bring-up issue)"
+  echo
+  echo "### Raw output"
+  echo
+  printf '%s' "$RAW"
+}
+
+# Printed and kept in ~/gate.md, which the next run replaces.
+report | tee "$HOME/gate.md"
 exit "$GATE_FAILED"
