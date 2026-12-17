@@ -15,7 +15,7 @@
 > - **A. Arch root** (`exact-app/scripts/sandbox-root.sh`). `check.sh` built Exact at the pin `e525fdb` and the HUD, and the smoke test passed **12 of 12** (21 min 37 s, sharing the CPU with the guest). A production build was copied into the guest. The dev build stayed in A for the driver.
 > - **B. QEMU guest.** A second Arch root, packed into a 24 GB ext4 disk and booted under TCG with `-smp 4 -m 8G -vga none`. It runs kernel `7.3.8-arch1-1`, Hyprland **0.57.2**, Chromium **159.0.8154.58** and Mesa llvmpipe. `omarchy/setup.sh` at `2955f26` ran in container mode, and its units were then enabled by hand. The Writer runs on fixtures through a drop-in, because the guest can't reach Taipei's APIs.
 >
-> **Times in B are emulated, roughly 5–20× slower than the VM** (M3's estimate, not re-measured). Use them to compare pieces with each other, not as VM numbers. [#120](https://github.com/kuangche-james/uncharted-xo/issues/120)'s VM check gives the real ones.
+> **Times in B are emulated, roughly 5–20× slower than the VM** (M3's estimate, not re-measured). Use them to compare pieces with each other, not as VM numbers. [#120](https://github.com/kuangche-james/uncharted-xo/issues/120)'s VM check gives the real ones (§ 10).
 
 ## 1. Verdict
 
@@ -157,4 +157,22 @@ Everything in [m4-spike/](m4-spike/) is throwaway:
 | `ack-prototype.patch` | Writer `state_id` + `/ack` + Workbench ack cell (§ 5) |
 | `e2e.mjs` | The driver harness (§ 6) |
 | `start-probe.sh`, `warm.sh`, `settled.sh`, `wait-class.sh` | The timing probes (§ 7, F6) |
-| `runs/` | Raw JSON lines, journal extract, screenshots |
+| `vm-check-wizard.sh`, `vm-check.sh` | #120's VM check: Cloud Shell wizard and the script it runs on the VM (§ 10) |
+| `runs/` | Raw JSON lines, journal extract, screenshots, both VM-check reports |
+
+## 10. Confirmed on the VM (#120)
+
+[#120](https://github.com/kuangche-james/uncharted-xo/issues/120) ran [vm-check-wizard.sh](m4-spike/vm-check-wizard.sh) from Cloud Shell on 2026-12-17: the retained VM (4 vCPU, 15 GB, real Taipei data, checkout `b26befb`), spike files at `0dcbffe`. **Every check passed** and `restore` put the VM back as it was. Report: [runs/vm-check-vm-2026-12-17.txt](m4-spike/runs/vm-check-vm-2026-12-17.txt) (**run**).
+
+| What | Emulated (§ 7) | VM |
+|---|---|---|
+| Split, Chromium mapped first | HUD left, Workbench right | same, 941×1056 each |
+| Driver: taps committed and acked | 4 of 4 | 4 of 4 |
+| Theme switch → Workbench ack | 8–11 s | 0.78 s and 0.81 s |
+| New Chromium tile → first ack | 99 s | 2.3 s (12.1 s on the first open after `prepare`) |
+| Workbench restart → open tab re-acks | 99–114 s | 1.8 s, no reload |
+| Warm HUD / Writer | 12–15 s / 26 s | 0.23 s / 1.05 s |
+| **Cold boot, whole console** | 131.5 s | **23.6 s**, HUD found the socket, split held |
+| At rest | Hyprland 69% of a vCPU | Chromium 6%, everything else ≤ 2%; 1.4 GB of 16 GB used |
+
+What still holds from § 2: F1 (`lua:console`), F2 (the launcher waited and the HUD found the socket), F3 (the check polled `/health`), F4 (marimo's page stayed light in the screenshots), F5 (hook logged to a file). F6's long post-restart acks were emulation: on the VM a restarted Workbench re-acks in under 2 s. Not checked on the VM: an `omarchy-theme-set` with the Writer down (the hook's failure path).

@@ -1,0 +1,41 @@
+INFO  VM: 4 vCPU, 15 GB RAM, AMD EPYC 7B12
+INFO  checkout b26befb, spike files from 0dcbffe183e3776264c69d05245e868c441be9c5
+INFO  free in /home: 15G
+PASS  unit writer active
+PASS  unit workbench active
+PASS  unit hyprland-headless active
+PASS  unit wayvnc active
+PASS  HUD dev build for the driver
+PASS  Exact checkout at ~/exact
+INFO  baseline: theme=tokyo-night exact_app_active=inactive 
+PASS  ack patch applied to ~/uncharted-xo/analytics
+PASS  Writer answers /kpi with a snapshot
+PASS  Workbench answers /health
+PASS  Writer serves /acks with a state_id
+PASS  theme-set hook installed
+PASS  workspace 1 layout is lua:console
+PASS  no Hyprland config errors
+PASS  split: HUD left, Workbench right (Chromium mapped first) [{"class":"chrome-127.0.0.1__-Default","at":[967,12],"size":[941,1056],"floating":false},{"class":"tw.uncharted.taipeipulse","at":[12,12],"size":[941,1056],"floating":false}]
+PASS  Workbench tab acked a state 12120 ms after Chromium started
+PASS  driver: 4 of 4 taps committed and acked by the Workbench tab
+PASS  theme catppuccin-latte: hook committed 4475f98fb2e2, Workbench acked 781 ms after omarchy-theme-set
+PASS  theme tokyo-night: hook committed 713c110ae7f2, Workbench acked 810 ms after omarchy-theme-set
+INFO  look at shots/theme-*.png: HUD and Workbench charts restyled; marimo's own page stays light (#119 F4)
+PASS  warm HUD: window in 233 ms
+PASS  warm Writer: /kpi with a snapshot in 1053 ms
+PASS  warm Chromium tile: window 693 ms, first ack 2292 ms
+PASS  warm Workbench: /health 1757 ms, open tab re-acked 1770 ms (no reload)
+PASS  split still holds after the restarts
+INFO  at rest, top CPU over 20 s: chromium 6.1%; chromium 1.8%; python 1.1%; Hyprland 0.3%; marimo 0.3%; exact-a+ 0.1%; chromium 0.1%; khugepa+ 0.0%; 
+INFO  RSS: chromium 320 MB; Hyprland 256 MB; chromium 241 MB; marimo 213 MB; python 195 MB; chromium 130 MB; chromium 83 MB; chromium 74 MB; exact-app 69 MB; chromium 49 MB; chromium 49 MB; 
+INFO  memory used 1373 of 15983 MB; /home free 15G
+PASS  boot unit armed; the wizard reboots the VM next
+PASS  cold boot: whole console up (both windows and a Workbench ack) 23.6 s after the user services started
+PASS  cold boot: the HUD found Hyprland's socket
+PASS  cold boot: HUD left, Workbench right [{"class":"tw.uncharted.taipeipulse","at":[12,12],"size":[941,1056],"floating":false},{"class":"chrome-127.0.0.1__-Default","at":[967,12],"size":[941,1056],"floating":false}]
+PASS  restore: theme is tokyo-night again
+PASS  restore: theme-set hook as before
+PASS  restore: hyprland.lua as before (dwindle)
+PASS  restore: analytics/ clean at b26befb
+PASS  restore: Writer and Workbench back up
+PASS  restore: exact-app inactive (was inactive)
