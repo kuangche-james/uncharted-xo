@@ -1,0 +1,53 @@
+== M4 spike on the VM, 2026-12-17 02:25 UTC
+INFO  VM: 4 vCPU, 7 GB RAM, QEMU TCG CPU version 2.5+
+INFO  checkout 2955f26, spike files from e80141f+local (sandbox dry run)
+INFO  free in /home: 17G
+PASS  unit writer active
+PASS  unit workbench active
+PASS  unit hyprland-headless active
+PASS  unit wayvnc active
+FAIL  HUD dev build for the driver (exact-app/target/host-dev/exact-app-linux missing)
+FAIL  Exact checkout at ~/exact
+INFO  baseline: theme=catppuccin-latte exact_app_active=inactive 
+PASS  ack patch applied to ~/uncharted-xo/analytics
+PASS  Writer answers /kpi with a snapshot
+PASS  Workbench answers /health
+PASS  Writer serves /acks with a state_id
+PASS  theme-set hook installed
+PASS  workspace 1 layout is lua:console
+PASS  no Hyprland config errors
+PASS  split: HUD left, Workbench right (Chromium mapped first) [{"class":"chrome-127.0.0.1__-Default","at":[967,12],"size":[941,1056],"floating":false},{"class":"tw.uncharted.taipeipulse","at":[12,12],"size":[941,1056],"floating":false}]
+PASS  Workbench tab acked a state 113511 ms after Chromium started
+FAIL  driver: 0 of 4 taps committed and acked (see /home/arch/m4-check/e2e.jsonl)
+PASS  theme tokyo-night: hook committed 18bea4707484, Workbench acked 15480 ms after omarchy-theme-set
+PASS  theme catppuccin-latte: hook committed 3a8984313832, Workbench acked 15573 ms after omarchy-theme-set
+INFO  look at shots/theme-*.png: HUD and Workbench charts restyled; marimo's own page stays light (#119 F4)
+PASS  warm HUD: window in 10923 ms
+PASS  warm Writer: /kpi with a snapshot in 29244 ms
+PASS  warm Chromium tile: window 22321 ms, first ack 87292 ms
+PASS  warm Workbench: /health 57323 ms, open tab re-acked 74995 ms (no reload)
+PASS  split still holds after the restarts
+INFO  at rest, top CPU over 20 s: Hyprland 208.0%; chromium 93.8%; marimo 18.4%; python 16.6%; chromium 9.2%; chromium 5.8%; chromium 3.8%; exact-a+ 3.6%; 
+INFO  RSS: chromium 322 MB; chromium 305 MB; Hyprland 289 MB; chromium 231 MB; marimo 223 MB; python 183 MB; chromium 87 MB; chromium 79 MB; exact-app 72 MB; chromium 54 MB; chromium 52 MB; 
+INFO  memory used 1155 of 7930 MB; /home free 17G
+PASS  boot unit armed; the wizard reboots the VM next
+PASS  cold boot: whole console up (both windows and a Workbench ack) 134.0 s after the user services started
+PASS  cold boot: the HUD found Hyprland's socket
+PASS  cold boot: HUD left, Workbench right [{"class":"tw.uncharted.taipeipulse","at":[12,12],"size":[941,1056],"floating":false},{"class":"chrome-127.0.0.1__-Default","at":[967,12],"size":[941,1056],"floating":false}]
+PASS  restore: theme is catppuccin-latte again
+PASS  restore: theme-set hook as before
+PASS  restore: hyprland.lua as before (dwindle)
+PASS  restore: analytics/ clean at 2955f26
+PASS  restore: Writer and Workbench back up
+PASS  restore: exact-app inactive (was inactive)
+timings:
+{"check":"split","chromium_window_ms":28938,"hud_window_ms":21385}
+{"check":"driver","ack_ms":[]}
+{"check":"theme","theme":"tokyo-night","theme_set_returned_ms":3859,"ack_ms":15480}
+{"check":"theme","theme":"catppuccin-latte","theme_set_returned_ms":2925,"ack_ms":15573}
+{"check":"warm","piece":"hud","window_ms":10923}
+{"check":"warm","piece":"writer","kpi_ms":29244}
+{"check":"warm","piece":"chromium","window_ms":22321,"first_ack_ms":87292}
+{"check":"warm","piece":"workbench","health_ms":57323,"open_tab_reack_ms":74995}
+{"check":"cold_boot","user_units_started_s":72.875635,"events":[{"event":"hyprland","uptime_s":93.02},{"event":"writer_kpi","uptime_s":102.65},{"event":"hud_window","uptime_s":112.07},{"event":"workbench_health","uptime_s":116.66},{"event":"chromium_window","uptime_s":142.65},{"event":"first_ack","uptime_s":206.86}]}
+VM check: FAIL

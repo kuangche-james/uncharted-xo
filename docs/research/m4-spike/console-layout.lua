@@ -18,7 +18,7 @@ hl.layout.register("console", {
             for i, t in ipairs(ctx.targets) do t:place(ctx:row(i, #ctx.targets)) end
             return
         end
-        local left = ctx:column(1, 2)
+        local left = ctx:column(1, 2)  -- columns count from 1
         local right = ctx:column(2, 2)
         for i, t in ipairs(hud) do
             t:place({ x = left.x, y = left.y + (i - 1) * left.h / #hud, w = left.w, h = left.h / #hud })
@@ -29,4 +29,8 @@ hl.layout.register("console", {
     end,
 })
 
-hl.config({ general = { layout = "console" } })
+-- A Lua layout registers as "lua:<name>": plain "console" silently falls back to dwindle (#119 F1).
+hl.config({ general = { layout = "lua:console" } })
+hl.workspace_rule({ workspace = "1", layout = "lua:console" })
+-- Hyprland 0.57.2 opens a donation window on a fresh home (#119).
+hl.config({ ecosystem = { no_donation_nag = true, no_update_news = true } })
