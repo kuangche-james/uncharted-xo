@@ -1,6 +1,6 @@
 # 0002: Split Pulse Snapshot Parquet and Atomic Surface State JSON
 
-Status: accepted
+Status: accepted (extended by [ADR-0006](0006-acknowledgements-through-the-writer-into-one-surface-log.md): Workbench Acknowledgements and the Surface Log)
 
 We separate 60-second appended **Pulse Snapshots** (`data/taipei_pulse.parquet`, 24-hour rolling retention) from **Surface State** (`data/surface_state.json`, updated atomically via `127.0.0.1:8787` on `/filter` and `/theme/reload`), with the Marimo Workbench watching both files via `mo.watch.file()`.
 
