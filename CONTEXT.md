@@ -109,5 +109,5 @@ The Writer's ordered record of every Surface Commit and every first Acknowledgem
 _Avoid_: Audit log, journal
 
 **Commit Verdict**:
-What a Surface Commit came to: **confirmed** (acknowledged within the late budget), **late** (first acknowledged after it), **superseded** (a newer Surface Commit landed before any Acknowledgement), or **missing** (never acknowledged).
+What a Surface Commit came to: **confirmed** (acknowledged within the late budget), **late** (first acknowledged after it), **superseded** (a newer Surface Commit landed within the late budget and before any Acknowledgement), or **missing** (never acknowledged).
 _Avoid_: Status, result
