@@ -89,3 +89,25 @@ _Avoid_: Sidebar, widget, control panel
 **Workbench**:
 The interactive analytical surface for spatial map brushing, linked multi-chart exploration, and tabular inspection of Pulse Snapshots.
 _Avoid_: Notebook, dashboard, web app
+
+### Workbench Acknowledgements
+
+**Surface Commit**:
+One publication of the Surface State by the Writer, with its own identifier and a cause: a District or Layer filter, a theme switch, a Writer start, or a theme recovery. A filter that changes nothing is still a new Surface Commit, so each one can be confirmed on its own.
+_Avoid_: Update, write, event
+
+**Workbench Session**:
+One open Workbench page, from when it loads until it is reloaded or closed; its server side can linger briefly after the page closes. Not the Surface State, which every Workbench Session and the HUD share.
+_Avoid_: Tab, kernel, client
+
+**Acknowledgement**:
+A Workbench Session's report that it has finished computing its view for one Surface Commit, which attests the computation but not what the screen painted. Only the first per Surface Commit and Workbench Session counts.
+_Avoid_: Ack, receipt, confirmation
+
+**Surface Log**:
+The Writer's ordered record of every Surface Commit and every first Acknowledgement, kept whole so the evidence outlives any one session.
+_Avoid_: Audit log, journal
+
+**Commit Verdict**:
+What a Surface Commit came to: **confirmed** (acknowledged within the late budget), **late** (first acknowledged after it), **superseded** (a newer Surface Commit landed within the late budget and before any Acknowledgement), or **missing** (never acknowledged).
+_Avoid_: Status, result
