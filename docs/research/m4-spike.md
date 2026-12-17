@@ -162,7 +162,7 @@ Everything in [m4-spike/](m4-spike/) is throwaway:
 
 ## 10. Confirmed on the VM (#120)
 
-[#120](https://github.com/kuangche-james/uncharted-xo/issues/120) ran [vm-check-wizard.sh](m4-spike/vm-check-wizard.sh) from Cloud Shell on 2026-12-17: the retained VM (4 vCPU, 15 GB, real Taipei data, checkout `b26befb`), spike files at `0dcbffe`. **Every check passed** and `restore` put the VM back as it was. Report: [runs/vm-check-vm-2026-12-17.txt](m4-spike/runs/vm-check-vm-2026-12-17.txt) (**run**).
+[#120](https://github.com/kuangche-james/uncharted-xo/issues/120) ran [vm-check-wizard.sh](m4-spike/vm-check-wizard.sh) from Cloud Shell on 2026-12-17: the retained VM (4 vCPU, 15 GB, checkout `b26befb`), spike files at `0dcbffe`. **Every check passed** and `restore` put the VM back as it was. Report: [runs/vm-check-vm-2026-12-17.txt](m4-spike/runs/vm-check-vm-2026-12-17.txt) (**run**).
 
 | What | Emulated (§ 7) | VM |
 |---|---|---|
@@ -175,4 +175,4 @@ Everything in [m4-spike/](m4-spike/) is throwaway:
 | **Cold boot, whole console** | 131.5 s | **23.6 s**, HUD found the socket, split held |
 | At rest | Hyprland 69% of a vCPU | Chromium 6%, everything else ≤ 2%; 1.4 GB of 16 GB used |
 
-What still holds from § 2: F1 (`lua:console`), F2 (the launcher waited and the HUD found the socket), F3 (the check polled `/health`), F4 (marimo's page stayed light in the screenshots), F5 (hook logged to a file). F6's long post-restart acks were emulation: on the VM a restarted Workbench re-acks in under 2 s. Not checked on the VM: an `omarchy-theme-set` with the Writer down (the hook's failure path).
+What still holds from § 2: F1 (`lua:console`), F2 (the launcher waited and the HUD found the socket), F3 (the check polled `/health`), F4 (marimo's page stays light; the report points at the screenshots, which stay off GitHub). F5 was not exercised: the hook never failed. F6's long post-restart acks were emulation: on the VM a restarted Workbench re-acks in under 2 s. Not checked on the VM: an `omarchy-theme-set` with the Writer down (the hook's failure path).
