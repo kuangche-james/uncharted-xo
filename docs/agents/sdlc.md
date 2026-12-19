@@ -26,8 +26,8 @@ How one unit of work moves from a GitHub issue to `main`. Agents do the work and
 These steps are for issue-driven repo work, which always has a GitHub issue. Linear-only issues follow the owner's own flow.
 
 1. **Pick up**
-   - **Session check:** Run pre-PR work (steps 1–4) for code and shell issues — any change to Python, Rust, Contract, shell scripts, `omarchy/` units/configs, or CI workflows — in a **remote Linux agent / cloud session** where the `AGENTS.md` Setup, Lint, and Test commands (`pytest` with `fcntl`, `shellcheck`, `bats`, `qemu-utils`, `exact-app/scripts/sandbox-root.sh`) run natively; never defer Step 1 or Step 3 suites to CI from Windows. If asked to implement a code or shell issue in a local Windows session, stop before claiming the issue or editing files and ask the owner to run it in a remote Linux/cloud session. **Docs-only exception:** issues changing only Markdown documentation (or non-executable review config such as `.coderabbit.yaml`) may run locally on Windows (run `cd analytics && uv run --offline ruff check .` when available, with Linux `pytest` verified by `analytics` CI).
-   - Run the `AGENTS.md` Setup, Lint and Test commands on fresh `main`, each from the repo root; all green (under the docs-only Windows exception above, run the offline `ruff` check and confirm no code/shell paths are touched).
+   - **Session check:** Pre-PR work (steps 1–4) runs in a **remote Linux agent / cloud session** for every issue touching anything outside Markdown (`*.md`), `docs/reviews/**`, or `.coderabbit.yaml` — so `pytest` (`fcntl`), `shellcheck`, `bats`, `qemu-utils`, and `exact-app/scripts/sandbox-root.sh` all run natively instead of deferring to CI. In a local Windows session, stop before claiming or editing a non-docs issue and ask the owner to run it in a remote Linux/cloud session. **Docs-only Windows exception:** issues touching only `*.md`, `docs/reviews/**`, or `.coderabbit.yaml` may run locally on Windows (run `cd analytics && uv run --offline ruff check .` when `analytics/.venv` is present; `analytics` CI runs Linux `pytest`).
+   - Run the `AGENTS.md` Setup, Lint and Test commands on fresh `main`, each from the repo root; all green (or the docs-only check above).
    - Re-read the live issue and its comments. Assign it in GitHub.
    - File its Linear issue (`docs/agents/issue-tracker.md` § Linear mirror).
    - Work on a branch from `main`.
@@ -36,7 +36,7 @@ These steps are for issue-driven repo work, which always has a GitHub issue. Lin
    - Follow `CODING_STANDARDS.md` for shell scripts, `docs/architecture/analytics-design.md` for names and signatures, the issue for scope, and `CONTEXT.md` for domain terms.
    - Use only the locked dependencies.
    - Test every time budget in an acceptance criterion or exit gate at live-like scale (about 20× the fixture rows) as well as at fixture scale.
-3. **Verify locally:** Setup, Lint (zero errors) and Test all green (or offline `ruff` check green under step 1's docs-only Windows exception).
+3. **Verify locally:** Setup, Lint (zero errors) and Test all green (or the docs-only check in step 1).
 4. **Self-review before the PR** (the agent runs it without waiting for the owner)
    - Run `git fetch origin +main:refs/remotes/origin/main` first and give every review the range `origin/main...HEAD`. A fresh clone has no local `main`, its `origin/main` can be stale, and a single-branch clone's plain `git fetch origin main` updates only `FETCH_HEAD`; any of these makes a review read merged code instead of this branch.
    - Run four reviews:
