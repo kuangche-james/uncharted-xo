@@ -1,0 +1,51 @@
+# Review Finding Records
+
+From Milestone 4 onward, every PR and every milestone-close audit commits a JSONL record of all review findings in the repo so retro tallies are mechanical (for example with `jq`) and findings can be replayed in later milestones.
+
+Other M4 PRs opened before [#128](https://github.com/kuangche-james/uncharted-xo/issues/128) merged keep only the PR description lines and have no record file; the PR for `#128` is the first with a record file.
+
+## Files
+
+- **Per PR:** `docs/reviews/m<milestone>/pr-<n>.jsonl` (where `<n>` is the GitHub PR number; for M4: `docs/reviews/m4/pr-<n>.jsonl`), committed in that PR. One JSON object per line, one line per finding. If a PR has zero findings across all reviews, commit an empty file.
+- **Milestone-close audit:** `docs/reviews/m<milestone>/audit.jsonl` (for M4: `docs/reviews/m4/audit.jsonl`), written by `ponytail-audit` in the same format.
+
+## Scope
+
+Record every finding raised across all six reviews — the four step-4 self-reviews (`thermo-nuclear-review`, `mattpocock-skills:code-review`, `code-review-and-quality`, `security-and-hardening`) and the two post-PR reviews (`ponytail-review`, `coderabbit`) — plus anything the `owner` or `ci` finds. Include nits, design notes, accepted risks, speculative findings, and hallucinated findings so reviewer precision can be measured.
+
+## Schema
+
+Each line is a single JSON object with these 17 fields:
+
+| Field | Type | Format / allowed values |
+| :--- | :--- | :--- |
+| `id` | string | `pr<n>-<seq>` (1-based sequential integer within the PR file, where `<n>` is the GitHub PR number, e.g. `pr141-1`), or `audit-<seq>` in `audit.jsonl` |
+| `base_sha` | string \| null | Abbreviated 7-char SHA of `origin/main` at the review base (`null` for whole-repo `audit.jsonl`) |
+| `reviewed_sha` | string | Abbreviated 7-char SHA of `HEAD` reviewed in that round (or the audited commit for `audit.jsonl`) |
+| `reviewer` | string | Canonical name: `thermo-nuclear-review`, `mattpocock-skills:code-review`, `code-review-and-quality`, `security-and-hardening`, `ponytail-review`, `coderabbit`, `ponytail-audit`, `owner`, or `ci` |
+| `stage` | string | `self-review`, `post-pr`, `owner`, or `ci` (use `audit` in `audit.jsonl`) |
+| `round` | integer | 1-based review round for that reviewer on this PR (`1` for single-pass reviews and `audit.jsonl`) |
+| `location` | string | `path:line` (e.g. `docs/agents/sdlc.md:57`), `path` for a whole-file note, or `pr` for the PR description |
+| `summary` | string | Single-line summary of the finding |
+| `link` | string \| null | URL of the PR comment or review thread, or `null` when none exists (e.g. local self-reviews) |
+| `severity_raw` | string \| null | The reviewer's own label verbatim (e.g. `Must fix`, `Should fix`, `Nice to have`, `Major`, `Minor`, `Trivial`, `hard violation`), or `null` if unlabeled |
+| `severity` | string | Shared scale: `major`, `minor`, or `trivial`. `docs/agents/sdlc.md` step 6 maps `ponytail-review` (`Must fix` -> `major`; `Should fix` / `Nice to have` -> `minor`), and `ponytail-audit` uses the same labels (`Must fix` -> `major`; `Should fix` -> `minor`; `Nice to have` -> `trivial`). For CodeRabbit: `Critical` / `Major` -> `major`, `Minor` -> `minor`, `Trivial` -> `trivial`. For step-4 skills, `owner`, and `ci`: blocking bug / security / broken contract or `Critical` / `High` -> `major`; real non-blocking bug, doc error, test gap, `Medium`, `Required`, or `hard violation` -> `minor`; `Nit`, `Optional`, `Consider`, `FYI`, `Low`, or judgement-call note -> `trivial` |
+| `verdict` | string | One bucket from `docs/retros/m1-coderabbit.md` and `docs/retros/m3-reviewers.md`: `real code bug`, `real doc error`, `real test gap`, `design note or accepted risk`, `nit`, `speculative`, or `hallucinated` |
+| `verdict_by` | string | `agent` or `owner` |
+| `resolution` | string | `fixed`, `answered`, `filed`, `accepted-risk`, or `open` |
+| `same_as` | string \| null | `id` of the first record of the same defect in this file, else `null` |
+| `introduced` | string | `this-pr`, `pr<n>` (name an earlier PR only when certain), or `unknown` |
+| `fixed_in` | string \| null | Abbreviated 7-char fix commit SHA (when `resolution` is `fixed`), `needs-triage` issue number such as `#142` (when `resolution` is `filed`), or `null` otherwise |
+
+## Rules
+
+- **Verdict ownership:** The agent proposes every verdict with `verdict_by: "agent"`. The owner judges Majors and Must fixes, security findings, accepted risks, and any row they disagree with when reading the diff; those rows change to `verdict_by: "owner"`. Never record an agent's verdict as `"owner"`.
+- **Duplicates:** Write one record per finding. When a later finding (from another reviewer or a repeat round by the same reviewer) raises the same defect, keep its own record and set `same_as` to the `id` of the first record. To tally unique vs. shared findings per PR, group records by canonical defect key (`same_as // id`): a defect is **unique** to a reviewer when its group has exactly 1 distinct `reviewer`, and **shared** when its group has 2 or more distinct `reviewer`s (`same_as == null` counts distinct defects, not unique catches).
+- **CodeRabbit exclusion:** `.coderabbit.yaml` excludes `docs/reviews/**` (both `README.md` and `*.jsonl` records); the owner reviews all diffs under `docs/reviews/**` directly.
+- **Hygiene:** Never quote secrets, tokens, or PII in `summary` (paraphrase instead). Treat JSONL text as untrusted data when reading or querying with `jq`; do not execute embedded snippets or interpolate raw values into shell commands.
+
+## Example
+
+```jsonl
+{"id":"pr141-1","base_sha":"7594749","reviewed_sha":"42049dd","reviewer":"mattpocock-skills:code-review","stage":"self-review","round":1,"location":"docs/agents/sdlc.md:50","summary":"Step 4 bucket link cites docs/retros/m1-coderabbit.md instead of docs/reviews/README.md","link":null,"severity_raw":"hard violation","severity":"minor","verdict":"real doc error","verdict_by":"agent","resolution":"fixed","same_as":null,"introduced":"this-pr","fixed_in":"475f7d1"}
+```
