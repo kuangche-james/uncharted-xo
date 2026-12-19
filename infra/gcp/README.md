@@ -10,7 +10,7 @@
 | `vnc.sh [--workbench]` | Opens an IAP tunnel to the VM's VNC server (`127.0.0.1:5900`), plus the Workbench (`localhost:2718`) with `--workbench`, until Ctrl-C. Offers to grant `roles/iap.tunnelResourceAccessor` if IAP refuses. | Every session, after `up.sh` |
 | `cloudshell-vnc.sh [--workbench]` | In Cloud Shell, which has no VNC client: serves a noVNC viewer on port 6080 for Web Preview, then runs `vnc.sh`'s tunnel until Ctrl-C. | Every session run from Cloud Shell, instead of `vnc.sh` |
 | `stop.sh` | Stops `omarchy-exact-poc`, then checks that it is `TERMINATED` with no external IP and that the project has no reserved external static addresses. Its disk and the `arch-base-xo` image still bill. Safe to rerun. | After every session |
-| `teardown.sh` | After you type `uncharted-xo`, deletes the VM and its disk, then the schedule, the firewall rule and `arch-base-xo`. Keeps the budget. Safe to rerun. | Once, at M4 close |
+| `teardown.sh` | After you type `uncharted-xo`, deletes the VM and its disk, then the schedule, the firewall rule and `arch-base-xo`. Keeps the budget. Safe to rerun. | Only with the owner's explicit approval, after a clean restore is proven |
 | `check-pin.sh` | Warns when the pin is over 75 days old or gone from the mirror. Never fails. | Weekly in Infra CI; any time by hand |
 
 ## Running a script (owner)
@@ -127,6 +127,22 @@ Asks you to type `uncharted-xo`; anything else, or no answer, deletes nothing. T
 4. the image `arch-base-xo`.
 
 It keeps the NTD 100 budget, and leaves the service agent's `roles/compute.instanceAdmin.v1` grant and the deleted `default-allow-ssh`/`-rdp` rules as they are: neither costs anything. It doesn't look for a builder VM or disk a failed `build-image.sh` left behind; that script names them itself. A failed `gcloud` call stops the run; rerun it to finish.
+
+## After M4: retention, access, and teardown
+
+M4 closes with the VM stopped and its storage kept, not torn down ([#114](https://github.com/kuangche-james/uncharted-xo/issues/114)). M4 acceptance uses only the remote Omarchy desktop over IAP + noVNC (`cloudshell-vnc.sh`, HUD left tile + Chromium Workbench right tile), not the `--workbench` `:2718` browser mirror (`vnc.sh --workbench` or Web Preview port `2718`).
+
+- **`up.sh`:** start the retained `TERMINATED` `omarchy-exact-poc` VM (reusing its existing 30 GB disk and checkout) when resuming work for later milestones; creating a fresh VM from `arch-base-xo` (when no `omarchy-exact-poc` exists) is the fresh-provision path.
+- **`stop.sh`:** run after every session and at M4 close; keep its proof (`TERMINATED`, no external IP, no reserved external static address) while retaining the stopped VM, its 30 GB disk, and `arch-base-xo`.
+- **`teardown.sh`:** run only with the owner's explicit approval, never automatically at M4 close.
+
+Two owner-scheduled read-only retention reviews (outside GCP automation and repo CI) are set for **2026-12-29** and **2027-01-29** at **09:00 Asia/Taipei** to inspect retained storage and billing without modifying resources. Before any removal with `teardown.sh`, confirm:
+
+1. a clean restore is proven;
+2. recovery instructions and preserved artifacts are available; and
+3. the owner gives explicit approval.
+
+After running `teardown.sh`, verify that no residual resources remain and check billing.
 
 ## Tests (offline)
 
