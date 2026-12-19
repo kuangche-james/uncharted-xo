@@ -48,7 +48,7 @@ gcloud compute ssh arch@omarchy-exact-poc --project=uncharted-xo --zone=us-centr
 - `127.0.0.1:5900` — Live Omarchy/Hyprland 50/50 split console via TigerVNC/RealVNC.
 - `http://localhost:2718` — Direct 60 FPS browser view of the Marimo reactive workbench.
 
-`infra/gcp/vnc.sh` runs this tunnel for the owner (5900 only; `--workbench` adds 2718), holding it in the foreground until Ctrl-C ([#47](https://github.com/kuangche-james/uncharted-xo/issues/47)).
+`infra/gcp/vnc.sh` runs this tunnel for the owner (5900 only; `--workbench` adds 2718), holding it in the foreground until Ctrl-C ([#47](https://github.com/kuangche-james/uncharted-xo/issues/47)). M4 acceptance uses only the remote Omarchy desktop over IAP + noVNC (`infra/gcp/cloudshell-vnc.sh`, HUD left tile + Chromium Workbench right tile), not the `:2718` local browser mirror.
 
 ---
 
@@ -193,19 +193,19 @@ uncharted-xo/
 
 ---
 
-### Milestone 4: Integrated Dual-Surface Console, Live Theme Sync & Teardown
+### Milestone 4: Integrated Dual-Surface Console, Live Theme Sync & Reference Baseline
 - **Estimated GCP Spend:** `~$0.50`
-- **Goal:** Wire `expo/exact`, Polars, Marimo, and live Omarchy theme switching into one Hyprland split-screen workflow, verify end-to-end with Exact's driver, and tear down GCP resources cleanly.
-- **Skills (`mattpocock-skills`):** `code-review` (final Standards + Spec gate before teardown).
+- **Goal:** Wire `expo/exact`, Polars, Marimo, and live Omarchy theme switching into one Hyprland split-screen workflow on the remote Omarchy desktop, verify end-to-end with Exact's driver, and close with a verified VM shutdown and retained storage.
+- **Skills (`mattpocock-skills`):** `code-review` (final Standards + Spec gate before M4 close).
 - **Deliverables:**
-  1. Add Hyprland 50/50 split launch script (`exact-app` left tile + `marimo run` in Chromium `--app` mode right tile, plus `--tunnel-through-iap` `:2718` local browser mirror) and `.desktop` launcher.
-  2. Wire `~/.config/omarchy/hooks/theme-set` → `POST http://127.0.0.1:8787/theme/reload` so `omarchy-theme-set <theme>` updates `/theme` for `exact-app` and bumps `surface_state.json` for live Marimo Altair re-theming without restarting either app.
+  1. Start the Console automatically at boot from a user unit and its launcher script (`exact-app` left tile + `marimo run` in Chromium `--app` mode right tile), with the remote Omarchy desktop (IAP + noVNC) as the only M4 acceptance path (no `:2718` local browser mirror and no Console `.desktop` launcher, [#122](https://github.com/kuangche-james/uncharted-xo/issues/122) Q4; the HUD's own `.desktop` from [#90](https://github.com/kuangche-james/uncharted-xo/issues/90) is untouched).
+  2. Wire `~/.config/omarchy/hooks/theme-set` → `POST http://127.0.0.1:8787/theme/reload` so `omarchy-theme-set <theme>` updates `/theme` for `exact-app` and bumps `surface_state.json` so the Workbench's Altair charts restyle live without restarting either app; Marimo's own page keeps its light theme (a stated limit, [#122](https://github.com/kuangche-james/uncharted-xo/issues/122) Q6).
   3. Extend M3's `exact-app/app.test.contract` and run Exact's 10-operation driver (`tree`, `tap`, `state`, `screenshot`, `perf`) proving that tapping a District in `expo/exact` updates `127.0.0.1:8787` → `data/surface_state.json` → Marimo via `mo.watch.file()`.
   4. Capture VNC/Exact screenshots and record cold-start latency, RSS memory, Polars query timing, and `vello` vs. `tiny-skia` findings in `docs/poc-report.md` (M3's painter numbers, and why vello's time to window there was likely warm, are under the M3 Verification Gate; M4 measures cold start itself).
-  5. Run `infra/gcp/teardown.sh` to delete the VM, 30 GB disk, `arch-base-xo` image, firewall rule, and schedule once readouts are committed.
+  5. Run `infra/gcp/stop.sh` and keep its proof (`TERMINATED`, no external IP, no reserved external static address), keep the stopped VM, its 30 GB disk, and `arch-base-xo`, and record the retained storage and its estimated monthly cost (`infra/gcp/teardown.sh` runs only with the owner's explicit approval, after a clean restore is proven).
 - **Verification Gate (M4):**
-  - End-to-end automated test + visual screenshots committed to `uncharted-xo`.
-  - Total PoC GCP spend stays under the **NTD 100** alert threshold, with ongoing GCP billing returned to `$0.00/mo` after teardown.
+  - End-to-end automated test + visual screenshots committed to `uncharted-xo` (verified on the remote Omarchy desktop over IAP + noVNC).
+  - Total PoC GCP spend stays under the **NTD 100** alert threshold, with verified shutdown (`stop.sh` proof), preserved evidence, and the retained-storage and cost record committed.
 
 ---
 
@@ -218,4 +218,4 @@ uncharted-xo/
 | **`vello` glitches under Lavapipe** | Segfault in Mesa's device-select layer, render artifacts or high VNC CPU load | `tiny-skia` (`EXACT_PAINTER=cpu`) is the default painter; any `vello` run sets `NODEVICE_SELECT=1`; disable Hyprland blur/shadows/animations |
 | **Agent sandbox network limits** | Unit tests fail trying to reach live Taipei URLs | Commit `analytics/uv.lock` + real offline `analytics/fixtures/` on `main`; test strictly offline |
 | **Taipei endpoint flakiness or `-9` / TWD97 drift** | Broken poller, skewed counts, or off-map pins | Isolate each feed with last-good/fixture fallback; filter `-9` sentinels; validate WGS84 inside `24.95–25.22°N, 121.45–121.67°E` |
-| **Spot preemption or forgotten VM** | Interrupted Cargo build or idle charges | `--instance-termination-action=STOP` preserves disk cache; enforce nightly schedule + 60-min idle `poweroff` + `NTD 100` billing alert + `teardown.sh` |
+| **Spot preemption or forgotten VM** | Interrupted Cargo build or idle charges | `--instance-termination-action=STOP` preserves disk cache; enforce nightly schedule + 60-min idle `poweroff` + `NTD 100` billing alert + `stop.sh` after every session (`teardown.sh` only with the owner's explicit approval, after a clean restore is proven) |
