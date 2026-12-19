@@ -1,0 +1,50 @@
+# Review Finding Records
+
+From Milestone 4 onward, every PR and every milestone-close audit commits a JSONL record of all review findings in the repo so retro tallies are mechanical (for example with `jq`) and findings can be replayed in later milestones.
+
+M4 PRs opened before [#128](https://github.com/kuangche-james/uncharted-xo/issues/128) merged keep only the PR description lines and have no record file.
+
+## Files
+
+- **Per PR:** `docs/reviews/m<milestone>/pr-<n>.jsonl` (for M4: `docs/reviews/m4/pr-<n>.jsonl`), committed in that PR. One JSON object per line, one line per finding. If a PR has zero findings across all reviews, commit an empty file.
+- **Milestone-close audit:** `docs/reviews/m<milestone>/audit.jsonl` (for M4: `docs/reviews/m4/audit.jsonl`), written by `ponytail-audit` in the same format.
+
+## Scope
+
+Record every finding raised across all six reviews — the four step-4 self-reviews (`thermo-nuclear-review`, `mattpocock-skills:code-review`, `code-review-and-quality`, `security-and-hardening`) and the two post-PR reviews (`ponytail-review`, `coderabbit`) — plus anything the `owner` or `ci` finds. Include nits, design notes, accepted risks, speculative findings, and hallucinated findings so reviewer precision can be measured.
+
+## Schema
+
+Each line is a single JSON object with these 17 fields:
+
+| Field | Type | Format / allowed values |
+| :--- | :--- | :--- |
+| `id` | string | `pr<n>-<seq>` (1-based sequential integer within the file, e.g. `pr128-1`), or `audit-<seq>` in `audit.jsonl` |
+| `base_sha` | string \| null | Abbreviated 7-char SHA of `origin/main` at the review base (`null` for whole-repo `audit.jsonl`) |
+| `reviewed_sha` | string | Abbreviated 7-char SHA of `HEAD` reviewed in that round (or the audited commit for `audit.jsonl`) |
+| `reviewer` | string | Canonical name: `thermo-nuclear-review`, `mattpocock-skills:code-review`, `code-review-and-quality`, `security-and-hardening`, `ponytail-review`, `coderabbit`, `ponytail-audit`, `owner`, or `ci` |
+| `stage` | string | `self-review`, `post-pr`, `owner`, or `ci` (use `audit` in `audit.jsonl`) |
+| `round` | integer | 1-based review round for that reviewer on this PR (`1` for single-pass reviews and `audit.jsonl`) |
+| `location` | string | `path:line` (e.g. `docs/agents/sdlc.md:56`), `path` for a whole-file note, or `pr` for the PR description |
+| `summary` | string | Single-line summary of the finding |
+| `link` | string \| null | URL of the PR comment or review thread, or `null` when none exists (e.g. local self-reviews) |
+| `severity_raw` | string \| null | The reviewer's own label verbatim (e.g. `Must fix`, `Should fix`, `Nice to have`, `Major`, `Minor`, `Trivial`), or `null` if unlabeled |
+| `severity` | string | Shared scale: `major`, `minor`, or `trivial`, mapped by `docs/agents/sdlc.md` step 6 (`Must fix` / `Critical` / `Major` -> `major`; `Should fix` / `Nice to have` / `Minor` -> `minor`; `Trivial` / informational -> `trivial`) |
+| `verdict` | string | One bucket from `docs/retros/m1-coderabbit.md` and `docs/retros/m3-reviewers.md`: `real code bug`, `real doc error`, `real test gap`, `design note or accepted risk`, `nit`, `speculative`, or `hallucinated` |
+| `verdict_by` | string | `agent` or `owner` |
+| `resolution` | string | `fixed`, `answered`, `filed`, `accepted-risk`, or `open` |
+| `same_as` | string \| null | `id` of the first record of the same defect in this file, else `null` |
+| `introduced` | string | `this-pr`, `pr<n>` (name an earlier PR only when certain), or `unknown` |
+| `fixed_in` | string \| null | Abbreviated 7-char fix commit SHA (when `resolution` is `fixed`), `needs-triage` issue number such as `#142` (when `resolution` is `filed`), or `null` otherwise |
+
+## Rules
+
+- **Verdict ownership:** The agent proposes every verdict with `verdict_by: "agent"`. The owner judges Majors and Must fixes, security findings, accepted risks, and any row they disagree with when reading the diff; those rows change to `verdict_by: "owner"`. Never record an agent's verdict as `"owner"`.
+- **Duplicates:** Write one record per reviewer's finding. When a second reviewer raises the same defect, keep its own record and set `same_as` to the `id` of the first record. Derive unique and shared counts from `same_as` (null vs non-null).
+- **CodeRabbit exclusion:** `.coderabbit.yaml` excludes `docs/reviews/**`; the owner reviews record-file diffs directly.
+
+## Example
+
+```jsonl
+{"id":"pr128-1","base_sha":"7594749","reviewed_sha":"1a2b3c4","reviewer":"mattpocock-skills:code-review","stage":"self-review","round":1,"location":"docs/agents/sdlc.md:56","summary":"Step 6 excluded-paths list omits docs/reviews/** added to .coderabbit.yaml","link":null,"severity_raw":"Minor","severity":"minor","verdict":"real doc error","verdict_by":"agent","resolution":"fixed","same_as":null,"introduced":"this-pr","fixed_in":"5d6e7f8"}
+```
