@@ -6,7 +6,7 @@ Other M4 PRs opened before [#128](https://github.com/kuangche-james/uncharted-xo
 
 ## Files
 
-- **Per PR:** `docs/reviews/m<milestone>/pr-<n>.jsonl` (for M4: `docs/reviews/m4/pr-<n>.jsonl`), committed in that PR. One JSON object per line, one line per finding. If a PR has zero findings across all reviews, commit an empty file.
+- **Per PR:** `docs/reviews/m<milestone>/pr-<n>.jsonl` (where `<n>` is the GitHub PR number; for M4: `docs/reviews/m4/pr-<n>.jsonl`), committed in that PR. One JSON object per line, one line per finding. If a PR has zero findings across all reviews, commit an empty file.
 - **Milestone-close audit:** `docs/reviews/m<milestone>/audit.jsonl` (for M4: `docs/reviews/m4/audit.jsonl`), written by `ponytail-audit` in the same format.
 
 ## Scope
@@ -19,7 +19,7 @@ Each line is a single JSON object with these 17 fields:
 
 | Field | Type | Format / allowed values |
 | :--- | :--- | :--- |
-| `id` | string | `pr<n>-<seq>` (1-based sequential integer within the file, e.g. `pr128-1`), or `audit-<seq>` in `audit.jsonl` |
+| `id` | string | `pr<n>-<seq>` (1-based sequential integer within the PR file, where `<n>` is the GitHub PR number, e.g. `pr141-1`), or `audit-<seq>` in `audit.jsonl` |
 | `base_sha` | string \| null | Abbreviated 7-char SHA of `origin/main` at the review base (`null` for whole-repo `audit.jsonl`) |
 | `reviewed_sha` | string | Abbreviated 7-char SHA of `HEAD` reviewed in that round (or the audited commit for `audit.jsonl`) |
 | `reviewer` | string | Canonical name: `thermo-nuclear-review`, `mattpocock-skills:code-review`, `code-review-and-quality`, `security-and-hardening`, `ponytail-review`, `coderabbit`, `ponytail-audit`, `owner`, or `ci` |
@@ -29,7 +29,7 @@ Each line is a single JSON object with these 17 fields:
 | `summary` | string | Single-line summary of the finding |
 | `link` | string \| null | URL of the PR comment or review thread, or `null` when none exists (e.g. local self-reviews) |
 | `severity_raw` | string \| null | The reviewer's own label verbatim (e.g. `Must fix`, `Should fix`, `Nice to have`, `Major`, `Minor`, `Trivial`, `hard violation`), or `null` if unlabeled |
-| `severity` | string | Shared scale: `major`, `minor`, or `trivial`. `docs/agents/sdlc.md` step 6 maps `ponytail-review` (`Must fix` -> `major`; `Should fix` / `Nice to have` -> `minor`). For CodeRabbit: `Critical` / `Major` -> `major`, `Minor` -> `minor`, `Trivial` -> `trivial`. For step-4 skills, `owner`, `ci`, and `ponytail-audit`: blocking bug / security / broken contract or `Critical` / `High` -> `major`; real non-blocking bug, doc error, test gap, `Medium`, `Required`, or `hard violation` -> `minor`; `Nit`, `Optional`, `Consider`, `FYI`, `Low`, or judgement-call note -> `trivial` |
+| `severity` | string | Shared scale: `major`, `minor`, or `trivial`. `docs/agents/sdlc.md` step 6 maps `ponytail-review` (`Must fix` -> `major`; `Should fix` / `Nice to have` -> `minor`), and `ponytail-audit` uses the same labels (`Must fix` -> `major`; `Should fix` -> `minor`; `Nice to have` -> `trivial`). For CodeRabbit: `Critical` / `Major` -> `major`, `Minor` -> `minor`, `Trivial` -> `trivial`. For step-4 skills, `owner`, and `ci`: blocking bug / security / broken contract or `Critical` / `High` -> `major`; real non-blocking bug, doc error, test gap, `Medium`, `Required`, or `hard violation` -> `minor`; `Nit`, `Optional`, `Consider`, `FYI`, `Low`, or judgement-call note -> `trivial` |
 | `verdict` | string | One bucket from `docs/retros/m1-coderabbit.md` and `docs/retros/m3-reviewers.md`: `real code bug`, `real doc error`, `real test gap`, `design note or accepted risk`, `nit`, `speculative`, or `hallucinated` |
 | `verdict_by` | string | `agent` or `owner` |
 | `resolution` | string | `fixed`, `answered`, `filed`, `accepted-risk`, or `open` |
@@ -47,5 +47,5 @@ Each line is a single JSON object with these 17 fields:
 ## Example
 
 ```jsonl
-{"id":"pr128-1","base_sha":"7594749","reviewed_sha":"1a2b3c4","reviewer":"mattpocock-skills:code-review","stage":"self-review","round":1,"location":"docs/agents/sdlc.md:57","summary":"Step 6 excluded-paths list omits docs/reviews/** added to .coderabbit.yaml","link":null,"severity_raw":"hard violation","severity":"minor","verdict":"real doc error","verdict_by":"agent","resolution":"fixed","same_as":null,"introduced":"this-pr","fixed_in":"5d6e7f8"}
+{"id":"pr141-1","base_sha":"7594749","reviewed_sha":"42049dd","reviewer":"mattpocock-skills:code-review","stage":"self-review","round":1,"location":"docs/agents/sdlc.md:50","summary":"Step 4 bucket link cites docs/retros/m1-coderabbit.md instead of docs/reviews/README.md","link":null,"severity_raw":"hard violation","severity":"minor","verdict":"real doc error","verdict_by":"agent","resolution":"fixed","same_as":null,"introduced":"this-pr","fixed_in":"475f7d1"}
 ```
