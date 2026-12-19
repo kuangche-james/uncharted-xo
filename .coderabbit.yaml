@@ -37,7 +37,7 @@ reviews:
     - "!.claude/skills/make-pr-easy-to-review/**"
     - "!.claude/skills/ponytail-review/**"
     - "!.claude/skills/ponytail-audit/**"
-    # Per-PR and milestone-close review finding records (#128).
+    # Per-PR and milestone-close review records and schema doc (#128); owner-reviewed.
     - "!docs/reviews/**"
   path_instructions:
     - path: "analytics/**/*.py"

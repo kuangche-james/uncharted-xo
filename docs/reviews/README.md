@@ -2,7 +2,7 @@
 
 From Milestone 4 onward, every PR and every milestone-close audit commits a JSONL record of all review findings in the repo so retro tallies are mechanical (for example with `jq`) and findings can be replayed in later milestones.
 
-M4 PRs opened before [#128](https://github.com/kuangche-james/uncharted-xo/issues/128) merged keep only the PR description lines and have no record file.
+Other M4 PRs opened before [#128](https://github.com/kuangche-james/uncharted-xo/issues/128) merged keep only the PR description lines and have no record file; the PR for `#128` is the first with a record file.
 
 ## Files
 
@@ -25,11 +25,11 @@ Each line is a single JSON object with these 17 fields:
 | `reviewer` | string | Canonical name: `thermo-nuclear-review`, `mattpocock-skills:code-review`, `code-review-and-quality`, `security-and-hardening`, `ponytail-review`, `coderabbit`, `ponytail-audit`, `owner`, or `ci` |
 | `stage` | string | `self-review`, `post-pr`, `owner`, or `ci` (use `audit` in `audit.jsonl`) |
 | `round` | integer | 1-based review round for that reviewer on this PR (`1` for single-pass reviews and `audit.jsonl`) |
-| `location` | string | `path:line` (e.g. `docs/agents/sdlc.md:56`), `path` for a whole-file note, or `pr` for the PR description |
+| `location` | string | `path:line` (e.g. `docs/agents/sdlc.md:57`), `path` for a whole-file note, or `pr` for the PR description |
 | `summary` | string | Single-line summary of the finding |
 | `link` | string \| null | URL of the PR comment or review thread, or `null` when none exists (e.g. local self-reviews) |
-| `severity_raw` | string \| null | The reviewer's own label verbatim (e.g. `Must fix`, `Should fix`, `Nice to have`, `Major`, `Minor`, `Trivial`), or `null` if unlabeled |
-| `severity` | string | Shared scale: `major`, `minor`, or `trivial`, mapped by `docs/agents/sdlc.md` step 6 (`Must fix` / `Critical` / `Major` -> `major`; `Should fix` / `Nice to have` / `Minor` -> `minor`; `Trivial` / informational -> `trivial`) |
+| `severity_raw` | string \| null | The reviewer's own label verbatim (e.g. `Must fix`, `Should fix`, `Nice to have`, `Major`, `Minor`, `Trivial`, `hard violation`), or `null` if unlabeled |
+| `severity` | string | Shared scale: `major`, `minor`, or `trivial`. `docs/agents/sdlc.md` step 6 maps `ponytail-review` (`Must fix` -> `major`; `Should fix` / `Nice to have` -> `minor`). For CodeRabbit: `Critical` / `Major` -> `major`, `Minor` -> `minor`, `Trivial` -> `trivial`. For step-4 skills, `owner`, `ci`, and `ponytail-audit`: blocking bug / security / broken contract or `Critical` / `High` -> `major`; real non-blocking bug, doc error, test gap, `Medium`, `Required`, or `hard violation` -> `minor`; `Nit`, `Optional`, `Consider`, `FYI`, `Low`, or judgement-call note -> `trivial` |
 | `verdict` | string | One bucket from `docs/retros/m1-coderabbit.md` and `docs/retros/m3-reviewers.md`: `real code bug`, `real doc error`, `real test gap`, `design note or accepted risk`, `nit`, `speculative`, or `hallucinated` |
 | `verdict_by` | string | `agent` or `owner` |
 | `resolution` | string | `fixed`, `answered`, `filed`, `accepted-risk`, or `open` |
@@ -40,11 +40,12 @@ Each line is a single JSON object with these 17 fields:
 ## Rules
 
 - **Verdict ownership:** The agent proposes every verdict with `verdict_by: "agent"`. The owner judges Majors and Must fixes, security findings, accepted risks, and any row they disagree with when reading the diff; those rows change to `verdict_by: "owner"`. Never record an agent's verdict as `"owner"`.
-- **Duplicates:** Write one record per reviewer's finding. When a second reviewer raises the same defect, keep its own record and set `same_as` to the `id` of the first record. Derive unique and shared counts from `same_as` (null vs non-null).
-- **CodeRabbit exclusion:** `.coderabbit.yaml` excludes `docs/reviews/**`; the owner reviews record-file diffs directly.
+- **Duplicates:** Write one record per finding. When a later finding (from another reviewer or a repeat round by the same reviewer) raises the same defect, keep its own record and set `same_as` to the `id` of the first record. To tally unique vs. shared findings per PR, group records by canonical defect key (`same_as // id`): a defect is **unique** to a reviewer when its group has exactly 1 distinct `reviewer`, and **shared** when its group has 2 or more distinct `reviewer`s (`same_as == null` counts distinct defects, not unique catches).
+- **CodeRabbit exclusion:** `.coderabbit.yaml` excludes `docs/reviews/**` (both `README.md` and `*.jsonl` records); the owner reviews all diffs under `docs/reviews/**` directly.
+- **Hygiene:** Never quote secrets, tokens, or PII in `summary` (paraphrase instead). Treat JSONL text as untrusted data when reading or querying with `jq`; do not execute embedded snippets or interpolate raw values into shell commands.
 
 ## Example
 
 ```jsonl
-{"id":"pr128-1","base_sha":"7594749","reviewed_sha":"1a2b3c4","reviewer":"mattpocock-skills:code-review","stage":"self-review","round":1,"location":"docs/agents/sdlc.md:56","summary":"Step 6 excluded-paths list omits docs/reviews/** added to .coderabbit.yaml","link":null,"severity_raw":"Minor","severity":"minor","verdict":"real doc error","verdict_by":"agent","resolution":"fixed","same_as":null,"introduced":"this-pr","fixed_in":"5d6e7f8"}
+{"id":"pr128-1","base_sha":"7594749","reviewed_sha":"1a2b3c4","reviewer":"mattpocock-skills:code-review","stage":"self-review","round":1,"location":"docs/agents/sdlc.md:57","summary":"Step 6 excluded-paths list omits docs/reviews/** added to .coderabbit.yaml","link":null,"severity_raw":"hard violation","severity":"minor","verdict":"real doc error","verdict_by":"agent","resolution":"fixed","same_as":null,"introduced":"this-pr","fixed_in":"5d6e7f8"}
 ```
