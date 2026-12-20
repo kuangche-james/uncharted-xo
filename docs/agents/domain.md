@@ -10,6 +10,10 @@ How the engineering skills should consume this repo's domain documentation when 
 
 If any of these files don't exist, **proceed silently**. Don't flag their absence; don't suggest creating them upfront. The `/domain-modeling` skill (reached via `/grill-with-docs` and `/improve-codebase-architecture`) creates them lazily when terms or decisions actually get resolved.
 
+## Vendored skills say `GLOSSARY.md`
+
+The skills vendored from `mattpocock/skills` under `.agents/skills/` (`domain-modeling`, `tdd`, `diagnosing-bugs`, `codebase-design`) name the glossary `GLOSSARY.md` / `GLOSSARY-MAP.md` and its format `GLOSSARY-FORMAT.md`. In this repo those are `CONTEXT.md` / `CONTEXT-MAP.md`: read and update `CONTEXT.md` wherever a vendored skill says `GLOSSARY.md`, and follow `GLOSSARY-FORMAT.md` for its layout.
+
 ## File structure
 
 Single-context repo (most repos):
