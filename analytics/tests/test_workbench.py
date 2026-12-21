@@ -454,7 +454,7 @@ def test_a_writer_that_never_answers_costs_the_view_one_short_timeout(
     assert "timed out" in warning.getMessage()
 
 
-@pytest.mark.parametrize("port", ["not-a-port", "80@example.com", "0", "65536"])
+@pytest.mark.parametrize("port", ["not-a-port", "80@example.com", "0", "65536", "9" * 4301])
 def test_a_writer_port_that_is_not_a_loopback_port_turns_acknowledgements_off(
     port: str,
     tmp_path: Path,

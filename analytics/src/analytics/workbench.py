@@ -82,7 +82,7 @@ def _(MAX_SESSION_ID_CHARS, mo, uuid):
 def _(LOG, os):
     # Only a port, so the Acknowledgement can't leave loopback; tests point it elsewhere.
     _port = os.environ.get("TAIPEI_PULSE_WRITER_PORT") or "8787"
-    if _port.isascii() and _port.isdecimal() and 0 < int(_port) < 65536:
+    if len(_port) <= 5 and _port.isascii() and _port.isdecimal() and 0 < int(_port) < 65536:
         ack_url = f"http://127.0.0.1:{int(_port)}/ack"
     else:
         ack_url = None
