@@ -47,6 +47,7 @@ class Workbench:
     late: bool = False
     lagging: str | None = None  # also acknowledges each commit, but only once the next lands
     echo: bool = False  # another filter commit, same selection, lands right after each one
+    lose_file_at: str | None = None  # surface_state.json vanishes once this District lands
 
 
 @dataclass
@@ -103,10 +104,12 @@ def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Rig]:
         return json.loads((data_dir / "surface_state.json").read_text(encoding="utf-8"))["state_id"]
 
     def set_state_and_acknowledge(**kwargs: object) -> StateUpdate:
-        previous = engine_state_id()
+        previous = engine_state_id() if workbench.lagging else None
         update = set_state(**kwargs)
         if workbench.echo:
             set_state(**kwargs)
+        if workbench.lose_file_at and update.state.district == workbench.lose_file_at:
+            (data_dir / "surface_state.json").unlink()
         if workbench.lagging and previous:
             engine.acknowledge(previous, workbench.lagging, datetime.now(UTC))
         if workbench.late:
@@ -359,6 +362,21 @@ def test_a_surface_state_file_that_holds_another_commit_fails_the_tap(
     assert run.code == 1
     [fail] = run.starting("- FAIL")
     assert fail.startswith("- FAIL end-to-end tap district-中正區: surface_state.json holds")
+
+
+def test_a_surface_state_file_that_vanishes_still_gets_the_saved_selection_back(
+    rig: Rig, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rig.engine.set_state(district="信義區", layer="Parking")
+    rig.workbench.lose_file_at = "中正區"
+
+    run = rig.run(capsys=capsys)
+
+    assert run.code == 1
+    [fail] = run.starting("- FAIL")
+    assert fail.startswith("- FAIL end-to-end tap district-中正區: can't read")
+    assert run.starting("- PASS end-to-end restore: ")
+    assert rig.selection() == ("信義區", "Parking")
 
 
 def test_it_runs_every_driver_op_in_a_scratch_store_it_removes(

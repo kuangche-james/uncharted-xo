@@ -360,9 +360,11 @@ class Harness:
 
     def restore(self, saved: Selection) -> None:
         try:
-            now, _ = self.published()
-            if now == saved:
+            if self.published()[0] == saved:
                 return
+        except CheckFailed:
+            pass  # an unreadable file proves nothing, and the Writer republishes it whole
+        try:
             self.post_filter(saved)
         except CheckFailed as error:
             self.line("FAIL", "restore", f"{saved} not put back: {error}")
