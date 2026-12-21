@@ -432,7 +432,7 @@ def main(argv: Sequence[str] | None = None) -> int: ...  # python -m analytics.s
 
 ## 4. Thin Marimo Workbench Caller (PR 3 — `analytics/workbench.py`)
 
-`workbench.py` crosses only `PulseEngine`'s public **Interface**—zero raw Parquet reads, zero TOML parsing, and zero Polars transform logic. It reads its data folder from `TAIPEI_PULSE_DATA_DIR` (default `data`), and takes each chart's metric column, title and the map bounds from `WorkbenchView.layer_display` and `map_bounds` rather than importing from `transforms`:
+`workbench.py` crosses only `PulseEngine`'s public **Interface**—zero raw Parquet reads, zero TOML parsing, and zero Polars transform logic. It reads its data folder from `TAIPEI_PULSE_DATA_DIR` (default `data`), and takes each chart's metric column, title and the map bounds from `WorkbenchView.layer_display` and `map_bounds` rather than importing from `transforms`. Its only write is an HTTP one: each run posts an **Acknowledgement** to the Writer on loopback (ADR-0006, #132):
 
 ```python
 engine = PulseEngine.open(read_only=True)  # never rewrites the shared Surface State
@@ -447,6 +447,20 @@ view.palette.apply_altair_theme()
 # -> engine.workbench_view(brushed_ids=brushed_ids) -> bar chart + mo.ui.table,
 # and render temporal line chart when view.history is not None (else collecting-history notice:
 # under 3 live snapshots citywide "n of 3", from 3 on "Fewer than 3 {Layer} readings in {scope} yet").
+
+# Acknowledgement (ADR-0006). The map, bar chart, table and trend cells each return the
+# state_id they drew from; the acknowledging cell depends on all four, so it runs last.
+session_id = request.query_params["session_id"][0]  # mo.app_meta().request: marimo's Workbench Session id
+# ... else, offline or over 64 characters, "k_" + 8 hex chars minted once per marimo kernel.
+if every view cell saw the same non-empty state_id:
+    httpx.post("http://127.0.0.1:{TAIPEI_PULSE_WRITER_PORT or 8787}/ack",  # only a port, 1-65535
+               json={state_id, session_id, applied_at: now (UTC, ISO 8601)},
+               timeout=0.5, trust_env=False)  # never through a proxy from the environment
+# A TAIPEI_PULSE_WRITER_PORT that isn't a port turns Acknowledgements off, with one warning.
+# One attempt, no retry. Any httpx.HTTPError (refused, timeout, non-2xx) is a warning on the
+# "analytics.workbench" logger, which reaches marimo's stderr (the unit's journal); the view
+# carries on. A run whose cells saw two state_ids posts nothing: the watched file changed, so
+# marimo re-runs them.
 ```
 
 ---
@@ -473,7 +487,7 @@ view.palette.apply_altair_theme()
 | :--- | :--- | :--- | :--- |
 | **In-process** | `transforms.py` & `theme.py` | **No** | Pure **Modules** inside `PulseEngine`'s **Implementation**. |
 | **Local-substitutable** | `taipei_pulse.parquet`, `surface_state.json`, `surface_log.jsonl`, `colors.toml` | **No** | Parameterized via `PulseConfig` paths; `pytest` passes `tmp_path` so real `os.replace()` and `pl.scan_parquet()` run offline. |
-| **Remote but owned** | Loopback HTTP (`127.0.0.1:8787`) for **HUD** & `theme-set` hook | **Yes (Driving)** | `dispatch_http` (in-memory `pytest` **Adapter**) + `serve_http` (`ThreadingHTTPServer` **Adapter**). |
+| **Remote but owned** | Loopback HTTP (`127.0.0.1:8787`) for **HUD**, `theme-set` hook & the Workbench's Acknowledgements | **Yes (Driving)** | `dispatch_http` (in-memory `pytest` **Adapter**) + `serve_http` (`ThreadingHTTPServer` **Adapter**). |
 | **True external** | 3 municipal HTTP sources (YouBike, TCMSV Parking live+meta, AirBox gzip) | **Yes (`LayerSource`)** | `HttpxTaipeiSource` (live `httpx.Client` + 1h `TCMSV_alldesc.json` cache, dropped when the engine `reject`s a live Parking payload) + `FixtureLayerSource` (offline `pytest` & runtime fallback). |
 
 ### PR Test Responsibilities
@@ -490,7 +504,7 @@ Exactly one process, the **Writer** (`python -m analytics.poller --serve`), writ
 | Process | Started by | Writes | Reads | Keeps in memory |
 | :--- | :--- | :--- | :--- | :--- |
 | **Writer**: `poller --serve` (poller + HUD API, one `PulseEngine`) | systemd user unit for `arch`, linger on | `data/taipei_pulse.parquet` (whole 24h file, atomic rename every 60 s); `data/surface_state.json`; `data/surface_log.jsonl` (appended, never trimmed; ADR-0006); `.…tmp` temp files; holds `data/.writer.lock` | Taipei feeds, fixtures, `colors.toml`, `surface_log.jsonl` at start | last good (lost on restart), Surface State, Theme Palette, committed `state_id`s and first Acknowledgements (reloaded from the Surface Log), both locks |
-| **Workbench**: `marimo run`, `127.0.0.1:2718` only, `read_only=True` | `workbench.service`, a systemd user unit ([#38](https://github.com/kuangche-james/uncharted-xo/issues/38)) | nothing | both data files (`mo.watch.file`), `colors.toml` | synced copy of the Surface State and palette |
+| **Workbench**: `marimo run`, `127.0.0.1:2718` only, `read_only=True` | `workbench.service`, a systemd user unit ([#38](https://github.com/kuangche-james/uncharted-xo/issues/38)) | nothing on disk; sends `POST /ack` to the Writer (port `TAIPEI_PULSE_WRITER_PORT`, default 8787) | both data files (`mo.watch.file`), `colors.toml` | synced copy of the Surface State and palette; its Workbench Session's `session_id` |
 | **HUD**: `exact-app` (M3) | Hyprland launcher | nothing on disk | HTTP only: `/kpi`, `/theme`, `POST /filter` | none |
 | **`theme-set` hook** | `omarchy-theme-set` | nothing | — | sends `POST /theme/reload` |
 | **Omarchy** | the owner | `~/.local/state/omarchy/current/theme/colors.toml`, `theme.name` | — | — |
