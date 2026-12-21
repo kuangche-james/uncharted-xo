@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Brings up the Console (#131, decided in #122 Q1, Q2 and Q9): the HUD
+# (exact-app.service) in the left tile, the Workbench in Chromium
+# (workbench-window.service) in the right. console.service runs it whenever
+# Hyprland starts; rerun it by hand, as arch, to bring back a tile that
+# stopped. A tile already running is left as it is. Each unit waits for what
+# it needs first (console-wait), so a start can take minutes.
+#
+# The tiles start in order, the HUD first. One that fails doesn't stop the
+# other, since either tile is useful alone; the launch then fails, with one
+# line per failed tile, so console.service fails and a rerun retries it.
+set -uo pipefail
+
+failed=0
+for unit in exact-app.service workbench-window.service; do
+  if ! systemctl --user start "$unit"; then
+    echo "console-launch: $unit didn't start; journalctl --user -u $unit says why." >&2
+    failed=1
+  fi
+done
+exit "$failed"

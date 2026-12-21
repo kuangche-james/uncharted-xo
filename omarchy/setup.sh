@@ -158,6 +158,9 @@ put "$OMARCHY_DIR/config/pulse.env" /etc/uncharted-xo/pulse.env 644
 put "$OMARCHY_DIR/config/profile.sh" /etc/profile.d/uncharted-xo.sh 644
 put "$OMARCHY_DIR/config/sshd-client-alive.conf" /etc/ssh/sshd_config.d/50-client-alive.conf 644 sshd
 put "$OMARCHY_DIR/bin/omarchy-idle-check" /usr/local/bin/omarchy-idle-check 755
+# The Console's launcher and its tiles' wait (#131), run by arch's units.
+put "$OMARCHY_DIR/bin/console-launch" /usr/local/bin/console-launch 755
+put "$OMARCHY_DIR/bin/console-wait" /usr/local/bin/console-wait 755
 put "$OMARCHY_DIR/system/omarchy-idle.service" /etc/systemd/system/omarchy-idle.service 644
 put "$OMARCHY_DIR/system/omarchy-idle.timer" /etc/systemd/system/omarchy-idle.timer 644
 live systemctl daemon-reload
@@ -207,6 +210,11 @@ put "$OMARCHY_DIR/user/wayvnc.service" "$ARCH_HOME/.config/systemd/user/wayvnc.s
 # exact-app's unit is installed but not enabled (#81 Q7); the exact step
 # below restarts it.
 put "$OMARCHY_DIR/user/exact-app.service" "$ARCH_HOME/.config/systemd/user/exact-app.service" 644
+# The Console (#131): console.service, enabled, starts both tiles whenever
+# Hyprland starts. The Workbench's Chromium window is installed but never
+# enabled, and never restarted here, so an open Workbench page survives.
+put "$OMARCHY_DIR/user/console.service" "$ARCH_HOME/.config/systemd/user/console.service" 644
+put "$OMARCHY_DIR/user/workbench-window.service" "$ARCH_HOME/.config/systemd/user/workbench-window.service" 644
 chown -R arch:arch "$ROOT$ARCH_HOME/.config"
 # Linger starts arch's user manager in the background; wait for it. A manager
 # already up (or still starting) from before arch joined its groups restarts
@@ -225,6 +233,7 @@ fi
 settled usergroups
 user_systemctl daemon-reload
 user_systemctl enable "${USER_UNITS[@]}"
+user_systemctl enable console.service
 
 # Reruns (#38 Q6): the Writer and the Workbench always restart, to pick up new
 # code. Hyprland and wayvnc restart only when their own files changed, since
@@ -250,9 +259,9 @@ settled wayvnc
 # runuser reads no profile, so ~/.cargo/bin goes on PATH here (#81 Q3).
 # Container mode builds nothing: CI's container checks the packages only.
 STEP=exact
-# The one step whose failure waits for the end of the run: the M2 desktop
-# doesn't need the HUD, so the checkout check and first boot's kernel reboot
-# still happen, and the run then ends `FAILED exact`.
+# One of the two steps (with console) whose failure waits for the end of the
+# run: the M2 desktop doesn't need the HUD, so the checkout check and first
+# boot's kernel reboot still happen, and the run then ends `FAILED exact`.
 exact_failed=
 if [ -z "$CONTAINER" ]; then
   # The lines after the build run even when it fails: the free space is what
@@ -292,6 +301,26 @@ if [ -z "$CONTAINER" ]; then
   fi
 fi
 
+# The Console (#131, decided in #122 Q9). Hyprland's start above already
+# started console.service (it is wanted by Hyprland), but at first boot that
+# was before the build, so the HUD tile failed to start and so did the
+# Console. Starting it is a no-op when it is up (even if a tile stopped
+# after a good start), and reruns console-launch when it failed. Last, so
+# the HUD tile gets this run's build. Like a failed
+# exact step, a failed Console doesn't stop the run: the desktop works without
+# it, so the checks below still happen, and the run then ends FAILED console.
+# With the running kernel's modules gone, vkms isn't loaded and Hyprland
+# can't start, so the Console waits for the reboot below, which starts it
+# (it is wanted by Hyprland).
+STEP=console
+console_failed=
+if kernel_modules_present; then
+  user_systemctl start console.service || {
+    echo "console.service didn't start; journalctl --user -u console.service -u exact-app.service -u workbench-window.service says why."
+    console_failed=1
+  }
+fi
+
 # Every file above came from $COMMIT only if the checkout didn't move during
 # the run (an owner `git checkout` while first boot was still going).
 STEP=checkout_moved
@@ -308,9 +337,14 @@ if kernel_modules_present; then
   kernel_ok=1
 fi
 [ -e "$STATE/first-boot-done" ] || touch "$STATE/first-boot-done"
-# A failed exact step (above) ends the run FAILED, after everything else.
+# A failed exact or console step (above) ends the run FAILED, after
+# everything else; exact first, since a HUD with no build fails the Console.
 result="READY $COMMIT"
-[ -z "$exact_failed" ] || result="FAILED exact"
+if [ -n "$exact_failed" ]; then
+  result="FAILED exact"
+elif [ -n "$console_failed" ]; then
+  result="FAILED console"
+fi
 if [ -n "$kernel_ok" ]; then
   say "OMARCHY-LITE $result"
 elif [ -t 0 ] || [ -z "$FIRST_BOOT" ]; then
@@ -320,4 +354,4 @@ else
   say "OMARCHY-LITE $result (rebooting into new kernel)"
   reboot
 fi
-[ -z "$exact_failed" ] || exit 1
+[ -z "$exact_failed$console_failed" ] || exit 1

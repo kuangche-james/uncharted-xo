@@ -90,6 +90,10 @@ _Avoid_: Sidebar, widget, control panel
 The interactive analytical surface for spatial map brushing, linked multi-chart exploration, and tabular inspection of Pulse Snapshots.
 _Avoid_: Notebook, dashboard, web app
 
+**Console**:
+The HUD and the Workbench side by side on the remote desktop, the HUD on the left; it comes up with the desktop and comes back whenever the desktop restarts.
+_Avoid_: Split, dashboard
+
 ### Workbench Acknowledgements
 
 **Surface Commit**:

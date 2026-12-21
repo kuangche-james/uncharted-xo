@@ -3,11 +3,19 @@ Description=exact-app, the Taipei Pulse HUD, in Hyprland; started on demand (#81
 After=hyprland-headless.service
 BindsTo=hyprland-headless.service
 
-# No install section: setup.sh installs it but never enables it. The M3 gate script,
-# and later M4's launcher, run `systemctl --user start exact-app`.
+# No install section: setup.sh installs it but never enables it. console-launch
+# (the Console's left tile) and the M3 gate script start it.
 [Service]
 # Hyprland's first Wayland socket, as for wayvnc.
 Environment=WAYLAND_DISPLAY=wayland-1
+# Hyprland's unit counts as started before that socket exists, and a HUD
+# started then exits at once (#119 F2), so wait for it, for up to 60 s. A
+# timeout fails the unit with one line, shown on screen too.
+ExecStartPre=/usr/local/bin/console-wait socket 60
+# exec, not simple: a start then fails when the binary can't run (at first
+# boot it isn't built yet), so console-launch and console.service fail too,
+# and setup.sh's last step reruns them.
+Type=exec
 # tiny-skia, the default painter (#81 Q8). NODEVICE_SELECT=1 keeps Mesa's
 # device-select layer out, which crashed under Wayland in the spike.
 Environment=EXACT_PAINTER=cpu

@@ -8,6 +8,11 @@ Description=Hyprland on the vkms virtual display, rendered in software (#38, #65
 # clients get Lavapipe.
 Environment=LIBSEAT_BACKEND=seatd
 Environment=VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
+# A Hyprland that crashed leaves its Wayland socket behind, and this unit
+# counts as started before the new one replaces it, so console-wait (the
+# HUD's wait for the socket, #131) would take the dead socket for the new
+# one. Remove it first; the old process is gone by now.
+ExecStartPre=-/usr/bin/rm -f %t/wayland-1
 # Hyprland itself, not start-hyprland: that wrapper exits 0 when Hyprland
 # fails before it initializes, so Restart=on-failure would never retry.
 ExecStart=/usr/bin/Hyprland
