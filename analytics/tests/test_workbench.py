@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import json
 import logging
+import os
 import socket
 import threading
 import time
@@ -333,6 +334,17 @@ def test_a_proxy_in_the_environment_does_not_carry_the_acknowledgement(
     for name in ("NO_PROXY", "no_proxy"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("HTTP_PROXY", f"http://127.0.0.1:{free_port()}")  # nothing answers
+
+    workbench.app.run()
+
+    assert len(writer.acknowledgements()) == 1
+
+
+def test_a_writer_port_with_leading_zeros_still_reaches_the_writer(
+    writer: PulseEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    port = os.environ["TAIPEI_PULSE_WRITER_PORT"]
+    monkeypatch.setenv("TAIPEI_PULSE_WRITER_PORT", "0" * 5000 + port)
 
     workbench.app.run()
 
