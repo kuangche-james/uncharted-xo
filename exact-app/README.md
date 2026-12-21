@@ -8,12 +8,14 @@ Zone 2 is the 24h trend, an SVG `polyline` through every `sparkline` point with 
 | --- | --- |
 | `exact.pin` | `EXACT_REPO`, `EXACT_SHA` and the date it was checked. Bump it only as `AGENTS.md` § Exact pin & seam says. |
 | `app.contract` | The HUD: three declared sources (`kpi`, `theme` keyed on `theme_version`, POST `setFilter`), a 5 s poll of `/kpi`, the rail with its origin tags, the title, Zone 1 and Zone 2. Every zone and control has a `testId`; colours come only from `/theme`. |
-| `app.test.contract` | Run by `bun exact.mjs test linux` against a live Writer. The smoke test: the three zones present, a District tap changes the Surface State, one screenshot per Layer (`hud.png` for YouBike, `hud-Parking.png`, `hud-AirBox.png`; git-ignored), and the "Writer unreachable" line. Then one test per Zone 2 state, each fed a made-up `/kpi` with `answer fetch`: the trend and its range, a flat trend, warming up, the top 8 and the AirBox scale, and the rail tags. |
+| `app.test.contract` | Run by `bun exact.mjs test linux` against a live Writer. The smoke test: the three zones present, a District tap changes the Surface State, one screenshot per Layer (`hud.png` for YouBike, `hud-Parking.png`, `hud-AirBox.png`; git-ignored), the "Writer unreachable" line, and a Layer switch under loose `perf` ceilings (`query k <= 2`, `built "zone2" <= 20`, `evaluated "zone2" <= 150`) with `expect no failures` ([#123](https://github.com/kuangche-james/uncharted-xo/issues/123) Q4). Then one test per Zone 2 state, each fed a made-up `/kpi` with `answer fetch`: the trend and its range, a flat trend, warming up, the top 8 and the AirBox scale, and the rail tags. |
 | `app.json`, `data/` | The manifest (Linux host only) and the empty Rust data crate the Linux build needs. |
 | `exact.mjs`, `package.json`, `.gitignore` | Written by `exact new` at the pin. `exact.mjs` finds the checkout through `EXACT` or `.exact/checkout`. |
 | `scripts/check.sh` | The check that agents run and the `exact-app` CI job runs (below). |
 | `scripts/sandbox-root.sh` | Makes an Arch root to run `check.sh` in, inside an agent's sandbox. |
 | `test/` | Offline bats tests of `check.sh`'s own logic, with fake tools. |
+
+M4's end-to-end driver test, `python -m analytics.e2e` ([`analytics-design.md`](../docs/architecture/analytics-design.md) § End-to-end driver test), drives this app through `bun exact.mjs agent linux --stdin --json` against the live Writer and Workbench on the VM. It is not part of `check.sh` or CI.
 
 A build writes `target/`, `.exact/` (the shells workspace and the checkout link) and `rust-toolchain.toml`; all are git-ignored.
 

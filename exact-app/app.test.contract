@@ -43,6 +43,20 @@ test "one screenshot per Layer"
   clock data
   expect state k.state.layer == "YouBike"
 
+// M4 (#123 Q4): a Layer switch's work, counted on the agent's clock, under loose
+// ceilings; a drift past them means the HUD started doing more per Surface Commit.
+test "a Layer switch stays under its work ceilings"
+  perf
+    tap "layer-AirBox"
+    clock data
+  expect perf query k <= 2
+  expect perf built "zone2" <= 20
+  expect perf evaluated "zone2" <= 150
+  tap "layer-YouBike"
+  clock data
+  expect state k.state.layer == "YouBike"
+  expect no failures
+
 // Zone 2's states, each fed a made-up /kpi; /theme still comes from the Writer.
 test "the trend is a line through every point, with its range"
   answer fetch "http://127.0.0.1:8787/kpi" with 200 { "captured_at": "2026-12-15T10:00:00+00:00", "state": { "district": null, "layer": "YouBike", "theme_version": 0 }, "citywide_bikes": 100, "citywide_open_parking": 50, "citywide_avg_pm25": 12.5, "citywide_avg_temp_c": 20.0, "polars_ms": 3.0, "live_snapshot_count": 4, "sparkline": [0.2, 0.12, 0.48, 0.3], "top_districts": [], "degraded_layers": [], "layer_origins": { "YouBike": "live", "Parking": "live", "AirBox": "live" } }
