@@ -101,7 +101,7 @@ def _(all_districts, base_view, mo):
         + (f"\n\nDegraded Layers: {_degraded}" if _degraded else "")
     )
     mo.vstack([header, all_districts])
-    return display, header, layer
+    return display, header, layer, scope
 
 
 @app.cell
@@ -173,18 +173,24 @@ def _(mo, view):
 
 
 @app.cell
-def _(TEMPORAL_HISTORY_MIN_SNAPSHOTS, alt, display, mo, view):
+def _(TEMPORAL_HISTORY_MIN_SNAPSHOTS, alt, display, mo, scope, view):
     if view.history is None:
-        trend_panel = mo.callout(
-            mo.md(
+        if view.live_snapshot_count >= TEMPORAL_HISTORY_MIN_SNAPSHOTS:
+            # The live count is citywide (#13), so the trend in view can still lack points.
+            _notice = (
+                f"**Fewer than {TEMPORAL_HISTORY_MIN_SNAPSHOTS} {view.state.layer} readings "
+                f"in {scope} yet.** The rolling trend appears once {scope} has "
+                f"{TEMPORAL_HISTORY_MIN_SNAPSHOTS} points."
+            )
+        else:
+            _notice = (
                 f"**Collecting history:** {view.live_snapshot_count} of "
                 f"{TEMPORAL_HISTORY_MIN_SNAPSHOTS} live Pulse Snapshots of "
                 f"{view.state.layer} citywide so far. "
                 f"The rolling trend appears once the trend in view has "
                 f"{TEMPORAL_HISTORY_MIN_SNAPSHOTS} points."
-            ),
-            kind="info",
-        )
+            )
+        trend_panel = mo.callout(mo.md(_notice), kind="info")
     else:
         _metric_title = display.district_title
         trend_panel = (

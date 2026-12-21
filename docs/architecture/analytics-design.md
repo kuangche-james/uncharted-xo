@@ -445,7 +445,8 @@ view.palette.apply_altair_theme()
 # Render linked mo.ui.altair_chart geo-scatter + Rebalancing Urgency bar chart,
 # brushed_ids = brushed_entity_ids(map.selections, map.value)  # None: no brush; []: brush over nothing
 # -> engine.workbench_view(brushed_ids=brushed_ids) -> bar chart + mo.ui.table,
-# and render temporal line chart when view.history is not None (else collecting-history notice).
+# and render temporal line chart when view.history is not None (else collecting-history notice:
+# under 3 live snapshots citywide "n of 3", from 3 on "Fewer than 3 {Layer} readings in {scope} yet").
 ```
 
 ---

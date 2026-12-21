@@ -12,7 +12,7 @@ import pytest
 
 from analytics import workbench
 from analytics.engine import PulseConfig, PulseEngine
-from conftest import FIXTURES_DIR, T0, DownSource
+from conftest import FIXTURES_DIR, T0, DownSource, FlakySource, stations_by_district
 
 WORKBENCH_SOURCE = Path(workbench.__file__).read_text(encoding="utf-8")
 
@@ -94,6 +94,78 @@ def test_snapshot_three_runs_clean_and_shows_the_trend_chart(
 
     assert defs["view"].snapshot_count == 3
     assert isinstance(defs["trend_panel"], alt.TopLevelMixin)
+
+
+def thin_district_data(tmp_path: Path, snapshots: int, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """`snapshots` live Pulse Snapshots citywide, only the first with a YouBike reading in
+    中正區, and 中正區 selected."""
+    data_dir = tmp_path / "data"
+    source = FlakySource()
+    engine = PulseEngine.open(
+        config=PulseConfig(data_dir=data_dir, fixtures_dir=FIXTURES_DIR),
+        source=source,
+        clock=lambda: T0,
+    )
+    source.payloads = {"YouBike": stations_by_district({"中正區": (1, 2), "大安區": (1, 2)})}
+    engine.capture_snapshot(now=T0)
+    source.payloads = {"YouBike": stations_by_district({"大安區": (1, 2)})}
+    for minute in range(1, snapshots):
+        engine.capture_snapshot(now=T0 + timedelta(minutes=minute))
+    engine.set_state(district="中正區", layer="YouBike")
+    engine.close()
+    monkeypatch.setenv("TAIPEI_PULSE_DATA_DIR", str(data_dir))
+    return data_dir
+
+
+def test_a_district_with_too_few_readings_says_so_once_the_city_has_3_live_snapshots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    thin_district_data(tmp_path, snapshots=3, monkeypatch=monkeypatch)
+
+    _, defs = workbench.app.run()
+
+    assert defs["view"].live_snapshot_count == 3
+    assert "Fewer than 3 YouBike readings in 中正區 yet" in defs["trend_panel"].text
+    assert "of 3 live Pulse Snapshots" not in defs["trend_panel"].text
+
+
+def test_a_selected_district_keeps_the_collecting_history_count_below_3_live_snapshots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    thin_district_data(tmp_path, snapshots=2, monkeypatch=monkeypatch)
+
+    _, defs = workbench.app.run()
+
+    assert "2 of 3 live Pulse Snapshots of YouBike citywide" in defs["trend_panel"].text
+    assert "Fewer than 3" not in defs["trend_panel"].text
+
+
+def test_all_of_taipei_with_too_few_readings_says_so_once_the_city_has_3_live_snapshots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data_dir = tmp_path / "data"
+    source = FlakySource()
+    engine = PulseEngine.open(
+        config=PulseConfig(data_dir=data_dir, fixtures_dir=FIXTURES_DIR),
+        source=source,
+        clock=lambda: T0,
+    )
+    engine.capture_snapshot(now=T0)
+    # A live AirBox payload whose one Air Sensor reports no PM2.5: live, but no reading.
+    source.payloads = {
+        "AirBox": b'{"feeds": [{"device_id": "a1", "gps_lat": 25.03, "gps_lon": 121.54}]}'
+    }
+    for minute in (1, 2):
+        engine.capture_snapshot(now=T0 + timedelta(minutes=minute))
+    engine.set_state(layer="AirBox")
+    engine.close()
+    monkeypatch.setenv("TAIPEI_PULSE_DATA_DIR", str(data_dir))
+
+    _, defs = workbench.app.run()
+
+    assert defs["view"].live_snapshot_count == 3
+    assert "Fewer than 3 AirBox readings in all of Taipei yet" in defs["trend_panel"].text
+    assert "of 3 live Pulse Snapshots" not in defs["trend_panel"].text
 
 
 def test_opening_the_workbench_leaves_the_surface_state_untouched(

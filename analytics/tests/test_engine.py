@@ -12,14 +12,20 @@ import polars as pl
 import pytest
 
 from analytics.engine import (
-    FixtureLayerSource,
     LayerSource,
     PulseConfig,
     PulseEngine,
     RawLayerPayload,
 )
 from analytics.transforms import Layer, parse_youbike
-from conftest import FIXTURES_DIR, GRUVBOX_TOML, T0
+from conftest import (
+    FIXTURES_DIR,
+    GRUVBOX_TOML,
+    INACTIVE_STATION,
+    T0,
+    FlakySource,
+    stations_by_district,
+)
 
 
 class Clock:
@@ -197,39 +203,6 @@ def test_retention_is_measured_from_the_newest_snapshot_even_out_of_order(
 
     assert report.snapshot_count == 1
     assert engine.hud_readout().captured_at == T0 + timedelta(hours=25)
-
-
-INACTIVE_STATION = {
-    "sno": "x",
-    "sna": "n",
-    "sarea": "大安區",
-    "Quantity": 10,
-    "available_rent_bikes": 5,
-    "available_return_bikes": 5,
-    "latitude": 25.03,
-    "longitude": 121.54,
-    "mday": "",
-    "act": "0",
-}
-
-
-class FlakySource:
-    """Serves the fixtures as if live, except for the Layers the test breaks."""
-
-    def __init__(self) -> None:
-        self.failing: set[Layer] = set()
-        self.payloads: dict[Layer, bytes] = {}
-        self._fixtures = FixtureLayerSource(FIXTURES_DIR)
-
-    def fetch_layer(self, layer: Layer) -> RawLayerPayload:
-        if layer in self.failing:
-            raise OSError(f"{layer} feed is down")
-        if layer in self.payloads:
-            return RawLayerPayload(layer, self.payloads[layer])
-        return self._fixtures.fetch_layer(layer)
-
-    def reject(self, layer: Layer) -> None:
-        pass
 
 
 def live_engine(
@@ -410,22 +383,6 @@ def test_reopening_reloads_the_theme_and_bumps_theme_version(
 
     assert reopened.theme().background == "#282828"
     assert reopened.hud_readout().state.theme_version == 1
-
-
-def stations_by_district(stressed_and_total: dict[str, tuple[int, int]]) -> bytes:
-    """Active Bike Stations per District: `(stressed, total)`, the stressed ones bike-starved."""
-    stations = [
-        {
-            **INACTIVE_STATION,
-            "sno": f"{district}-{i}",
-            "sarea": district,
-            "act": "1",
-            "available_rent_bikes": 0 if i < stressed else 5,
-        }
-        for district, (stressed, total) in stressed_and_total.items()
-        for i in range(total)
-    ]
-    return json.dumps(stations, ensure_ascii=False).encode("utf-8")
 
 
 def two_stations(stressed: int) -> bytes:
