@@ -187,7 +187,7 @@ def wait(data: Path, state_id: str, *extra: str) -> int:
     ("lines", "exit_code", "printed"),
     [
         ([commit("a", 0), ack("a", 1)], 0, "confirmed"),
-        ([commit("a", 0), *landed("b", 1), ack("a", 2)], 0, "superseded"),
+        ([*landed("a", 0), *landed("b", 1), ack("a", 2)], 0, "superseded"),
         ([commit("a", 0), ack("a", 6)], 1, "late"),
         ([commit("a", 0)], 1, "missing"),
     ],
@@ -295,3 +295,20 @@ def test_the_writer_reloads_only_the_first_ack_per_session(tmp_path: Path) -> No
 
     assert [ack["received_at"] for ack in writer.acknowledgements()] == [at(1)]
     writer.close()
+
+
+def test_a_successor_still_publishing_keeps_only_a_verdict_it_could_change_pending(
+    log_path: Path,
+) -> None:
+    write_log(log_path, *landed("a", 0), ack("a", 1), commit("b", 2))
+    assert verdicts(log_path, now=T0 + timedelta(seconds=3))["a"] == "confirmed"
+
+    write_log(log_path, *landed("a", 0), commit("b", 10))  # b is outside a's 5 s
+    assert verdicts(log_path, now=T0 + timedelta(seconds=11))["a"] == "missing"
+
+
+def test_a_commit_that_never_landed_is_never_superseded(log_path: Path) -> None:
+    # a's publish failed and so did logging it unpublished; b replaced it a second later
+    write_log(log_path, commit("a", 0), *landed("b", 1))
+
+    assert verdicts(log_path, now=LATER)["a"] == "missing"

@@ -260,29 +260,35 @@ class _Log(NamedTuple):
 
 
 def _superseded(log: _Log, index: int, acked_at_position: int | None) -> bool | None:
-    """True if the next commit after `log.commits[index]` that was published came within 5 s
-    of it and earlier in the log than its first Acknowledgement, with no writer_start between
-    them; None while that next commit's outcome may still be logged.
+    """True if `log.commits[index]` was published and the next commit after it that was
+    published came within 5 s of it and earlier in the log than its first Acknowledgement,
+    with no writer_start between them; None while a commit that could still do so has no
+    outcome logged yet.
 
     The Writer logs a commit, publishes it, then logs `published` or `unpublished`, all under
     its state lock, which every other append also takes. So a commit's next line is its
     outcome, unless the Writer could not log one (it died, or the append failed). A commit
-    with no `published` line supersedes nothing: only a published state replaces one on a
-    screen. A publish takes milliseconds, so an outcome still missing 5 s after the commit
-    was lost, even if nothing has been logged since. Commits are logged in time order, so if the next published one was too late,
-    every later one was too."""
+    with no `published` line supersedes nothing and is never superseded: only a published
+    state replaces one on a screen, or is replaced. A publish takes milliseconds, so an
+    outcome still missing 5 s after the commit was lost, even if nothing has been logged
+    since. Commits are logged in time order, so once one comes after the Acknowledgement or
+    too late, every later one does too."""
     commit = log.commits[index]
+    if commit.state_id not in log.published:
+        return False
     for after in range(index + 1, len(log.commits)):  # by index: a slice would copy the rest
         later = log.commits[after]
         if later.cause == "writer_start":
             return False  # a request lost to a Writer restart stays missing
-        if later.state_id not in log.published:
-            if later.position + 1 == log.line_count and log.now - later.updated_at <= LATE_BUDGET:
-                return None  # its outcome is not logged yet
-            continue  # its state never reached a screen, or no one can say it did
         if acked_at_position is not None and later.position > acked_at_position:
             return False  # acknowledged before anything newer landed
-        return later.updated_at - commit.updated_at <= LATE_BUDGET
+        if later.updated_at - commit.updated_at > LATE_BUDGET:
+            return False
+        if later.state_id in log.published:
+            return True
+        if later.position + 1 == log.line_count and log.now - later.updated_at <= LATE_BUDGET:
+            return None  # its outcome is not logged yet
+        # otherwise its state never reached a screen, or no one can say it did
     return False
 
 
