@@ -101,7 +101,7 @@ def _(all_districts, base_view, mo):
         + (f"\n\nDegraded Layers: {_degraded}" if _degraded else "")
     )
     mo.vstack([header, all_districts])
-    return display, header, layer, scope
+    return display, header, layer
 
 
 @app.cell
@@ -173,13 +173,20 @@ def _(mo, view):
 
 
 @app.cell
-def _(TEMPORAL_HISTORY_MIN_SNAPSHOTS, alt, display, mo, scope, view):
+def _(TEMPORAL_HISTORY_MIN_SNAPSHOTS, all_districts, alt, display, mo, view):
     if view.history is None:
         if view.live_snapshot_count >= TEMPORAL_HISTORY_MIN_SNAPSHOTS:
             # The live count is citywide (#13), so the trend in view can still lack points.
+            # Named from `view`, the read the trend came from: the HUD may have moved since
+            # the header's read.
+            _place = (
+                "all of Taipei"
+                if all_districts.value or view.state.district is None
+                else view.state.district
+            )
             _notice = (
                 f"**Fewer than {TEMPORAL_HISTORY_MIN_SNAPSHOTS} {view.state.layer} readings "
-                f"in {scope} yet.** The rolling trend appears once {scope} has "
+                f"in {_place} yet.** The rolling trend appears once {_place} has "
                 f"{TEMPORAL_HISTORY_MIN_SNAPSHOTS} points."
             )
         else:

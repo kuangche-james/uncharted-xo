@@ -129,6 +129,31 @@ def test_a_district_with_too_few_readings_says_so_once_the_city_has_3_live_snaps
     assert "of 3 live Pulse Snapshots" not in defs["trend_panel"].text
 
 
+def test_the_notice_names_the_district_of_the_trend_it_describes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data_dir = thin_district_data(tmp_path, snapshots=3, monkeypatch=monkeypatch)
+    writer = PulseEngine.open(config=PulseConfig(data_dir=data_dir, fixtures_dir=FIXTURES_DIR))
+    writer.set_state(district="大安區")  # 3 readings: the header's first read has a trend
+    read = PulseEngine.workbench_view
+
+    def hud_selects_zhongzheng_after_the_first_read(engine: PulseEngine, **kwargs):
+        view = read(engine, **kwargs)
+        if view.state.district == "大安區":
+            writer.set_state(district="中正區")  # the HUD moves on before the trend's read
+        return view
+
+    monkeypatch.setattr(PulseEngine, "workbench_view", hud_selects_zhongzheng_after_the_first_read)
+
+    try:
+        _, defs = workbench.app.run()
+    finally:
+        writer.close()
+
+    assert defs["view"].state.district == "中正區"
+    assert "Fewer than 3 YouBike readings in 中正區 yet" in defs["trend_panel"].text
+
+
 def test_a_selected_district_keeps_the_collecting_history_count_below_3_live_snapshots(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
