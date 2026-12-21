@@ -113,3 +113,152 @@ def test_unknown_routes_return_404(engine: PulseEngine) -> None:
 def test_serve_http_refuses_any_host_but_ipv4_loopback(engine: PulseEngine, host: str) -> None:
     with pytest.raises(ValueError, match="127.0.0.1"):
         serve_http(engine, host=host, port=0)
+
+
+def published_state(engine: PulseEngine) -> dict[str, object]:
+    return json.loads(engine.watch_paths[1].read_text(encoding="utf-8"))
+
+
+def test_every_filter_is_a_new_surface_commit_even_one_that_changes_nothing(
+    engine: PulseEngine,
+) -> None:
+    first = dispatch_http(engine, "POST", "/filter", filter_body(district="大安區"))
+    again = dispatch_http(engine, "POST", "/filter", filter_body(district="大安區"))
+
+    first_id, again_id = first.body["state"]["state_id"], again.body["state"]["state_id"]
+    assert first_id and again_id
+    assert first_id != again_id
+    assert published_state(engine)["state_id"] == again_id
+
+
+def test_a_theme_reload_is_a_new_surface_commit_that_get_kpi_also_carries(
+    engine: PulseEngine,
+) -> None:
+    before = dispatch_http(engine, "GET", "/kpi").body["state"]["state_id"]
+
+    reload = dispatch_http(engine, "POST", "/theme/reload")
+
+    state_id = reload.body["state"]["state_id"]
+    assert state_id and state_id != before
+    assert dispatch_http(engine, "GET", "/kpi").body["state"]["state_id"] == state_id
+    assert published_state(engine)["state_id"] == state_id
+
+
+def ack_body(state_id: object, session_id: object = "s-1", **extra: object) -> bytes:
+    fields = {"state_id": state_id, "session_id": session_id, "applied_at": APPLIED_AT}
+    return json.dumps(fields | extra, ensure_ascii=False).encode("utf-8")
+
+
+APPLIED_AT = "2026-12-06T08:00:01.250000+00:00"  # the Workbench's clock
+
+
+def current_state_id(engine: PulseEngine) -> str:
+    return dispatch_http(engine, "GET", "/kpi").body["state"]["state_id"]
+
+
+def test_a_first_acknowledgement_is_recorded_and_served_at_get_acks(
+    engine: PulseEngine,
+) -> None:
+    state_id = current_state_id(engine)
+
+    response = dispatch_http(engine, "POST", "/ack", ack_body(state_id))
+
+    assert (response.status, response.body["first"]) == (200, True)
+    assert dispatch_http(engine, "GET", "/acks").body == {
+        "acks": [
+            {
+                "state_id": state_id,
+                "session_id": "s-1",
+                "applied_at": APPLIED_AT,
+                "received_at": T0.isoformat(),
+            }
+        ]
+    }
+
+
+def surface_log_text(engine: PulseEngine) -> str:
+    return (engine.watch_paths[1].parent / "surface_log.jsonl").read_text(encoding="utf-8")
+
+
+def test_only_the_first_acknowledgement_per_session_counts(engine: PulseEngine) -> None:
+    state_id = current_state_id(engine)
+    dispatch_http(engine, "POST", "/ack", ack_body(state_id, "s-1"))
+    log_before = surface_log_text(engine)
+
+    repeat = dispatch_http(engine, "POST", "/ack", ack_body(state_id, "s-1"))
+
+    assert (repeat.status, repeat.body["first"]) == (200, False)
+    assert surface_log_text(engine) == log_before
+    other_session = dispatch_http(engine, "POST", "/ack", ack_body(state_id, "s-2"))
+    assert other_session.body["first"] is True
+    acks = dispatch_http(engine, "GET", "/acks").body["acks"]
+    assert [ack["session_id"] for ack in acks] == ["s-1", "s-2"]
+
+
+def test_an_acknowledgement_of_an_unknown_state_id_is_404_and_writes_nothing(
+    engine: PulseEngine,
+) -> None:
+    log_before = surface_log_text(engine)
+
+    response = dispatch_http(engine, "POST", "/ack", ack_body("not-a-commit"))
+
+    assert response.status == 404
+    assert surface_log_text(engine) == log_before
+    assert dispatch_http(engine, "GET", "/acks").body["acks"] == []
+
+
+def test_an_older_commit_can_still_be_acknowledged(engine: PulseEngine) -> None:
+    older = current_state_id(engine)
+    dispatch_http(engine, "POST", "/filter", filter_body(district="大安區"))
+
+    response = dispatch_http(engine, "POST", "/ack", ack_body(older))
+
+    assert (response.status, response.body["first"]) == (200, True)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        json.dumps({"state_id": "{id}", "applied_at": APPLIED_AT}).encode(),
+        ack_body("{id}", ""),
+        ack_body("{id}", "s" * 65),
+        ack_body("{id}", 7),
+        json.dumps({"state_id": "{id}", "session_id": "s-1"}).encode(),
+        ack_body("{id}", applied_at="yesterday"),
+        ack_body("{id}", applied_at=None),
+        ack_body("{id}", applied_at="2026-12-06T08:00:01"),
+        ack_body(None),
+        b"{not json",
+        json.dumps(["{id}"]).encode(),
+    ],
+    ids=[
+        "no-session-id",
+        "empty-session-id",
+        "session-id-over-64",
+        "session-id-not-text",
+        "no-applied-at",
+        "applied-at-not-a-time",
+        "applied-at-null",
+        "applied-at-without-offset",
+        "state-id-not-text",
+        "invalid-json",
+        "not-an-object",
+    ],
+)
+def test_a_malformed_acknowledgement_is_400_and_writes_nothing(
+    engine: PulseEngine, body: bytes
+) -> None:
+    body = body.replace(b"{id}", current_state_id(engine).encode())
+    log_before = surface_log_text(engine)
+
+    response = dispatch_http(engine, "POST", "/ack", body)
+
+    assert response.status == 400
+    assert surface_log_text(engine) == log_before
+    assert dispatch_http(engine, "GET", "/acks").body["acks"] == []
+
+
+def test_a_session_id_of_64_characters_is_accepted(engine: PulseEngine) -> None:
+    response = dispatch_http(engine, "POST", "/ack", ack_body(current_state_id(engine), "s" * 64))
+
+    assert response.status == 200

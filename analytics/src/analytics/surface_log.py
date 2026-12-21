@@ -1,0 +1,306 @@
+"""The Surface Log (ADR-0006): the Writer's append-only record of every Surface Commit and
+every first Acknowledgement, `data/surface_log.jsonl`, never trimmed, and the one Commit
+Verdict function every reader shares.
+
+    python -m analytics.surface_log wait --state-id ID   # for shell callers like gate-report.sh
+
+`wait` prints the commit's verdict once it has one: exit 0 for confirmed or superseded, 1 for
+late or missing, 2 if the Surface Log holds no such commit, 3 if it is still pending at the
+deadline (`--timeout`, default 30 s; a verdict is due 5 s after the commit on a shared clock).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+import sys
+import time
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from threading import Lock
+from typing import Literal
+
+LOG = logging.getLogger(__name__)
+SURFACE_LOG_FILENAME = "surface_log.jsonl"
+
+LATE_BUDGET = timedelta(seconds=5)
+WAIT_POLL_SECONDS = 0.2
+WAIT_TIMEOUT_SECONDS = 30.0
+ACK_FIELDS = ("state_id", "session_id", "applied_at", "received_at")  # of an ack line, after kind
+
+type Cause = Literal["filter", "theme", "writer_start", "theme_recovered"]
+type Verdict = Literal["confirmed", "late", "superseded", "missing"]
+
+
+@dataclass(frozen=True, slots=True)
+class CommitVerdict:
+    """What one Surface Commit came to."""
+
+    state_id: str
+    cause: Cause
+    updated_at: datetime  # the commit's time, on the Writer's clock
+    verdict: Verdict | None  # None: pending, unacknowledged and not yet 5 s old
+    first_ack_at: datetime | None  # received_at of the first counted Acknowledgement
+
+
+class UnknownStateIdError(LookupError):
+    """The Acknowledgement names a state_id this Writer never committed."""
+
+
+class SurfaceLog:
+    """The Writer's handle on the Surface Log. Only the Writer opens one; every append is
+    one whole JSON line, serialized by this handle's lock."""
+
+    def __init__(self, path: Path) -> None:
+        self._path = path
+        self._lock = Lock()
+        self._committed: set[str] = set()
+        self._acks: list[dict[str, str]] = []
+        self._acked: set[tuple[str, str]] = set()  # (state_id, session_id) of every first ack
+
+    @classmethod
+    def open(cls, path: Path) -> SurfaceLog:
+        """The Writer's handle on the Surface Log at `path`, which it may create. First cuts
+        a torn last line (a power-off mid-append) back to the last newline, then reloads
+        the committed state_ids and first Acknowledgements."""
+        log = cls(path)
+        if path.exists():
+            with path.open("r+b") as handle:
+                text = handle.read()
+                whole = text.rfind(b"\n") + 1
+                if whole < len(text):
+                    LOG.warning("Surface Log: cut a torn last line of %d bytes", len(text) - whole)
+                    handle.truncate(whole)
+                    os.fsync(handle.fileno())
+        for line in read_lines(path):
+            try:
+                log._reload(line)
+            except (KeyError, TypeError) as error:
+                # A Writer that can't start would stall every Surface; the line stays on disk.
+                LOG.warning("Surface Log: skipped a %s line missing %s", line.get("kind"), error)
+        return log
+
+    def _reload(self, line: dict[str, object]) -> None:
+        if line.get("kind") == "commit":
+            self._committed.add(_require_str(line["state_id"]))
+        elif line.get("kind") == "ack":
+            ack = {key: _require_str(line[key]) for key in ACK_FIELDS}
+            self._acked.add((ack["state_id"], ack["session_id"]))
+            self._acks.append(ack)
+
+    def append_commit(self, state_id: str, cause: Cause, state: dict[str, object]) -> None:
+        line = {"kind": "commit", "state_id": state_id, "cause": cause, "state": state}
+        with self._lock:
+            self._write(line)
+            self._committed.add(state_id)
+
+    def append_unpublished(self, state_id: str) -> None:
+        with self._lock:
+            self._write({"kind": "unpublished", "state_id": state_id})
+
+    def record_ack(
+        self, state_id: str, session_id: str, applied_at: datetime, received_at: datetime
+    ) -> bool:
+        """Record a Workbench Session's Acknowledgement of `state_id`, if it is the first for
+        that session; False, writing nothing, for a repeat. Raises UnknownStateIdError,
+        writing nothing, if this Writer never committed `state_id`."""
+        ack = dict(
+            zip(
+                ACK_FIELDS,
+                (state_id, session_id, applied_at.isoformat(), received_at.isoformat()),
+                strict=True,
+            )
+        )
+        with self._lock:
+            if state_id not in self._committed:
+                raise UnknownStateIdError(state_id)
+            if (state_id, session_id) in self._acked:
+                return False
+            self._write({"kind": "ack"} | ack)
+            self._acked.add((state_id, session_id))
+            self._acks.append(ack)
+        return True
+
+    def acks(self) -> list[dict[str, str]]:
+        """Every first Acknowledgement, in the order the Writer received them."""
+        with self._lock:
+            return list(self._acks)
+
+    def _write(self, line: dict[str, object]) -> None:
+        """Append one whole JSON line; the caller holds _lock."""
+        data = (json.dumps(line, ensure_ascii=False) + "\n").encode("utf-8")
+        fd = os.open(self._path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+        try:
+            size = os.fstat(fd).st_size  # only this lock holder appends, so this stays the end
+            try:
+                written = os.write(fd, data)
+                if written != len(data):
+                    raise OSError(f"Surface Log: wrote {written} of {len(data)} bytes")
+                os.fsync(fd)
+            except BaseException:
+                os.ftruncate(fd, size)  # never leave part of a line for the next one to join
+                raise
+        finally:
+            os.close(fd)
+
+
+def _require_str(value: object) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"expected a string, got {type(value).__name__}")
+    return value
+
+
+def read_lines(path: Path) -> Iterator[dict[str, object]]:
+    """Each whole line of the Surface Log at `path`, oldest first; none if it is missing. A
+    torn last line (no newline yet) is skipped, as is any line that is not a JSON object."""
+    try:
+        text = path.read_bytes()
+    except FileNotFoundError:
+        return
+    for raw in text[: text.rfind(b"\n") + 1].splitlines():
+        try:
+            line = json.loads(raw)
+        except ValueError:
+            LOG.warning("Surface Log: skipped a line that is not JSON: %r", raw[:80])
+            continue
+        if not isinstance(line, dict):
+            LOG.warning("Surface Log: skipped a line that is not a JSON object: %r", raw[:80])
+            continue
+        yield line
+
+
+def commit_verdicts(
+    log_path: Path, *, now: datetime | None = None, session_id: str | None = None
+) -> list[CommitVerdict]:
+    """The Commit Verdict of every Surface Commit in the Surface Log at `log_path`, in log order,
+    judged at `now` on the Writer's clock (default: the current time). With `session_id`,
+    only that Workbench Session's Acknowledgements count, so a closed page's lingering kernel
+    can't stand in for it."""
+    now = now or datetime.now(UTC)
+    commits: list[_Commit] = []
+    first_acks: dict[str, tuple[int, datetime]] = {}  # state_id: (log position, received_at)
+    unpublished: set[str] = set()
+    for position, line in enumerate(read_lines(log_path)):
+        kind = line.get("kind")
+        try:
+            if kind == "commit":
+                commits.append(_Commit.of(position, line))
+            elif kind == "ack" and session_id in (None, line.get("session_id")):
+                received_at = datetime.fromisoformat(_require_str(line["received_at"]))
+                first_acks.setdefault(_require_str(line["state_id"]), (position, received_at))
+            elif kind == "unpublished":
+                unpublished.add(_require_str(line["state_id"]))
+        except (KeyError, TypeError, ValueError) as error:
+            LOG.warning("Surface Log: skipped a %s line it can't read: %r", kind, error)
+    results = []
+    for index, commit in enumerate(commits):
+        first_ack = first_acks.get(commit.state_id)
+        acked_at_position = first_ack[0] if first_ack else None
+        verdict: Verdict | None = None
+        if commit.state_id in unpublished:
+            verdict = "missing"  # its state never reached a screen
+        elif _superseded(commits, index, unpublished, acked_at_position):
+            verdict = "superseded"
+        elif first_ack is not None:
+            late = first_ack[1] - commit.updated_at > LATE_BUDGET
+            verdict = "late" if late else "confirmed"
+        elif now - commit.updated_at > LATE_BUDGET:
+            verdict = "missing"
+        results.append(
+            CommitVerdict(
+                commit.state_id,
+                commit.cause,
+                commit.updated_at,
+                verdict,
+                first_ack[1] if first_ack else None,
+            )
+        )
+    return results
+
+
+def _superseded(
+    commits: list[_Commit], index: int, unpublished: set[str], acked_at_position: int | None
+) -> bool:
+    """True if the next published commit after `commits[index]` landed within 5 s of it and
+    earlier in the log than its first Acknowledgement, with no writer_start between them.
+    Commits are logged in time order, so if that one landed too late, every later one did."""
+    commit = commits[index]
+    for after in range(index + 1, len(commits)):  # by index: a slice would copy the rest
+        later = commits[after]
+        if later.cause == "writer_start":
+            return False  # a request lost to a Writer restart stays missing
+        if later.state_id in unpublished:
+            continue  # its state never reached a screen, so it supersedes nothing
+        if acked_at_position is not None and later.position > acked_at_position:
+            return False  # acknowledged before anything newer landed
+        return later.updated_at - commit.updated_at <= LATE_BUDGET
+    return False
+
+
+@dataclass(frozen=True, slots=True)
+class _Commit:
+    position: int  # its line's place in the Surface Log
+    state_id: str
+    cause: Cause
+    updated_at: datetime
+
+    @classmethod
+    def of(cls, position: int, line: dict[str, object]) -> _Commit:
+        state = line["state"]
+        if not isinstance(state, dict):
+            raise TypeError("a commit line's state must be an object")
+        updated_at = datetime.fromisoformat(_require_str(state["updated_at"]))
+        return cls(position, _require_str(line["state_id"]), _require_str(line["cause"]), updated_at)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="python -m analytics.surface_log", description="Commit Verdicts of the Surface Log."
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+    wait = commands.add_parser("wait", help="wait for one Surface Commit's verdict")
+    wait.add_argument(
+        "--data-dir",
+        type=Path,
+        default=Path(os.environ.get("TAIPEI_PULSE_DATA_DIR") or "data"),
+        help="the Writer's data folder, read only (default: $TAIPEI_PULSE_DATA_DIR, else data)",
+    )
+    wait.add_argument("--state-id", required=True, help="the Surface Commit to wait for")
+    wait.add_argument(
+        "--session-id", help="count only this Workbench Session's Acknowledgements"
+    )
+    wait.add_argument(
+        "--timeout",
+        type=float,
+        default=WAIT_TIMEOUT_SECONDS,
+        help=f"give up after this many seconds (default: {WAIT_TIMEOUT_SECONDS:g})",
+    )
+    args = parser.parse_args(argv)
+    log_path = args.data_dir / SURFACE_LOG_FILENAME
+    deadline = time.monotonic() + args.timeout
+    while True:
+        results = commit_verdicts(log_path, session_id=args.session_id)
+        result = next((r for r in results if r.state_id == args.state_id), None)
+        if result is None:
+            print(f"{log_path} holds no Surface Commit {args.state_id}", file=sys.stderr)
+            return 2
+        if result.verdict is not None:
+            print(result.verdict, flush=True)
+            return 0 if result.verdict in ("confirmed", "superseded") else 1
+        if time.monotonic() >= deadline:
+            print(
+                f"Surface Commit {args.state_id} ({result.cause}, updated_at "
+                f"{result.updated_at.isoformat()}) is still pending after {args.timeout:g} s; "
+                "are the Writer's and this clock apart?",
+                file=sys.stderr,
+            )
+            return 3
+        time.sleep(WAIT_POLL_SECONDS)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

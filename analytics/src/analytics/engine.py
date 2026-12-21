@@ -12,6 +12,7 @@ import logging
 import os
 import tempfile
 import time
+import uuid
 from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
@@ -26,6 +27,12 @@ from typing import Literal, NamedTuple, Protocol
 import httpx
 import polars as pl
 
+from analytics.surface_log import (
+    SURFACE_LOG_FILENAME,
+    Cause,
+    SurfaceLog,
+    UnknownStateIdError,
+)
 from analytics.theme import ThemePalette, load_theme_palette
 from analytics.transforms import (
     LAYER_TABLE,
@@ -50,6 +57,7 @@ PACKAGE_FIXTURES_DIR = Path(__file__).resolve().parents[2] / "fixtures"
 TOP_DISTRICTS = 8
 TEMPORAL_HISTORY_MIN_SNAPSHOTS = 3
 PULSE_FILENAME = "taipei_pulse.parquet"
+MAX_SESSION_ID_CHARS = 64  # Marimo's session ids are far shorter (ADR-0006)
 WRITER_LOCK_FILENAME = ".writer.lock"
 
 
@@ -196,6 +204,7 @@ class SurfaceState:
     layer: Layer
     theme_version: int
     updated_at: datetime
+    state_id: str = ""  # minted afresh by the Writer on every Surface Commit (ADR-0006)
 
     @classmethod
     def default(cls, updated_at: datetime) -> SurfaceState:
@@ -213,6 +222,7 @@ class SurfaceState:
             layer=doc["layer"],
             theme_version=int(doc["theme_version"]),
             updated_at=datetime.fromisoformat(doc["updated_at"]),
+            state_id=doc.get("state_id", ""),  # an older Writer's file has none
         )
 
 
@@ -375,13 +385,12 @@ class PulseEngine:
         if self._state_path.exists():
             stored = SurfaceState.from_json(self._state_path.read_text(encoding="utf-8"))
             # The palette was just re-read; bump the version so watchers restyle to it.
-            self._state = replace(
-                stored, theme_version=stored.theme_version + 1, updated_at=clock()
-            )
-            _publish_text(self._state.to_json(), self._state_path)
+            state = replace(stored, theme_version=stored.theme_version + 1, updated_at=clock())
         else:
-            self._state = SurfaceState.default(clock())
-            _publish_text(self._state.to_json(), self._state_path)
+            state = SurfaceState.default(clock())
+        self._surface_log = SurfaceLog.open(self._config.data_dir / SURFACE_LOG_FILENAME)
+        with self._state_lock:
+            self._commit_state(state, self._palette, "writer_start")
 
     @classmethod
     def open(
@@ -470,11 +479,26 @@ class PulseEngine:
             if reload_theme:
                 palette = load_theme_palette(self._config.theme_path)
                 state = replace(state, theme_version=state.theme_version + 1)
-            return self._commit_state(replace(state, updated_at=self._clock()), palette)
+            cause: Cause = "theme" if reload_theme else "filter"
+            return self._commit_state(replace(state, updated_at=self._clock()), palette, cause)
 
-    def _commit_state(self, state: SurfaceState, palette: ThemePalette) -> StateUpdate:
-        """Publish `state`, then adopt it in memory; the caller holds _state_lock."""
-        _publish_text(state.to_json(), self._state_path)
+    def _commit_state(
+        self, state: SurfaceState, palette: ThemePalette, cause: Cause
+    ) -> StateUpdate:
+        """Log `state` as a Surface Commit under a fresh state_id, publish it, then adopt it
+        in memory; the caller holds _state_lock."""
+        state = replace(state, state_id=uuid.uuid4().hex)
+        # Logged before it is published, so no Acknowledgement can name an unlogged state_id.
+        self._surface_log.append_commit(state.state_id, cause, _jsonable(asdict(state)))
+        try:
+            _publish_text(state.to_json(), self._state_path)
+        except BaseException:
+            # This state never reached a screen, so its Commit Verdict must be missing.
+            try:
+                self._surface_log.append_unpublished(state.state_id)
+            except Exception:  # the publish error is the one to raise
+                LOG.exception("Surface Log: could not record %s as unpublished", state.state_id)
+            raise
         # Commit in memory only once the new theme_version is on disk.
         self._state, self._palette = state, palette
         return StateUpdate(state=state, palette=palette)
@@ -496,7 +520,28 @@ class PulseEngine:
                 theme_version=self._state.theme_version + 1,
                 updated_at=self._clock(),
             )
-            return self._commit_state(state, palette)
+            return self._commit_state(state, palette, "theme_recovered")
+
+    def acknowledge(self, state_id: str, session_id: str, applied_at: datetime) -> bool:
+        """Record a Workbench Session's Acknowledgement of a Surface Commit, received now on
+        the Writer's clock. True for the first per (state_id, session_id).
+
+        Raises ValueError for a session_id that is empty or over 64 characters or an
+        applied_at without a UTC offset, and UnknownStateIdError for a state_id this Writer
+        never committed; each writes nothing."""
+        self._refuse_if_read_only("acknowledge")
+        if not 0 < len(session_id) <= MAX_SESSION_ID_CHARS:
+            raise ValueError(f"session_id must be 1-{MAX_SESSION_ID_CHARS} characters")
+        if applied_at.tzinfo is None:
+            raise ValueError("applied_at needs a UTC offset")
+        with self._state_lock:
+            self._refuse_if_read_only("acknowledge")  # again: close() may have won the lock
+            return self._surface_log.record_ack(state_id, session_id, applied_at, self._clock())
+
+    def acknowledgements(self) -> list[dict[str, str]]:
+        """Every first Acknowledgement this Writer has recorded, oldest first."""
+        self._refuse_if_read_only("acknowledgements")
+        return self._surface_log.acks()
 
     def capture_snapshot(
         self, *, now: datetime | None = None, backfill_demo: int = 0
@@ -775,7 +820,29 @@ def dispatch_http(engine: PulseEngine, method: str, path: str, body: bytes = b""
         return HttpResponse(200, _jsonable(asdict(engine.theme())))
     if (method, path) == ("POST", "/theme/reload"):
         return HttpResponse(200, _jsonable(asdict(engine.set_state(reload_theme=True))))
+    if (method, path) == ("POST", "/ack"):
+        try:
+            first = engine.acknowledge(*_parse_ack(body))
+        except UnknownStateIdError as error:
+            return HttpResponse(404, {"error": f"no Surface Commit has state_id {error}"})
+        except (ValueError, TypeError) as error:  # ValueError includes json.JSONDecodeError
+            return HttpResponse(400, {"error": str(error)})
+        return HttpResponse(200, {"first": first})
+    if (method, path) == ("GET", "/acks"):
+        return HttpResponse(200, {"acks": engine.acknowledgements()})
     return HttpResponse(404, {"error": f"no route for {method} {path}"})
+
+
+def _parse_ack(body: bytes) -> tuple[str, str, datetime]:
+    """(state_id, session_id, applied_at) from a POST /ack body."""
+    request = json.loads(body or b"{}")
+    if not isinstance(request, dict):
+        raise TypeError("body must be a JSON object")
+    fields = [request.get(name) for name in ("state_id", "session_id", "applied_at")]
+    if not all(isinstance(field, str) for field in fields):
+        raise TypeError("state_id, session_id and applied_at must each be a string")
+    state_id, session_id, applied_at = fields
+    return state_id, session_id, datetime.fromisoformat(applied_at)
 
 
 def run_poller(

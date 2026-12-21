@@ -149,3 +149,5 @@ def test_a_closed_writer_refuses_to_write(tmp_path: Path) -> None:
         writer.set_state(district="大安區")
     with pytest.raises(RuntimeError, match="closed"):
         writer.capture_snapshot()
+    with pytest.raises(RuntimeError, match="closed"):
+        writer.acknowledge("any", "s-1", T0)
