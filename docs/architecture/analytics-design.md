@@ -214,6 +214,9 @@ class SurfaceState:
     layer: Layer
     theme_version: int
     updated_at: datetime
+    # Minted afresh by the Writer on every Surface Commit (ADR-0006); "" only in memory before
+    # a Writer's first commit, or when read from an older Writer's file. The HUD ignores it.
+    state_id: str = ""
 
     @classmethod
     def default(cls, updated_at: datetime) -> SurfaceState: ...  # all of Taipei, YouBike, theme_version 0
@@ -356,6 +359,13 @@ class PulseEngine:
     # publish a theme_version bump. run_poller calls it every interval.
     def retry_fallback_theme(self) -> StateUpdate | None: ...
 
+    # Writer only (ADR-0006): record a Workbench Session's Acknowledgement, received now on the
+    # Writer's clock. True for the first per (state_id, session_id), False (writing nothing)
+    # for a repeat; ValueError for a session_id that is empty or over 64 characters;
+    # UnknownStateIdError (a LookupError) for a state_id this Writer never committed.
+    def acknowledge(self, state_id: str, session_id: str, applied_at: datetime) -> bool: ...
+    def acknowledgements(self) -> list[dict[str, str]]: ...  # every first Acknowledgement, oldest first
+
 # A writer engine (not read_only) raises WriterLockedError if another process holds
 # <data_dir>/.writer.lock; see §7.
 
@@ -374,10 +384,49 @@ def run_poller(engine: PulseEngine, *, interval_seconds: float = 60.0, halt: Eve
 
 | Route | Underlying `PulseEngine` Call | Notes |
 | :--- | :--- | :--- |
-| `GET /kpi` | `engine.hud_readout()` | Returns serialized `HudReadout` JSON for **HUD** |
-| `POST /filter` | `engine.set_state(district=..., layer=...)` | Validates **District** / **Layer** (`400` on invalid input) |
+| `GET /kpi` | `engine.hud_readout()` | Returns serialized `HudReadout` JSON for **HUD**; its `state` carries `state_id`, which the HUD ignores |
+| `POST /filter` | `engine.set_state(district=..., layer=...)` | Validates **District** / **Layer** (`400` on invalid input); every call, even one that changes nothing, is a new **Surface Commit** whose `state_id` the response's `state` carries |
 | `GET /theme` | `engine.theme()` | Returns serialized **Theme Palette** tokens |
-| `POST /theme/reload` | `engine.set_state(reload_theme=True)` | Re-reads `colors.toml` and bumps `theme_version` in `surface_state.json` |
+| `POST /theme/reload` | `engine.set_state(reload_theme=True)` | Re-reads `colors.toml` and bumps `theme_version` in `surface_state.json`; a new **Surface Commit**, `state_id` in the response's `state` |
+| `POST /ack` | `engine.acknowledge(state_id, session_id, applied_at)` | Body `{state_id, session_id, applied_at}`, all strings. `200 {"first": true}` for a first **Acknowledgement**, `200 {"first": false}` (writing nothing) for a repeat; `404` for an unknown `state_id`; `400` for a body that isn't a JSON object, a missing or non-string field, a `session_id` that is empty or over 64 characters, or an `applied_at` that isn't an ISO 8601 time with a UTC offset. `404` and `400` write nothing |
+| `GET /acks` | `engine.acknowledgements()` | `{"acks": [{state_id, session_id, applied_at, received_at}, ...]}`, every first **Acknowledgement**, reloaded from the **Surface Log** after a restart |
+
+### Surface Log & Commit Verdict (`analytics/surface_log.py`, ADR-0006)
+
+```python
+SURFACE_LOG_FILENAME = "surface_log.jsonl"  # in data_dir, beside surface_state.json
+LATE_BUDGET = timedelta(seconds=5)
+type Cause = Literal["filter", "theme", "writer_start", "theme_recovered"]
+type Verdict = Literal["confirmed", "late", "superseded", "missing"]
+
+class SurfaceLog:  # the Writer's handle; PulseEngine opens it, nothing else writes the file
+    @classmethod
+    def open(cls, path: Path) -> SurfaceLog: ...  # cuts a torn last line, reloads commits and first acks
+    def append_commit(self, state_id: str, cause: Cause, state: dict[str, object]) -> None: ...
+    def append_published(self, state_id: str) -> None: ...
+    def append_unpublished(self, state_id: str) -> None: ...
+    def record_ack(self, state_id: str, session_id: str, applied_at: datetime, received_at: datetime) -> bool: ...
+    def acks(self) -> list[dict[str, str]]: ...
+
+@dataclass(frozen=True, slots=True)
+class CommitVerdict:
+    state_id: str
+    cause: Cause
+    updated_at: datetime  # the commit's time, on the Writer's clock
+    verdict: Verdict | None  # None: pending, unacknowledged and not yet 5 s old
+    first_ack_at: datetime | None  # received_at of the first counted Acknowledgement
+
+def read_lines(path: Path) -> Iterator[dict[str, object]]: ...  # whole lines only; [] if missing
+def commit_verdicts(
+    log_path: Path, *, now: datetime | None = None, session_id: str | None = None
+) -> list[CommitVerdict]: ...  # every Surface Commit, in log order
+def main(argv: Sequence[str] | None = None) -> int: ...  # python -m analytics.surface_log wait
+```
+
+- **Lines** (one JSON object each, `ensure_ascii=False`): `{"kind": "commit", "state_id", "cause", "state"}`, where `state` is the published Surface State with `updated_at` and `state_id`; `{"kind": "published", "state_id"}`; `{"kind": "unpublished", "state_id"}`; `{"kind": "ack", "state_id", "session_id", "applied_at", "received_at"}` (Workbench and Writer clocks).
+- **Writer side:** `PulseEngine` logs each Surface Commit under its state lock, *before* publishing `surface_state.json`, then appends `published` once the publish succeeds (not fsynced, to keep `set_state` under 5 ms: a power-off can only lose it, which leaves that commit superseding nothing, and the next fsynced line flushes it); if the publish raises, it appends `unpublished` and re-raises the publish error. If the `published` append itself fails, the Writer logs it and carries on with the new state, which then supersedes nothing. The first append in each process fsyncs the data folder too, so the file's name survives a power-off even if an earlier process created it and died first. On reload, only the first `ack` line per (`state_id`, `session_id`) counts. `POST /ack` also takes the state lock, so no Acknowledgement is written after `close()`. A Writer that finds a line it can't read when reloading logs a warning and skips it rather than refusing to start; `commit_verdicts` skips it the same way, and also skips a line whose timestamp has no UTC offset, since it can't be compared with the others. Each append is one `os.write` of a whole line to a file opened `O_APPEND`, then `fsync` (all but `published`), serialized by `SurfaceLog`'s own lock. At start, `SurfaceLog.open` truncates any bytes after the last newline, then reloads the committed `state_id`s and first Acknowledgements.
+- **Commit Verdict**, on the Writer's clock: `unpublished` commits are *missing* at once. Otherwise a commit is *superseded* if the next commit after it with a `published` line came `<= 5 s` after its `updated_at` and before its first counted Acknowledgement, unless a `writer_start` commit comes first (supersession never reaches back across a Writer start; a `writer_start` commit can itself be superseded). Only a `published` line says a commit landed: one with no outcome line (the Writer died, or both the publish and its `unpublished` append failed) supersedes nothing and is never superseded. The Writer holds its state lock from a commit's line through its outcome line, and every other append takes that lock too, so while the next commit is the log's last line, and could still supersede (it is inside the 5 s and before the first counted Acknowledgement), its outcome may still come and the earlier commit stays pending, for at most 5 s past that commit's `updated_at`; after that its outcome counts as lost. Otherwise *confirmed* if its first counted Acknowledgement's `received_at` is `<= 5 s` after `updated_at`, *late* if later, *missing* once `now` is more than 5 s past `updated_at` with none, and pending (`None`) before that. A *missing* commit can still turn *late* if an Acknowledgement arrives afterwards. With `session_id`, only that Workbench Session's Acknowledgements count. Commits are logged in time order, so only the next published one needs checking.
+- **CLI:** `python -m analytics.surface_log wait --state-id ID [--session-id S] [--data-dir D] [--timeout SECONDS]` (`--data-dir` defaults to `$TAIPEI_PULSE_DATA_DIR`, else `data`) polls every 0.2 s until the commit has a verdict, which takes about 5 s at most when the Writer and the caller share a clock, prints it, and exits `0` for *confirmed* or *superseded*, `1` for *late* or *missing*, `3` if it is still pending at the deadline (default 30 s), and `4` at once if the log holds no such commit (`2` stays argparse's, for a usage error).
 
 ---
 
@@ -422,7 +471,7 @@ view.palette.apply_altair_theme()
 | Dependency Category | Concrete Dependency | Seam? | Adapters & Offline Verification |
 | :--- | :--- | :--- | :--- |
 | **In-process** | `transforms.py` & `theme.py` | **No** | Pure **Modules** inside `PulseEngine`'s **Implementation**. |
-| **Local-substitutable** | `taipei_pulse.parquet`, `surface_state.json`, `colors.toml` | **No** | Parameterized via `PulseConfig` paths; `pytest` passes `tmp_path` so real `os.replace()` and `pl.scan_parquet()` run offline. |
+| **Local-substitutable** | `taipei_pulse.parquet`, `surface_state.json`, `surface_log.jsonl`, `colors.toml` | **No** | Parameterized via `PulseConfig` paths; `pytest` passes `tmp_path` so real `os.replace()` and `pl.scan_parquet()` run offline. |
 | **Remote but owned** | Loopback HTTP (`127.0.0.1:8787`) for **HUD** & `theme-set` hook | **Yes (Driving)** | `dispatch_http` (in-memory `pytest` **Adapter**) + `serve_http` (`ThreadingHTTPServer` **Adapter**). |
 | **True external** | 3 municipal HTTP sources (YouBike, TCMSV Parking live+meta, AirBox gzip) | **Yes (`LayerSource`)** | `HttpxTaipeiSource` (live `httpx.Client` + 1h `TCMSV_alldesc.json` cache, dropped when the engine `reject`s a live Parking payload) + `FixtureLayerSource` (offline `pytest` & runtime fallback). |
 
@@ -439,7 +488,7 @@ Exactly one process, the **Writer** (`python -m analytics.poller --serve`), writ
 
 | Process | Started by | Writes | Reads | Keeps in memory |
 | :--- | :--- | :--- | :--- | :--- |
-| **Writer**: `poller --serve` (poller + HUD API, one `PulseEngine`) | systemd user unit for `arch`, linger on | `data/taipei_pulse.parquet` (whole 24h file, atomic rename every 60 s); `data/surface_state.json`; `.…tmp` temp files; holds `data/.writer.lock` | Taipei feeds, fixtures, `colors.toml` | last good (lost on restart), Surface State, Theme Palette, both locks |
+| **Writer**: `poller --serve` (poller + HUD API, one `PulseEngine`) | systemd user unit for `arch`, linger on | `data/taipei_pulse.parquet` (whole 24h file, atomic rename every 60 s); `data/surface_state.json`; `data/surface_log.jsonl` (appended, never trimmed; ADR-0006); `.…tmp` temp files; holds `data/.writer.lock` | Taipei feeds, fixtures, `colors.toml`, `surface_log.jsonl` at start | last good (lost on restart), Surface State, Theme Palette, committed `state_id`s and first Acknowledgements (reloaded from the Surface Log), both locks |
 | **Workbench**: `marimo run`, `127.0.0.1:2718` only, `read_only=True` | `workbench.service`, a systemd user unit ([#38](https://github.com/kuangche-james/uncharted-xo/issues/38)) | nothing | both data files (`mo.watch.file`), `colors.toml` | synced copy of the Surface State and palette |
 | **HUD**: `exact-app` (M3) | Hyprland launcher | nothing on disk | HTTP only: `/kpi`, `/theme`, `POST /filter` | none |
 | **`theme-set` hook** | `omarchy-theme-set` | nothing | — | sends `POST /theme/reload` |
@@ -447,7 +496,7 @@ Exactly one process, the **Writer** (`python -m analytics.poller --serve`), writ
 | **One-off CLI**: `poller --once` / `--fixtures` / `--backfill-demo` | a person | same files as the Writer | same as the Writer | its own last good and state |
 | **Stoppers**: idle `poweroff`, nightly instance schedule, Spot preemption, `stop.sh` | systemd / GCP | nothing | — | send SIGTERM to the Writer at any moment |
 
-Footnotes: `pytest` writes only `tmp_path`. `uv sync` and `git pull` touch `analytics/.venv` and the code, not `data/`. `git clean -fdx` deletes `data/`, so stop the Writer first: deleting `data/.writer.lock` under a running Writer would let a second writer lock a new file. It loses at most 24h of history, and Spatial Anomaly works again from the next Pulse Snapshot (ADR-0003).
+Footnotes: `pytest` writes only `tmp_path`. `uv sync` and `git pull` touch `analytics/.venv` and the code, not `data/`. `git clean -fdx` deletes `data/`, so stop the Writer first: deleting `data/.writer.lock` under a running Writer would let a second writer lock a new file. It loses at most 24h of snapshot history, and Spatial Anomaly works again from the next Pulse Snapshot (ADR-0003). It also deletes the Surface Log, the whole never-trimmed record of commits and Acknowledgements, which nothing can rebuild, so copy `data/surface_log.jsonl` off first unless the reset is meant to clear it.
 
 Rules:
 
@@ -456,5 +505,5 @@ Rules:
 - **Clean stops.** SIGTERM and SIGINT only set the poller's `halt` Event. The HTTP server then shuts down: it answers any later request with 503 and waits for requests already dispatched to the engine, but never for a client still sending its body. Then the Writer waits for a capture already publishing before it exits. At start, the Writer deletes leftover `.taipei_pulse.parquet.*.tmp` and `.surface_state.json.*.tmp` files, which a power-off that doesn't wait can still leave.
 - **Theme recovery.** While its Theme Palette is the Tokyo Night fallback, the Writer retries `colors.toml` every poll interval and publishes a `theme_version` bump once it loads, so `GET /theme` and the Workbench agree again.
 - **Journal contract.** Each capture logs exactly one line `Pulse Snapshot <ISO time>: {origins}`. The M2 gate report script (`omarchy/gate-report.sh`) reads the latest one ([#39](https://github.com/kuangche-james/uncharted-xo/issues/39)), so change the format only together with that script.
-- **Disk contract.** Exactly one published `data/taipei_pulse.parquet`, always replaced whole. Partitions or versioned files need a new ADR first.
+- **Disk contract.** Exactly one published `data/taipei_pulse.parquet`, always replaced whole. Partitions or versioned files need a new ADR first. `data/surface_log.jsonl` is the one file that grows: only the Writer appends to it, it is never trimmed or rewritten except for cutting a torn last line at start, and readers (`commit_verdicts`, M4's evidence capture) skip a torn last line.
 - **Last good is memory only.** Every VM session starts with none; a Layer whose first live fetch fails shows fixture rows, flagged `is_fallback`, until the next good fetch.

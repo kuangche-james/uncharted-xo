@@ -163,6 +163,7 @@ def test_watch_paths_publish_complete_files_with_no_temp_files_left(
     assert json.loads(state_path.read_text(encoding="utf-8"))["district"] == "信義區"
     assert sorted(p.name for p in (tmp_path / "data").iterdir()) == [
         ".writer.lock",
+        "surface_log.jsonl",
         "surface_state.json",
         "taipei_pulse.parquet",
     ]
