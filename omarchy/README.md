@@ -79,7 +79,7 @@ The **Console** is the HUD and the Workbench side by side on the remote desktop,
 - **Placement** is our Hyprland config's `lua:console` layout, on every workspace: the window of class `tw.uncharted.taipeipulse` (the HUD) takes the left half and every other tiled window the right half, in any start order. With one side missing, whatever is there fills the screen.
 - **`workbench.service`** runs with `PYTHONHASHSEED=0`: marimo's run-mode skew token is a Python `hash()`, so with a random seed a restarted Workbench answers an open Chromium page's clicks 401 until it reloads ([#117](https://github.com/kuangche-james/uncharted-xo/issues/117)).
 
-To roll the VM back to a commit before the Console, run `systemctl --user disable --now console.service` as `arch` first: an older `setup.sh` doesn't know the Console, so it leaves the unit enabled and its files in place.
+To roll the VM back to a commit before the Console, first run `systemctl --user disable --now console.service` and then `systemctl --user stop exact-app.service workbench-window.service` as `arch`. An older `setup.sh` doesn't know the Console, so it leaves the unit enabled and its files in place. Stopping `console.service` doesn't stop the tiles it started.
 
 Not yet checked on the VM (#131): that Chromium 159 still takes `--hide-crash-restore-bubble` and `--password-store=basic` (if a restore bubble still shows, the fallback is a fresh profile per start), and `hyprctl notify`'s syntax on Hyprland 0.57 (if it changed, the unit's failure line alone tells you).
 
