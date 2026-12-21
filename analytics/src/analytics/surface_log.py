@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from threading import Lock
-from typing import Literal
+from typing import Literal, NamedTuple
 
 LOG = logging.getLogger(__name__)
 SURFACE_LOG_FILENAME = "surface_log.jsonl"
@@ -90,8 +90,10 @@ class SurfaceLog:
             self._committed.add(_require_str(line["state_id"]))
         elif line.get("kind") == "ack":
             ack = {key: _require_str(line[key]) for key in ACK_FIELDS}
-            self._acked.add((ack["state_id"], ack["session_id"]))
-            self._acks.append(ack)
+            pair = (ack["state_id"], ack["session_id"])
+            if pair not in self._acked:  # only the first per pair counts, as when recording
+                self._acked.add(pair)
+                self._acks.append(ack)
 
     def append_commit(self, state_id: str, cause: Cause, state: dict[str, object]) -> None:
         line = {"kind": "commit", "state_id": state_id, "cause": cause, "state": state}
@@ -133,6 +135,7 @@ class SurfaceLog:
     def _write(self, line: dict[str, object]) -> None:
         """Append one whole JSON line; the caller holds _lock."""
         data = (json.dumps(line, ensure_ascii=False) + "\n").encode("utf-8")
+        created = not self._path.exists()
         fd = os.open(self._path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
         try:
             size = os.fstat(fd).st_size  # only this lock holder appends, so this stays the end
@@ -146,6 +149,12 @@ class SurfaceLog:
                 raise
         finally:
             os.close(fd)
+        if created:  # the new file's name must survive a power-off too
+            folder = os.open(self._path.parent, os.O_RDONLY)
+            try:
+                os.fsync(folder)
+            finally:
+                os.close(folder)
 
 
 def _require_str(value: object) -> str:
@@ -184,7 +193,9 @@ def commit_verdicts(
     commits: list[_Commit] = []
     first_acks: dict[str, tuple[int, datetime]] = {}  # state_id: (log position, received_at)
     unpublished: set[str] = set()
+    line_count = 0
     for position, line in enumerate(read_lines(log_path)):
+        line_count = position + 1
         kind = line.get("kind")
         try:
             if kind == "commit":
@@ -196,14 +207,20 @@ def commit_verdicts(
                 unpublished.add(_require_str(line["state_id"]))
         except (KeyError, TypeError, ValueError) as error:
             LOG.warning("Surface Log: skipped a %s line it can't read: %r", kind, error)
+    log = _Log(
+        commits, unpublished, {c.position for c in commits if c.cause == "writer_start"}, line_count
+    )
     results = []
     for index, commit in enumerate(commits):
         first_ack = first_acks.get(commit.state_id)
         acked_at_position = first_ack[0] if first_ack else None
         verdict: Verdict | None = None
+        superseded = _superseded(log, index, acked_at_position)
         if commit.state_id in unpublished:
             verdict = "missing"  # its state never reached a screen
-        elif _superseded(commits, index, unpublished, acked_at_position):
+        elif superseded is None:
+            pass  # pending: the next commit may supersede it, once its publish is known
+        elif superseded:
             verdict = "superseded"
         elif first_ack is not None:
             late = first_ack[1] - commit.updated_at > LATE_BUDGET
@@ -222,22 +239,36 @@ def commit_verdicts(
     return results
 
 
-def _superseded(
-    commits: list[_Commit], index: int, unpublished: set[str], acked_at_position: int | None
-) -> bool:
-    """True if the next published commit after `commits[index]` landed within 5 s of it and
-    earlier in the log than its first Acknowledgement, with no writer_start between them.
-    Commits are logged in time order, so if that one landed too late, every later one did."""
-    commit = commits[index]
-    for after in range(index + 1, len(commits)):  # by index: a slice would copy the rest
-        later = commits[after]
+class _Log(NamedTuple):
+    commits: list[_Commit]
+    unpublished: set[str]  # state_ids whose publish failed
+    writer_starts: set[int]  # log positions of writer_start commits
+    line_count: int
+
+
+def _superseded(log: _Log, index: int, acked_at_position: int | None) -> bool | None:
+    """True if the next commit after `log.commits[index]` that landed did so within 5 s of
+    it and earlier in the log than its first Acknowledgement, with no writer_start between
+    them; None while that commit's publish may still fail.
+
+    The Writer logs a commit, publishes it, and logs `unpublished` if that fails, all under
+    its state lock, which every other append also takes. So any line after a commit means
+    its publish finished, and it failed only if that line is its `unpublished`. A commit
+    followed straight by a writer_start may have died before publishing, so it supersedes
+    nothing. Commits are logged in time order, so if the next one that landed was too late,
+    every later one was too."""
+    commit = log.commits[index]
+    for after in range(index + 1, len(log.commits)):  # by index: a slice would copy the rest
+        later = log.commits[after]
         if later.cause == "writer_start":
             return False  # a request lost to a Writer restart stays missing
-        if later.state_id in unpublished:
+        if later.state_id in log.unpublished or later.position + 1 in log.writer_starts:
             continue  # its state never reached a screen, so it supersedes nothing
         if acked_at_position is not None and later.position > acked_at_position:
             return False  # acknowledged before anything newer landed
-        return later.updated_at - commit.updated_at <= LATE_BUDGET
+        if later.updated_at - commit.updated_at > LATE_BUDGET:
+            return False
+        return True if later.position + 1 < log.line_count else None
     return False
 
 
@@ -254,7 +285,9 @@ class _Commit:
         if not isinstance(state, dict):
             raise TypeError("a commit line's state must be an object")
         updated_at = datetime.fromisoformat(_require_str(state["updated_at"]))
-        return cls(position, _require_str(line["state_id"]), _require_str(line["cause"]), updated_at)
+        return cls(
+            position, _require_str(line["state_id"]), _require_str(line["cause"]), updated_at
+        )
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -270,9 +303,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="the Writer's data folder, read only (default: $TAIPEI_PULSE_DATA_DIR, else data)",
     )
     wait.add_argument("--state-id", required=True, help="the Surface Commit to wait for")
-    wait.add_argument(
-        "--session-id", help="count only this Workbench Session's Acknowledgements"
-    )
+    wait.add_argument("--session-id", help="count only this Workbench Session's Acknowledgements")
     wait.add_argument(
         "--timeout",
         type=float,

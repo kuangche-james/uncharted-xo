@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from analytics.engine import PulseEngine
 from analytics.surface_log import commit_verdicts, main
 from conftest import T0
 
@@ -94,6 +95,7 @@ def test_a_newer_commit_within_5_seconds_and_before_any_ack_supersedes(log_path:
         commit("lone", 10),
         commit("just-in-time", 15.5),
         commit("too-late-to-supersede", 20.5),
+        ack("newest", 30, session_id="s-2"),  # any later line: the last publish finished
     )
 
     assert verdicts(log_path, now=LATER) == {
@@ -256,3 +258,33 @@ def test_the_cli_gives_up_at_its_deadline_naming_what_it_saw(
 
     assert wait(tmp_path, "a", "--timeout", "0.3") == 3
     assert "still pending" in capsys.readouterr().err
+
+
+def test_only_a_commit_known_to_have_landed_supersedes(log_path: Path) -> None:
+    # The Writer logs a commit, then publishes it, holding its state lock until it knows the
+    # outcome; every other line waits for that lock. So a line after a commit means its
+    # publish finished, and an `unpublished` line straight after it means the publish failed.
+    tapped = [commit("a", 0), commit("b", 1)]
+
+    write_log(log_path, *tapped)  # b is still publishing
+    assert verdicts(log_path, now=LATER) == {"a": None, "b": "missing"}
+
+    write_log(log_path, *tapped, {"kind": "unpublished", "state_id": "b"})
+    assert verdicts(log_path, now=LATER) == {"a": "missing", "b": "missing"}
+
+    write_log(log_path, *tapped, commit("boot", 2, cause="writer_start"))  # died mid-publish
+    assert verdicts(log_path, now=LATER)["a"] == "missing"
+
+    write_log(log_path, *tapped, ack("b", 1.5))
+    assert verdicts(log_path, now=LATER) == {"a": "superseded", "b": "confirmed"}
+
+
+def test_the_writer_reloads_only_the_first_ack_per_session(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    data.mkdir()
+    write_log(data / "surface_log.jsonl", commit("a", 0), ack("a", 1), ack("a", 2))
+
+    writer = PulseEngine.from_fixtures(data, clock=lambda: T0)
+
+    assert [ack["received_at"] for ack in writer.acknowledgements()] == [at(1)]
+    writer.close()
