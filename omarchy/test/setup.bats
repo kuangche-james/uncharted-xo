@@ -735,3 +735,11 @@ unit() {
   run ! grep -F 'start console.service' "$CALLS"
   [ "$(tail -n1 "$ROOT/dev/console")" = "OMARCHY-LITE READY $(commit) (rebooting into new kernel)" ]
 }
+
+@test "a HUD the Console started during the run, on the old copy, restarts on the new one after the build" {
+  FAKE_HUD_STARTS_DURING_BUILD=1 run_setup
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  [ "$(grep -nF 'exact-build.sh' "$CALLS" | cut -d: -f1)" -lt \
+    "$(grep -nxF 'systemctl --user -M arch@ restart exact-app.service' "$CALLS" | cut -d: -f1)" ]
+}

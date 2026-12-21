@@ -40,6 +40,10 @@ printf 'fake: %s\n' "$cmd \$*" >&2
 [ "\${FAKE_FAIL:-}" = "$cmd" ] && exit 1
 # FAKE_FAIL=exact-build fails only the runuser call that runs exact-build.sh.
 [ "$cmd" = runuser ] && [ "\${FAKE_FAIL:-}" = exact-build ] && [[ "\$*" == *exact-build.sh* ]] && exit 1
+# FAKE_HUD_STARTS_DURING_BUILD=1: exact-app.service becomes active while
+# exact-build.sh runs, as when Hyprland's start in this run brought up the
+# Console on the old copy.
+[ "$cmd" = runuser ] && [ -n "\${FAKE_HUD_STARTS_DURING_BUILD:-}" ] && [[ "\$*" == *exact-build.sh* ]] && echo exact-app.service >> "\$FAKE_CALLS.active"
 # FAKE_FAIL=exact-app-restart fails only the restart of exact-app.service.
 [ "$cmd" = systemctl ] && [ "\${FAKE_FAIL:-}" = exact-app-restart ] && [[ " \$* " == *" restart exact-app.service "* ]] && exit 1
 # FAKE_FAIL=console-start fails only the start of console.service.
@@ -101,6 +105,7 @@ setup_env() {
     FAKE_HEAD_MOVES_TO="${FAKE_HEAD_MOVES_TO:-}" \
     FAKE_ACTIVATING="${FAKE_ACTIVATING:-}" \
     FAKE_FREE_MB="${FAKE_FREE_MB:-22000}" \
+    FAKE_HUD_STARTS_DURING_BUILD="${FAKE_HUD_STARTS_DURING_BUILD:-}" \
     ${OMARCHY_CONTAINER:+OMARCHY_CONTAINER="$OMARCHY_CONTAINER"}
 }
 

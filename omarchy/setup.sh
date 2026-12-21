@@ -269,9 +269,10 @@ if [ -z "$CONTAINER" ]; then
   build_ok=1
   runuser -u arch -- env PATH="$ARCH_HOME/.cargo/bin:$PATH" bash "$OMARCHY_DIR/exact-build.sh" || build_ok=
   # exact-app runs only on demand (#81 Q7): if it was running when this run
-  # began, it restarts, on the new copy if the build made one; if not, it is
-  # left as it is. A failed restart fails the step, not the run.
-  if [ -n "$exact_app_was_running" ]; then
+  # began, or the Console started it during this run (on the old copy, when
+  # Hyprland started), it restarts, on the new copy if the build made one; if
+  # not, it is left as it is. A failed restart fails the step, not the run.
+  if [ -n "$exact_app_was_running" ] || running exact-app.service; then
     user_systemctl restart exact-app.service || {
       echo "exact-app.service didn't restart; journalctl --user -u exact-app says why."
       exact_failed=1
