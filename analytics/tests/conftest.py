@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
-from analytics.engine import RawLayerPayload
+from analytics.engine import FixtureLayerSource, RawLayerPayload
 from analytics.transforms import Layer
 
 FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures"
@@ -36,6 +37,55 @@ class DownSource:
 
     def reject(self, layer: Layer) -> None:
         pass
+
+
+INACTIVE_STATION = {
+    "sno": "x",
+    "sna": "n",
+    "sarea": "大安區",
+    "Quantity": 10,
+    "available_rent_bikes": 5,
+    "available_return_bikes": 5,
+    "latitude": 25.03,
+    "longitude": 121.54,
+    "mday": "",
+    "act": "0",
+}
+
+
+class FlakySource:
+    """Serves the fixtures as if live, except for the Layers the test breaks."""
+
+    def __init__(self) -> None:
+        self.failing: set[Layer] = set()
+        self.payloads: dict[Layer, bytes] = {}
+        self._fixtures = FixtureLayerSource(FIXTURES_DIR)
+
+    def fetch_layer(self, layer: Layer) -> RawLayerPayload:
+        if layer in self.failing:
+            raise OSError(f"{layer} feed is down")
+        if layer in self.payloads:
+            return RawLayerPayload(layer, self.payloads[layer])
+        return self._fixtures.fetch_layer(layer)
+
+    def reject(self, layer: Layer) -> None:
+        pass
+
+
+def stations_by_district(stressed_and_total: dict[str, tuple[int, int]]) -> bytes:
+    """Active Bike Stations per District: `(stressed, total)`, the stressed ones bike-starved."""
+    stations = [
+        {
+            **INACTIVE_STATION,
+            "sno": f"{district}-{i}",
+            "sarea": district,
+            "act": "1",
+            "available_rent_bikes": 0 if i < stressed else 5,
+        }
+        for district, (stressed, total) in stressed_and_total.items()
+        for i in range(total)
+    ]
+    return json.dumps(stations, ensure_ascii=False).encode("utf-8")
 
 
 @pytest.fixture(autouse=True)
