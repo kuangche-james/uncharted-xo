@@ -222,7 +222,7 @@ def commit_verdicts(
                 unpublished.add(_require_str(line["state_id"]))
         except (KeyError, TypeError, ValueError) as error:
             LOG.warning("Surface Log: skipped a %s line it can't read: %r", kind, error)
-    log = _Log(commits, published, line_count)
+    log = _Log(commits, published, line_count, now)
     results = []
     for index, commit in enumerate(commits):
         first_ack = first_acks.get(commit.state_id)
@@ -256,18 +256,20 @@ class _Log(NamedTuple):
     commits: list[_Commit]
     published: set[str]  # state_ids the Writer logged as published
     line_count: int
+    now: datetime
 
 
 def _superseded(log: _Log, index: int, acked_at_position: int | None) -> bool | None:
     """True if the next commit after `log.commits[index]` that was published came within 5 s
     of it and earlier in the log than its first Acknowledgement, with no writer_start between
-    them; None while that next commit's publish is still unknown.
+    them; None while that next commit's outcome may still be logged.
 
     The Writer logs a commit, publishes it, then logs `published` or `unpublished`, all under
     its state lock, which every other append also takes. So a commit's next line is its
     outcome, unless the Writer could not log one (it died, or the append failed). A commit
     with no `published` line supersedes nothing: only a published state replaces one on a
-    screen. Commits are logged in time order, so if the next published one was too late,
+    screen. A publish takes milliseconds, so an outcome still missing 5 s after the commit
+    was lost, even if nothing has been logged since. Commits are logged in time order, so if the next published one was too late,
     every later one was too."""
     commit = log.commits[index]
     for after in range(index + 1, len(log.commits)):  # by index: a slice would copy the rest
@@ -275,7 +277,7 @@ def _superseded(log: _Log, index: int, acked_at_position: int | None) -> bool | 
         if later.cause == "writer_start":
             return False  # a request lost to a Writer restart stays missing
         if later.state_id not in log.published:
-            if later.position + 1 == log.line_count:
+            if later.position + 1 == log.line_count and log.now - later.updated_at <= LATE_BUDGET:
                 return None  # its outcome is not logged yet
             continue  # its state never reached a screen, or no one can say it did
         if acked_at_position is not None and later.position > acked_at_position:

@@ -268,7 +268,9 @@ def test_only_a_commit_known_to_have_landed_supersedes(log_path: Path) -> None:
     a = landed("a", 0)
 
     write_log(log_path, *a, commit("b", 1))  # b is still publishing
-    assert verdicts(log_path, now=LATER) == {"a": None, "b": "missing"}
+    assert verdicts(log_path, now=T0 + timedelta(seconds=6))["a"] is None
+    # 5 s on, b's outcome was lost (its publish and its unpublished append both failed)
+    assert verdicts(log_path, now=LATER) == {"a": "missing", "b": "missing"}
 
     write_log(log_path, *a, *landed("b", 1))  # nothing else happens after b lands
     assert verdicts(log_path, now=LATER) == {"a": "superseded", "b": "missing"}
