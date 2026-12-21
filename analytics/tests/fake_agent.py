@@ -5,15 +5,17 @@ Like the HUD, a tap POSTs /filter to the Writer, and `clock data` or `clock +N` 
 /kpi, so `state k` answers what the HUD last fetched. Run as a script, never imported:
 
     python fake_agent.py --writer-url URL [--signal-at OP --signal INT|TERM|HUP] [--error-at OP]
-        [--stale-hud] [--stale-tree] --stdin --json --size WxH --storage NAME --reset-storage
+        [--build-lock FILE] [--stale-hud] [--stale-tree] --stdin --json --size WxH --storage NAME --reset-storage
 """
 
 from __future__ import annotations
 
 import argparse
+import fcntl
 import json
 import os
 import signal
+import subprocess
 import sys
 import urllib.request
 from pathlib import Path
@@ -30,6 +32,7 @@ def main() -> int:
     parser.add_argument("--writer-url", required=True)
     parser.add_argument("--signal-at", help="send --signal to the parent when this op arrives")
     parser.add_argument("--signal", choices=["INT", "TERM", "HUP"], default="INT")
+    parser.add_argument("--build-lock", help="at --signal-at, be in a long build that locks this")
     parser.add_argument("--error-at", help="answer this op with an error, as Exact does")
     parser.add_argument("--stale-hud", action="store_true", help="never re-read /kpi")
     parser.add_argument("--stale-tree", action="store_true", help="a tree that never redraws")
@@ -59,7 +62,14 @@ def main() -> int:
         if not line:
             continue
         if line == args.signal_at:
+            build = None
+            if args.build_lock:  # a child holds the lock, as Exact's automatic build does
+                with open(args.build_lock, "w") as lock_file:
+                    fcntl.flock(lock_file, fcntl.LOCK_EX)
+                    build = subprocess.Popen(["sleep", "60"], pass_fds=[lock_file.fileno()])
             os.kill(os.getppid(), getattr(signal, f"SIG{args.signal}"))
+            if build is not None:
+                build.wait()
         if line == args.error_at:
             reply: dict = {"error": f"no view matches {line}"}
         elif line.startswith("tap "):

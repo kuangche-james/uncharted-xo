@@ -6,6 +6,7 @@ in `--out-dir`, and `surface_state.json` afterwards."""
 
 from __future__ import annotations
 
+import fcntl
 import json
 import shlex
 import socket
@@ -288,6 +289,26 @@ def test_an_interrupt_still_puts_the_saved_selection_back(
     assert run.code == code
     assert [line for line in run.starting("- FAIL") if "interrupted" in line]
     assert rig.selection() == ("信義區", "Parking")
+
+
+def test_an_interrupt_during_a_build_leaves_no_build_running(
+    rig: Rig, capsys: pytest.CaptureFixture[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("analytics.e2e.CLOSE_TIMEOUT", 0.5)  # a build does not end with stdin
+    lock = tmp_path / "build.lock"
+
+    run = rig.run(capsys=capsys, agent=f"--signal-at 'clock data' --build-lock {lock}")
+
+    assert run.code == 130
+    with lock.open() as lock_file:
+        deadline = time.monotonic() + 5
+        while True:
+            try:
+                fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                assert time.monotonic() < deadline, "the build still holds its lock"
+                time.sleep(0.05)
 
 
 @pytest.mark.parametrize(

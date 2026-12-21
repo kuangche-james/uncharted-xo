@@ -49,6 +49,8 @@ APP_DIR = Path(__file__).resolve().parents[3] / "exact-app"
 SIZE = "960x1080"
 FIRST_OP_TIMEOUT = 600.0  # the drive builds a stale app before it launches it
 OP_TIMEOUT = 60.0
+CLOSE_TIMEOUT = 30.0  # for the drive to close the app once its input ends
+TERMINATE_TIMEOUT = 10.0  # and then to exit on SIGTERM
 COMMIT_TIMEOUT = 5.0  # for the tap's commit to reach surface_state.json
 TRAPPED_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)  # HUP: a dropped SSH session
 
@@ -112,6 +114,7 @@ class Agent:
             text=True,
             encoding="utf-8",
             bufsize=1,
+            start_new_session=True,  # its own process group, so close() reaches a build too
         )
         self._lines: queue.Queue[str | None] = queue.Queue()
         threading.Thread(target=self._read, daemon=True).start()
@@ -154,9 +157,15 @@ class Agent:
             except OSError:
                 pass  # it is gone already, with a line still buffered
         try:
-            self._process.wait(timeout=30)
+            self._process.wait(timeout=CLOSE_TIMEOUT)
+            return
         except subprocess.TimeoutExpired:
-            self._process.kill()
+            pass  # still building, say: a build does not end with the input
+        os.killpg(self._process.pid, signal.SIGTERM)
+        try:
+            self._process.wait(timeout=TERMINATE_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            os.killpg(self._process.pid, signal.SIGKILL)
             self._process.wait()
 
 
