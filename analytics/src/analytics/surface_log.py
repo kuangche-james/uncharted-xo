@@ -103,8 +103,11 @@ class SurfaceLog:
             self._committed.add(state_id)
 
     def append_published(self, state_id: str) -> None:
+        """Not fsynced, to keep set_state inside its 5 ms budget: a power-off can only lose
+        it, which makes that commit supersede nothing (the safe side), and the next
+        fsynced line flushes it anyway."""
         with self._lock:
-            self._write({"kind": "published", "state_id": state_id})
+            self._write({"kind": "published", "state_id": state_id}, sync=False)
 
     def append_unpublished(self, state_id: str) -> None:
         with self._lock:
@@ -137,8 +140,9 @@ class SurfaceLog:
         with self._lock:
             return list(self._acks)
 
-    def _write(self, line: dict[str, object]) -> None:
-        """Append one whole JSON line; the caller holds _lock."""
+    def _write(self, line: dict[str, object], *, sync: bool = True) -> None:
+        """Append one whole JSON line, fsynced unless `sync` is False; the caller holds
+        _lock."""
         data = (json.dumps(line, ensure_ascii=False) + "\n").encode("utf-8")
         fd = os.open(self._path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
         try:
@@ -147,7 +151,8 @@ class SurfaceLog:
                 written = os.write(fd, data)
                 if written != len(data):
                     raise OSError(f"Surface Log: wrote {written} of {len(data)} bytes")
-                os.fsync(fd)
+                if sync:
+                    os.fsync(fd)
             except BaseException:
                 os.ftruncate(fd, size)  # never leave part of a line for the next one to join
                 raise
