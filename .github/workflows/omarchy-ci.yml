@@ -26,7 +26,9 @@ jobs:
       # Ubuntu's apt one lags and misses newer checks such as SC2337. The
       # grep fails the step if another shellcheck comes first on PATH.
       - name: Install shellcheck 0.12
-        run: pipx install shellcheck-py==0.12.0.1 && shellcheck --version | grep -x 'version: 0.12.0'
+        run: |
+          pipx install shellcheck-py==0.12.0.1
+          shellcheck --version | grep -x 'version: 0.12.0'
 
       - name: Install bats
         run: sudo apt-get update -qq && sudo apt-get install -y -qq bats
