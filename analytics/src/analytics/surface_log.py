@@ -169,6 +169,15 @@ class SurfaceLog:
             self._folder_synced = True
 
 
+def _aware_time(value: object) -> datetime:
+    """A timestamp from the log; one with no UTC offset can't be compared with the others,
+    so it makes the line unreadable rather than stopping every verdict."""
+    parsed = datetime.fromisoformat(_require_str(value))
+    if parsed.tzinfo is None:
+        raise ValueError(f"timestamp {value!r} has no UTC offset")
+    return parsed
+
+
 def _require_str(value: object) -> str:
     if not isinstance(value, str):
         raise TypeError(f"expected a string, got {type(value).__name__}")
@@ -214,7 +223,7 @@ def commit_verdicts(
             if kind == "commit":
                 commits.append(_Commit.of(position, line))
             elif kind == "ack" and session_id in (None, line.get("session_id")):
-                received_at = datetime.fromisoformat(_require_str(line["received_at"]))
+                received_at = _aware_time(line["received_at"])
                 first_acks.setdefault(_require_str(line["state_id"]), (position, received_at))
             elif kind == "published":
                 published.add(_require_str(line["state_id"]))
@@ -304,7 +313,7 @@ class _Commit:
         state = line["state"]
         if not isinstance(state, dict):
             raise TypeError("a commit line's state must be an object")
-        updated_at = datetime.fromisoformat(_require_str(state["updated_at"]))
+        updated_at = _aware_time(state["updated_at"])
         return cls(
             position, _require_str(line["state_id"]), _require_str(line["cause"]), updated_at
         )

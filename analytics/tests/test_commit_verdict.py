@@ -254,6 +254,15 @@ def test_a_reader_skips_a_line_it_cannot_read(log_path: Path) -> None:
     assert verdicts(log_path, now=LATER) == {"a": "confirmed"}
 
 
+def test_a_reader_skips_a_timestamp_with_no_utc_offset(log_path: Path) -> None:
+    naive = T0.replace(tzinfo=None).isoformat()
+    naive_commit = commit("b", 0)
+    naive_commit["state"]["updated_at"] = naive  # type: ignore[index]
+    write_log(log_path, commit("a", 0), naive_commit, {**ack("a", 1), "received_at": naive})
+
+    assert verdicts(log_path, now=LATER) == {"a": "missing"}
+
+
 def test_the_cli_gives_up_at_its_deadline_naming_what_it_saw(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
