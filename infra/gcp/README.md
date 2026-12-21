@@ -151,7 +151,7 @@ shellcheck infra/gcp/*.sh
 infra/gcp/test/run.sh   # needs bats-core, qemu-img and PyYAML (apt install bats qemu-utils python3-yaml)
 ```
 
-CI runs both on changes under `infra/` (`.github/workflows/infra-ci.yml`).
+CI runs both on changes under `infra/` (`.github/workflows/infra-ci.yml`), with shellcheck pinned to 0.12; locally, `uvx --from shellcheck-py==0.12.0.1 shellcheck` gives the same results.
 
 No test reaches GCP or the network. Tests of `gcloud` scripts run with the fake `gcloud` in `test/bin/` first on `PATH`. To test a new one, load `test/helpers.bash` in a `.bats` file and:
 

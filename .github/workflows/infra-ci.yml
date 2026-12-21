@@ -25,8 +25,14 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Install shellcheck, bats, qemu-img and PyYAML
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck bats qemu-utils python3-yaml
+      # Pinned to 0.12, the shellcheck Arch shipped when #109 was filed:
+      # Ubuntu's apt one lags and misses newer checks such as SC2337. The
+      # grep fails the step if another shellcheck comes first on PATH.
+      - name: Install shellcheck 0.12
+        run: pipx install shellcheck-py==0.12.0.1 && shellcheck --version | grep -x 'version: 0.12.0'
+
+      - name: Install bats, qemu-img and PyYAML
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq bats qemu-utils python3-yaml
 
       - name: Lint with shellcheck
         run: shellcheck infra/gcp/*.sh infra/gcp/test/run.sh infra/gcp/test/*.bash infra/gcp/test/bin/gcloud infra/gcp/test/curl-bin/curl

@@ -114,7 +114,7 @@ kernel_modules_present() {
 
 # arch_in GROUP: true if arch is in GROUP.
 arch_in() {
-  id -nG arch | tr ' ' '\n' | grep -qx "$1"
+  grep -qx "$1" <<< "$(id -nG arch | tr ' ' '\n')"
 }
 
 # list FILE: the entries of a one-per-line list, without comments or blanks.
