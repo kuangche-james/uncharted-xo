@@ -359,11 +359,9 @@ class Harness:
         self.line("RECORD", "summary", str(path))
 
     def restore(self, saved: Selection) -> None:
-        try:
-            if self.published()[0] == saved:
-                return
-        except CheckFailed:
-            pass  # an unreadable file proves nothing, and the Writer republishes it whole
+        """Always POSTs: a commit of the harness's own may still be landing, so what
+        surface_state.json holds now proves nothing. The Writer commits in turn, so this
+        one lands after it."""
         try:
             self.post_filter(saved)
         except CheckFailed as error:

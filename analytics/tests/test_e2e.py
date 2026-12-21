@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import fcntl
 import json
+import os
 import shlex
+import signal
 import socket
 import sys
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -32,8 +34,12 @@ class WriterClock:
 
     def __init__(self) -> None:
         self.offset = timedelta()
+        self.on_next_read: Callable[[], None] | None = None
 
     def __call__(self) -> datetime:
+        if self.on_next_read is not None:
+            hook, self.on_next_read = self.on_next_read, None
+            hook()
         return datetime.now(UTC) + self.offset
 
 
@@ -294,13 +300,36 @@ def test_an_interrupt_still_puts_the_saved_selection_back(
     assert rig.selection() == ("信義區", "Parking")
 
 
+def test_an_interrupt_while_the_baseline_reset_is_landing_still_puts_the_selection_back(
+    rig: Rig, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rig.engine.set_state(district="信義區", layer="Parking")
+
+    def interrupt_and_stall() -> None:
+        os.kill(os.getpid(), signal.SIGINT)
+        time.sleep(1.5)  # a slow disk: the harness is restoring before this commit lands
+
+    rig.clock.on_next_read = interrupt_and_stall  # the Writer reads it holding its state lock
+
+    run = rig.run(capsys=capsys)
+
+    assert run.code == 130
+    assert run.starting("- PASS end-to-end restore: ")
+    assert rig.selection() == ("信義區", "Parking")
+    log = map(json.loads, (rig.data_dir / "surface_log.jsonl").read_text().splitlines())
+    commits = [line for line in log if line.get("cause") == "filter"]
+    assert len(commits) == 3  # the saved selection, the baseline, the restore
+
+
 def test_an_interrupt_during_a_build_leaves_no_build_running(
     rig: Rig, capsys: pytest.CaptureFixture[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr("analytics.e2e.CLOSE_TIMEOUT", 0.5)  # a build does not end with stdin
     lock = tmp_path / "build.lock"
 
-    run = rig.run(capsys=capsys, agent=f"--signal-at 'clock data' --build-lock {lock}")
+    run = rig.run(
+        capsys=capsys, agent=f"--signal-at 'clock data' --build-lock {shlex.quote(str(lock))}"
+    )
 
     assert run.code == 130
     with lock.open() as lock_file:
@@ -416,7 +445,8 @@ def test_out_dir_gets_two_hud_screenshots_and_a_summary_of_every_step(
         if line["kind"] == "commit" and line["cause"] == "filter"
     ]
     assert [step["tap"] for step in summary["steps"]] == TAPS
-    assert [step["state_id"] for step in summary["steps"]] == filter_commits
+    # the last filter commit is the restore
+    assert [step["state_id"] for step in summary["steps"]] == filter_commits[:-1]
     for step in summary["steps"]:
         assert step["session_id"] == "s_tile"
         assert step["verdict"] == "confirmed"
