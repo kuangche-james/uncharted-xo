@@ -32,6 +32,11 @@ def commit(state_id: str, seconds: float, cause: str = "filter") -> dict[str, ob
     return {"kind": "commit", "state_id": state_id, "cause": cause, "state": state}
 
 
+def landed(state_id: str, seconds: float, cause: str = "filter") -> list[dict[str, object]]:
+    """A commit and the `published` line the Writer appends once its publish succeeds."""
+    return [commit(state_id, seconds, cause), {"kind": "published", "state_id": state_id}]
+
+
 def ack(state_id: str, seconds: float, session_id: str = "s-1") -> dict[str, object]:
     return {
         "kind": "ack",
@@ -86,16 +91,15 @@ def test_a_commit_never_acknowledged_is_missing_once_5_seconds_have_passed(
 def test_a_newer_commit_within_5_seconds_and_before_any_ack_supersedes(log_path: Path) -> None:
     write_log(
         log_path,
-        commit("tapped-twice", 0),
-        commit("acked-first", 0.4),
+        *landed("tapped-twice", 0),
+        *landed("acked-first", 0.4),
         ack("acked-first", 0.6),
-        commit("newest", 0.8),
+        *landed("newest", 0.8),
         ack("tapped-twice", 1.0),
         ack("newest", 1.2),
-        commit("lone", 10),
-        commit("just-in-time", 15.5),
-        commit("too-late-to-supersede", 20.5),
-        ack("newest", 30, session_id="s-2"),  # any later line: the last publish finished
+        *landed("lone", 10),
+        *landed("just-in-time", 15.5),
+        *landed("too-late-to-supersede", 20.5),
     )
 
     assert verdicts(log_path, now=LATER) == {
@@ -111,9 +115,9 @@ def test_a_newer_commit_within_5_seconds_and_before_any_ack_supersedes(log_path:
 def test_supersession_never_reaches_back_across_a_writer_start(log_path: Path) -> None:
     write_log(
         log_path,
-        commit("lost-to-restart", 0),
-        commit("boot", 1, cause="writer_start"),
-        commit("first-tap", 2),
+        *landed("lost-to-restart", 0),
+        *landed("boot", 1, cause="writer_start"),
+        *landed("first-tap", 2),
         ack("first-tap", 2.5),
     )
 
@@ -127,12 +131,12 @@ def test_supersession_never_reaches_back_across_a_writer_start(log_path: Path) -
 def test_an_unpublished_commit_is_missing_and_supersedes_nothing(log_path: Path) -> None:
     write_log(
         log_path,
-        commit("before", 0),
+        *landed("before", 0),
         commit("never-shown", 0.5),
         {"kind": "unpublished", "state_id": "never-shown"},
-        commit("retried", 1),
+        *landed("retried", 1),
         ack("retried", 1.5),
-        commit("alone", 20),
+        *landed("alone", 20),
         commit("failed-after", 21),
         {"kind": "unpublished", "state_id": "failed-after"},
     )
@@ -183,7 +187,7 @@ def wait(data: Path, state_id: str, *extra: str) -> int:
     ("lines", "exit_code", "printed"),
     [
         ([commit("a", 0), ack("a", 1)], 0, "confirmed"),
-        ([commit("a", 0), commit("b", 1), ack("a", 2)], 0, "superseded"),
+        ([commit("a", 0), *landed("b", 1), ack("a", 2)], 0, "superseded"),
         ([commit("a", 0), ack("a", 6)], 1, "late"),
         ([commit("a", 0)], 1, "missing"),
     ],
@@ -261,22 +265,23 @@ def test_the_cli_gives_up_at_its_deadline_naming_what_it_saw(
 
 
 def test_only_a_commit_known_to_have_landed_supersedes(log_path: Path) -> None:
-    # The Writer logs a commit, then publishes it, holding its state lock until it knows the
-    # outcome; every other line waits for that lock. So a line after a commit means its
-    # publish finished, and an `unpublished` line straight after it means the publish failed.
-    tapped = [commit("a", 0), commit("b", 1)]
+    a = landed("a", 0)
 
-    write_log(log_path, *tapped)  # b is still publishing
+    write_log(log_path, *a, commit("b", 1))  # b is still publishing
     assert verdicts(log_path, now=LATER) == {"a": None, "b": "missing"}
 
-    write_log(log_path, *tapped, {"kind": "unpublished", "state_id": "b"})
-    assert verdicts(log_path, now=LATER) == {"a": "missing", "b": "missing"}
+    write_log(log_path, *a, *landed("b", 1))  # nothing else happens after b lands
+    assert verdicts(log_path, now=LATER) == {"a": "superseded", "b": "missing"}
 
-    write_log(log_path, *tapped, commit("boot", 2, cause="writer_start"))  # died mid-publish
+    write_log(log_path, *a, commit("b", 1), {"kind": "unpublished", "state_id": "b"})
     assert verdicts(log_path, now=LATER)["a"] == "missing"
 
-    write_log(log_path, *tapped, ack("b", 1.5))
-    assert verdicts(log_path, now=LATER) == {"a": "superseded", "b": "confirmed"}
+    write_log(log_path, *a, commit("b", 1), *landed("boot", 2, cause="writer_start"))
+    assert verdicts(log_path, now=LATER)["a"] == "missing"  # the Writer died mid-publish
+
+    # b's publish failed and so did logging it unpublished; c came too late to supersede
+    write_log(log_path, *a, commit("b", 1), *landed("c", 9))
+    assert verdicts(log_path, now=LATER)["a"] == "missing"
 
 
 def test_the_writer_reloads_only_the_first_ack_per_session(tmp_path: Path) -> None:

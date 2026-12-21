@@ -60,18 +60,20 @@ def test_every_surface_commit_is_logged_with_its_cause_and_published_state(
     writer.retry_fallback_theme()
 
     log = read_log(data)
+    commits = log[0::2]
 
-    assert [(line["kind"], line["cause"]) for line in log] == [
+    assert [(line["kind"], line["cause"]) for line in commits] == [
         ("commit", "writer_start"),
         ("commit", "filter"),
         ("commit", "theme"),
         ("commit", "theme_recovered"),
     ]
-    assert len({line["state_id"] for line in log}) == 4
-    assert log[-1]["state"] == read_state(data)
-    assert log[-1]["state"]["state_id"] == log[-1]["state_id"]
-    assert log[1]["state"]["district"] == "大安區"
-    assert log[1]["state"]["updated_at"] == T0.isoformat()
+    assert log[1::2] == [{"kind": "published", "state_id": c["state_id"]} for c in commits]
+    assert len({line["state_id"] for line in commits}) == 4
+    assert commits[-1]["state"] == read_state(data)
+    assert commits[-1]["state"]["state_id"] == commits[-1]["state_id"]
+    assert commits[1]["state"]["district"] == "大安區"
+    assert commits[1]["state"]["updated_at"] == T0.isoformat()
     writer.close()
 
 
@@ -120,9 +122,12 @@ def test_a_restarted_writer_cuts_a_torn_tail_and_reloads_commits_and_acks(
     kinds = [(line["kind"], line.get("cause")) for line in read_log(data)]  # every line whole
     assert kinds == [
         ("commit", "writer_start"),
+        ("published", None),
         ("commit", "filter"),
+        ("published", None),
         ("ack", None),
         ("commit", "writer_start"),
+        ("published", None),
         ("ack", None),
     ]
     restarted.close()
@@ -139,7 +144,7 @@ def test_a_writer_still_starts_past_a_surface_log_line_it_cannot_read(tmp_path: 
     writer = PulseEngine.from_fixtures(data, clock=lambda: T0)
 
     assert dispatch_http(writer, "GET", "/acks").body == {"acks": []}
-    assert read_log(data)[-1]["cause"] == "writer_start"
+    assert [line.get("cause") for line in read_log(data)[-2:]] == ["writer_start", None]
     writer.close()
 
 
@@ -156,7 +161,12 @@ def test_a_short_append_leaves_no_part_of_a_line_behind(
 
     monkeypatch.setattr(surface_log.os, "write", real_write)
     writer.set_state(district="信義區")
-    causes = [line["cause"] for line in read_log(data)]  # every line whole JSON
-    assert causes == ["writer_start", "filter"]
-    assert read_log(data)[-1]["state"]["district"] == "信義區"
+    log = read_log(data)  # every line whole JSON
+    assert [(line["kind"], line.get("cause")) for line in log] == [
+        ("commit", "writer_start"),
+        ("published", None),
+        ("commit", "filter"),
+        ("published", None),
+    ]
+    assert log[-2]["state"]["district"] == "信義區"
     writer.close()

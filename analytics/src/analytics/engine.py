@@ -501,6 +501,10 @@ class PulseEngine:
             raise
         # Commit in memory only once the new theme_version is on disk.
         self._state, self._palette = state, palette
+        try:
+            self._surface_log.append_published(state.state_id)
+        except Exception:  # the state is on screen; without the line it only supersedes nothing
+            LOG.exception("Surface Log: could not record %s as published", state.state_id)
         return StateUpdate(state=state, palette=palette)
 
     def retry_fallback_theme(self) -> StateUpdate | None:

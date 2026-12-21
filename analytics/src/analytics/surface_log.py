@@ -62,6 +62,7 @@ class SurfaceLog:
         self._committed: set[str] = set()
         self._acks: list[dict[str, str]] = []
         self._acked: set[tuple[str, str]] = set()  # (state_id, session_id) of every first ack
+        self._folder_synced = False  # the file's name is durable once this process fsyncs it
 
     @classmethod
     def open(cls, path: Path) -> SurfaceLog:
@@ -101,6 +102,10 @@ class SurfaceLog:
             self._write(line)
             self._committed.add(state_id)
 
+    def append_published(self, state_id: str) -> None:
+        with self._lock:
+            self._write({"kind": "published", "state_id": state_id})
+
     def append_unpublished(self, state_id: str) -> None:
         with self._lock:
             self._write({"kind": "unpublished", "state_id": state_id})
@@ -135,7 +140,6 @@ class SurfaceLog:
     def _write(self, line: dict[str, object]) -> None:
         """Append one whole JSON line; the caller holds _lock."""
         data = (json.dumps(line, ensure_ascii=False) + "\n").encode("utf-8")
-        created = not self._path.exists()
         fd = os.open(self._path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
         try:
             size = os.fstat(fd).st_size  # only this lock holder appends, so this stays the end
@@ -149,12 +153,15 @@ class SurfaceLog:
                 raise
         finally:
             os.close(fd)
-        if created:  # the new file's name must survive a power-off too
+        if not self._folder_synced:
+            # Once per process, not only on create: an earlier process may have created the
+            # file and died before its own folder fsync, so its name may not be durable yet.
             folder = os.open(self._path.parent, os.O_RDONLY)
             try:
                 os.fsync(folder)
             finally:
                 os.close(folder)
+            self._folder_synced = True
 
 
 def _require_str(value: object) -> str:
@@ -192,6 +199,7 @@ def commit_verdicts(
     now = now or datetime.now(UTC)
     commits: list[_Commit] = []
     first_acks: dict[str, tuple[int, datetime]] = {}  # state_id: (log position, received_at)
+    published: set[str] = set()
     unpublished: set[str] = set()
     line_count = 0
     for position, line in enumerate(read_lines(log_path)):
@@ -203,13 +211,13 @@ def commit_verdicts(
             elif kind == "ack" and session_id in (None, line.get("session_id")):
                 received_at = datetime.fromisoformat(_require_str(line["received_at"]))
                 first_acks.setdefault(_require_str(line["state_id"]), (position, received_at))
+            elif kind == "published":
+                published.add(_require_str(line["state_id"]))
             elif kind == "unpublished":
                 unpublished.add(_require_str(line["state_id"]))
         except (KeyError, TypeError, ValueError) as error:
             LOG.warning("Surface Log: skipped a %s line it can't read: %r", kind, error)
-    log = _Log(
-        commits, unpublished, {c.position for c in commits if c.cause == "writer_start"}, line_count
-    )
+    log = _Log(commits, published, line_count)
     results = []
     for index, commit in enumerate(commits):
         first_ack = first_acks.get(commit.state_id)
@@ -241,34 +249,33 @@ def commit_verdicts(
 
 class _Log(NamedTuple):
     commits: list[_Commit]
-    unpublished: set[str]  # state_ids whose publish failed
-    writer_starts: set[int]  # log positions of writer_start commits
+    published: set[str]  # state_ids the Writer logged as published
     line_count: int
 
 
 def _superseded(log: _Log, index: int, acked_at_position: int | None) -> bool | None:
-    """True if the next commit after `log.commits[index]` that landed did so within 5 s of
-    it and earlier in the log than its first Acknowledgement, with no writer_start between
-    them; None while that commit's publish may still fail.
+    """True if the next commit after `log.commits[index]` that was published came within 5 s
+    of it and earlier in the log than its first Acknowledgement, with no writer_start between
+    them; None while that next commit's publish is still unknown.
 
-    The Writer logs a commit, publishes it, and logs `unpublished` if that fails, all under
-    its state lock, which every other append also takes. So any line after a commit means
-    its publish finished, and it failed only if that line is its `unpublished`. A commit
-    followed straight by a writer_start may have died before publishing, so it supersedes
-    nothing. Commits are logged in time order, so if the next one that landed was too late,
+    The Writer logs a commit, publishes it, then logs `published` or `unpublished`, all under
+    its state lock, which every other append also takes. So a commit's next line is its
+    outcome, unless the Writer could not log one (it died, or the append failed). A commit
+    with no `published` line supersedes nothing: only a published state replaces one on a
+    screen. Commits are logged in time order, so if the next published one was too late,
     every later one was too."""
     commit = log.commits[index]
     for after in range(index + 1, len(log.commits)):  # by index: a slice would copy the rest
         later = log.commits[after]
         if later.cause == "writer_start":
             return False  # a request lost to a Writer restart stays missing
-        if later.state_id in log.unpublished or later.position + 1 in log.writer_starts:
-            continue  # its state never reached a screen, so it supersedes nothing
+        if later.state_id not in log.published:
+            if later.position + 1 == log.line_count:
+                return None  # its outcome is not logged yet
+            continue  # its state never reached a screen, or no one can say it did
         if acked_at_position is not None and later.position > acked_at_position:
             return False  # acknowledged before anything newer landed
-        if later.updated_at - commit.updated_at > LATE_BUDGET:
-            return False
-        return True if later.position + 1 < log.line_count else None
+        return later.updated_at - commit.updated_at <= LATE_BUDGET
     return False
 
 
