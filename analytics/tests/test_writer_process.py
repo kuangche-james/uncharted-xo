@@ -17,14 +17,10 @@ from pathlib import Path
 
 import pytest
 
+from conftest import free_port
+
 STARTUP_SECONDS = 30
 SNAPSHOT_LINE = re.compile(r"Pulse Snapshot (\S+): (\{.*\})$", re.MULTILINE)
-
-
-def free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
 
 
 def request(port: int, method: str, path: str, body: dict[str, object] | None = None) -> dict:

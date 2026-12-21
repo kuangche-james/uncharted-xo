@@ -3,16 +3,25 @@
 from __future__ import annotations
 
 import ast
-from datetime import timedelta
+import json
+import logging
+import os
+import socket
+import threading
+import time
+from collections.abc import Iterator
+from datetime import datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import altair as alt
+import marimo
 import polars as pl
 import pytest
 
 from analytics import workbench
-from analytics.engine import PulseConfig, PulseEngine
-from conftest import FIXTURES_DIR, T0, DownSource, FlakySource, stations_by_district
+from analytics.engine import PulseConfig, PulseEngine, serve_http
+from conftest import FIXTURES_DIR, T0, DownSource, FlakySource, free_port, stations_by_district
 
 WORKBENCH_SOURCE = Path(workbench.__file__).read_text(encoding="utf-8")
 
@@ -262,3 +271,214 @@ def test_the_header_promises_the_brush_filters_only_the_bar_chart_and_table(
     _, defs = workbench.app.run()
 
     assert "brush the map to filter the bar chart and table below" in defs["header"].text
+
+
+# Acknowledgements (ADR-0006, #132)
+
+
+@pytest.fixture(autouse=True)
+def no_writer(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Point the Workbench's Acknowledgements at a loopback port nothing answers on, so no
+    test ever reaches a real Writer on :8787."""
+    monkeypatch.setenv("TAIPEI_PULSE_WRITER_PORT", str(free_port()))
+
+
+@pytest.fixture
+def writer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[PulseEngine]:
+    """A real Writer serving HTTP on a free loopback port over a fixture data folder with
+    one Pulse Snapshot, with the Workbench pointed at both."""
+    data_dir = tmp_path / "data"
+    engine = PulseEngine.from_fixtures(data_dir, fixtures_dir=FIXTURES_DIR)
+    engine.capture_snapshot(now=T0)
+    port = free_port()
+    halt = threading.Event()
+    server = threading.Thread(
+        target=serve_http, args=(engine,), kwargs={"port": port, "halt": halt}
+    )
+    server.start()
+    try:
+        deadline = time.monotonic() + 5
+        while True:
+            try:
+                socket.create_connection(("127.0.0.1", port), timeout=0.1).close()
+                break
+            except OSError:
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(0.01)
+        monkeypatch.setenv("TAIPEI_PULSE_DATA_DIR", str(data_dir))
+        monkeypatch.setenv("TAIPEI_PULSE_WRITER_PORT", str(port))
+        yield engine
+    finally:
+        halt.set()
+        server.join()
+        engine.close()
+
+
+def test_a_view_drawn_from_one_surface_commit_acknowledges_it_to_the_writer(
+    writer: PulseEngine,
+) -> None:
+    committed = writer.set_state(district="大安區").state.state_id
+
+    workbench.app.run()
+
+    (ack,) = writer.acknowledgements()
+    assert ack["state_id"] == committed
+    assert 0 < len(ack["session_id"]) <= 64
+    assert datetime.fromisoformat(ack["applied_at"]).utcoffset() == timedelta(0)
+
+
+def test_a_proxy_in_the_environment_does_not_carry_the_acknowledgement(
+    writer: PulseEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("NO_PROXY", "no_proxy"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("HTTP_PROXY", f"http://127.0.0.1:{free_port()}")  # nothing answers
+
+    workbench.app.run()
+
+    assert len(writer.acknowledgements()) == 1
+
+
+def test_a_writer_port_with_leading_zeros_still_reaches_the_writer(
+    writer: PulseEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    port = os.environ["TAIPEI_PULSE_WRITER_PORT"]
+    monkeypatch.setenv("TAIPEI_PULSE_WRITER_PORT", "0" * 5000 + port)
+
+    workbench.app.run()
+
+    assert len(writer.acknowledgements()) == 1
+
+
+def served_to_a_workbench_session(monkeypatch: pytest.MonkeyPatch, session_id: str) -> None:
+    """Make `mo.app_meta()` answer as under `marimo run`, where the kernel's request is the
+    Workbench Session's WebSocket, `/ws?query_params=…&session_id=…` (#117)."""
+    request = SimpleNamespace(query_params={"query_params": [""], "session_id": [session_id]})
+    monkeypatch.setattr(marimo, "app_meta", lambda: SimpleNamespace(request=request))
+
+
+def test_a_workbench_session_acknowledges_under_its_marimo_session_id(
+    writer: PulseEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    served_to_a_workbench_session(monkeypatch, "s_abc123")
+
+    workbench.app.run()
+
+    assert [ack["session_id"] for ack in writer.acknowledgements()] == ["s_abc123"]
+
+
+def test_a_session_id_over_64_characters_gives_way_to_a_kernel_minted_id(
+    writer: PulseEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    served_to_a_workbench_session(monkeypatch, "s" * 65)
+
+    workbench.app.run()
+
+    (ack,) = writer.acknowledgements()
+    assert 0 < len(ack["session_id"]) <= 64
+
+
+def test_views_drawn_from_two_surface_commits_acknowledge_neither(
+    writer: PulseEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    read = PulseEngine.workbench_view
+    reads = 0
+
+    def a_surface_commit_lands_after_the_first_read(engine: PulseEngine, **kwargs):
+        nonlocal reads
+        view = read(engine, **kwargs)
+        reads += 1
+        if reads == 1:
+            writer.set_state(district="大安區")  # the map has drawn the old commit
+        return view
+
+    monkeypatch.setattr(PulseEngine, "workbench_view", a_surface_commit_lands_after_the_first_read)
+
+    workbench.app.run()
+
+    assert reads == 2
+    assert writer.acknowledgements() == []
+
+
+def test_a_surface_state_without_a_state_id_is_not_acknowledged(
+    writer: PulseEngine, caplog: pytest.LogCaptureFixture
+) -> None:
+    state_path = writer.watch_paths[1]
+    older = json.loads(state_path.read_text(encoding="utf-8"))
+    del older["state_id"]  # as an older Writer saved it
+    state_path.write_text(json.dumps(older), encoding="utf-8")
+
+    with caplog.at_level(logging.WARNING):
+        workbench.app.run()
+
+    assert writer.acknowledgements() == []
+    assert not [r for r in caplog.records if r.levelno == logging.WARNING]
+
+
+def test_an_unreachable_writer_logs_a_warning_and_the_view_still_renders(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    captured_data(tmp_path, snapshots=1, monkeypatch=monkeypatch)
+
+    with caplog.at_level(logging.WARNING):
+        _, defs = workbench.app.run()
+
+    assert "Collecting history" in defs["trend_panel"].text
+    (warning,) = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert "Acknowledgement" in warning.getMessage()
+
+
+def test_a_writer_that_refuses_the_acknowledgement_logs_a_warning(
+    writer: PulseEngine,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # The Workbench reads another folder, so this Writer never committed its state_id: 404.
+    captured_data(tmp_path / "other", snapshots=1, monkeypatch=monkeypatch)
+
+    with caplog.at_level(logging.WARNING):
+        _, defs = workbench.app.run()
+
+    assert writer.acknowledgements() == []
+    assert "Collecting history" in defs["trend_panel"].text
+    (warning,) = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert "404" in warning.getMessage()
+
+
+def test_a_writer_that_never_answers_costs_the_view_one_short_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    captured_data(tmp_path, snapshots=1, monkeypatch=monkeypatch)
+    with socket.socket() as silent:  # takes the connection into its backlog, never answers
+        silent.bind(("127.0.0.1", 0))
+        silent.listen()
+        monkeypatch.setenv("TAIPEI_PULSE_WRITER_PORT", str(silent.getsockname()[1]))
+        started = time.monotonic()
+        with caplog.at_level(logging.WARNING):
+            _, defs = workbench.app.run()
+        elapsed = time.monotonic() - started
+
+    assert elapsed < 3  # httpx's default timeout alone would be 5 s
+    assert "Collecting history" in defs["trend_panel"].text
+    (warning,) = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert "timed out" in warning.getMessage()
+
+
+@pytest.mark.parametrize("port", ["not-a-port", "80@example.com", "0", "65536", "9" * 4301])
+def test_a_writer_port_that_is_not_a_loopback_port_turns_acknowledgements_off(
+    port: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    captured_data(tmp_path, snapshots=1, monkeypatch=monkeypatch)
+    monkeypatch.setenv("TAIPEI_PULSE_WRITER_PORT", port)
+
+    with caplog.at_level(logging.WARNING):
+        _, defs = workbench.app.run()
+
+    assert "Collecting history" in defs["trend_panel"].text
+    (warning,) = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert "TAIPEI_PULSE_WRITER_PORT" in warning.getMessage()

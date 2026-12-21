@@ -3,7 +3,9 @@
     cd analytics && uv run marimo edit src/analytics/workbench.py --host 127.0.0.1 --port 2718
 
 Reads `TAIPEI_PULSE_DATA_DIR` (default `data`), the folder the poller writes. Every number
-comes through PulseEngine's interface; the Workbench only arranges and draws it.
+comes through PulseEngine's interface; the Workbench only arranges and draws it. Each run
+acknowledges the Surface Commit it drew to the Writer, `POST /ack` on 127.0.0.1 at
+`TAIPEI_PULSE_WRITER_PORT` (default 8787), and never writes `data/` (ADR-0006).
 """
 
 import marimo
@@ -26,25 +28,72 @@ def brushed_entity_ids(selections, selected):
 
 @app.cell
 def _():
+    import logging
     import math
     import os
+    import uuid
+    from datetime import UTC, datetime
     from pathlib import Path
 
     import altair as alt
+    import httpx
     import marimo as mo
 
-    from analytics.engine import TEMPORAL_HISTORY_MIN_SNAPSHOTS, PulseConfig, PulseEngine
+    from analytics.engine import (
+        MAX_SESSION_ID_CHARS,
+        TEMPORAL_HISTORY_MIN_SNAPSHOTS,
+        PulseConfig,
+        PulseEngine,
+    )
 
+    LOG = logging.getLogger("analytics.workbench")
     return (
+        LOG,
+        MAX_SESSION_ID_CHARS,
         PulseConfig,
         PulseEngine,
         TEMPORAL_HISTORY_MIN_SNAPSHOTS,
         Path,
+        UTC,
         alt,
+        datetime,
+        httpx,
         math,
         mo,
         os,
+        uuid,
     )
+
+
+@app.cell
+def _(MAX_SESSION_ID_CHARS, mo, uuid):
+    # marimo's id for this Workbench Session rides on the kernel's WebSocket query string
+    # (#117). Offline, or with an id the Writer would refuse, a kernel-minted one stands in.
+    _request = mo.app_meta().request
+    _ids = _request.query_params.get("session_id", []) if _request is not None else []
+    session_id = next(
+        (_id for _id in _ids if 0 < len(_id) <= MAX_SESSION_ID_CHARS),
+        f"k_{uuid.uuid4().hex[:8]}",
+    )
+    return (session_id,)
+
+
+@app.cell
+def _(LOG, os):
+    # Only a port, so the Acknowledgement can't leave loopback; tests point it elsewhere.
+    _port = os.environ.get("TAIPEI_PULSE_WRITER_PORT") or "8787"
+    _digits = _port.lstrip("0")  # int() refuses over 4300 digits, leading zeros included
+    if (
+        _port.isascii()
+        and _port.isdecimal()
+        and len(_digits) <= 5
+        and 0 < int(_digits or 0) < 65536
+    ):
+        ack_url = f"http://127.0.0.1:{int(_digits)}/ack"
+    else:
+        ack_url = None
+        LOG.warning("TAIPEI_PULSE_WRITER_PORT=%r is not a port: Acknowledgements are off", _port)
+    return (ack_url,)
 
 
 @app.cell
@@ -132,8 +181,9 @@ def _(alt, base_view, display, math, mo):
         chart_selection="interval",
         legend_selection=False,
     )
+    map_state_id = base_view.state.state_id
     map_chart
-    return (map_chart,)
+    return map_chart, map_state_id
 
 
 @app.cell
@@ -147,6 +197,7 @@ def _(all_districts, engine, map_chart):
 def _(alt, display, view):
     _district_metric = display.district_metric
     _metric_title = display.district_title
+    bars_state_id = view.state.state_id
     alt.Chart(view.district_pulses, title=f"{_metric_title} by District").mark_bar(
         cornerRadiusEnd=4
     ).encode(
@@ -163,13 +214,14 @@ def _(alt, display, view):
             alt.Tooltip("active_entities:Q", title="Entities"),
         ],
     ).properties(width=520, height=alt.Step(26))  # a fixed band per District
-    return
+    return (bars_state_id,)
 
 
 @app.cell
 def _(mo, view):
+    table_state_id = view.state.state_id
     mo.ui.table(view.entities, label="Entities in view", page_size=10)
-    return
+    return (table_state_id,)
 
 
 @app.cell
@@ -213,8 +265,46 @@ def _(TEMPORAL_HISTORY_MIN_SNAPSHOTS, all_districts, alt, display, mo, view):
             )
             .properties(width=520, height=220)
         )
+    trend_state_id = view.state.state_id
     trend_panel
-    return (trend_panel,)
+    return trend_panel, trend_state_id
+
+
+@app.cell
+def _(
+    LOG,
+    UTC,
+    ack_url,
+    bars_state_id,
+    datetime,
+    httpx,
+    map_state_id,
+    session_id,
+    table_state_id,
+    trend_state_id,
+):
+    # Depends on every view cell, so it runs only once they have all computed (ADR-0006).
+    # The view is read twice per run and a new Surface Commit may land in between:
+    # acknowledge only a Surface Commit every view cell drew from. A mixed run is followed
+    # by a re-run anyway, since the watched surface_state.json changed.
+    _seen = {map_state_id, bars_state_id, table_state_id, trend_state_id}
+    if ack_url is not None and len(_seen) == 1 and "" not in _seen:
+        (_state_id,) = _seen
+        # One attempt, no retry: a Writer that is down costs this run 0.5 s at most.
+        try:
+            httpx.post(
+                ack_url,
+                json={
+                    "state_id": _state_id,
+                    "session_id": session_id,
+                    "applied_at": datetime.now(UTC).isoformat(),
+                },
+                timeout=0.5,
+                trust_env=False,  # loopback: never through a proxy from the environment
+            ).raise_for_status()
+        except httpx.HTTPError as _error:
+            LOG.warning("Acknowledgement of %s not sent: %s", _state_id, _error)
+    return
 
 
 if __name__ == "__main__":
