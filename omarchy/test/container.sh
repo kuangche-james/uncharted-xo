@@ -43,7 +43,7 @@ run_setup() {
   step "setup.sh, run $1"
   OMARCHY_CONTAINER=1 bash "$CHECKOUT/omarchy/setup.sh" < /dev/null \
     || fail "run $1 failed: $(tail -n1 "$LOG")"
-  tail -n1 "$LOG" | grep -qx "OMARCHY-LITE READY $(git -c safe.directory="$CHECKOUT" -C "$CHECKOUT" rev-parse HEAD)" \
+  grep -qx "OMARCHY-LITE READY $(git -c safe.directory="$CHECKOUT" -C "$CHECKOUT" rev-parse HEAD)" <<< "$(tail -n1 "$LOG")" \
     || fail "run $1 did not end READY: $(tail -n1 "$LOG")"
 }
 
@@ -90,8 +90,10 @@ icd="$(sed -n 's/^Environment=VK_ICD_FILENAMES=//p' /home/arch/.config/systemd/u
 [ -f "$icd" ] || fail "VK_ICD_FILENAMES names $icd, which vulkan-swrast does not install"
 
 step "Hyprland accepts our config"
-as_arch Hyprland --verify-config -c /home/arch/.config/hypr/hyprland.lua \
-  | tail -n1 | grep -qx 'config ok' || fail "Hyprland rejected hyprland.lua (run Hyprland --verify-config)"
+if ! verified="$(as_arch Hyprland --verify-config -c /home/arch/.config/hypr/hyprland.lua)" \
+  || [ "$(tail -n1 <<< "$verified")" != 'config ok' ]; then
+  fail "Hyprland rejected hyprland.lua: $(tail -n1 <<< "$verified") (run Hyprland --verify-config)"
+fi
 
 step "sshd picks up the ClientAlive drop-in"
 ssh-keygen -A >/dev/null
@@ -102,7 +104,7 @@ grep -qix 'clientalivecountmax 3' <<< "$effective" || fail "ClientAliveCountMax 
 step "Hyprland's display: seatd's unit, and arch in the seat and video groups (#65)"
 [ -f /usr/lib/systemd/system/seatd.service ] || fail "seatd does not install seatd.service"
 for group in seat video; do
-  id -nG arch | tr ' ' '\n' | grep -qx "$group" || fail "arch is not in the $group group"
+  grep -qx "$group" <<< "$(id -nG arch | tr ' ' '\n')" || fail "arch is not in the $group group"
 done
 
 step "The first theme is set"
