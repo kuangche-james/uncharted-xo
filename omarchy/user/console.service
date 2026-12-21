@@ -1,0 +1,22 @@
+[Unit]
+Description=The Console: the HUD and the Workbench side by side, brought up whenever Hyprland starts (#131)
+After=hyprland-headless.service
+BindsTo=hyprland-headless.service
+
+[Service]
+# console-launch starts the two tiles and exits; the Console then counts as up
+# until Hyprland stops (BindsTo), even if a tile stops later. A tile that
+# failed to start fails this unit, so `systemctl --user start console.service`
+# (setup.sh's last step) retries.
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/console-launch
+# Each tile's start includes its wait: up to 60 s for the HUD's socket (within
+# exact-app's default 90 s start timeout) and 180 s for marimo's /health
+# (workbench-window's 200 s), one after the other.
+TimeoutStartSec=5min
+
+[Install]
+# BindsTo stops the Console with Hyprland; this starts it again whenever
+# Hyprland starts, at boot and after Restart=on-failure (wayvnc's pattern).
+WantedBy=hyprland-headless.service

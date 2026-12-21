@@ -676,3 +676,70 @@ unit() {
   grep -qxF "exact-build.sh failed; its output is above." "$ROOT/var/log/omarchy-setup.log"
   [ "$(tail -n1 "$ROOT/dev/console")" = "OMARCHY-LITE FAILED checkout_moved" ]
 }
+
+@test "it installs the Console's launcher and wait in /usr/local/bin and its two units for arch" {
+  run_setup
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  local script name
+  for script in console-launch console-wait; do
+    [ -x "$ROOT/usr/local/bin/$script" ] || { echo "not executable: $script" >&2; false; }
+    cmp "$OMARCHY_DIR/bin/$script" "$ROOT/usr/local/bin/$script"
+  done
+  for name in console.service workbench-window.service; do
+    cmp "$OMARCHY_DIR/user/$name" "$ROOT/home/arch/.config/systemd/user/$name"
+  done
+}
+
+@test "it enables console.service, and never the tiles' own units" {
+  run_setup
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  called "systemctl --user -M arch@ enable console.service"
+  run ! grep -E 'systemctl .* enable .*(exact-app|workbench-window)' "$CALLS"
+}
+
+@test "a run ends by starting console.service, after the exact step, and never restarts the Workbench window" {
+  run_setup
+  echo workbench-window.service >> "$CALLS.active"
+
+  rerun
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  called "systemctl --user -M arch@ start console.service"
+  [ "$(grep -nF 'exact-build.sh' "$CALLS" | cut -d: -f1)" -lt \
+    "$(grep -nxF 'systemctl --user -M arch@ start console.service' "$CALLS" | cut -d: -f1)" ]
+  run ! grep -E 'systemctl .*(restart|stop) .*workbench-window' "$CALLS"
+}
+
+@test "a Console that fails to start doesn't stop the run, which ends FAILED console" {
+  FAKE_FAIL=console-start FAKE_HEAD_MOVES_TO=0000000000000000000000000000000000000000 run_setup
+  [ "$status" -ne 0 ]
+  grep -qxF "console.service didn't start; journalctl --user -u console.service -u exact-app.service -u workbench-window.service says why." \
+    "$ROOT/var/log/omarchy-setup.log"
+  # The checkout check still ran after it.
+  [ "$(tail -n1 "$ROOT/dev/console")" = "OMARCHY-LITE FAILED checkout_moved" ]
+
+  FAKE_FAIL=console-start rerun
+
+  [ "$status" -ne 0 ]
+  [ "$(tail -n1 "$ROOT/dev/console")" = "OMARCHY-LITE FAILED console" ]
+}
+
+@test "with the running kernel's modules gone, it leaves starting the Console to the reboot" {
+  rm -r "$ROOT/usr/lib/modules/$KERNEL"
+
+  run_setup
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  run ! grep -F 'start console.service' "$CALLS"
+  [ "$(tail -n1 "$ROOT/dev/console")" = "OMARCHY-LITE READY $(commit) (rebooting into new kernel)" ]
+}
+
+@test "a HUD the Console started during the run, on the old copy, restarts on the new one after the build" {
+  FAKE_HUD_STARTS_DURING_BUILD=1 run_setup
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  [ "$(grep -nF 'exact-build.sh' "$CALLS" | cut -d: -f1)" -lt \
+    "$(grep -nxF 'systemctl --user -M arch@ restart exact-app.service' "$CALLS" | cut -d: -f1)" ]
+}

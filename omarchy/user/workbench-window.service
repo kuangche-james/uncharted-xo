@@ -1,0 +1,24 @@
+[Unit]
+Description=The Workbench in Chromium, the Console's right tile; started by console-launch (#131)
+After=hyprland-headless.service
+BindsTo=hyprland-headless.service
+
+# No install section: setup.sh installs it but never enables it, and never
+# restarts it, so an open Workbench page survives a setup.sh rerun.
+[Service]
+Environment=WAYLAND_DISPLAY=wayland-1
+# Poll marimo's /health, never `/` (#119 F3), for up to 180 s, so the first
+# page load isn't an error page. A timeout fails the unit with one line, shown
+# on screen too.
+ExecStartPre=/usr/local/bin/console-wait health 180
+# A dedicated profile that persists (%S is ~/.local/state), with no first-run
+# page, keyring prompt or "restore pages?" bubble (#122 Q3).
+ExecStart=/usr/bin/chromium --ozone-platform=wayland --user-data-dir=%S/workbench-window \
+  --app=http://127.0.0.1:2718/ --no-first-run --no-default-browser-check \
+  --password-store=basic --hide-crash-restore-bubble
+# exec, not simple: a Chromium that can't run fails the start, and so the launch.
+Type=exec
+# The wait above, plus its last curl and notify, within the start timeout.
+TimeoutStartSec=200
+# A crash stays visible; console-launch or a Hyprland restart brings it back.
+Restart=no

@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# The bounded wait before a Console tile starts (#131, decided in #122 Q2 and
+# Q8). Each tile's unit runs it as ExecStartPre:
+#
+#   console-wait socket SECONDS   Hyprland's Wayland socket, before the HUD
+#   console-wait health SECONDS   marimo's /health, before the Workbench window
+set -uo pipefail
+
+# live_instance: the live Hyprland's instance signature, empty if none. Each
+# instance folder under $XDG_RUNTIME_DIR/hypr/ holds a hyprland.lock with its
+# PID; a crashed Hyprland leaves its folder behind, so the live one is the one
+# whose PID is still a running Hyprland (as hud-window-check finds it).
+live_instance() {
+  local lock pid
+  for lock in "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/hypr/*/hyprland.lock; do
+    { read -r pid; } 2>/dev/null < "$lock" || continue
+    [[ $pid =~ ^[0-9]+$ ]] || continue
+    if [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = Hyprland ]; then
+      basename "$(dirname "$lock")"
+      return
+    fi
+  done
+}
+
+# fail LINE: fails the unit with LINE, and shows LINE on screen for 10
+# minutes with an error icon, when a live Hyprland can show it. hyprctl's
+# exit status can't be trusted, so anything but "ok" is a failed notify,
+# said on a line of its own; the wait fails either way.
+fail() {
+  local instance out
+  echo "$1" >&2
+  instance="$(live_instance)"
+  if [ -n "$instance" ]; then
+    out="$(HYPRLAND_INSTANCE_SIGNATURE="$instance" timeout 5 hyprctl notify 3 600000 0 "$1" 2>&1)"
+    [ "$out" = ok ] || echo "console-wait: hyprctl notify failed: ${out:-no answer within 5 s}" >&2
+  fi
+  exit 1
+}
+
+# socket_ready: true once Hyprland's Wayland socket exists; else SEEN says
+# what is there.
+# shellcheck disable=SC2329 # called as "$1_ready" below
+socket_ready() {
+  [ -S "$SOCKET" ] && return 0
+  if [ -e "$SOCKET" ]; then SEEN='a file that is not a socket'; else SEEN='nothing there'; fi
+  return 1
+}
+
+# health_ready: true once marimo answers on /health; else SEEN is curl's
+# error. Never `/`: each GET / costs marimo about 2 s of its one thread
+# (#119 F3).
+# shellcheck disable=SC2329 # called as "$1_ready" below
+health_ready() {
+  local err
+  err="$(curl -fsS -o /dev/null --max-time 2 "$HEALTH" 2>&1)" && return 0
+  SEEN="${err:-curl failed with no message}"
+  return 1
+}
+
+[ $# -eq 2 ] && [[ $2 =~ ^0*[1-9][0-9]*$ ]] || { echo "usage: console-wait socket|health SECONDS" >&2; exit 2; }
+SOCKET="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/${WAYLAND_DISPLAY:-wayland-1}"
+HEALTH=http://127.0.0.1:2718/health
+case "$1" in
+  socket) waiting="no Wayland socket at $SOCKET" ;;
+  health) waiting="no answer from marimo on $HEALTH" ;;
+  *) echo "usage: console-wait socket|health SECONDS" >&2; exit 2 ;;
+esac
+
+SEEN=''
+deadline=$(( $(date +%s) + 10#$2 ))
+while [ "$(date +%s)" -lt "$deadline" ]; do
+  "$1_ready" && exit 0
+  sleep 0.5
+done
+fail "console-wait: $waiting after $2 s (last seen: $SEEN)"
