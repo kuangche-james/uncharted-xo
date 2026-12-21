@@ -24,7 +24,7 @@
 
 ## Shell (`infra/gcp/`, `omarchy/`)
 
-- **Lint** (shellcheck 0.12, the version CI pins; locally, run each command below with `uvx --from shellcheck-py==0.12.0.1 shellcheck` in place of `shellcheck`): `shellcheck infra/gcp/*.sh`, `shellcheck omarchy/setup.sh omarchy/exact-build.sh omarchy/gate-report.sh omarchy/bin/* omarchy/test/*.sh omarchy/test/*.bash` and `shellcheck -s sh omarchy/config/profile.sh` (never `omarchy/vendor/`, Omarchy's unchanged code)
+- **Lint** (shellcheck 0.12, the version CI pins; locally, run each command below with `uvx --from shellcheck-py==0.12.0.1 shellcheck` in place of `shellcheck`): `shellcheck infra/gcp/*.sh infra/gcp/test/run.sh infra/gcp/test/*.bash infra/gcp/test/bin/gcloud infra/gcp/test/curl-bin/curl`, `shellcheck omarchy/setup.sh omarchy/exact-build.sh omarchy/gate-report.sh omarchy/bin/* omarchy/test/*.sh omarchy/test/*.bash` and `shellcheck -s sh omarchy/config/profile.sh` (never `omarchy/vendor/`, Omarchy's unchanged code)
 - **Test (offline):** `infra/gcp/test/run.sh` (bats; needs `qemu-utils` and `python3-yaml`) — tests run against the fake `gcloud` in `infra/gcp/test/bin/` or the fake `curl` in `infra/gcp/test/curl-bin/`, never the network; how to use them: `infra/gcp/README.md`.
 - **Test (offline):** `omarchy/test/run.sh` (bats) — runs the vendored theme engine in a throwaway `$HOME`, and `omarchy/setup.sh` against a throwaway root with fake system commands; rules, SHA bumps and the networked Arch container check (`omarchy/test/container.sh`): `omarchy/README.md`.
 
@@ -44,7 +44,7 @@ Invoke as `mattpocock-skills:<name>` when the plugin is installed, or read the v
 - **Python analytics & theme logic** (`analytics/src/analytics/`) → red-green-refactor with `tdd`.
 - **Human-only GCP/OS setup** (auth, billing alerts, image build, VNC connect) → generate interactive bash scripts with `wizard` (`gcloud` only).
 - **Unproven rendering or host seam** (`expo/exact` Contract drawing under Lavapipe) → run a throwaway spike with `prototype`.
-- **Self-review** a branch before its PR → `code-review`, plus the vendored `thermo-nuclear-review`, `code-review-and-quality` and `security-and-hardening`, then `ponytail-review` in a fresh sub-agent (`.agents/skills/`, `docs/agents/sdlc.md` step 4). **After the PR opens** → `make-pr-easy-to-review` for the description (step 6). **Sign off** a milestone → `code-review`, then `ponytail-audit` and `correct` (§ Milestone close).
+- **Self-review** a branch before its PR, the **PR description** pass after it opens, and milestone **sign-off** → the skills `docs/agents/sdlc.md` names in step 4, step 6 and § Milestone close.
 - **Wayland, Lavapipe, `wgpu`, or pipeline failures** → isolate root cause with `diagnosing-bugs`.
 - **New external technology questions** → record primary-source findings under `docs/research/` with `research`.
 - **Editing** `AGENTS.md`, `docs/agents/`, or skills → `writing-for-agents`.
@@ -70,7 +70,7 @@ Codex follows this section when it reviews a PR on GitHub (`docs/agents/sdlc.md`
 
 ### Issue tracker
 
-GitHub Issues for `kuangche-james/uncharted-xo` via the `gh` CLI, mirrored to Linear (project `uncharted-xo`). See `docs/agents/issue-tracker.md`.
+GitHub Issues for `kuangche-james/uncharted-xo` via `gh api` (REST), mirrored to Linear (project `uncharted-xo`). See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
