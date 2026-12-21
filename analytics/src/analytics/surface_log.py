@@ -5,8 +5,9 @@ Verdict function every reader shares.
     python -m analytics.surface_log wait --state-id ID   # for shell callers like gate-report.sh
 
 `wait` prints the commit's verdict once it has one: exit 0 for confirmed or superseded, 1 for
-late or missing, 2 if the Surface Log holds no such commit, 3 if it is still pending at the
-deadline (`--timeout`, default 30 s; a verdict is due 5 s after the commit on a shared clock).
+late or missing, 3 if it is still pending at the deadline (`--timeout`, default 30 s; a
+verdict is due 5 s after the commit on a shared clock), 4 if the Surface Log holds no such
+commit. 2 stays argparse's, for a usage error.
 """
 
 from __future__ import annotations
@@ -108,13 +109,12 @@ class SurfaceLog:
         """Record a Workbench Session's Acknowledgement of `state_id`, if it is the first for
         that session; False, writing nothing, for a repeat. Raises UnknownStateIdError,
         writing nothing, if this Writer never committed `state_id`."""
-        ack = dict(
-            zip(
-                ACK_FIELDS,
-                (state_id, session_id, applied_at.isoformat(), received_at.isoformat()),
-                strict=True,
-            )
-        )
+        ack = {
+            "state_id": state_id,
+            "session_id": session_id,
+            "applied_at": applied_at.isoformat(),
+            "received_at": received_at.isoformat(),
+        }
         with self._lock:
             if state_id not in self._committed:
                 raise UnknownStateIdError(state_id)
@@ -287,7 +287,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         result = next((r for r in results if r.state_id == args.state_id), None)
         if result is None:
             print(f"{log_path} holds no Surface Commit {args.state_id}", file=sys.stderr)
-            return 2
+            return 4
         if result.verdict is not None:
             print(result.verdict, flush=True)
             return 0 if result.verdict in ("confirmed", "superseded") else 1

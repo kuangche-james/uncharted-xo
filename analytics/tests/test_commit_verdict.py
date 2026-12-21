@@ -226,7 +226,7 @@ def test_the_cli_fails_at_once_for_a_state_id_never_committed(
 ) -> None:
     write_log(tmp_path / "surface_log.jsonl", commit("a", 0), ack("a", 1))
 
-    assert wait(tmp_path, "b") == 2
+    assert wait(tmp_path, "b") == 4  # argparse keeps 2 for a usage error
     assert "b" in capsys.readouterr().err
 
 

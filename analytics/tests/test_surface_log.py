@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from analytics import surface_log
 from analytics.engine import PulseEngine, dispatch_http
 from conftest import GRUVBOX_TOML, T0
 
@@ -139,4 +140,23 @@ def test_a_writer_still_starts_past_a_surface_log_line_it_cannot_read(tmp_path: 
 
     assert dispatch_http(writer, "GET", "/acks").body == {"acks": []}
     assert read_log(data)[-1]["cause"] == "writer_start"
+    writer.close()
+
+
+def test_a_short_append_leaves_no_part_of_a_line_behind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = tmp_path / "data"
+    writer = PulseEngine.from_fixtures(data, clock=lambda: T0)
+    real_write = surface_log.os.write
+    monkeypatch.setattr(surface_log.os, "write", lambda fd, data: real_write(fd, data[:10]))
+
+    with pytest.raises(OSError):
+        writer.set_state(district="大安區")  # the disk filled mid-line
+
+    monkeypatch.setattr(surface_log.os, "write", real_write)
+    writer.set_state(district="信義區")
+    causes = [line["cause"] for line in read_log(data)]  # every line whole JSON
+    assert causes == ["writer_start", "filter"]
+    assert read_log(data)[-1]["state"]["district"] == "信義區"
     writer.close()
