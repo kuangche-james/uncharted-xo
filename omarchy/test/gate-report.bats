@@ -174,12 +174,19 @@ jq -c --arg id "s_\$(wc -l < "$FAKES/commits")" --argjson theme "\$(wc -l < "$FA
 FAKE
   # Fake curl: GET /kpi answers {"state": …} and POST /filter replaces
   # $FAKES/state.json, failing with 7 while $FAKES/writer-down exists; the
-  # first POST of the state in $FAKES/refuse-once fails with 22. Any
+  # first POST of the state in $FAKES/refuse-once fails with 22. With N in
+  # $FAKES/fail-kpi or fail-theme, that path's Nth request fails with 7. Any
   # other URL (GET /theme) prints $FAKES/curl.out and exits with
   # $FAKES/curl.status.
   cat > "$WORK/bin/curl" <<FAKE
 #!/usr/bin/env bash
 url="\${*: -1}"
+fail="$FAKES/fail-\${url##*/}"
+if [ -s "\$fail" ]; then
+  left="\$(( \$(cat "\$fail") - 1 ))"
+  if [ "\$left" -eq 0 ]; then rm "\$fail"; exit 7; fi
+  echo "\$left" > "\$fail"
+fi
 case "\$url" in
   */kpi | */filter)
     [ ! -e "$FAKES/writer-down" ] || exit 7
@@ -1095,6 +1102,29 @@ sleep 6
 grim ~/m4-stage/screenshots/console-baseline-tokyo-night.png: YouBike null tokyo-night on wayland-1' ]
 }
 
+@test "M4: a failed theme or Surface State request fails the baseline and changes nothing" {
+  local step="Console on tokyo-night, YouBike / All Taipei"
+  echo '{"district":null,"layer":"YouBike"}' > "$FAKES/state.json"
+  echo 1 > "$FAKES/fail-theme"
+
+  gate_report
+
+  [ "$status" -eq 1 ]
+  m4_gates | grep -Fqx -- "- FAIL $step: GET /theme failed"
+  ! grep -q 'console-baseline-tokyo-night.png' "$WORK/calls" || return 1
+
+  # The first GET /kpi saves the owner's Surface State.
+  : > "$WORK/calls"
+  echo 2 > "$FAKES/fail-kpi"
+
+  gate_report
+
+  [ "$status" -eq 1 ]
+  m4_gates | grep -Fqx -- "- FAIL $step: Writer unreachable on http://127.0.0.1:8787"
+  ! grep -q 'console-baseline-tokyo-night.png' "$WORK/calls" || return 1
+  [ "$(grep -m 1 -E '^(filter|theme)' "$WORK/calls")" = 'filter {"district":"中正區","layer":"YouBike"}' ]
+}
+
 @test "M4: a missing baseline verdict fails the gate with no screenshot" {
   echo missing > "$FAKES/verdicts"
 
@@ -1343,6 +1373,17 @@ systemctl' ]
   [ "$waited" -ge 55 ] && [ "$waited" -le 60 ]
 }
 
+@test "M4: a restarted HUD that dies before its window maps is started again at the end" {
+  sed -i 's/^    rm -f .*hud-stopped.*/    [ "$verb" = restart ] || &/' "$WORK/bin/systemctl"
+
+  gate_report
+
+  [ "$status" -eq 1 ]
+  m4_gates | grep -Fqx -- "- FAIL $RESTORE_CHECK: 0 HUD and 1 Workbench windows"
+  [ "$(tail -n 1 "$WORK/calls")" = 'systemctl start exact-app' ]
+  [ ! -e "$FAKES/hud-stopped" ]
+}
+
 # cancelled_in FAKE SIGNAL STATUS: a run sent SIGNAL from inside FAKE exits
 # with STATUS and leaves tokyo-night, the owner's Surface State and the HUD.
 cancelled_in() {
@@ -1370,6 +1411,31 @@ cancelled_in() {
 @test "M4: a run cancelled during hud-window-check starts the Console's HUD again" {
   cancelled_in hud TERM 143
   [ "$(tail -n 1 "$WORK/calls")" = 'systemctl start exact-app' ]
+}
+
+@test "M4: a cancelled run says what it could not put back" {
+  # The Writer and the theme engine die as the run is cancelled.
+  sed -i "s|^signal-run theme|touch $FAKES/writer-down; echo 1 > $FAKES/theme-set.status; echo 7 > $FAKES/curl.status\n&|" \
+    "$WORK/bin/omarchy-theme-set"
+  echo TERM > "$FAKES/signal-in-theme"
+
+  gate_report
+
+  [ "$status" -eq 143 ]
+  grep -Fqx -- "gate-report: could not put the theme back to tokyo-night" <<< "$stderr"
+  grep -Fqx -- 'gate-report: could not put the Surface State back to {"district":"中正區","layer":"Parking"}' <<< "$stderr"
+  ! grep -Fq "Console's HUD" <<< "$stderr" || return 1
+}
+
+@test "M4: a cancelled run says when the Console's HUD did not come back" {
+  touch "$FAKES/hud-broken"
+  echo TERM > "$FAKES/signal-in-hud"
+
+  gate_report
+
+  [ "$status" -eq 143 ]
+  grep -Fqx -- "gate-report: could not start the Console's HUD (exact-app)" <<< "$stderr"
+  ! grep -Eq 'theme back|Surface State back' <<< "$stderr" || return 1
 }
 
 @test "M4: a finished run switches the theme and starts the HUD no more than its checks do" {

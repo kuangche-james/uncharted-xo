@@ -15,7 +15,9 @@
 # Nothing here writes the Writer's data/: the Python checks work on scratch
 # copies, and the Surface State and theme change only through the Writer's API
 # and omarchy-theme-set. The run puts the Surface State and the Console's HUD
-# back and leaves the theme on tokyo-night, also when it is cancelled.
+# back and leaves the theme on tokyo-night, also when it is cancelled. Run one
+# at a time: a second run would save the first's test selection as yours, and
+# clear its staged files.
 set -uo pipefail
 
 OMARCHY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -180,7 +182,7 @@ split_verdict() {
 }
 
 # check_split NAME SECONDS: the gate NAME, which waits up to SECONDS for the
-# split, as a tile that has just started has no window yet.
+# split, as a tile that has just started has no window yet. It fails without it.
 check_split() {
   local verdict deadline
   deadline=$(( $(date +%s) + $2 ))
@@ -190,6 +192,7 @@ check_split() {
     sleep 1
   done
   gate "${verdict%% *}" "$1" "${verdict#* }" "$HYPRCTL_OUT"
+  [[ $verdict == PASS* ]]
 }
 
 # The live filter and theme switch, with a screenshot of the Console at each
@@ -271,8 +274,8 @@ restore_console() {
     gate FAIL "$name" "exact-app did not restart: ${out%%$'\n'*}" "$out"
     return
   fi
-  HUD_STOPPED=""
-  check_split "$name" 60
+  # A HUD that dies before its window maps is still clean_up's to start.
+  check_split "$name" 60 && HUD_STOPPED=""
 }
 
 # In milliseconds: cut down to whole seconds, ended_at could fall before the
@@ -291,12 +294,22 @@ gate_step() {
 # show_baseline: tokyo-night and YouBike / All Taipei on both Surfaces, then
 # the screenshot. A Console already there is not touched.
 show_baseline() {
-  local changed=""
-  if ! theme_is tokyo-night; then
+  local changed="" status state
+  theme_is tokyo-night
+  status=$?
+  if [ "$status" -gt 1 ]; then
+    DETAIL="GET /theme failed"
+    return 1
+  fi
+  if [ "$status" -eq 1 ]; then
     switch_theme tokyo-night || return
     changed=yes
   fi
-  if [ "$(surface_state)" != "$BASELINE" ]; then
+  if ! state="$(surface_state)"; then
+    DETAIL="Writer unreachable on $WRITER"
+    return 1
+  fi
+  if [ "$state" != "$BASELINE" ]; then
     select_state "$BASELINE" || return
     changed=yes
   fi
@@ -313,7 +326,8 @@ select_state() {
   await_confirmed "{district, layer} == $1"
 }
 
-# theme_is NAME: the Writer serves theme NAME, not its fallback.
+# theme_is NAME: the Writer serves theme NAME, not its fallback. Exits 1 when it
+# serves another, and higher when it gives no readable answer.
 theme_is() {
   curl -fsS --max-time 5 "$WRITER/theme" | jq -e --arg name "$1" '.name == $name and (.is_fallback | not)' > /dev/null
 }
@@ -704,13 +718,21 @@ check_setup_log() {
 }
 
 # clean_up: a cancelled run puts back tokyo-night, the Surface State it had
-# saved and the Console's HUD. Ctrl-C and a hang-up reach the running check
-# too, as it is in the same group.
+# saved and the Console's HUD, and says what it could not. Ctrl-C and a hang-up
+# reach the running check too, as it is in the same group.
 # shellcheck disable=SC2329 # run by cleanup_on_exit
 clean_up() {
-  [ -z "$THEME_CHANGED" ] || set_theme tokyo-night > /dev/null
-  [ -z "$ORIGINAL_STATE" ] || set_surface_state "$ORIGINAL_STATE"
-  [ -z "$HUD_STOPPED" ] || systemctl --user start exact-app
+  if [ -n "$THEME_CHANGED" ] && ! { set_theme tokyo-night > /dev/null && theme_is tokyo-night; }; then
+    echo "gate-report: could not put the theme back to tokyo-night" >&2
+  fi
+  if [ -n "$ORIGINAL_STATE" ]; then
+    set_surface_state "$ORIGINAL_STATE"
+    [ "$(surface_state)" = "$ORIGINAL_STATE" ] ||
+      echo "gate-report: could not put the Surface State back to $ORIGINAL_STATE" >&2
+  fi
+  if [ -n "$HUD_STOPPED" ] && ! systemctl --user start exact-app; then
+    echo "gate-report: could not start the Console's HUD (exact-app)" >&2
+  fi
 }
 THEME_CHANGED="" ORIGINAL_STATE="" HUD_STOPPED=""
 cleanup_on_exit clean_up
