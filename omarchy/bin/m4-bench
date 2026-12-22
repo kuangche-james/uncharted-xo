@@ -274,6 +274,10 @@ cold_start() {
   jq -s --arg analyze "$analyze" --argjson socket "$socket" --rawfile log "$log" '
     def give_up: "m4-bench cold-start: \(.)\n" | halt_error(1);
     def seconds: . / 1000 | round / 1000;
+    # The clock was set, going by a difference in us between the two clocks of
+    # journal entries. Slewing moves both, and systemd-timesyncd sets the clock
+    # only when it is 0.4 s off or more; journald reads one just after the other.
+    def clock_set: fabs > 50000;
     # systemd-analyze writes a duration as "1min 2.755s" or "812ms".
     def duration: [scan("([0-9.]+)(min|ms|us|s|h)")
       | (.[0] | tonumber) * {h: 3600, min: 60, s: 1, ms: 0.001, us: 0.000001}[.[1]]]
@@ -300,7 +304,7 @@ cold_start() {
         # starts and exact-app waits for it, which shows the clock it goes by.
         hyprland_socket: ((starts("hyprland-headless")[0] // 0) as $after | (starts("exact-app")[0] // infinite) as $before
           | map($socket * 1000000 - .wall + .mono | select(. >= $after and . <= $before))
-          | if . == [] or max - min > 1000000 then
+          | if . == [] or (max - min | clock_set) then
               "can\u0027t tell when Hyprland\u0027s socket appeared, as the clock was set around then; reboot and measure again" | give_up
             end
           | .[0]),
@@ -314,7 +318,7 @@ cold_start() {
     | ($entries[-1] | .wall - .mono) as $booted_at
     # The Surface Log has wall clock times only.
     | .workbench_serving as $serving
-    | if $serving != null and ($entries | any(.mono >= $serving and (.wall - .mono - $booted_at | fabs) > 1000000)) then
+    | if $serving != null and ($entries | any(.mono >= $serving and (.wall - .mono - $booted_at | clock_set))) then
         "the clock was set after the Workbench came up; reboot and measure again" | give_up
       end
     # The log is never trimmed: the lines of this boot are those after the last

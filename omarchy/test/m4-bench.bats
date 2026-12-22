@@ -282,24 +282,38 @@ fails() {
 
 @test "cold-start fails when a clock change leaves the socket's time in doubt" {
   a_boot
-  # 2 s ahead until 11.3 s, with Exact slow enough that both readings fit.
-  jq -c 'if .USER_UNIT == "exact-app.service"
-      then .__MONOTONIC_TIMESTAMP = "14000000" | .__REALTIME_TIMESTAMP |= (tonumber + 2600000 | tostring) else . end
-    | if (.__MONOTONIC_TIMESTAMP | tonumber) < 11300000
-      then .__REALTIME_TIMESTAMP |= (tonumber + 2000000 | tostring) else . end' "$FAKES/journal" > "$FAKES/journal.new"
-  mv "$FAKES/journal.new" "$FAKES/journal"
-  touch -d "@$(jq -n "$BOOT + 11.25 + 2")" "$RUNTIME/wayland-1"
-  bench cold-start
-  fails "can't tell when Hyprland's socket appeared, as the clock was set around then"
+  cp "$FAKES/journal" "$FAKES/boot"
+  # 2 s ahead until 11.3 s, with Exact slow enough that both readings fit. Then
+  # 0.4 s, the least by which systemd-timesyncd sets a clock and doesn't slew it.
+  for ahead in 2 0.4; do
+    jq -c --argjson us "$(jq -n "$ahead * 1000000")" 'if .USER_UNIT == "exact-app.service"
+        then .__MONOTONIC_TIMESTAMP = "14000000" | .__REALTIME_TIMESTAMP |= (tonumber + 2600000 | tostring) else . end
+      | if (.__MONOTONIC_TIMESTAMP | tonumber) < 11300000
+        then .__REALTIME_TIMESTAMP |= (tonumber + $us | tostring) else . end' "$FAKES/boot" > "$FAKES/journal"
+    touch -d "@$(jq -n "$BOOT + 11.25 + $ahead")" "$RUNTIME/wayland-1"
+    bench cold-start
+    fails "can't tell when Hyprland's socket appeared, as the clock was set around then"
+  done
 }
 
 @test "cold-start fails when the clock was set after the Workbench came up" {
   a_boot
-  jq -c 'if (.__MONOTONIC_TIMESTAMP | tonumber) > 60000000
-    then .__REALTIME_TIMESTAMP |= (tonumber + 5000000 | tostring) else . end' "$FAKES/journal" > "$FAKES/journal.new"
+  cp "$FAKES/journal" "$FAKES/boot"
+  for us in 5000000 -400000; do
+    jq -c --argjson us "$us" 'if (.__MONOTONIC_TIMESTAMP | tonumber) > 60000000
+      then .__REALTIME_TIMESTAMP |= (tonumber + $us | tostring) else . end' "$FAKES/boot" > "$FAKES/journal"
+    bench cold-start
+    fails "the clock was set after the Workbench came up"
+  done
+}
+
+@test "cold-start allows for the moment between journald's readings of its two clocks" {
+  a_boot
+  jq -c 'if (.__MONOTONIC_TIMESTAMP | tonumber) == 18000000
+    then .__REALTIME_TIMESTAMP |= (tonumber + 3000 | tostring) else . end' "$FAKES/journal" > "$FAKES/journal.new"
   mv "$FAKES/journal.new" "$FAKES/journal"
   bench cold-start
-  fails "the clock was set after the Workbench came up"
+  [ "$(value .boot_to_console_s)" = 34.2 ]
 }
 
 @test "cold-start fails when a clock set later makes the first Acknowledgement look older than the Writer" {
