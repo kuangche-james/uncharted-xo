@@ -360,20 +360,24 @@ cpu() {
   printf 'usage_usec %s\nuser_usec 1\nsystem_usec 1\n' "$2" > "$ROOT/sys/fs/cgroup/app.slice/$1.service/cpu.stat"
 }
 
-# The clock moves only when something sleeps.
+# Time moves only when something sleeps.
 fake_clock() {
-  echo 1797912600000000000 > "$FAKES/now"
+  mkdir -p "$ROOT/proc"
+  echo "600.00 1200.00" > "$ROOT/proc/uptime"
+  # The wall clock, set back 20 s while anything sleeps.
+  echo 1797912600 > "$FAKES/wall"
   fake date <<'FAKE'
-[ "$*" = +%s%N ] || { echo "fake date: $*" >&2; exit 1; }
-cat "$FAKES/now"
+echo "$(cat "$FAKES/wall")000000000"
 FAKE
   # on-sleep: what happens on the VM meanwhile.
   fake sleep <<'FAKE'
-awk -v s="$1" '{printf "%.0f\n", $1 / 1000 + s * 1000000}' "$FAKES/now" | sed 's/$/000/' > "$FAKES/now.new"
-mv "$FAKES/now.new" "$FAKES/now"
+awk -v s="$1" '{printf "%.2f 1200.00\n", $1 + s}' "$OMARCHY_ROOT/proc/uptime" > "$FAKES/uptime.new"
+mv "$FAKES/uptime.new" "$OMARCHY_ROOT/proc/uptime"
+echo $(( $(cat "$FAKES/wall") - 20 )) > "$FAKES/wall"
 [ ! -e "$FAKES/on-sleep" ] || . "$FAKES/on-sleep"
 FAKE
 }
+
 
 # sudo: arch's, with no password asked, running the command as it is.
 fake_sudo() {
@@ -481,6 +485,19 @@ CODE
   fails "can't read the memory of writer's process 100"
 }
 
+@test "steady-state skips a process that ends while it looks why its memory can't be read" {
+  an_idle_console
+  echo 4242 >> "$ROOT/sys/fs/cgroup/app.slice/writer.service/cgroup.procs"
+  mkdir "$ROOT/proc/4242"
+  printf 'Name:\tchromium\nState:\tS (sleeping)\n' > "$ROOT/proc/4242/status"
+  fake grep <<'FAKE'
+[[ "$*" != */proc/4242/status ]] || rm -r "$OMARCHY_ROOT/proc/4242"
+exec /usr/bin/grep "$@"
+FAKE
+  bench steady-state
+  [ "$(value .units.writer.rss_kb)" = 1000 ]
+}
+
 @test "steady-state fails when the CPU time or the VM's memory can't be read" {
   an_idle_console
   rm "$ROOT/sys/fs/cgroup/app.slice/exact-app.service/cpu.stat"
@@ -527,7 +544,7 @@ if [ "$painter" = gpu ] && ! compgen -G "$HOME/.cache/mesa_shader_cache*" > /dev
 mkdir -p "$HOME/.cache/exact" "$HOME/.cache/mesa_shader_cache"
 touch "$HOME/.cache/exact/pipelines-llvmpipe.bin"
 echo 0 > "$OMARCHY_ROOT/proc/sys/vm/drop_caches"
-echo $(( $(cat "$FAKES/now") + ms * 1000000 )) > "$FAKES/window-at"
+awk -v ms="$ms" '{print $1 + ms / 1000}' "$OMARCHY_ROOT/proc/uptime" > "$FAKES/window-at"
 cgroup="$OMARCHY_ROOT/sys/fs/cgroup/app.slice/m4-bench-hud.service"
 echo 777 > "$cgroup/cgroup.procs"
 echo "usage_usec $(( ms * 1000 ))" > "$cgroup/cpu.stat"
@@ -540,8 +557,14 @@ FAKE
 
   fake hyprctl <<'FAKE'
 [[ $HYPRLAND_INSTANCE_SIGNATURE == live_* && $* == "clients -j" ]] || { echo "Couldn't connect to the socket"; exit 1; }
-if [ ! -e "$FAKES/no-window" ] && [ -e "$FAKES/running.m4-bench-hud" ] && [ "$(cat "$FAKES/now")" -ge "$(cat "$FAKES/window-at")" ]; then
+if [ ! -e "$FAKES/no-window" ] && [ -e "$FAKES/running.m4-bench-hud" ] &&
+  awk 'NR == FNR {at = $1; next} {exit !($1 >= at - 0.001)}' "$FAKES/window-at" "$OMARCHY_ROOT/proc/uptime"; then
   echo '[{"pid": 42}, {"pid": 777}]'
+  # hyprctl-hangs: it answers, but is then killed at its timeout.
+  [ ! -e "$FAKES/hyprctl-hangs" ] || exit 124
+  # hyprctl-slow: its answer comes 60 s later.
+  [ ! -e "$FAKES/hyprctl-slow" ] || awk '{printf "%.2f 1200.00\n", $1 + 60}' "$OMARCHY_ROOT/proc/uptime" > "$FAKES/uptime.new"
+  [ ! -e "$FAKES/uptime.new" ] || mv "$FAKES/uptime.new" "$OMARCHY_ROOT/proc/uptime"
 else
   # The Console's own HUD, unless console-hud-dies.
   [ -e "$FAKES/running.exact-app" ] && [ -d "$OMARCHY_ROOT/proc/42" ] && echo '[{"pid": 42}]' || echo '[]'
@@ -644,10 +667,29 @@ console_restored() { [ "$(cd "$FAKES" && echo running.*)" = running.exact-app ];
   a_console
   touch "$FAKES/no-window"
   # Each look at the clock comes a second later, to spare the test 1,200 tries.
-  echo 'echo $(( $(cat "$FAKES/now") + 950000000 )) > "$FAKES/now"' > "$FAKES/on-sleep"
+  cat > "$FAKES/on-sleep" <<'CODE'
+awk '{printf "%.2f 1200.00\n", $1 + 0.95}' "$OMARCHY_ROOT/proc/uptime" > "$FAKES/uptime.new"
+mv "$FAKES/uptime.new" "$OMARCHY_ROOT/proc/uptime"
+CODE
   bench painter-bench
   fails "tiny-skia cold: no window of PID 777 within 60 s"
-  [ $(( ($(cat "$FAKES/now") - 1797912600000000000) / 1000000000 )) -eq 60 ]
+  [ "$(cut -d. -f1 "$ROOT/proc/uptime")" -eq 660 ]
+  console_restored
+}
+
+@test "painter-bench doesn't trust the answer of a hyprctl that failed" {
+  a_console
+  touch "$FAKES/hyprctl-hangs"
+  bench painter-bench
+  fails "tiny-skia cold: hyprctl failed: "
+  console_restored
+}
+
+@test "painter-bench fails when the window is first seen after 60 s" {
+  a_console
+  touch "$FAKES/hyprctl-slow"
+  bench painter-bench
+  fails "tiny-skia cold: the window mapped after more than 60 s"
   console_restored
 }
 

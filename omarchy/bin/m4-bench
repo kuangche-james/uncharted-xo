@@ -41,6 +41,15 @@ fail() {
   exit 1
 }
 
+# read_clock: sets NOW to the ms since boot, in steps of 10. The wall clock can
+# be set while something is timed.
+read_clock() {
+  local up=''
+  read -r up _ < "$ROOT/proc/uptime"
+  [[ $up =~ ^[0-9]+[.][0-9]{2}$ ]] || fail "can't read $ROOT/proc/uptime"
+  NOW=$(( 10#${up/./} * 10 ))
+}
+
 # unit_info UNIT: which run of it this is and the cgroups its processes are in;
 # nothing if it isn't running. Chromium moves itself out of its unit's cgroup
 # into a scope of its own, for the desktop portal, and may leave some of its
@@ -81,8 +90,9 @@ memory() {
   for pid in $pids; do
     if rollup="$(sudo -n cat "$ROOT/proc/$pid/smaps_rollup")"; then
       all+="$rollup"$'\n'
-    # Gone, or a zombie its parent hasn't collected, whose memory is.
-    elif [ -d "$ROOT/proc/$pid" ] && ! grep -q '^State:[[:space:]]*Z' "$ROOT/proc/$pid/status"; then
+    # A zombie its parent hasn't collected has no memory left. Whether the
+    # process is gone comes last, as it can end at any moment.
+    elif ! grep -qs '^State:[[:space:]]*Z' "$ROOT/proc/$pid/status" && [ -d "$ROOT/proc/$pid" ]; then
       fail "can't read the memory of $1's process $pid"
     fi
   done
@@ -100,14 +110,14 @@ steady_state() {
     [ $# -eq 2 ] && [ "$1" = --seconds ] && [[ $2 =~ ^[1-9][0-9]{0,3}$ ]] || usage
     seconds="$2"
   fi
-  t0="$(date +%s%N)"
+  read_clock; t0="$NOW"
   for unit in "${CONSOLE_UNITS[@]}"; do
     info[$unit]="$(unit_info "$unit")" || fail "can't look up $unit"
     [ -n "${info[$unit]}" ] || fail "$unit isn't running"
     cpu[$unit]="$(cpu_usec "$unit" "${info[$unit]}")" || exit 1
   done
   sleep "$seconds"
-  t1="$(date +%s%N)"
+  read_clock; t1="$NOW"
   for unit in "${CONSOLE_UNITS[@]}"; do
     now="$(unit_info "$unit")" || fail "can't look up $unit"
     [ "$now" = "${info[$unit]}" ] || fail "$unit restarted or stopped during the sample"
@@ -120,13 +130,13 @@ steady_state() {
     rows+="$unit $used ${cpu[$unit]}"$'\n'
   done
   meminfo="$(cat "$ROOT/proc/meminfo")" || fail "can't read $ROOT/proc/meminfo"
-  jq -Rn --argjson ns "$(( t1 - t0 ))" --arg meminfo "$meminfo" '
+  jq -Rn --argjson ms "$(( t1 - t0 ))" --arg meminfo "$meminfo" '
     ($meminfo | [scan("(?m)^(\\w+): +([0-9]+) kB") | {(.[0]): (.[1] | tonumber)}] | add) as $mem
     | {
-        seconds: ($ns / 1e7 | round / 100),
+        seconds: ($ms / 10 | round / 100),
         units: ([inputs | select(. != "") | split(" ")
           | {(.[0]): {rss_kb: (.[1] | tonumber), pss_kb: (.[2] | tonumber),
-              cpu_percent: ((.[3] | tonumber) * 1000 / $ns * 10000 | round / 100)}}] | add),
+              cpu_percent: ((.[3] | tonumber) / $ms * 10 | round / 100)}}] | add),
         vm: {mem_total_kb: $mem.MemTotal, mem_used_kb: ($mem.MemTotal - $mem.MemAvailable),
           mem_available_kb: $mem.MemAvailable}
       }' <<< "$rows"
@@ -155,9 +165,9 @@ painter_bench() {
   restore_hud || fail "the Console's HUD wasn't put back"
   await_window exact-app "the Console's HUD"
   jq -Rn '[inputs | select(. != "") | split(" ")]
-    | reduce .[] as [$painter, $start, $ms, $rss, $pss, $usec, $ns] ({};
-        .[$painter][$start] = {window_ms: ($ms | tonumber),
-          cpu_percent: (($usec | tonumber) * 1000 / ($ns | tonumber) * 10000 | round / 100),
+    | reduce .[] as [$painter, $start, $window_ms, $rss, $pss, $usec, $ms] ({};
+        .[$painter][$start] = {window_ms: ($window_ms | tonumber),
+          cpu_percent: (($usec | tonumber) / ($ms | tonumber) * 10 | round / 100),
           rss_kb: ($rss | tonumber), pss_kb: ($pss | tonumber)})' <<< "$rows"
 }
 
@@ -192,7 +202,8 @@ clear_caches() {
 # has_window PID: a window of PID is mapped; else SEEN is what Hyprland said.
 has_window() {
   local windows
-  windows="$(timeout 5 hyprctl clients -j 2>&1)"
+  windows="$(timeout 5 hyprctl clients -j 2>&1)" ||
+    { SEEN="hyprctl failed: ${windows:-no answer}"; return 1; }
   SEEN="$(jq -r --argjson pid "$1" \
     'if any(.[]; .pid == $pid) then "mapped" else "no window of PID \($pid)" end' <<< "$windows" 2> /dev/null)"
   [ -n "$SEEN" ] || SEEN="hyprctl: ${windows:-no answer}"
@@ -203,20 +214,23 @@ has_window() {
 # first, or has none within 60 s, ends the run, naming WHAT.
 await_window() {
   local pid deadline
-  deadline=$(( $(date +%s%N) + 60000000000 ))
+  read_clock; deadline=$(( NOW + 60000 ))
   pid="$(systemctl --user show "$1.service" -p MainPID --value)" || fail "$2: can't look up the HUD"
-  until has_window "$pid"; do
+  until has_window "$pid"; do # shell-lint: allowed, read_clock below reads the time since boot
     # 0 once systemd has seen it exit.
     [ "$pid" != 0 ] && [ -d "$ROOT/proc/$pid" ] ||
       fail "$2: the HUD exited before its window mapped; journalctl --user -u $1 says why"
-    [ "$(date +%s%N)" -lt "$deadline" ] || fail "$2: $SEEN within 60 s"
+    read_clock
+    [ "$NOW" -lt "$deadline" ] || fail "$2: $SEEN within 60 s"
     sleep 0.05
   done
+  read_clock
+  [ "$NOW" -lt "$deadline" ] || fail "$2: the window mapped after more than 60 s"
 }
 
 # hud_run PAINTER cold|warm EXACT_PAINTER: starts the HUD and sets ROW to
-# "PAINTER START WINDOW_MS RSS PSS CPU_USEC NS", the memory taken 5 s after its
-# window maps, the CPU from its start until then (NS). It runs in the script's
+# "PAINTER START WINDOW_MS RSS PSS CPU_USEC MS", the memory taken 5 s after its
+# window maps, the CPU from its start until then (MS). It runs in the script's
 # own shell, not `$(...)`, so that a signal is handled at once.
 hud_run() {
   local run="$1 $2" t0 t1 info usec used
@@ -226,18 +240,18 @@ hud_run() {
   # starts, so that a cold start times the HUD and not them.
   has_window 0
   systemd-run --version > /dev/null
-  t0="$(date +%s%N)"
+  read_clock; t0="$NOW"
   systemd-run --user --quiet --collect --unit="$HUD_UNIT" --property=Type=exec \
     --working-directory="$REPO_DIR/exact-app" --setenv=EXACT_PAINTER="$3" --setenv=NODEVICE_SELECT=1 \
     --setenv=WAYLAND_DISPLAY="$WAYLAND_DISPLAY" "$HUD_BINARY" || fail "$run: systemd-run failed"
   await_window "$HUD_UNIT" "$run"
-  t1="$(date +%s%N)"
+  read_clock; t1="$NOW"
   sleep 5
   info="$(unit_info "$HUD_UNIT")" || fail "$run: can't look up the HUD"
   [ -n "$info" ] || fail "$run: the HUD exited after its window mapped"
   usec="$(cpu_usec "$HUD_UNIT" "$info")" || exit 1
-  ROW="$run $(( (t1 - t0) / 1000000 ))"
-  t1="$(date +%s%N)"
+  ROW="$run $(( t1 - t0 ))"
+  read_clock; t1="$NOW"
   used="$(memory "$HUD_UNIT" "$info")" || exit 1
   ROW+=" $used $usec $(( t1 - t0 ))"
 }
@@ -246,8 +260,8 @@ hud_run() {
 # polls. Every time is in seconds since the kernel started, the journal's
 # monotonic clock. The Surface Log and the socket's file have wall-clock times
 # only, and each journal entry has both clocks. The clock may be set early in
-# the boot, so the socket's time is moved over by the entry nearest to it, and
-# an Acknowledgement's, which comes later, by the last entry.
+# the boot, so the socket's time is moved over by an entry that puts it between
+# Hyprland's start and exact-app's, and an Acknowledgement's by the last entry.
 cold_start() {
   local analyze journal socket log="${TAIPEI_PULSE_DATA_DIR:-}/surface_log.jsonl"
   analyze="$(systemd-analyze 2>&1)" || fail "systemd-analyze failed: $analyze"
