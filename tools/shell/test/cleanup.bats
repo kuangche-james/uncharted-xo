@@ -67,3 +67,45 @@ SH
   [ "$status" -eq 130 ]
   [ "$(cat "$LOG")" = $'child\ndone' ]
 }
+
+# run_unread: runs the script with its output, stderr too, piped to a reader that
+# leaves after one line, as `| tee log` does on Ctrl-C. $LEFT exists once the
+# reader is gone. Python undoes an ignored PIPE, which a CI runner can hand down
+# and bash can't trap.
+run_unread() {
+  export LEFT="$BATS_TEST_TMPDIR/left"
+  rm -f "$LEFT"
+  python3 -c 'import os, signal, sys
+signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+os.execvp("bash", ["bash", sys.argv[1]])' "$BATS_TEST_TMPDIR/script" 2>&1 |
+    { read -r _; exec <&-; : > "$LEFT"; }
+  return "${PIPESTATUS[0]}"
+}
+
+@test "when the reader of its output leaves mid-run, the cleanup runs in full with 141, not 0" {
+  script <<'SH'
+put_back() { echo "Putting back."; echo "put back after $1" >> "$LOG"; }
+cleanup_on_exit put_back
+echo "first line"
+until [ -e "$LEFT" ]; do sleep 0.05; done
+echo "a line nobody reads"
+echo "ran on" >> "$LOG"
+SH
+  run run_unread
+  [ "$status" -eq 141 ]
+  [ "$(cat "$LOG")" = "put back after 141" ]
+}
+
+@test "when Ctrl-C stops the reader of its output too, the cleanup runs in full" {
+  script <<'SH'
+put_back() { echo "Putting back."; echo "put back after $1" >> "$LOG"; }
+cleanup_on_exit put_back
+echo "first line"
+until [ -e "$LEFT" ]; do sleep 0.05; done
+kill -s INT $$
+echo "ran on" >> "$LOG"
+SH
+  run run_unread
+  [ "$status" -eq 130 ]
+  [ "$(cat "$LOG")" = "put back after 130" ]
+}

@@ -88,15 +88,16 @@ delete() {
   return 1
 }
 
-# cleanup STATUS runs on every exit. After a failure, Ctrl-C or a dropped
-# session it deletes what this run created, except a verified target disk,
-# which it keeps for a retry. Ctrl-C can't stop it, so each delete is bounded.
-# A detach cut short counts as failed, so that disk goes too: rebuilding it
-# costs a few minutes, and a disk nobody knows about keeps billing.
+# cleanup runs on every exit and deletes what this run created and still has:
+# after a success only the target disk; after a failure, Ctrl-C, a dropped
+# session or a closed output pipe everything but a verified target disk, which it
+# keeps for a retry. Ctrl-C can't stop it, so each delete is bounded. A detach
+# cut short counts as failed, so that disk goes too, and so does a verified one
+# when nobody can read that it was kept, even if the old image is already gone:
+# rebuilding it costs a few minutes, and a disk nobody knows about keeps billing.
 # shellcheck disable=SC2329 # run by cleanup_on_exit
 cleanup() {
   rm -f "$probe_err"
-  (( $1 == 0 )) && return
   if [[ "$builder_up" == yes ]]; then
     say "Deleting the builder $BUILDER and its disks."
     # The attached target disk goes with it (auto-delete=yes). If there is no
@@ -105,8 +106,9 @@ cleanup() {
       disk_up=no
     fi
   fi
-  if [[ "$keep_disk" == yes ]]; then
-    warn "Kept the verified disk $DISK in $ZONE. To retry, run these, skipping any that gcloud says is already done:"
+  # warn fails when nobody can read it.
+  if [[ "$keep_disk" == yes ]] &&
+    warn "Kept the verified disk $DISK in $ZONE. To retry, run these, skipping any that gcloud says is already done:"; then
     [[ "$old_image" == yes ]] && warn "  gcloud compute images delete $IMAGE ${P[*]}"
     warn "  gcloud$(printf ' %q' "${IMAGE_CREATE[@]}")"
     warn "then delete the disk: gcloud compute disks delete $DISK ${PZ[*]}"
@@ -219,10 +221,5 @@ if [[ -n "$existing" ]]; then
   old_image=no
 fi
 gcloud "${IMAGE_CREATE[@]}"
-keep_disk=no
-disk_up=no # from here a failed delete is reported, not retried by cleanup
+keep_disk=no # done with: cleanup deletes the disk, out of reach of a Ctrl-C
 say "✓ $IMAGE is ready."
-if ! gcloud compute disks delete "$DISK" "${PZ[@]}" --quiet; then
-  warn "Couldn't delete the disk $DISK; it still bills. Delete it with:"
-  warn "  gcloud compute disks delete $DISK ${PZ[*]}"
-fi
