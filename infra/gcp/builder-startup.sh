@@ -19,12 +19,12 @@ TARGET="${XO_TARGET_DEVICE:-/dev/disk/by-id/google-target}"
 # Not /tmp: Debian 13 mounts it as a small tmpfs, too small on e2-small.
 WORK="$(mktemp -d -p "${XO_WORK_PARENT:-/var/tmp}")"
 
-metadata() { curl -fsS -H 'Metadata-Flavor: Google' "$MD/instance/attributes/$1"; }
+metadata() { curl -fsS --max-time 10 -H 'Metadata-Flavor: Google' "$MD/instance/attributes/$1"; }
 
 reported=no
 report() {
   echo "arch-base-xo builder: $1"
-  curl -fsS -X PUT --data "$1" -H 'Metadata-Flavor: Google' \
+  curl -fsS --max-time 10 -X PUT --data "$1" -H 'Metadata-Flavor: Google' \
     "$MD/instance/guest-attributes/xo/result"
   reported=yes
 }
@@ -56,8 +56,10 @@ sha256=$(metadata arch-boxes-sha256)
 fingerprint=$(metadata arch-boxes-fingerprint)
 name="Arch-Linux-x86_64-cloudimg-$build.qcow2"
 
+# At most 20 minutes for the image (its signature is tiny), to leave time to
+# report within the builder's 30-minute run.
 for file in "$name" "$name.sig"; do
-  code=$(curl -sS -L --connect-timeout 30 -o "$WORK/$file" -w '%{http_code}' "$mirror/v$build/$file")
+  code=$(curl -sS -L --connect-timeout 30 --max-time 1200 -o "$WORK/$file" -w '%{http_code}' "$mirror/v$build/$file")
   if [[ "$code" == 404 ]]; then
     report pin-gone
     exit 1

@@ -5,10 +5,12 @@ on:
     branches: [main]
     paths:
       - "omarchy/**"
+      - "tools/shell/**"
       - ".github/workflows/omarchy-ci.yml"
   pull_request:
     paths:
       - "omarchy/**"
+      - "tools/shell/**"
       - ".github/workflows/omarchy-ci.yml"
   workflow_dispatch:
 

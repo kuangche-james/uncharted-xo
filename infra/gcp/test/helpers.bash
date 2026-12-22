@@ -35,16 +35,19 @@ teardown_fake_gcloud() {
 setup() { setup_fake_gcloud; }
 teardown() { teardown_fake_gcloud; }
 
-# expect_gcloud [--once] [--exit N] [--stdout TEXT] [--stderr TEXT] -- ARG...
+# expect_gcloud [--once] [--take SECONDS] [--send-hup] [--exit N] [--stdout TEXT] [--stderr TEXT] -- ARG...
 # Declares that `gcloud ARG...` (exact arguments) may be called. Every call
 # with those arguments prints TEXT and exits N (default 0). With --once, only
 # the first such call gets this answer; later calls get the next declaration of
-# the same command, so a test can script a failure followed by a retry.
+# the same command, so a test can script a failure followed by a retry. With
+# --take, the call answers only after SECONDS. With --send-hup, the calling script gets a HUP first, as from a dropped SSH session.
 expect_gcloud() {
-  local code=0 out="" err="" once=no
+  local code=0 out="" err="" once=no take=0 hup=no
   while [[ $# -gt 0 && "$1" != "--" ]]; do
     case "$1" in
       --once) once=yes; shift ;;
+      --take) take="$2"; shift 2 ;;
+      --send-hup) hup=yes; shift ;;
       --exit) code="$2"; shift 2 ;;
       --stdout) out="$2"; shift 2 ;;
       --stderr) err="$2"; shift 2 ;;
@@ -66,6 +69,8 @@ expect_gcloud() {
   dir="$(printf '%s/expect/%04d' "$FAKE_GCLOUD_DIR" "$n")"
   mkdir "$dir"
   [[ "$once" == yes ]] && : > "$dir/once"
+  printf '%s' "$take" > "$dir/take"
+  [[ "$hup" == yes ]] && : > "$dir/send-hup"
   printf '%s' "$key" > "$dir/argv"
   printf '%s' "$code" > "$dir/exit"
   printf '%s' "$out" > "$dir/stdout"

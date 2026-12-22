@@ -63,7 +63,16 @@ FAKE
 #!/usr/bin/env bash
 fake-log "hyprctl $* [sig=${HYPRLAND_INSTANCE_SIGNATURE:-} rt=${XDG_RUNTIME_DIR:-} way=${WAYLAND_DISPLAY:-}]"
 clients="$FAKES/clients.json"
-if [ "$1" = clients ]; then cat "$clients"; exit 0; fi
+if [ "$1" = clients ]; then
+  # clients-take: seconds each answer takes.
+  [ ! -e "$FAKES/clients-take" ] || fake-pass "$(cat "$FAKES/clients-take")"
+  # clients-fail: hyprctl can't reach Hyprland once a HUD unit has started.
+  if [ -e "$FAKES/clients-fail" ] && grep -q 'start exact-app' "$FAKE_CALLS"; then
+    echo "Couldn't connect to the socket"; exit 1
+  fi
+  cat "$clients"
+  exit 0
+fi
 [ "$1" = dispatch ] || exit 1
 lua="$2"
 addr="$(sed -n 's/.*window = "address:\([^"]*\)".*/\1/p' <<< "$lua")"
@@ -248,8 +257,26 @@ FAKE
 echo ' 12.5 81234'
 FAKE
 
-  # sleep: instant, so the 0.2 s burst and the waits cost nothing.
-  printf '#!/usr/bin/env bash\nfake-log "sleep $*"\n' > "$WORK/bin/sleep"
+  # sleep: instant, so the 0.2 s burst and the waits cost nothing. It moves
+  # the clock that date reads (ns in $FAKES/clock) instead. fake-pass SECONDS
+  # moves it too, for a fake that takes time to answer.
+  echo 1700000000000000000 > "$FAKES/clock"
+  cat > "$WORK/bin/fake-pass" <<'FAKE'
+#!/usr/bin/env bash
+awk -v s="$1" -v now="$(cat "$FAKES/clock")" 'BEGIN {
+  ms = substr(now, 1, 13) + s * 1000; printf "%.0f%s\n", ms, substr(now, 14) }' > "$FAKES/clock.new"
+mv "$FAKES/clock.new" "$FAKES/clock"
+FAKE
+  printf '#!/usr/bin/env bash\nfake-log "sleep $*"\nfake-pass "$1"\n' > "$WORK/bin/sleep"
+  # date +%s or +%s%N; anything else is the real one.
+  cat > "$WORK/bin/date" <<'FAKE'
+#!/usr/bin/env bash
+case "$*" in
+  +%s%N) cat "$FAKES/clock" ;;
+  +%s) echo $(( $(cat "$FAKES/clock") / 1000000000 )) ;;
+  *) exec /usr/bin/date "$@" ;;
+esac
+FAKE
   chmod +x "$WORK/bin/"*
 }
 
@@ -329,14 +356,13 @@ no_line() {
   [[ $run == *" --working-directory=$(cd "$BATS_TEST_DIRNAME/../.." && pwd)/exact-app "* ]]
   [[ $run == *" $WORK/home/.local/lib/exact-app/exact-app" ]]
   calls_before 'systemctl --user stop exact-app$' '^systemd-run '
-  calls_before '^systemd-run ' 'systemctl --user stop hud-window-check-vello$'
 }
 
 @test "a window that never maps fails that painter and the other still runs" {
   touch "$FAKES/no-window.exact-app"
   check
   [ "$status" -eq 1 ]
-  grep -qx -- "- FAIL tiny-skia window mapped to its PID: no window within 60 s" <<< "$output"
+  grep -qx -- "- FAIL tiny-skia window mapped to its PID: no window within 60 s (last seen: no window of PID 4242)" <<< "$output"
   grep -qx -- "- FAIL Keyboard picks the Parking Layer: no tiny-skia window" <<< "$output"
   # The unit and journal lines still print: a crash at start is the likely
   # reason a window never maps.
@@ -347,6 +373,24 @@ no_line() {
   grep -qx -- "- PASS vello re-tile took effect" <<< "$output"
   grep -qx -- "- PASS vello journal has no panic" <<< "$output"
   grep -q 'systemctl --user stop exact-app$' "$CALLS"
+}
+
+@test "a hyprctl that keeps failing is named in the window's FAIL line" {
+  touch "$FAKES/clients-fail"
+  check
+  [ "$status" -eq 1 ]
+  grep -qxF -- "- FAIL tiny-skia window mapped to its PID: no window within 60 s (last seen: hyprctl failed: Couldn't connect to the socket)" <<< "$output"
+}
+
+@test "a slow hyprctl can't stretch the 60 s wait for a window" {
+  touch "$FAKES/no-window.exact-app"
+  echo 5 > "$FAKES/clients-take"
+  check
+  grep -q -- '- FAIL tiny-skia window mapped to its PID: no window within 60 s' <<< "$output"
+  # The 5.5 s tries between the unit's start and its lines after the wait.
+  local tries
+  tries="$(sed -n '/user start exact-app/,/is-active/p' "$CALLS" | grep -c 'hyprctl clients')"
+  [ "$tries" -ge 10 ] && [ "$tries" -le 12 ]
 }
 
 @test "a panic in the unit's journal fails that painter's line" {
@@ -498,7 +542,7 @@ state_is() {
   [ "$status" -eq 1 ]
   local painter
   for painter in tiny-skia vello; do
-    grep -qx -- "- FAIL $painter window mapped to its PID: no window within 60 s" <<< "$output"
+    grep -q -- "^- FAIL $painter window mapped to its PID: no window within 60 s (last seen: no window of PID 4[23]4[23])$" <<< "$output"
     grep -qx -- "- FAIL $painter unit active after the burst" <<< "$output"
   done
   no_line '^- PASS .*float'

@@ -28,6 +28,8 @@
 - **Test (offline):** `infra/gcp/test/run.sh` (bats; needs `qemu-utils` and `python3-yaml`) — tests run against the fake `gcloud` in `infra/gcp/test/bin/` or the fake `curl` in `infra/gcp/test/curl-bin/`, never the network; how to use them: `infra/gcp/README.md`.
 - **Test (offline):** `omarchy/test/run.sh` (bats) — runs the vendored theme engine in a throwaway `$HOME`, and `omarchy/setup.sh` against a throwaway root with fake system commands; rules, SHA bumps and the networked Arch container check (`omarchy/test/container.sh`): `omarchy/README.md`.
 
+- **Lint and Test, standards** (`omarchy/`, `infra/gcp/`, `exact-app/scripts/`): `tools/shell/shell-lint` (python3, no arguments) checks every covered script against `CODING_STANDARDS.md`; its own tests, and those of the `cleanup_on_exit` helper, are `tools/shell/test/run.sh` (bats), and its lint is `shellcheck tools/shell/cleanup.sh tools/shell/test/run.sh`.
+
 ## Exact HUD (`exact-app/`)
 
 - **Check (networked, Arch only, as root):** `exact-app/scripts/check.sh` — Exact at `exact-app/exact.pin`, the lean setup, a build, then `bun exact.mjs test linux` (`exact-app/app.test.contract`) against the Writer on fixtures. In an agent's sandbox, run it inside the Arch root that `exact-app/scripts/sandbox-root.sh` makes: `sudo exact-app/scripts/sandbox-root.sh exact-app/scripts/check.sh` (`exact-app/README.md`). The `exact-app` CI check (`.github/workflows/exact-app-ci.yml`, not required) runs the Lint and Test commands below, then `check.sh` in `archlinux:latest`, and uploads one `hud*.png` screenshot per Layer (`exact-app/README.md` § The CI job).

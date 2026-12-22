@@ -36,6 +36,8 @@ for dir in "$FAKE_GCLOUD_DIR"/expect/*/; do
   declared="$(cat "$dir/argv")"
   if [[ "$declared" == "$key" || "$declared" == "$at_key" ]]; then
     [[ -f "$dir/once" ]] && : > "$dir/used"
+    sleep "$(cat "$dir/take")"
+    [[ -f "$dir/send-hup" ]] && kill -HUP "$PPID"
     mkdir -p "$FAKE_GCLOUD_DIR/metadata"
     for pair in "${metadata[@]}"; do
       cp -- "${pair#*=}" "$FAKE_GCLOUD_DIR/metadata/${pair%%=*}"

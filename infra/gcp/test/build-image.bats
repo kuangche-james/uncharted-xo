@@ -56,7 +56,7 @@ given_builder_reports() {
 }
 
 run_script() {
-  BUILD_IMAGE_POLL_SECONDS=0 BUILD_IMAGE_MAX_POLLS=3 \
+  BUILD_IMAGE_POLL_SECONDS=0.2 BUILD_IMAGE_WAIT_SECONDS=1 \
     run --separate-stderr "$GCP_DIR/build-image.sh" "$@"
 }
 
@@ -146,7 +146,7 @@ run_script() {
   [[ "$(gcloud_calls)" != *"images create"* ]]
 }
 
-@test "when the builder never reports, gives up after the last poll and deletes it" {
+@test "when the builder never reports, gives up at the deadline and deletes it" {
   given_image no
   given_builder_reports ""
   expect_gcloud --stdout RUNNING -- "${STATUS[@]}"
@@ -156,8 +156,118 @@ run_script() {
 
   [ "$status" -ne 0 ]
   [[ "$output$stderr" == *"No result from the builder"* ]]
-  [ "$(grep -cxF -- "${RESULT[*]}" <(gcloud_calls))" -eq 3 ]
+  [ "$(grep -cxF -- "${RESULT[*]}" <(gcloud_calls))" -gt 1 ]
   [[ "$(gcloud_calls)" != *"images create"* ]]
+}
+
+# NOT_SET: what gcloud answers until the builder has written xo/result.
+NOT_SET="ERROR: (gcloud.compute.instances.get-guest-attributes) Could not fetch resource: - The resource 'xo/result' of type 'Guest Attribute' was not found."
+
+@test "a result not written yet is waited for, not a failure" {
+  given_image no
+  expect_gcloud --once --exit 1 --stderr "$NOT_SET" -- "${RESULT[@]}"
+  expect_gcloud --stdout RUNNING -- "${STATUS[@]}"
+  given_builder_reports "ok $ARCH_BOXES_SHA256"
+  expect_gcloud -- "${DETACH[@]}"
+  expect_gcloud -- "${BUILDER_DELETE[@]}"
+  expect_gcloud -- "${IMAGE_CREATE[@]}"
+  expect_gcloud -- "${DISK_DELETE[@]}"
+
+  run_script
+
+  [ "$status" -eq 0 ]
+  [ "$(grep -cxF -- "${RESULT[*]}" <(gcloud_calls))" -eq 2 ]
+}
+
+@test "one failed gcloud call doesn't throw the build away" {
+  given_image no
+  expect_gcloud --once --exit 1 --stderr "ERROR: (gcloud.compute.instances.get-guest-attributes) HTTPError 503" -- "${RESULT[@]}"
+  expect_gcloud --stdout RUNNING -- "${STATUS[@]}"
+  given_builder_reports "ok $ARCH_BOXES_SHA256"
+  expect_gcloud -- "${DETACH[@]}"
+  expect_gcloud -- "${BUILDER_DELETE[@]}"
+  expect_gcloud -- "${IMAGE_CREATE[@]}"
+  expect_gcloud -- "${DISK_DELETE[@]}"
+
+  run_script
+
+  [ "$status" -eq 0 ]
+}
+
+@test "without timeout, stops before creating anything" {
+  given_image no
+  local bin tool
+  bin="$BATS_TEST_TMPDIR/bin"
+  mkdir "$bin"
+  for tool in bash env dirname cat; do ln -s "$(command -v "$tool")" "$bin/"; done
+  run --separate-stderr env PATH="$TEST_DIR/bin:$bin" "$GCP_DIR/build-image.sh"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"timeout"*"GNU coreutils"* ]]
+  [ -z "$(gcloud_calls)" ]
+}
+
+@test "when reading the result keeps failing, stops with gcloud's own error, not a wait for the builder" {
+  given_image no
+  expect_gcloud --exit 1 --stderr "ERROR: (gcloud.compute.instances.get-guest-attributes) There was a problem refreshing your current auth tokens" -- "${RESULT[@]}"
+  expect_gcloud -- "${LEFTOVERS[@]}"
+  expect_gcloud -- "${DISK_CREATE[@]}"
+  expect_gcloud -- "${BUILDER_CREATE[@]}"
+  expect_gcloud --stdout RUNNING -- "${STATUS[@]}"
+  expect_gcloud -- "${BUILDER_DELETE[@]}"
+
+  run_script
+
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"problem refreshing your current auth tokens"* ]]
+  [[ "$output$stderr" != *"No result from the builder"* ]]
+  [ "$(grep -cxF -- "${RESULT[*]}" <(gcloud_calls))" -eq 2 ]
+  calls_in_order RESULT BUILDER_DELETE
+}
+
+@test "when checking the builder keeps failing, says so instead of calling it gone" {
+  given_image no
+  given_builder_reports ""
+  expect_gcloud --exit 1 --stderr "ERROR: (gcloud.compute.instances.describe) Quota exceeded" -- "${STATUS[@]}"
+  expect_gcloud -- "${BUILDER_DELETE[@]}"
+
+  run_script
+
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"Quota exceeded"* ]]
+  [[ "$output$stderr" != *"is gone"* ]]
+}
+
+@test "a slow gcloud still says what the builder was last doing" {
+  given_image no
+  expect_gcloud -- "${LEFTOVERS[@]}"
+  expect_gcloud -- "${DISK_CREATE[@]}"
+  expect_gcloud -- "${BUILDER_CREATE[@]}"
+  expect_gcloud --take 1.3 --exit 1 --stderr "$NOT_SET" -- "${RESULT[@]}"
+  expect_gcloud --take 1.3 --stdout RUNNING -- "${STATUS[@]}"
+  expect_gcloud -- "${BUILDER_DELETE[@]}"
+
+  BUILD_IMAGE_POLL_SECONDS=0.2 BUILD_IMAGE_WAIT_SECONDS=3 run --separate-stderr "$GCP_DIR/build-image.sh"
+
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"No result from the builder after 3 seconds (last seen: no result written yet; the builder is RUNNING)"* ]]
+}
+
+@test "a gcloud that hangs can't outlast the deadline" {
+  given_image no
+  expect_gcloud -- "${LEFTOVERS[@]}"
+  expect_gcloud -- "${DISK_CREATE[@]}"
+  expect_gcloud -- "${BUILDER_CREATE[@]}"
+  expect_gcloud --take 60 -- "${RESULT[@]}"
+  expect_gcloud --take 60 -- "${STATUS[@]}"
+  expect_gcloud -- "${BUILDER_DELETE[@]}"
+
+  SECONDS=0
+  run_script
+
+  [ "$status" -eq 1 ]
+  [ "$SECONDS" -lt 15 ]
+  [[ "$stderr" == *"No result from the builder after 1 seconds"*"gcloud didn't answer"* ]]
+  calls_in_order RESULT BUILDER_DELETE
 }
 
 @test "when only images create fails, keeps the verified disk and prints the retry command" {
@@ -197,7 +307,7 @@ run_script() {
 @test "when the builder disappears while waiting (preempted), stops at once and keeps the old image" {
   given_image yes
   given_builder_reports ""
-  expect_gcloud --exit 1 --stderr "ERROR: (gcloud.compute.instances.describe) Could not fetch resource: not found" \
+  expect_gcloud --exit 1 --stderr "ERROR: (gcloud.compute.instances.describe) Could not fetch resource: - The resource 'projects/uncharted-xo/zones/us-central1-a/instances/$BUILDER' was not found" \
     -- "${STATUS[@]}"
   expect_gcloud --exit 1 -- "${BUILDER_DELETE[@]}"
   expect_gcloud -- "${DISK_DELETE[@]}"
@@ -289,4 +399,17 @@ run_script() {
 
   [ "$status" -ne 0 ]
   calls_in_order DISK_CREATE DISK_DELETE
+}
+
+@test "a dropped SSH session deletes the builder and its disk" {
+  given_image no
+  expect_gcloud -- "${LEFTOVERS[@]}"
+  expect_gcloud -- "${DISK_CREATE[@]}"
+  expect_gcloud --send-hup -- "${BUILDER_CREATE[@]}"
+  expect_gcloud -- "${BUILDER_DELETE[@]}"
+
+  run_script
+
+  [ "$status" -eq 129 ]
+  calls_in_order BUILDER_CREATE BUILDER_DELETE
 }

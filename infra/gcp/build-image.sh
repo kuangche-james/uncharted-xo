@@ -13,6 +13,8 @@ set -euo pipefail
 GCP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=/dev/null # arch-boxes.pin: four ARCH_BOXES_* variables
 source "$GCP_DIR/arch-boxes.pin"
+# shellcheck source=/dev/null # cleanup_on_exit
+source "$GCP_DIR/../../tools/shell/cleanup.sh"
 
 PROJECT=uncharted-xo
 ZONE=us-central1-a
@@ -21,7 +23,8 @@ IMAGE=arch-base-xo
 BUILDER=arch-base-xo-builder
 DISK=arch-base-xo-target
 POLL_SECONDS="${BUILD_IMAGE_POLL_SECONDS:-15}"
-MAX_POLLS="${BUILD_IMAGE_MAX_POLLS:-120}" # 30 minutes at 15 s, the builder's max run
+WAIT_SECONDS="${BUILD_IMAGE_WAIT_SECONDS:-1800}" # the builder's max run
+PROBE_SECONDS=$((WAIT_SECONDS < 30 ? WAIT_SECONDS : 30)) # one gcloud answer
 
 P=(--project="$PROJECT")
 PZ=(--project="$PROJECT" --zone="$ZONE")
@@ -38,6 +41,9 @@ case "${1:-}" in
   *) fail "Unknown argument $1. Usage: build-image.sh [--replace]" ;;
 esac
 
+# Bounds each gcloud call below. macOS has none of its own.
+command -v timeout >/dev/null || fail "This needs timeout, from GNU coreutils (brew install coreutils on macOS)."
+
 say "Building $IMAGE from arch-boxes build $ARCH_BOXES_BUILD."
 existing=$(gcloud compute images list "${P[@]}" --filter=name="$IMAGE" --format='value(name)')
 if [[ -n "$existing" && "$replace" == no ]]; then
@@ -52,24 +58,25 @@ IMAGE_CREATE=(compute images create "$IMAGE" "${P[@]}"
   "--labels=arch-boxes-build=${ARCH_BOXES_BUILD//./-},arch-boxes-sha256-a=${ARCH_BOXES_SHA256:0:32},arch-boxes-sha256-b=${ARCH_BOXES_SHA256:32}"
   --description="arch-boxes Arch-Linux-x86_64-cloudimg-$ARCH_BOXES_BUILD.qcow2 sha256 $ARCH_BOXES_SHA256")
 
-# What exists right now, for the cleanup trap.
+# What exists right now, for cleanup.
 disk_up=no     # the target disk exists
 builder_up=no  # the builder exists, with the target disk attached (auto-delete)
 keep_disk=no   # the disk holds a verified image: keep it for a retry
 detaching=no   # a detach was tried, so the disk may no longer go with the builder
 old_image=no   # with --replace: the old image still exists
 
-# cleanup runs on every exit. On failure or Ctrl-C it deletes what this run
-# created, except a verified target disk, which it keeps for a retry.
+# cleanup STATUS runs on every exit. After a failure, Ctrl-C or a dropped
+# session it deletes what this run created, except a verified target disk,
+# which it keeps for a retry. Ctrl-C can't stop it, so each delete is bounded.
+# shellcheck disable=SC2329 # run by cleanup_on_exit
 cleanup() {
-  local status=$?
-  trap - EXIT INT TERM
-  (( status == 0 )) && return
+  rm -f "$probe_err"
+  (( $1 == 0 )) && return
   if [[ "$builder_up" == yes ]]; then
     say "Deleting the builder $BUILDER and its disks."
     # The attached target disk goes with it (auto-delete=yes). If there is no
     # builder to delete, the disk is still there: delete it below.
-    if gcloud compute instances delete "$BUILDER" "${PZ[@]}" --quiet \
+    if timeout 300 gcloud compute instances delete "$BUILDER" "${PZ[@]}" --quiet \
       && [[ "$detaching" == no ]]; then
       disk_up=no
     fi
@@ -81,12 +88,11 @@ cleanup() {
     warn "then delete the disk: gcloud compute disks delete $DISK ${PZ[*]}"
   elif [[ "$disk_up" == yes ]]; then
     say "Deleting the target disk $DISK."
-    gcloud compute disks delete "$DISK" "${PZ[@]}" --quiet || true
+    timeout 300 gcloud compute disks delete "$DISK" "${PZ[@]}" --quiet
   fi
-  exit "$status"
 }
-trap cleanup EXIT
-trap 'exit 130' INT TERM
+probe_err=$(mktemp)
+cleanup_on_exit cleanup
 
 # Disks left by an earlier run (the target, or the builder's boot disk) would
 # make the creates below fail. Refuse up front, so that from here on this run
@@ -117,20 +123,55 @@ gcloud compute instances create "$BUILDER" "${PZ[@]}" \
   "--metadata=enable-guest-attributes=TRUE,block-project-ssh-keys=TRUE,arch-boxes-mirror=$ARCH_BOXES_MIRROR,arch-boxes-build=$ARCH_BOXES_BUILD,arch-boxes-sha256=$ARCH_BOXES_SHA256,arch-boxes-fingerprint=$ARCH_BOXES_FINGERPRINT" \
   "--metadata-from-file=startup-script=$GCP_DIR/builder-startup.sh,arch-boxes-keyring=$GCP_DIR/arch-boxes.asc"
 
+# probe ARG...: asks `gcloud compute instances ARG...` and puts the answer in
+# ANSWER. Returns 1 when what it asked for was not found and 2 when gcloud gave
+# no answer in time, with why in ANSWER. Another failure (sign-in, quota,
+# network) counts as no answer once; the second in a row of the same question
+# stops the run and shows gcloud's error.
+failed="" # the questions whose last try failed (no declare -A: macOS has bash 3)
+probe() {
+  local status=0 error
+  # Not --foreground: gcloud is a wrapper, and its Python must be stopped too.
+  ANSWER=$(timeout -k 5 "$PROBE_SECONDS" gcloud compute instances "$@" 2>"$probe_err") || status=$?
+  case "$status" in
+    0) failed=${failed/<$1>/}; return 0 ;;
+    124 | 137) ANSWER="gcloud didn't answer in $PROBE_SECONDS seconds"; return 2 ;;
+  esac
+  error=$(<"$probe_err")
+  if [[ "$error" == *"was not found"* ]]; then failed=${failed/<$1>/}; return 1; fi
+  [[ "$failed" != *"<$1>"* ]] || fail "Couldn't ask about the builder: $error"
+  failed+="<$1>"
+  ANSWER="gcloud failed: $error"
+  return 2
+}
+
 result=""
-for (( i = 0; i < MAX_POLLS; i++ )); do
-  result=$(gcloud compute instances get-guest-attributes "$BUILDER" "${PZ[@]}" \
-    --query-path=xo/result --format='value(value)' 2>/dev/null || true)
+deadline=$((SECONDS + WAIT_SECONDS))
+while :; do
+  status=0
+  probe get-guest-attributes "$BUILDER" "${PZ[@]}" \
+    --query-path=xo/result --format='value(value)' || status=$?
+  if ((status == 2)); then
+    seen="$ANSWER"
+  else
+    # The attribute is not found until the builder reports.
+    seen="no result written yet"
+    ((status == 0)) && result="$ANSWER"
+  fi
   [[ -n "$result" ]] && break
   # A preempted builder deletes itself (DELETE): stop waiting at once.
-  if ! gcloud compute instances describe "$BUILDER" "${PZ[@]}" --format='value(status)' >/dev/null; then
-    fail "The builder $BUILDER is gone before reporting; Spot may have preempted it. Rerun later."
-  fi
+  status=0
+  probe describe "$BUILDER" "${PZ[@]}" --format='value(status)' || status=$?
+  case "$status" in
+    0) seen+="; the builder is $ANSWER" ;;
+    1) fail "The builder $BUILDER is gone before reporting; Spot may have preempted it, or it reached its 30-minute limit. Rerun later." ;;
+  esac
+  ((SECONDS < deadline)) || break
   sleep "$POLL_SECONDS"
 done
 
 case "$result" in
-  "") fail "No result from the builder after $(( MAX_POLLS * POLL_SECONDS )) seconds. Its serial console may say why: gcloud compute instances get-serial-port-output $BUILDER ${PZ[*]}" ;;
+  "") fail "No result from the builder after $WAIT_SECONDS seconds (last seen: $seen). Its serial console may say why: gcloud compute instances get-serial-port-output $BUILDER ${PZ[*]}" ;;
   "ok $ARCH_BOXES_SHA256") say "✓ The builder verified the signature and SHA256 and wrote the disk." ;;
   pin-gone)
     fail "Build $ARCH_BOXES_BUILD is no longer on $ARCH_BOXES_MIRROR (Arch deletes builds after about 90 days). Pick a newer build and bump ARCH_BOXES_BUILD and ARCH_BOXES_SHA256 in infra/gcp/arch-boxes.pin, then rerun." ;;
