@@ -491,7 +491,7 @@ class PulseEngine:
         # Logged before it is published, so no Acknowledgement can name an unlogged state_id.
         self._surface_log.append_commit(state.state_id, cause, _jsonable(asdict(state)))
         try:
-            _publish_text(state.to_json(), self._state_path)
+            publish_text(state.to_json(), self._state_path)
         except BaseException:
             # This state never reached a screen, so its Commit Verdict must be missing.
             try:
@@ -1020,7 +1020,7 @@ def publish_pulse(frame: pl.DataFrame, path: Path) -> None:
     _atomic_write(path, frame.sort("captured_at", maintain_order=True).write_parquet)
 
 
-def _publish_text(text: str, path: Path) -> None:
+def publish_text(text: str, path: Path) -> None:
     _atomic_write(path, lambda tmp: tmp.write_text(text, encoding="utf-8"))
 
 

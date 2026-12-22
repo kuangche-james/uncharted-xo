@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import socket
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -103,3 +103,41 @@ def free_port() -> int:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         return probe.getsockname()[1]
+
+
+# Hand-written Surface Log lines (ADR-0006), at seconds from T0.
+
+
+def at(seconds: float) -> str:
+    return (T0 + timedelta(seconds=seconds)).isoformat()
+
+
+def commit(state_id: str, seconds: float, cause: str = "filter") -> dict[str, object]:
+    state = {
+        "district": None,
+        "layer": "YouBike",
+        "theme_version": 0,
+        "updated_at": at(seconds),
+        "state_id": state_id,
+    }
+    return {"kind": "commit", "state_id": state_id, "cause": cause, "state": state}
+
+
+def landed(state_id: str, seconds: float, cause: str = "filter") -> list[dict[str, object]]:
+    """A commit and the `published` line the Writer appends once its publish succeeds."""
+    return [commit(state_id, seconds, cause), {"kind": "published", "state_id": state_id}]
+
+
+def ack(state_id: str, seconds: float, session_id: str = "s-1") -> dict[str, object]:
+    return {
+        "kind": "ack",
+        "state_id": state_id,
+        "session_id": session_id,
+        "applied_at": at(seconds - 0.1),
+        "received_at": at(seconds),
+    }
+
+
+def write_log(path: Path, *lines: dict[str, object]) -> Path:
+    path.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+    return path
