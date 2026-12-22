@@ -90,6 +90,34 @@ SH
   [ "${#lines[@]}" -eq 2 ]
 }
 
+@test "a curl in backticks is a call too, also in quotes or an array" {
+  script a.sh <<'SH'
+answers=(`curl "$A"` jq)
+echo "answer: `curl "$A"` curl it"
+curl --max-time 5 `curl "$A"`
+curl `curl --max-time 5 "$A"`
+[ -z "`git status`" ]
+echo "run \`curl it\`" '`curl it`'
+SH
+  lint a.sh
+  [ "$status" -eq 1 ]
+  [ "$(cut -d: -f1,2 <<< "$output" | sort)" = $'a.sh:1\na.sh:2\na.sh:3\na.sh:4\na.sh:5' ]
+}
+
+@test "a shift in arithmetic doesn't start a heredoc that hides the next lines" {
+  script a.sh <<'SH'
+bits=$((1 << shift))
+curl "$A"
+shift
+(( bits = (2 << more) ))
+curl "$A"
+more
+SH
+  lint a.sh
+  [ "$status" -eq 1 ]
+  [ "$(cut -d: -f1,2 <<< "$output")" = $'a.sh:2\na.sh:5' ]
+}
+
 @test "a time limit on a curl inside another one's arguments doesn't bound the outer curl" {
   script a.sh <<'SH'
 curl "$(curl --max-time 5 "$A")"

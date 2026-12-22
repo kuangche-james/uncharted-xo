@@ -269,7 +269,7 @@ ORIGINAL_STATE='' UNIT=''
 # shellcheck disable=SC2329 # run by cleanup_on_exit
 clean_up() {
   [ -z "$ORIGINAL_STATE" ] || restore_surface_state "$ORIGINAL_STATE"
-  [ -z "$UNIT" ] || systemctl --user stop "$UNIT" 2> /dev/null
+  [ -z "$UNIT" ] || systemctl --user stop "$UNIT"
 }
 cleanup_on_exit clean_up
 

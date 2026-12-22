@@ -28,11 +28,12 @@ ALLOWED = re.compile(r"# shell-lint: allowed, \S")
 def mask(source):
     """The source with comments, quoted text, array items and heredoc bodies
     blanked, so only code is left to match, and the comments as (start, text).
-    Every character keeps its place, and code inside `$(...)` stays even within
-    double quotes."""
+    Every character keeps its place. Code inside `$(...)` or backticks stays even
+    within double quotes, and its backticks become ( and )."""
     out = list(source)
     comments = []
-    # "code", "paren" (inside $( or a nested paren), "array" or "dquote"
+    # "code", "paren" (inside $( or a nested paren), "arithmetic", "array",
+    # "backtick" or "dquote"
     stack = ["code"]
     heredocs = []
     i, n = 0, len(source)
@@ -47,6 +48,14 @@ def mask(source):
             # An escaped newline joins two lines, so it doesn't end a command.
             blank(i, i + 2, " " if source.startswith("\n", i + 1) else "_")
             i += 2
+        elif c == "`":
+            if stack[-1] == "backtick":
+                stack.pop()
+                blank(i, i + 1, ")")
+            else:
+                stack.append("backtick")
+                blank(i, i + 1, "(")
+            i += 1
         elif stack[-1] == "dquote":
             if c == '"':
                 stack.pop()
@@ -75,7 +84,8 @@ def mask(source):
             blank(i, end, " ")
             i = end
         elif c == "(":
-            stack.append("array" if source[i - 1 : i] == "=" else "paren")
+            opens = {"=": "array", "(": "arithmetic"}
+            stack.append(opens.get(source[i - 1 : i], "paren"))
             i += 1
         elif c == ")":
             if len(stack) > 1:
@@ -83,6 +93,8 @@ def mask(source):
             i += 1
         elif source.startswith("<<<", i):
             i += 3
+        elif "arithmetic" in stack and source.startswith("<<", i):
+            i += 2  # a shift
         elif match := re.compile(r"<<(-?)[ \t]*(['\"\\]?)([A-Za-z_]\w*)['\"]?").match(source, i):
             heredocs.append((match[1] == "-", match[3]))
             i = match.end()
@@ -175,7 +187,7 @@ def own_signal_traps(code):
             )
 
 
-EMPTY_ANSWER = re.compile(r"(?:\[|\btest)\s(?:[^\]]*\s)?(?P<name>-[nz])[ \t]+\"?\$\(")
+EMPTY_ANSWER = re.compile(r"(?:\[|\btest)\s(?:[^\]]*\s)?(?P<name>-[nz])[ \t]+\"?\$?\(")
 
 
 def unread_failures(code):

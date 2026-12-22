@@ -272,6 +272,36 @@ NOT_SET="ERROR: (gcloud.compute.instances.get-guest-attributes) Could not fetch 
   calls_in_order RESULT BUILDER_DELETE
 }
 
+@test "the pause between questions doesn't outlast the deadline" {
+  given_image no
+  given_builder_reports ""
+  expect_gcloud --stdout RUNNING -- "${STATUS[@]}"
+  expect_gcloud -- "${BUILDER_DELETE[@]}"
+
+  SECONDS=0
+  POLL=60 WAIT=2 run_script
+
+  [ "$status" -eq 1 ]
+  [ "$SECONDS" -lt 15 ]
+  [[ "$stderr" == *"No result from the builder after 2 seconds"* ]]
+}
+
+@test "a gcloud that hangs outside the wait is stopped, named and cleaned up after" {
+  given_image no
+  expect_gcloud -- "${LEFTOVERS[@]}"
+  expect_gcloud -- "${DISK_CREATE[@]}"
+  expect_gcloud --take 60 -- "${BUILDER_CREATE[@]}"
+  expect_gcloud -- "${BUILDER_DELETE[@]}"
+
+  SECONDS=0
+  BUILD_IMAGE_CALL_SECONDS=3 run_script
+
+  [ "$status" -eq 124 ]
+  [ "$SECONDS" -lt 30 ]
+  [[ "$stderr" == *"gcloud compute instances create didn't finish in 3 seconds"* ]]
+  calls_in_order BUILDER_CREATE BUILDER_DELETE
+}
+
 @test "when the wait ends on a failed status question, says why it failed" {
   given_image no
   expect_gcloud -- "${LEFTOVERS[@]}"

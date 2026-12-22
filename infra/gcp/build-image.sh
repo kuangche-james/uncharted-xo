@@ -24,6 +24,7 @@ BUILDER=arch-base-xo-builder
 DISK=arch-base-xo-target
 POLL_SECONDS="${BUILD_IMAGE_POLL_SECONDS:-15}"
 WAIT_SECONDS="${BUILD_IMAGE_WAIT_SECONDS:-1800}" # the builder's max run
+CALL_SECONDS="${BUILD_IMAGE_CALL_SECONDS:-600}" # any other gcloud call
 PROBE_SECONDS=$((WAIT_SECONDS < 30 ? WAIT_SECONDS : 30)) # one gcloud answer
 
 P=(--project="$PROJECT")
@@ -34,6 +35,18 @@ warn() { printf '  ⚠ %s\n' "$1" >&2; }
 # fail "..." prints why the script stopped, then exits non-zero.
 fail() { printf '  ✗ %s\n' "$1" >&2; exit 1; }
 
+# Every gcloud call but probe's goes through here, so a hung one can't leave the builder
+# billing. Ctrl-C takes effect once the running call ends, and cleanup follows.
+gcloud() {
+  local status=0
+  # Not --foreground: gcloud is a wrapper, and its Python must be stopped too.
+  timeout -k 5 "$CALL_SECONDS" gcloud "$@" || status=$?
+  case "$status" in
+    124 | 137) warn "gcloud $1 $2 $3 didn't finish in $CALL_SECONDS seconds." ;;
+  esac
+  return "$status"
+}
+
 replace=no
 case "${1:-}" in
   "") ;;
@@ -41,7 +54,7 @@ case "${1:-}" in
   *) fail "Unknown argument $1. Usage: build-image.sh [--replace]" ;;
 esac
 
-# Bounds each gcloud call below. macOS has none of its own.
+# gcloud() and probe() need it. macOS has none of its own.
 command -v timeout >/dev/null || fail "This needs timeout, from GNU coreutils (brew install coreutils on macOS)."
 
 say "Building $IMAGE from arch-boxes build $ARCH_BOXES_BUILD."
@@ -65,11 +78,11 @@ keep_disk=no   # the disk holds a verified image: keep it for a retry
 detaching=no   # a detach was tried, so the disk may no longer go with the builder
 old_image=no   # with --replace: the old image still exists
 
-# delete KIND NAME: deletes NAME within 5 minutes, or says it may still be there.
+# delete KIND NAME: deletes NAME, or says it may still be there.
 # It returns 0 outright: in a trap, a bare return gives the status from before it.
 # shellcheck disable=SC2329 # run by cleanup
 delete() {
-  timeout 300 gcloud compute "$1" delete "$2" "${PZ[@]}" --quiet && return 0
+  gcloud compute "$1" delete "$2" "${PZ[@]}" --quiet && return 0
   warn "Couldn't confirm that $2 was deleted. If it still exists, it bills. Delete it with:"
   warn "  gcloud compute $1 delete $2 ${PZ[*]}"
   return 1
@@ -142,7 +155,6 @@ gcloud compute instances create "$BUILDER" "${PZ[@]}" \
 failed="" # the questions whose last try failed (no declare -A: macOS has bash 3)
 probe() {
   local status=0 error
-  # Not --foreground: gcloud is a wrapper, and its Python must be stopped too.
   ANSWER=$(timeout -k 5 "$PROBE_SECONDS" gcloud compute instances "$@" 2>"$probe_err") || status=$?
   case "$status" in
     0) failed=${failed/<$1>/}; return 0 ;;
@@ -181,7 +193,9 @@ while ((SECONDS < deadline)); do
     1) fail "The builder $BUILDER is gone before reporting; Spot may have preempted it, or it reached its 30-minute limit. Rerun later." ;;
     2) builder="; asking about the builder: $ANSWER" ;;
   esac
-  sleep "$POLL_SECONDS"
+  left=$((deadline - SECONDS))
+  ((left > 0)) || break
+  timeout "$left" sleep "$POLL_SECONDS" || true # no pause past the deadline
 done
 
 case "$result" in

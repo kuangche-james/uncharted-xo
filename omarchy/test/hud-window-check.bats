@@ -163,6 +163,8 @@ case "$verb" in
     if [ -e "$FAKES/start-fails" ]; then touch "$FAKES/dead.exact-app"; exit 1; fi
     fake-map-window 4242 exact-app ;;
   stop)
+    # stop-fails: systemd refuses to stop the unit named in it.
+    if [ "$*" = "$(cat "$FAKES/stop-fails" 2> /dev/null)" ]; then echo "Failed to stop $*" >&2; exit 1; fi
     for unit in "$@"; do
       jq --argjson pid "$(pid_of "$unit")" 'map(select(.pid != $pid))' "$FAKES/clients.json" \
         > "$FAKES/clients.new" && mv "$FAKES/clients.new" "$FAKES/clients.json"
@@ -574,6 +576,13 @@ state_is() {
   grep -qx -- "- FAIL Keyboard picks the Parking Layer: send_shortcut changed nothing and the HUD could not be focused for wtype" <<< "$output"
   [ "$(grep -c '^wtype' "$CALLS")" -eq 0 ]
   state_is 大安區 AirBox
+}
+
+@test "a HUD unit that can't be stopped at the end is said on stderr" {
+  echo hud-window-check-vello > "$FAKES/stop-fails"
+  check
+  [ "$status" -eq 0 ]
+  [[ $stderr == *"Failed to stop hud-window-check-vello"* ]]
 }
 
 @test "a cancelled run stops the HUD unit it started" {
