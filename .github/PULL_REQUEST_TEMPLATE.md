@@ -7,6 +7,8 @@
 - [ ] `cd analytics && uv sync --locked`
 - [ ] `cd analytics && uv run ruff check .`
 - [ ] `cd analytics && uv run pytest`
+- [ ] Shell Lint and Test commands (`AGENTS.md` § Shell)
+- [ ] Exact HUD Lint and Test commands (`AGENTS.md` § Exact HUD)
 
 ## AI Disclosure
 
