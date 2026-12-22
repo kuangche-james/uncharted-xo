@@ -690,11 +690,70 @@ def test_a_surface_log_line_that_could_hide_a_commit_fails(
     assert "surface_log.jsonl has 1 line that can't be read" in capsys.readouterr().err
 
 
-def test_a_torn_last_surface_log_line_is_no_corruption(capture: Capture) -> None:
+def test_a_surface_log_line_torn_after_the_sessions_is_no_corruption(capture: Capture) -> None:
+    capture.log(*SURFACE_LOG, *landed("later", 200))
     with (capture.evidence / "surface_log.jsonl").open("a", encoding="utf-8") as log:
         log.write('{"kind": "commit", "sta')  # copied while the Writer was appending
 
     assert capture.assemble() == 0
+
+
+def test_a_surface_log_cut_off_inside_a_session_fails(
+    capture: Capture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    del capture.flags["--owner-window"]
+    log = capture.evidence / "surface_log.jsonl"
+    whole = log.read_text(encoding="utf-8")
+    log.write_text(whole[: whole.index("s-theme") + 3], encoding="utf-8")
+
+    assert capture.assemble() == 1
+
+    assert "surface_log.jsonl is cut off before the last session ends" in capsys.readouterr().err
+    assert capture.read("sessions.json")["sessions"]["scripted"]["state_ids"] == ["s-filter"]
+
+
+@pytest.mark.parametrize("value", ["NaN", "1e999", '"\\ud83d"'], ids=["nan", "inf", "surrogate"])
+def test_a_value_the_outputs_cannot_hold_fails_and_names_its_file(
+    capture: Capture, capsys: pytest.CaptureFixture[str], value: str
+) -> None:
+    capture.give("--cold-start", f'{{"boot_to_console_s": {value}}}')
+
+    assert capture.assemble() == 1
+
+    assert "cold-start.json is not JSON" in capsys.readouterr().err
+    assert not (capture.evidence / "sessions.json").exists()
+
+
+def test_text_from_the_surface_log_that_cannot_be_written_leaves_no_outputs(
+    capture: Capture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    capture.log(*SURFACE_LOG, ack("s-filter", 13, session_id="\ud83d"))
+
+    assert capture.assemble() == 1
+
+    assert "surrogates not allowed" in capsys.readouterr().err
+    assert not (capture.evidence / "sessions.json").exists()
+
+
+def test_the_manifest_lists_the_files_of_a_linked_folder(capture: Capture) -> None:
+    screenshots = capture.evidence / "screenshots"
+    screenshots.symlink_to(screenshots.rename(capture.inputs / "screenshots"))
+
+    assert capture.assemble() == 0
+
+    listed = [file["path"] for file in capture.read("manifest.json")["files"]]
+    assert {f"screenshots/{name}" for name in SCREENSHOTS} <= set(listed)
+
+
+def test_a_broken_link_fails_rather_than_go_unlisted(
+    capture: Capture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (capture.evidence / "journal.txt").symlink_to(capture.inputs / "gone")
+
+    assert capture.assemble() == 1
+
+    assert "journal.txt" in capsys.readouterr().err
+    assert not (capture.evidence / "manifest.json").exists()
 
 
 def test_a_folder_that_cannot_be_written_fails_without_a_traceback(

@@ -105,6 +105,8 @@ def read_text(path: Path) -> str:
 def read_object(path: Path) -> dict:
     try:
         document = json.loads(read_text(path))
+        # Python also takes NaN and half a surrogate pair, which the outputs could not hold.
+        json.dumps(document, ensure_ascii=False, allow_nan=False).encode()
     except ValueError as error:
         raise UnusableInput(f"{path} is not JSON: {error}") from error
     if not isinstance(document, dict):
@@ -259,6 +261,17 @@ def unreadable_lines(log_path: Path, commits: list[CommitVerdict]) -> int:
     return log_path.read_bytes().count(b"\n") - len(lines) + commit_lines - len(commits)
 
 
+def cut_off(log_path: Path, sessions: list[Session], commits: list[CommitVerdict]) -> bool:
+    """The Surface Log ends mid-line, and no whole line in it is later than the sessions, so
+    the copy may have lost a session's last lines. After the sessions a torn line is fine: the
+    Writer was appending it."""
+    if log_path.read_bytes().endswith(b"\n"):
+        return False
+    times = [time for c in commits for time in (c.updated_at, c.first_ack_at) if time is not None]
+    last_end = max(session.ended_at for session in sessions)
+    return all(time <= last_end for time in times)
+
+
 def commit_to_ack(labelled: list[Labelled]) -> dict[str, dict[str, dict[str, float | None]]]:
     """Milliseconds from a Surface Commit to its first Acknowledgement, on the Writer's clock,
     by session and cause. Only confirmed and late commits count: a superseded one's answer
@@ -320,10 +333,20 @@ def polars_timings(gate_md: str) -> dict[str, dict[str, dict[str, object] | None
     return timings
 
 
+def every_file(folder: Path) -> Iterator[Path]:
+    """Every file under `folder`, linked folders included; raises for one it can't list."""
+
+    def refuse(error: OSError) -> None:
+        raise error
+
+    for parent, _, names in folder.walk(on_error=refuse, follow_symlinks=True):
+        yield from (parent / name for name in names)
+
+
 def manifest_document(folder: Path) -> dict[str, object]:
     """Every file under `folder`, with its SHA256 and size."""
     files = []
-    for path in sorted(path for path in folder.rglob("*") if path.is_file()):
+    for path in sorted(every_file(folder)):
         data = path.read_bytes()
         files.append(
             {
@@ -393,14 +416,18 @@ def assemble(args: argparse.Namespace, folder_fd: int) -> list[str]:
         os.fsync(folder_fd)
         write_json(folder / MANIFEST, manifest_document(folder))  # last: it hashes the others
         os.fsync(folder_fd)
-    except OSError:  # a captured file that can't be hashed, a full disk
+    except (OSError, UnicodeEncodeError) as error:  # a file it can't hash, a full disk
         delete_outputs(folder, folder_fd)
-        raise
+        raise UnusableInput(f"can't write the evidence: {error}") from error
 
     failures = failed_verdicts(labelled)
     if unreadable := unreadable_lines(log_path, commits):
         lines = "line" if unreadable == 1 else "lines"
         failures.append(f"{SURFACE_LOG_FILENAME} has {unreadable} {lines} that can't be read")
+    if cut_off(log_path, sessions, commits):
+        failures.append(
+            f"{SURFACE_LOG_FILENAME} is cut off before the last session ends; copy it again"
+        )
     exercised = {label for label, commit in labelled if commit.cause in USER_CAUSES}
     failures += [
         f"no filter or theme in the {session.label} session"
