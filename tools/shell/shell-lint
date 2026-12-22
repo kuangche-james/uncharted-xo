@@ -25,16 +25,17 @@ DEADLINE = "(CODING_STANDARDS.md, Every wait has a deadline)"
 ALLOWED = re.compile(r"# shell-lint: allowed, \S")
 
 
-def mask(source):
+def mask(source, inside="code"):
     """The source with comments, quoted text, array items and heredoc bodies
     blanked, so only code is left to match, and the comments as (start, text).
     Every character keeps its place. Code inside `$(...)` or backticks stays even
-    within double quotes, and its backticks become ( and )."""
+    within double quotes or a heredoc that expands it, and its backticks become
+    ( and )."""
     out = list(source)
     comments = []
     # "code", "paren" (inside $( or a nested paren), "arithmetic", "array",
-    # "backtick" or "dquote"
-    stack = ["code"]
+    # "backtick", "dquote" or "heredoc" (the body of one that expands `$(...)`)
+    stack = [inside]
     heredocs = []
     i, n = 0, len(source)
 
@@ -56,8 +57,8 @@ def mask(source):
                 stack.append("backtick")
                 blank(i, i + 1, "(")
             i += 1
-        elif stack[-1] == "dquote":
-            if c == '"':
+        elif stack[-1] in ("dquote", "heredoc"):
+            if c == '"' and stack[-1] == "dquote":
                 stack.pop()
             elif source.startswith("$(", i):
                 stack.append("paren")
@@ -99,14 +100,18 @@ def mask(source):
         elif stack[-1] == "arithmetic" and source.startswith("<<", i):
             i += 2  # a shift
         elif match := re.compile(r"<<(-?)[ \t]*(['\"\\]?)([A-Za-z_]\w*)['\"]?").match(source, i):
-            heredocs.append((match[1] == "-", match[3]))
+            heredocs.append((match[1] == "-", match[2], match[3]))
             i = match.end()
         elif c == "\n" and heredocs:
             i += 1
-            for tabs, word in heredocs:
+            for tabs, quoted, word in heredocs:
                 end = re.compile(rf"^{chr(9) + '*' if tabs else ''}{word}$", re.MULTILINE).search(source, i)
                 if end:  # no terminator: it wasn't a heredoc (`1 << x`)
                     blank(i, end.end())
+                    if not quoted:
+                        body, notes = mask(source[i : end.start()], "heredoc")
+                        out[i : end.start()] = body
+                        comments += [(i + at, text) for at, text in notes]
                     i = end.end()
             heredocs = []
         else:

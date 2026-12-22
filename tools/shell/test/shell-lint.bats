@@ -105,6 +105,28 @@ SH
   [ "$(cut -d: -f1,2 <<< "$output" | sort)" = $'a.sh:1\na.sh:2\na.sh:3\na.sh:4\na.sh:5\na.sh:7' ]
 }
 
+@test "a curl a heredoc runs is a call; its other text and a quoted heredoc are not" {
+  script a.sh <<'SH'
+cat <<EOF
+curl "is text", it's (fine) # `curl "$A"`
+$(curl "$A" | jq '.a') and \$(curl it)
+$(curl --max-time 5 "$A")
+EOF
+cat <<'EOF'
+$(curl "$A")
+EOF
+cat <<ONE; cat <<-"TWO"
+$(curl "$A")
+ONE
+	$(curl "$A")
+	TWO
+curl "$A"
+SH
+  lint a.sh
+  [ "$status" -eq 1 ]
+  [ "$(cut -d: -f1,2 <<< "$output")" = $'a.sh:2\na.sh:3\na.sh:10\na.sh:14' ]
+}
+
 @test "a shift in arithmetic doesn't start a heredoc that hides the next lines" {
   script a.sh <<'SH'
 bits=$((1 << shift))
