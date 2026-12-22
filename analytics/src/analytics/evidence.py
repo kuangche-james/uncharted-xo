@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import statistics
 import sys
@@ -324,12 +325,22 @@ def write_json(path: Path, document: object) -> None:
     publish_text(json.dumps(document, ensure_ascii=False, indent=2) + "\n", path)
 
 
+def sync_folder(folder: Path) -> None:
+    """Make the names in `folder` survive a power-off; publish_text syncs only the contents."""
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def assemble(args: argparse.Namespace) -> list[str]:
     """Write the evidence folder's four outputs; what fails the evidence, one line each."""
     folder: Path = args.evidence_dir
     for name in OUTPUTS:  # a run that fails must not leave an earlier run's manifest
         for path in (folder / name, *folder.glob(f".{name}.*.tmp")):  # publish_text's, if killed
             path.unlink(missing_ok=True)
+    sync_folder(folder)
     check_captured(folder)
     log_path = folder / SURFACE_LOG_FILENAME
     sessions = [read_session(SCRIPTED, args.scripted_window)]
@@ -354,7 +365,9 @@ def assemble(args: argparse.Namespace) -> list[str]:
     write_json(folder / "sessions.json", sessions_document(sessions, labelled, log_path))
     write_json(folder / "verdicts.json", verdicts_document(labelled))
     write_json(folder / "timings.json", timings)
+    sync_folder(folder)
     write_json(folder / MANIFEST, manifest_document(folder))  # last: it hashes the others
+    sync_folder(folder)
 
     failures = failed_verdicts(labelled)
     if unreadable := unreadable_lines(log_path, commits):

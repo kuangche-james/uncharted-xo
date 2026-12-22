@@ -4,6 +4,7 @@ folder holding the captured files, with the session windows and probe results gi
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -470,6 +471,26 @@ def test_a_killed_runs_temp_file_is_no_evidence(capture: Capture) -> None:
 
     listed = [file["path"] for file in capture.read("manifest.json")["files"]]
     assert not [path for path in listed if path.endswith(".tmp")]
+
+
+def test_a_power_off_never_keeps_a_manifest_without_the_files_it_lists(
+    capture: Capture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert capture.assemble() == 0
+    outputs = {"sessions.json", "verdicts.json", "timings.json", "manifest.json"}
+    durable: list[set[str]] = []  # the outputs whose names each fsync of the folder made safe
+    fsync = os.fsync
+
+    def recording_fsync(fd: int) -> None:
+        fsync(fd)
+        if os.path.samestat(os.fstat(fd), capture.evidence.stat()):
+            durable.append(outputs & set(os.listdir(capture.evidence)))
+
+    monkeypatch.setattr(os, "fsync", recording_fsync)
+
+    assert capture.assemble() == 0
+
+    assert durable == [set(), outputs - {"manifest.json"}, outputs]
 
 
 def test_every_missing_file_is_named_at_once(
