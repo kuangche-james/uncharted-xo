@@ -106,16 +106,17 @@ cleanup() {
       disk_up=no
     fi
   fi
-  # warn fails when nobody can read it.
-  if [[ "$keep_disk" == yes ]] &&
-    warn "Kept the verified disk $DISK in $ZONE. To retry, run these, skipping any that gcloud says is already done:"; then
-    [[ "$old_image" == yes ]] && warn "  gcloud compute images delete $IMAGE ${P[*]}"
-    warn "  gcloud$(printf ' %q' "${IMAGE_CREATE[@]}")"
-    warn "then delete the disk: gcloud compute disks delete $DISK ${PZ[*]}"
-  elif [[ "$disk_up" == yes ]]; then
+  local kept="Kept the verified disk $DISK in $ZONE. To retry, run these, skipping any that gcloud says is already done:"
+  [[ "$old_image" == yes ]] && kept+=$'\n'"    gcloud compute images delete $IMAGE ${P[*]}"
+  kept+=$'\n'"    gcloud$(printf ' %q' "${IMAGE_CREATE[@]}")"
+  kept+=$'\n'"    then delete the disk: gcloud compute disks delete $DISK ${PZ[*]}"
+  # One warn, which fails when any line of it can't be written.
+  if [[ "$disk_up" == yes ]] && ! { [[ "$keep_disk" == yes ]] && warn "$kept"; }; then
     say "Deleting the target disk $DISK."
     delete disks "$DISK"
   fi
+  # A run that made the image still fails if nobody could read how this went.
+  (( $1 != 0 )) || say "Cleanup is done." || exit 141
 }
 probe_err=$(mktemp)
 cleanup_on_exit cleanup

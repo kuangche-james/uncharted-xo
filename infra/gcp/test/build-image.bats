@@ -557,3 +557,17 @@ os.execv(sys.argv[1], sys.argv[1:])' "$GCP_DIR/build-image.sh" 2>&1 | head -n "$
   calls_in_order IMAGE_CREATE DISK_DELETE
   [ -z "$stderr" ]
 }
+
+@test "when the final disk delete fails and nobody can read that, the run fails" {
+  given_image no
+  given_builder_reports "ok $ARCH_BOXES_SHA256"
+  expect_gcloud -- "${DETACH[@]}"
+  expect_gcloud -- "${BUILDER_DELETE[@]}"
+  expect_gcloud -- "${IMAGE_CREATE[@]}"
+  expect_gcloud --take 1 --exit 1 -- "${DISK_DELETE[@]}"
+
+  run run_unread 4 # the last line read says that the disk is being deleted
+
+  [ "$status" -eq 141 ]
+  calls_in_order IMAGE_CREATE DISK_DELETE
+}
