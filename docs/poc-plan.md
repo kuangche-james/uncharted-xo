@@ -82,6 +82,9 @@ uncharted-xo/
 │   │   ├── poller.py                  # The Writer: 60s poller + HUD HTTP API in one process (#15)
 │   │   ├── scale.py                   # Scratch live-scale folder for the perf test and the gate (#16)
 │   │   ├── gate.py                    # M2 gate's Python checks, called by gate-report.sh (#48)
+│   │   ├── surface_log.py             # The Surface Log and its Commit Verdicts (ADR-0006, #130)
+│   │   ├── e2e.py                     # M4's end-to-end driver test (#134)
+│   │   ├── evidence.py                # M4's evidence assembler (#136)
 │   │   └── workbench.py               # Marimo reactive dashboard
 │   └── tests/                         # Offline pytest suite (TDD)
 ├── infra/gcp/                         # Milestone 2 (gcloud + wizard scripts, no Terraform)

@@ -31,6 +31,7 @@ SURFACE_LOG_FILENAME = "surface_log.jsonl"
 LATE_BUDGET = timedelta(seconds=5)
 WAIT_POLL_SECONDS = 0.2
 WAIT_TIMEOUT_SECONDS = 30.0
+UNREADABLE_LINE = (KeyError, TypeError, ValueError)  # what a line without its fields raises
 ACK_FIELDS = ("state_id", "session_id", "applied_at", "received_at")  # of an ack line, after kind
 
 type Cause = Literal["filter", "theme", "writer_start", "theme_recovered"]
@@ -203,6 +204,12 @@ def read_lines(path: Path) -> Iterator[dict[str, object]]:
         yield line
 
 
+def read_ack(line: dict[str, object]) -> tuple[str, datetime]:
+    """`state_id` and `received_at` of an ack line; raises one of UNREADABLE_LINE if it can't
+    count towards a Commit Verdict."""
+    return _require_str(line["state_id"]), _aware_time(line["received_at"])
+
+
 def commit_verdicts(
     log_path: Path, *, now: datetime | None = None, session_id: str | None = None
 ) -> list[CommitVerdict]:
@@ -223,13 +230,13 @@ def commit_verdicts(
             if kind == "commit":
                 commits.append(_Commit.of(position, line))
             elif kind == "ack" and session_id in (None, line.get("session_id")):
-                received_at = _aware_time(line["received_at"])
-                first_acks.setdefault(_require_str(line["state_id"]), (position, received_at))
+                state_id, received_at = read_ack(line)
+                first_acks.setdefault(state_id, (position, received_at))
             elif kind == "published":
                 published.add(_require_str(line["state_id"]))
             elif kind == "unpublished":
                 unpublished.add(_require_str(line["state_id"]))
-        except (KeyError, TypeError, ValueError) as error:
+        except UNREADABLE_LINE as error:
             LOG.warning("Surface Log: skipped a %s line it can't read: %r", kind, error)
     log = _Log(commits, published, line_count, now)
     results = []

@@ -12,49 +12,14 @@ import pytest
 
 from analytics.engine import PulseEngine
 from analytics.surface_log import commit_verdicts, main
-from conftest import T0
+from conftest import T0, ack, at, commit, landed, write_log
 
 LATER = T0 + timedelta(hours=1)  # a `now` long after every commit below
-
-
-def at(seconds: float) -> str:
-    return (T0 + timedelta(seconds=seconds)).isoformat()
-
-
-def commit(state_id: str, seconds: float, cause: str = "filter") -> dict[str, object]:
-    state = {
-        "district": None,
-        "layer": "YouBike",
-        "theme_version": 0,
-        "updated_at": at(seconds),
-        "state_id": state_id,
-    }
-    return {"kind": "commit", "state_id": state_id, "cause": cause, "state": state}
-
-
-def landed(state_id: str, seconds: float, cause: str = "filter") -> list[dict[str, object]]:
-    """A commit and the `published` line the Writer appends once its publish succeeds."""
-    return [commit(state_id, seconds, cause), {"kind": "published", "state_id": state_id}]
-
-
-def ack(state_id: str, seconds: float, session_id: str = "s-1") -> dict[str, object]:
-    return {
-        "kind": "ack",
-        "state_id": state_id,
-        "session_id": session_id,
-        "applied_at": at(seconds - 0.1),
-        "received_at": at(seconds),
-    }
 
 
 @pytest.fixture
 def log_path(tmp_path: Path) -> Path:
     return tmp_path / "surface_log.jsonl"
-
-
-def write_log(path: Path, *lines: dict[str, object]) -> Path:
-    path.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
-    return path
 
 
 def verdicts(path: Path, **kwargs: object) -> dict[str, str | None]:
