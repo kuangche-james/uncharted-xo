@@ -158,6 +158,8 @@ probe() {
   say "measuring $1"
   if ! json="$("$M4_BENCH" "$1")"; then
     FAILED+=" $1"
+    # Else the tarball looks the same as with this probe skipped.
+    echo "m4-bench $1 failed" > "$INPUTS/$1.failed" || fail "can't write in $INPUTS"
     return 1
   fi
   echo "$json" > "$INPUTS/$1.json" || fail "can't write in $INPUTS"

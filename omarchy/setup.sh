@@ -14,6 +14,8 @@
 # systemd or kernel (enabling and restarting units, linger, modprobe, sshd
 # reload, reboot).
 set -euo pipefail
+# arch reads what this writes as root, whatever umask the owner has.
+umask 022
 
 ROOT="${OMARCHY_ROOT:-}"
 CONTAINER="${OMARCHY_CONTAINER:-}"

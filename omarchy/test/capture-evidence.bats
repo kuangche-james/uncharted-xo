@@ -291,6 +291,7 @@ JSON
     run ! grep "m4-bench $probe" "$CALLS"
     [ "$(grep -c '^m4-bench' "$CALLS")" -eq 2 ]
     [ "$(jq -c ".${probe//-/_}" "$UNPACKED/timings.json")" = null ]
+    [ ! -e "$UNPACKED/inputs/$probe.failed" ]
   done
 }
 
@@ -322,6 +323,8 @@ packed_but_failed() {
     packed_but_failed "m4-bench $probe: broken"
     [ "$(jq -c ".${probe//-/_}" "$UNPACKED/timings.json")" = null ]
     [ ! -e "$UNPACKED/inputs/$probe.json" ]
+    # The close-out tells it from a skipped probe, also null.
+    [ -s "$UNPACKED/inputs/$probe.failed" ]
     rm -r "$FAKES/fail-$probe" "$UNPACKED"
   done
 }

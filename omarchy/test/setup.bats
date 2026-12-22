@@ -782,6 +782,13 @@ unit() {
   [ "$(last_run '[.mode, .result, .total_s]')" = '["rerun","READY",690.5]' ]
 }
 
+@test "with a private umask, arch can still read last-run.json" {
+  (umask 077 && run_setup)
+
+  [ "$(stat -c %a "$ROOT/var/lib/omarchy-setup")" = 755 ]
+  [ "$(stat -c %a "$ROOT/var/lib/omarchy-setup/last-run.json")" = 644 ]
+}
+
 @test "last-run.json records a failed run, with the steps up to the one that failed" {
   FAKE_FAIL=pacman run_setup
 

@@ -169,7 +169,7 @@ In order, it:
 
 A failure in steps 1 to 3 stops the run, before you spend time on the walkthrough. After it, a failed probe is recorded as `null`, and evidence that fails (a late Commit Verdict, say) is packed all the same, so you can defer it ([#126](https://github.com/kuangche-james/uncharted-xo/issues/126) Q5); the run then names what failed and exits 1. Files `analytics.evidence` can't use are never packed. Each run first clears `~/m4-evidence/` and moves the last tarball to `~/m4-evidence.last.tar.gz`, and a cancelled run leaves no tarball, only the folder. A gate that failed, or a `setup.sh` that ended `FAILED`, is packed as it is recorded, without a word. Only one goes at a time.
 
-`inputs/` in the tarball holds the session windows and the probes' JSON, which `analytics.evidence` takes by flag, so the close-out can run it again with `--bringup` added. Only the tests set `OMARCHY_M4_BENCH` and `OMARCHY_LAST_RUN`.
+`inputs/` in the tarball holds the session windows and the probes' JSON, which `analytics.evidence` takes by flag, so the close-out can run it again with `--bringup` added. A probe that failed leaves `<probe>.failed` there instead; one you skipped leaves nothing. Only the tests set `OMARCHY_M4_BENCH` and `OMARCHY_LAST_RUN`.
 
 ## hud-window-check
 
