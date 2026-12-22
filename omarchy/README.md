@@ -78,7 +78,7 @@ Only one run goes at a time: a run that finds another still going (`/run/omarchy
  "free_mib": 11200, "result": "READY"}
 ```
 
-`mode` is `first_boot` until a run has finished, then `rerun`. `steps` holds each step's seconds, in order, up to the one that failed, counted on the clock since boot, which nothing sets. `free_mib` is what the `exact` step measured in `/home/arch`: `null` if the run didn't get there, couldn't measure it, or ran in container mode. `result` is `READY` or `FAILED <step>`. A run deletes the last record when it starts, so a run that was killed leaves none. A run that can't write it does everything else and then ends `OMARCHY-LITE FAILED record`.
+`mode` is `first_boot` until a run has finished, then `rerun`. `steps` holds each step's seconds, in order, up to the one that failed, counted on the clock since boot, which nothing sets. `free_mib` is what the `exact` step measured in `/home/arch`: `null` if the run didn't get there, couldn't measure it, or ran in container mode. `result` is `READY` or `FAILED <step>`. A run deletes the last record when it starts, so a run that was killed leaves none. A run that can't write it, or can't sync it to disk, leaves none too: it does everything else and then ends `OMARCHY-LITE FAILED record`.
 
 `OMARCHY_ROOT=<dir>` prefixes the paths `setup.sh` writes itself. It is not a sandbox: `pacman`, `uv`, `omarchy-theme-set`, `systemctl` and the rest still act on the host, so only the offline tests use it, with all of those faked. `OMARCHY_CONTAINER=1` is container mode: it writes every file and adds the groups, but skips systemd, linger, `modprobe`, sshd reload and reboot.
 

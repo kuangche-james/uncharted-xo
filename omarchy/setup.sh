@@ -69,7 +69,8 @@ step() {
 seconds() { printf '%d.%02d' $(($1 / 100)) $(($1 % 100)); }
 
 # record_run RESULT: last-run.json, the rebuild record that M4's evidence keeps
-# (#124 Q5). By hand, as a first boot that fails early has no jq.
+# (#124 Q5). By hand, as a first boot that fails early has no jq. Synced, as a
+# Spot VM can lose power at any time; if that fails, no record is left.
 record_run() {
   local end ended_at entry i next steps=''
   end="$(uptime_cs)" || return
@@ -84,7 +85,12 @@ record_run() {
     printf ' "started_at": "%s", "ended_at": "%s", "total_s": %s,\n' \
       "$STARTED_AT" "$ended_at" "$(seconds $((end - ${STEPS[0]#* })))"
     printf ' "steps": {%s},\n "free_mib": %s, "result": "%s"}\n' "$steps" "${free_mb:-null}" "$1"
-  } > "$STATE/last-run.json.new" && mv -T "$STATE/last-run.json.new" "$STATE/last-run.json"
+  } > "$STATE/last-run.json.new" || return
+  if ! { sync "$STATE/last-run.json.new" &&
+    mv -T "$STATE/last-run.json.new" "$STATE/last-run.json" && sync "$STATE"; }; then
+    rm -f "$STATE/last-run.json"
+    return 1
+  fi
 }
 
 utc_now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
@@ -109,6 +115,7 @@ mkdir -p "$STATE"
 [ -e "$STATE/first-boot-done" ] || FIRST_BOOT=1
 # A run that never ends leaves no record, rather than the run's before it.
 rm -f "$STATE/last-run.json"
+sync "$STATE"
 trap 'record_run "FAILED $STEP" || true; say "OMARCHY-LITE FAILED $STEP"; exit 1' ERR
 
 # put SRC DEST MODE [GROUP]: installs SRC at $ROOT/DEST with MODE unless it is

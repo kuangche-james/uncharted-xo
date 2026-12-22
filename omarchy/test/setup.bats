@@ -827,6 +827,43 @@ unit() {
   called "systemctl --user -M arch@ start console.service"
 }
 
+# fake_sync [FAIL_AT]: a `sync` that logs each path it is given and the result in
+# last-run.json at that moment, and fails from its FAIL_ATth call on.
+fake_sync() {
+  cat > "$FAKE_BIN/sync" <<FAKE
+#!/usr/bin/env bash
+state="\$OMARCHY_ROOT/var/lib/omarchy-setup"
+result="\$(jq -r .result "\$state/last-run.json" 2>/dev/null)"
+echo "sync \${1#"\$state"} \${result:-none}" >> "\$FAKE_CALLS"
+[ "\$(grep -c '^sync' "\$FAKE_CALLS")" -lt "${1:-99}" ]
+FAKE
+  chmod +x "$FAKE_BIN/sync"
+}
+
+@test "last-run.json survives a power-off: its removal, content and name are each synced" {
+  run_setup
+  fake_sync
+
+  rerun
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  [ "$(grep -E '^(sync|pacman)' "$CALLS" | cut -d' ' -f1-3 | sed 's/^pacman.*/pacman/' | uniq)" = \
+    "$(printf '%s\n' 'sync  none' pacman 'sync /last-run.json.new none' 'sync  READY')" ]
+}
+
+@test "a run whose last-run.json can't be synced ends FAILED record and leaves none" {
+  local fail_at
+  for fail_at in 2 3; do
+    fake_sync "$fail_at"
+
+    rerun
+
+    [ "$status" -ne 0 ]
+    [ "$(tail -n1 "$ROOT/dev/console")" = "OMARCHY-LITE FAILED record" ]
+    [ ! -e "$ROOT/var/lib/omarchy-setup/last-run.json" ]
+  done
+}
+
 @test "a run refused because another is going leaves last-run.json alone" {
   run_setup
   local before
