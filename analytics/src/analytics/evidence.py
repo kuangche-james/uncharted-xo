@@ -35,9 +35,11 @@ from analytics.engine import publish_text
 from analytics.gate import READOUTS, REAL_WINDOW, SYNTHETIC_DAY
 from analytics.surface_log import (
     SURFACE_LOG_FILENAME,
+    UNREADABLE_LINE,
     Cause,
     CommitVerdict,
     commit_verdicts,
+    read_ack,
     read_lines,
 )
 
@@ -184,23 +186,33 @@ def label_commits(sessions: list[Session], commits: list[CommitVerdict]) -> list
     ]
 
 
+def answers(log_path: Path) -> Iterator[tuple[str, str]]:
+    """`state_id` and `session_id` of each Acknowledgement that commit_verdicts counts."""
+    for line in read_lines(log_path):
+        if line.get("kind") != "ack":
+            continue
+        try:
+            state_id, _ = read_ack(line)
+        except UNREADABLE_LINE:
+            continue
+        session_id = line.get("session_id")
+        if isinstance(session_id, str):
+            yield state_id, session_id
+
+
 def sessions_document(
     sessions: list[Session], labelled: list[Labelled], log_path: Path
 ) -> dict[str, object]:
-    acks = [line for line in read_lines(log_path) if line.get("kind") == "ack"]
+    answered = list(answers(log_path))
     described: dict[str, object] = {SCRIPTED: None, OWNER_OPERATED: None}
     for session in sessions:
         state_ids = [commit.state_id for label, commit in labelled if label == session.label]
-        answered = [
-            ack["session_id"]
-            for ack in acks
-            if ack.get("state_id") in state_ids and isinstance(ack.get("session_id"), str)
-        ]
+        session_ids = [session_id for state_id, session_id in answered if state_id in state_ids]
         described[session.label] = {
             "started_at": session.started_at.isoformat(),
             "ended_at": session.ended_at.isoformat(),
             "state_ids": state_ids,
-            "workbench_session_ids": list(dict.fromkeys(answered)),
+            "workbench_session_ids": list(dict.fromkeys(session_ids)),
             "notes": session.notes,
         }
     return {"sessions": described, "independent": 0, "independent_note": INDEPENDENT_NOTE}
@@ -342,13 +354,17 @@ def locked_folder(folder: Path) -> Iterator[int]:
         os.close(fd)  # drops the lock too
 
 
-def assemble(args: argparse.Namespace, folder_fd: int) -> list[str]:
-    """Write the evidence folder's four outputs; what fails the evidence, one line each."""
-    folder: Path = args.evidence_dir
-    for name in OUTPUTS:  # a run that fails must not leave an earlier run's manifest
+def delete_outputs(folder: Path, folder_fd: int) -> None:
+    for name in OUTPUTS:
         for path in (folder / name, *folder.glob(f".{name}.*.tmp")):  # publish_text's, if killed
             path.unlink(missing_ok=True)
     os.fsync(folder_fd)
+
+
+def assemble(args: argparse.Namespace, folder_fd: int) -> list[str]:
+    """Write the evidence folder's four outputs; what fails the evidence, one line each."""
+    folder: Path = args.evidence_dir
+    delete_outputs(folder, folder_fd)  # a run that fails must not leave an earlier run's manifest
     check_captured(folder)
     log_path = folder / SURFACE_LOG_FILENAME
     sessions = [read_session(SCRIPTED, args.scripted_window)]
@@ -370,12 +386,16 @@ def assemble(args: argparse.Namespace, folder_fd: int) -> list[str]:
         "rebuild": read_object(folder / "rebuild.json"),
         "bringup_wall_minutes": args.bringup and bringup_minutes(args.bringup),
     }
-    write_json(folder / "sessions.json", sessions_document(sessions, labelled, log_path))
-    write_json(folder / "verdicts.json", verdicts_document(labelled))
-    write_json(folder / "timings.json", timings)
-    os.fsync(folder_fd)
-    write_json(folder / MANIFEST, manifest_document(folder))  # last: it hashes the others
-    os.fsync(folder_fd)
+    try:
+        write_json(folder / "sessions.json", sessions_document(sessions, labelled, log_path))
+        write_json(folder / "verdicts.json", verdicts_document(labelled))
+        write_json(folder / "timings.json", timings)
+        os.fsync(folder_fd)
+        write_json(folder / MANIFEST, manifest_document(folder))  # last: it hashes the others
+        os.fsync(folder_fd)
+    except OSError:  # a captured file that can't be hashed, a full disk
+        delete_outputs(folder, folder_fd)
+        raise
 
     failures = failed_verdicts(labelled)
     if unreadable := unreadable_lines(log_path, commits):

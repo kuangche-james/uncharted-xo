@@ -465,6 +465,19 @@ def test_a_missing_or_empty_required_file_fails_and_writes_nothing(
             assert not (capture.evidence / output).exists()
 
 
+def test_a_captured_file_that_cannot_be_hashed_leaves_no_outputs(
+    capture: Capture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Reading it fails for every user; a mode 000 file still opens for root.
+    (capture.evidence / "unreadable.log").symlink_to("/proc/self/mem")
+
+    assert capture.assemble() == 1
+
+    assert "Input/output error" in capsys.readouterr().err
+    for output in ("sessions.json", "verdicts.json", "timings.json", "manifest.json"):
+        assert not (capture.evidence / output).exists()
+
+
 def test_a_killed_runs_temp_file_is_no_evidence(capture: Capture) -> None:
     capture.put(".timings.json.vjgh2j1_.tmp", "{")
 
@@ -695,7 +708,14 @@ def test_a_folder_that_cannot_be_written_fails_without_a_traceback(
 
 
 def test_an_acknowledgement_line_that_cannot_be_read_is_skipped(capture: Capture) -> None:
-    capture.log(*SURFACE_LOG, {"kind": "ack", "state_id": "s-filter"}, {"kind": "ack"})
+    ghost = {"kind": "ack", "state_id": "s-filter", "session_id": "ghost"}
+    capture.log(
+        *SURFACE_LOG,
+        ghost,
+        {**ghost, "received_at": "2026-12-06T08:00:13"},  # no UTC offset
+        {"kind": "ack", "state_id": "s-filter", "received_at": at(13)},
+        {"kind": "ack"},
+    )
 
     assert capture.assemble() == 0
 

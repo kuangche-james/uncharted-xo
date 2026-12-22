@@ -417,6 +417,7 @@ class CommitVerdict:
     first_ack_at: datetime | None  # received_at of the first counted Acknowledgement
 
 def read_lines(path: Path) -> Iterator[dict[str, object]]: ...  # whole lines only; [] if missing
+def read_ack(line: dict[str, object]) -> tuple[str, datetime]: ...  # state_id, received_at; raises if the line can't count
 def commit_verdicts(
     log_path: Path, *, now: datetime | None = None, session_id: str | None = None
 ) -> list[CommitVerdict]: ...  # every Surface Commit, in log order
@@ -459,10 +460,10 @@ def main(argv: Sequence[str] | None = None) -> int: ...  # python -m analytics.e
 - **`timings.json`:** `polars` (`gate.md`'s best-of-5 lines, by window and readout; `null` for one the gate failed untimed), `commit_to_ack` (count, min, median, nearest-rank p95 and max in ms by session, for `filter` and `theme`; confirmed and late commits only), `e2e`, `cold_start`, `steady_state`, `painter_bench`, `rebuild` and `bringup_wall_minutes`.
 - **`manifest.json`, written last, once the other names are on disk (the folder is fsynced):** path, bytes and SHA256 of every other file in `DIR`, and a pointer to `docs/reviews/m4/`.
 - **Exit `1`, two cases:**
-  - *Unusable input* (a missing or corrupt file, an unusable or overlapping window): none of the four outputs is left, an earlier run's included. A second run on a folder another run holds (`flock`) is refused and touches nothing.
+  - *Unusable input* (a missing, corrupt or unreadable file, an unusable or overlapping window): none of the four outputs is left, an earlier run's included. A second run on a folder another run holds (`flock`) is refused and touches nothing.
   - *Failed evidence*: all four are written, so the owner can read them and defer the failure ([#126](https://github.com/kuangche-james/uncharted-xo/issues/126) Q5). That is a *late*, *missing* or pending verdict in either session (`writer_start` apart), a session with no `filter` or `theme` commit, a Surface Log line that can't be read and so could hide a commit (a torn last line is fine), or a Polars readout with no timing.
 - **When to copy the Surface Log:** at least 5 s after the last session ends, because verdicts are judged when this runs: an Acknowledgement that lands after the copy leaves its commit *missing*.
-- **Running it again** needs the first run's flags: one left out turns its slot back to `null`. So [#140](https://github.com/kuangche-james/uncharted-xo/issues/140) stamps `bringup_wall_minutes` with the kept window and probe files, or edits `timings.json` and its manifest entry by hand.
+- **Running it again** needs the first run's flags: one left out turns its slot back to `null`. So [#140](https://github.com/kuangche-james/uncharted-xo/issues/140) keeps the window and probe files and stamps `bringup_wall_minutes` by running this again with `--bringup`. Never edit an output by hand: the manifest would no longer match it.
 
 ---
 
