@@ -142,10 +142,13 @@ for theme in "$OMARCHY_DIR"/vendor/themes/*/; do
   name="$(basename "$theme")"
   put "$theme/colors.toml" "$ARCH_HOME/.config/omarchy/themes/$name/colors.toml" 644
 done
+# Every theme switch tells the Writer (#133).
+put "$OMARCHY_DIR/hooks/theme-set" "$ARCH_HOME/.config/omarchy/hooks/theme-set" 755
 chown -R arch:arch "$ROOT$ARCH_HOME/.config"
 
 # The starting theme (#38 Q5), so the Writer starts with a real colors.toml.
-# A theme chosen later is never overwritten.
+# A theme chosen later is never overwritten. The hook fails here at first
+# boot, with no Writer yet to tell; omarchy-hook carries on past that.
 STEP=first_theme
 if [ ! -e "$ROOT$ARCH_HOME/.local/state/omarchy/current/theme.name" ]; then
   runuser -u arch -- env OMARCHY_THEME_WAIT=1 /usr/local/bin/omarchy-theme-set tokyo-night

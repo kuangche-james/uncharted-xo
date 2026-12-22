@@ -26,6 +26,32 @@ STATE_REL=".local/state/omarchy/current"
   [ "$(cat "$TEST_HOME/hook-ran")" = "nord" ]
 }
 
+# install_hook: our hook where setup.sh puts it.
+install_hook() {
+  install -D -m 755 "$OMARCHY_DIR/hooks/theme-set" "$TEST_HOME/.config/omarchy/hooks/theme-set"
+}
+
+@test "a theme switch runs our hook, which asks the Writer once to reload the new theme" {
+  install_hook
+  serve 200 '{"state": {"theme_version": 2, "state_id": "0f8fad5bd9cb469fa16570867728950e"}, "palette": {}}'
+
+  theme_set nord
+
+  [ "$status" -eq 0 ]
+  [ "$(cat "$REQUESTS")" = "POST /theme/reload" ]
+  [ "$(cat "$LOGGED")" = "-t uncharted-theme-hook theme=nord status=200 state_id=0f8fad5bd9cb469fa16570867728950e" ]
+}
+
+@test "with no Writer yet, as at first boot, a theme switch still succeeds and the hook logs why" {
+  install_hook
+
+  theme_set tokyo-night
+
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TEST_HOME/$STATE_REL/theme.name")" = tokyo-night ]
+  grep -qE 'theme=tokyo-night status="curl 7: .*" state_id=none' "$LOGGED"
+}
+
 @test "with the stand-ins on PATH, no Omarchy command is missing" {
   theme_set tokyo-night
 
