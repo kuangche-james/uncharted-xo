@@ -6,11 +6,15 @@ on:
     paths:
       - "omarchy/**"
       - "tools/shell/**"
+      # capture-evidence.bats runs the real analytics.evidence.
+      - "analytics/**"
       - ".github/workflows/omarchy-ci.yml"
   pull_request:
     paths:
       - "omarchy/**"
       - "tools/shell/**"
+      # capture-evidence.bats runs the real analytics.evidence.
+      - "analytics/**"
       - ".github/workflows/omarchy-ci.yml"
   workflow_dispatch:
 
@@ -35,17 +39,27 @@ jobs:
       - name: Install bats
         run: sudo apt-get update -qq && sudo apt-get install -y -qq bats
 
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: "analytics/uv.lock"
+
+      - name: Install analytics/'s locked dependencies
+        working-directory: analytics
+        run: uv sync --locked
+
       # vendor/ is Omarchy's code, copied unchanged, so only our files are linted.
       - name: Lint with shellcheck
         run: |
-          shellcheck omarchy/setup.sh omarchy/exact-build.sh omarchy/gate-report.sh omarchy/bin/* omarchy/hooks/* omarchy/test/*.sh omarchy/test/*.bash
+          shellcheck omarchy/setup.sh omarchy/exact-build.sh omarchy/gate-report.sh omarchy/capture-evidence.sh omarchy/bin/* omarchy/hooks/* omarchy/test/*.sh omarchy/test/*.bash
           shellcheck -s sh omarchy/config/profile.sh
 
-      - name: Run the offline tests (theme engine, setup.sh, idle check, gate report)
+      - name: Run the offline tests (theme engine, setup.sh, idle check, gate report, evidence capture)
         run: omarchy/test/run.sh
 
   # setup.sh for real, in an Arch container in container mode (#46): run
-  # twice, the second changing nothing, then systemd-analyze verify, Hyprland's
+  # twice, the second changing only last-run.json, then systemd-analyze verify, Hyprland's
   # config check and sshd's effective settings. Fails on packages missing from
   # Arch's official repos or only in the AUR. Needs the network.
   setup-container:

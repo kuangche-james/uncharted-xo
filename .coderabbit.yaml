@@ -54,6 +54,8 @@ reviews:
     - "!.agents/skills/writing-for-agents/**"
     # Per-PR and milestone-close review records and schema doc (#128); owner-reviewed.
     - "!docs/reviews/**"
+    # Captured on the VM by omarchy/capture-evidence.sh (#138); owner-reviewed.
+    - "!docs/evidence/**"
   path_instructions:
     - path: "analytics/**/*.py"
       instructions: |

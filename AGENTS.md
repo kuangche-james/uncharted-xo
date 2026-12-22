@@ -24,9 +24,9 @@
 
 ## Shell (`infra/gcp/`, `omarchy/`)
 
-- **Lint** (shellcheck 0.12, the version CI pins; locally, run each command below with `uvx --from shellcheck-py==0.12.0.1 shellcheck` in place of `shellcheck`): `shellcheck infra/gcp/*.sh infra/gcp/test/run.sh infra/gcp/test/*.bash infra/gcp/test/bin/gcloud infra/gcp/test/curl-bin/curl`, `shellcheck omarchy/setup.sh omarchy/exact-build.sh omarchy/gate-report.sh omarchy/bin/* omarchy/hooks/* omarchy/test/*.sh omarchy/test/*.bash` and `shellcheck -s sh omarchy/config/profile.sh` (never `omarchy/vendor/`, Omarchy's unchanged code)
+- **Lint** (shellcheck 0.12, the version CI pins; locally, run each command below with `uvx --from shellcheck-py==0.12.0.1 shellcheck` in place of `shellcheck`): `shellcheck infra/gcp/*.sh infra/gcp/test/run.sh infra/gcp/test/*.bash infra/gcp/test/bin/gcloud infra/gcp/test/curl-bin/curl`, `shellcheck omarchy/setup.sh omarchy/exact-build.sh omarchy/gate-report.sh omarchy/capture-evidence.sh omarchy/bin/* omarchy/hooks/* omarchy/test/*.sh omarchy/test/*.bash` and `shellcheck -s sh omarchy/config/profile.sh` (never `omarchy/vendor/`, Omarchy's unchanged code)
 - **Test (offline):** `infra/gcp/test/run.sh` (bats; needs `qemu-utils` and `python3-yaml`) — tests run against the fake `gcloud` in `infra/gcp/test/bin/` or the fake `curl` in `infra/gcp/test/curl-bin/`, never the network; how to use them: `infra/gcp/README.md`.
-- **Test (offline):** `omarchy/test/run.sh` (bats) — runs the vendored theme engine in a throwaway `$HOME`, and `omarchy/setup.sh` against a throwaway root with fake system commands; rules, SHA bumps and the networked Arch container check (`omarchy/test/container.sh`): `omarchy/README.md`.
+- **Test (offline):** `omarchy/test/run.sh` (bats; needs the Python Setup above) — runs the vendored theme engine in a throwaway `$HOME`, and `omarchy/setup.sh` against a throwaway root with fake system commands; rules, SHA bumps and the networked Arch container check (`omarchy/test/container.sh`): `omarchy/README.md`.
 
 - **Lint and Test, standards** (`omarchy/`, `infra/gcp/`, `exact-app/scripts/`): `tools/shell/shell-lint` (python3, no arguments) checks every covered script against `CODING_STANDARDS.md`; its own tests, and those of the `cleanup_on_exit` helper, are `tools/shell/test/run.sh` (bats), and its lint is `shellcheck tools/shell/cleanup.sh tools/shell/test/run.sh`.
 
@@ -55,7 +55,7 @@ Invoke as `mattpocock-skills:<name>` when the plugin is installed, or read the v
 
 Codex follows this section when it reviews a PR on GitHub (`docs/agents/sdlc.md` step 6); the step-4 self-reviews follow `docs/agents/sdlc.md` instead.
 
-- **Skip** `docs/reviews/**`, `.agents/skills/**`, `analytics/uv.lock`, `analytics/fixtures/**` and `omarchy/vendor/**`: the owner reviews those diffs.
+- **Skip** `docs/reviews/**`, `docs/evidence/**`, `.agents/skills/**`, `analytics/uv.lock`, `analytics/fixtures/**` and `omarchy/vendor/**`: the owner reviews those diffs.
 - **Failure paths:** for each write, append, publish, rename or fsync in the diff, ask what a later reader concludes if that step fails, if the process dies right after it, or if two runs interleave. A new file's name survives a power-off only once its folder is fsynced.
 - **Shell scripts:** apply `CODING_STANDARDS.md` (failed probes, cancelled runs, deadlines) and cite the rule by its heading.
 

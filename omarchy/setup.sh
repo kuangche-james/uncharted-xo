@@ -2,9 +2,9 @@
 # Turns arch-base-xo into Omarchy-Lite (#46; decided in #38).
 #
 # Run as root: `sudo bash omarchy/setup.sh`. cloud-init runs it once at first
-# boot; the owner can re-run it at any time, and a second run changes nothing.
-# It logs to /var/log/omarchy-setup.log and ends with one console line,
-# `OMARCHY-LITE READY <commit>` or `OMARCHY-LITE FAILED <step>`.
+# boot; the owner can re-run it at any time, and a second run changes nothing but
+# last-run.json. It logs to /var/log/omarchy-setup.log and ends with one console
+# line, `OMARCHY-LITE READY <commit>` or `OMARCHY-LITE FAILED <step>`.
 #
 # OMARCHY_ROOT (default empty, i.e. /) prefixes every path it writes; the
 # offline tests point it at a throwaway folder.
@@ -39,14 +39,65 @@ say() {
   { echo "$1" > "$CONSOLE"; } 2>/dev/null || true
 }
 
-# Each step sets STEP first, so a failure anywhere names the step it was in.
+# setup.sh's own state: pending-<group> marks a changed file whose service has
+# not been reloaded or restarted yet, so a run that fails in between leaves
+# the restart to the next run; first-boot-done marks a run that finished;
+# last-run.json is the last run's record (record_run).
+STATE="$ROOT/var/lib/omarchy-setup"
+FIRST_BOOT=
+free_mb=
+
+# uptime_cs: hundredths of a second since boot. First boot may set the wall
+# clock while a step runs.
+uptime_cs() {
+  local up
+  read -r up _ < "$ROOT/proc/uptime"
+  echo "$((10#${up/./}))"
+}
+
+# step NAME: the run is now in step NAME, so a failure anywhere names it.
+# STEPS holds "NAME CS" for each step so far, CS being the uptime at its start.
+STEPS=()
+step() {
+  local now
+  STEP="$1"
+  now="$(uptime_cs)"
+  STEPS+=("$1 $now")
+}
+
+# seconds CS: hundredths of a second as seconds.
+seconds() { printf '%d.%02d' $(($1 / 100)) $(($1 % 100)); }
+
+# record_run RESULT: last-run.json, the rebuild record that M4's evidence keeps
+# (#124 Q5). By hand, as a first boot that fails early has no jq.
+record_run() {
+  local end ended_at entry i next steps=''
+  end="$(uptime_cs)" || return
+  ended_at="$(utc_now)" || return
+  for i in "${!STEPS[@]}"; do
+    entry="${STEPS[i]}"
+    next="${STEPS[i + 1]:-end $end}"
+    steps+="${steps:+, }\"${entry% *}\": $(seconds $((${next#* } - ${entry#* })))"
+  done
+  {
+    printf '{"commit": "%s", "mode": "%s",\n' "$COMMIT" "$([ -n "$FIRST_BOOT" ] && echo first_boot || echo rerun)"
+    printf ' "started_at": "%s", "ended_at": "%s", "total_s": %s,\n' \
+      "$STARTED_AT" "$ended_at" "$(seconds $((end - ${STEPS[0]#* })))"
+    printf ' "steps": {%s},\n "free_mib": %s, "result": "%s"}\n' "$steps" "${free_mb:-null}" "$1"
+  } > "$STATE/last-run.json.new" && mv -T "$STATE/last-run.json.new" "$STATE/last-run.json"
+}
+
+utc_now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+
 STEP=start
 set -E
 trap 'say "OMARCHY-LITE FAILED $STEP"; exit 1' ERR
+STARTED_AT="$(utc_now)"
+step start
 
 # One run at a time: an owner rerun must not overlap first boot or another
 # rerun, or their restart bookkeeping could cross.
-STEP=lock
+step lock
 mkdir -p "$ROOT/run"
 exec 9>> "$ROOT/run/omarchy-setup.lock"
 # A refusal goes to the caller and the log only: the console line is first
@@ -54,12 +105,11 @@ exec 9>> "$ROOT/run/omarchy-setup.lock"
 flock -n 9 || { echo "Another setup.sh run is still going; this one changed nothing."; exit 1; }
 
 ARCH_HOME=/home/arch
-# setup.sh's own state: pending-<group> marks a changed file whose service has
-# not been reloaded or restarted yet, so a run that fails in between leaves
-# the restart to the next run; first-boot-done marks a run that finished.
-STATE="$ROOT/var/lib/omarchy-setup"
 mkdir -p "$STATE"
-[ -e "$STATE/first-boot-done" ] && FIRST_BOOT= || FIRST_BOOT=1
+[ -e "$STATE/first-boot-done" ] || FIRST_BOOT=1
+# A run that never ends leaves no record, rather than the run's before it.
+rm -f "$STATE/last-run.json"
+trap 'record_run "FAILED $STEP" || true; say "OMARCHY-LITE FAILED $STEP"; exit 1' ERR
 
 # put SRC DEST MODE [GROUP]: installs SRC at $ROOT/DEST with MODE unless it is
 # already there unchanged, so a rerun leaves files (and their times) alone; a
@@ -122,17 +172,17 @@ list() {
   grep -vE '^[[:space:]]*(#|$)' "$1"
 }
 
-STEP=packages
+step packages
 mapfile -t packages < <(list "$OMARCHY_DIR/packages")
 pacman -Syu --needed --noconfirm "${packages[@]}"
 
-STEP=analytics
+step analytics
 runuser -u arch -- uv --directory "$REPO_DIR/analytics" sync --locked
 
 # The vendored theme engine (#35, #45; rules in omarchy/README.md): the two
 # scripts and the stand-ins in /usr/local/bin, the themes in arch's config.
 # OMARCHY_PATH stays unset.
-STEP=theme_engine
+step theme_engine
 put "$OMARCHY_DIR/vendor/bin/omarchy-theme-set" /usr/local/bin/omarchy-theme-set 755
 put "$OMARCHY_DIR/vendor/bin/omarchy-hook" /usr/local/bin/omarchy-hook 755
 while IFS= read -r name; do
@@ -149,14 +199,14 @@ chown -R arch:arch "$ROOT$ARCH_HOME/.config"
 # The starting theme (#38 Q5), so the Writer starts with a real colors.toml.
 # A theme chosen later is never overwritten. The hook fails here at first
 # boot, with no Writer yet to tell; omarchy-hook carries on past that.
-STEP=first_theme
+step first_theme
 if [ ! -e "$ROOT$ARCH_HOME/.local/state/omarchy/current/theme.name" ]; then
   runuser -u arch -- env OMARCHY_THEME_WAIT=1 /usr/local/bin/omarchy-theme-set tokyo-night
 fi
 
 # Process sketch items (#28): the shared env file, sshd's ClientAlive and the
 # idle poweroff timer, all system-wide.
-STEP=system
+step system
 put "$OMARCHY_DIR/config/pulse.env" /etc/uncharted-xo/pulse.env 644
 put "$OMARCHY_DIR/config/profile.sh" /etc/profile.d/uncharted-xo.sh 644
 put "$OMARCHY_DIR/config/sshd-client-alive.conf" /etc/ssh/sshd_config.d/50-client-alive.conf 644 sshd
@@ -177,7 +227,7 @@ fi
 # device. arch's user unit has no logind session, so seatd hands it the seat;
 # arch needs the seat group for seatd's socket, and the video group because
 # Hyprland's renderer opens /dev/dri/card0 itself (vkms has no render node).
-STEP=display
+step display
 put "$OMARCHY_DIR/system/vkms.conf" /etc/modules-load.d/vkms.conf 644
 # With the running kernel's modules gone (a new kernel), vkms loads at the
 # reboot the kernel step asks for.
@@ -192,12 +242,12 @@ if ! arch_in seat || ! arch_in video; then
 fi
 
 # arch's user services run without a login.
-STEP=linger
+step linger
 live loginctl enable-linger arch
 
 # arch's four always-on services (#38 Q3, Q4), our Hyprland config and the
 # on-demand exact-app.service.
-STEP=user_services
+step user_services
 # Whether exact-app runs now, before a Hyprland or user manager restart below
 # stops it (BindsTo): the exact step restarts it if so.
 exact_app_was_running=
@@ -243,7 +293,7 @@ user_systemctl enable console.service
 # that drops the owner's VNC session; otherwise they are only started (a no-op
 # when running). A changed service that is not running (first boot, or it
 # stopped) is only started, with no warning; each group is decided on its own.
-STEP=restarts
+step restarts
 user_systemctl restart writer.service workbench.service
 if pending hyprland && running hyprland-headless.service; then
   echo "WARNING: Hyprland's unit or config changed. Restarting Hyprland and wayvnc: the VNC session will drop."
@@ -261,7 +311,7 @@ settled wayvnc
 # once the desktop is up, so a long or failed build doesn't hold it back.
 # runuser reads no profile, so ~/.cargo/bin goes on PATH here (#81 Q3).
 # Container mode builds nothing: CI's container checks the packages only.
-STEP=exact
+step exact
 # One of the two steps (with console) whose failure waits for the end of the
 # run: the M2 desktop doesn't need the HUD, so the checkout check and first
 # boot's kernel reboot still happen, and the run then ends `FAILED exact`.
@@ -288,6 +338,7 @@ if [ -z "$CONTAINER" ]; then
   case "$free_mb" in
     '' | *[!0-9]*)
       echo "Couldn't measure the free space in $ARCH_HOME."
+      free_mb=
       exact_failed=1
       ;;
     *)
@@ -316,7 +367,7 @@ fi
 # With the running kernel's modules gone, vkms isn't loaded and Hyprland
 # can't start, so the Console waits for the reboot below, which starts it
 # (it is wanted by Hyprland).
-STEP=console
+step console
 console_failed=
 if kernel_modules_present; then
   user_systemctl start console.service || {
@@ -327,7 +378,7 @@ fi
 
 # Every file above came from $COMMIT only if the checkout didn't move during
 # the run (an owner `git checkout` while first boot was still going).
-STEP=checkout_moved
+step checkout_moved
 now="$(git -c safe.directory="$REPO_DIR" -C "$REPO_DIR" rev-parse HEAD)"
 [ "$now" = "$COMMIT" ] || { echo "The checkout moved from $COMMIT to $now during this run. Rerun setup.sh."; false; }
 
@@ -335,7 +386,7 @@ now="$(git -c safe.directory="$REPO_DIR" -C "$REPO_DIR" rev-parse HEAD)"
 # running kernel without its modules until a reboot. At first boot (no
 # terminal, and no run has finished before) reboot into it; the units are
 # enabled, so they start on their own. Otherwise, only say so.
-STEP=kernel
+step kernel
 kernel_ok=
 if kernel_modules_present; then
   kernel_ok=1
@@ -349,6 +400,10 @@ if [ -n "$exact_failed" ]; then
 elif [ -n "$console_failed" ]; then
   result="FAILED console"
 fi
+record_run "${result%" $COMMIT"}" || {
+  echo "Couldn't write $STATE/last-run.json."
+  [[ $result == FAILED* ]] || result="FAILED record"
+}
 if [ -n "$kernel_ok" ]; then
   say "OMARCHY-LITE $result"
 elif [ -t 0 ] || [ -z "$FIRST_BOOT" ]; then
@@ -358,4 +413,4 @@ else
   say "OMARCHY-LITE $result (rebooting into new kernel)"
   reboot
 fi
-[ -z "$exact_failed$console_failed" ] || exit 1
+[[ $result != FAILED* ]] || exit 1
