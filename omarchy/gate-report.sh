@@ -294,20 +294,21 @@ gate_step() {
 # show_baseline: tokyo-night and YouBike / All Taipei on both Surfaces, then
 # the screenshot. A Console already there is not touched.
 show_baseline() {
-  local changed="" status state
+  local changed="" theme_status state
+  # Both answers before any change: a failed request is no other value.
   theme_is tokyo-night
-  status=$?
-  if [ "$status" -gt 1 ]; then
+  theme_status=$?
+  if [ "$theme_status" -gt 1 ]; then
     DETAIL="GET /theme failed"
     return 1
-  fi
-  if [ "$status" -eq 1 ]; then
-    switch_theme tokyo-night || return
-    changed=yes
   fi
   if ! state="$(surface_state)"; then
     DETAIL="Writer unreachable on $WRITER"
     return 1
+  fi
+  if [ "$theme_status" -eq 1 ]; then
+    switch_theme tokyo-night || return
+    changed=yes
   fi
   if [ "$state" != "$BASELINE" ]; then
     select_state "$BASELINE" || return
@@ -329,7 +330,9 @@ select_state() {
 # theme_is NAME: the Writer serves theme NAME, not its fallback. Exits 1 when it
 # serves another, and higher when it gives no readable answer.
 theme_is() {
-  curl -fsS --max-time 5 "$WRITER/theme" | jq -e --arg name "$1" '.name == $name and (.is_fallback | not)' > /dev/null
+  local theme
+  theme="$(curl -fsS --max-time 5 "$WRITER/theme")" || return 2
+  jq -e --arg name "$1" '.name == $name and (.is_fallback | not)' <<< "$theme" > /dev/null
 }
 
 # switch_theme NAME: a real theme switch, waiting for the theme-set hook, until

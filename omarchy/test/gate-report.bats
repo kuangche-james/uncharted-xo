@@ -1125,6 +1125,16 @@ grim ~/m4-stage/screenshots/console-baseline-tokyo-night.png: YouBike null tokyo
   [ "$(grep -m 1 -E '^(filter|theme)' "$WORK/calls")" = 'filter {"district":"中正區","layer":"YouBike"}' ]
 }
 
+@test "M4: a theme request that fails after its body is no other theme" {
+  echo '{"name": "gruvbox", "is_fallback": false}' > "$FAKES/curl.out"
+  echo 18 > "$FAKES/curl.status"
+
+  gate_report
+
+  [ "$status" -eq 1 ]
+  m4_gates | grep -Fqx -- "- FAIL Console on tokyo-night, YouBike / All Taipei: GET /theme failed"
+}
+
 @test "M4: a missing baseline verdict fails the gate with no screenshot" {
   echo missing > "$FAKES/verdicts"
 
