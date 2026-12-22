@@ -6,7 +6,7 @@ Issues and specs for this repo live as GitHub issues. Use `gh api` (the REST API
 
 - **Create an issue**: `gh api repos/{owner}/{repo}/issues -f title='...' -F body=@/tmp/body.md` (write the body to a file outside the clone with a heredoc first). Add `-F milestone=<number>` and `-f 'labels[]=<label>'` as needed.
 - **Read an issue**: `gh api repos/{owner}/{repo}/issues/<number>` (body, labels, state), then `gh api 'repos/{owner}/{repo}/issues/<number>/comments?per_page=100'`.
-- **List issues**: `gh api 'repos/{owner}/{repo}/issues?state=open&labels=<label>&per_page=100' --jq '[.[] | select(.pull_request | not) | {number, title, labels: [.labels[].name]}]'`. This endpoint also returns PRs, which the `select` drops; read comments per issue as above.
+- **List issues**: `gh api 'repos/{owner}/{repo}/issues?state=open&per_page=100' --jq '[.[] | select(.pull_request | not) | {number, title, labels: [.labels[].name]}]'`. This endpoint also returns PRs, which the `select` drops. Add `&labels=<label>` to the URL to filter by label; read comments per issue as above.
 - **Comment on an issue**: `gh api repos/{owner}/{repo}/issues/<number>/comments -F body=@/tmp/comment.md`
 - **Apply / remove labels**: `gh api repos/{owner}/{repo}/issues/<number>/labels -f 'labels[]=<label>'` / `gh api -X DELETE repos/{owner}/{repo}/issues/<number>/labels/<label>` (URL-encode a label with spaces here and in a `labels=` query)
 - **Assign**: `gh api repos/{owner}/{repo}/issues/<number>/assignees -f "assignees[]=<login>"` (yourself: `$(gh api user --jq .login)`; REST takes a login, not `@me`)
