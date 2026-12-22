@@ -3,6 +3,7 @@ folder holding the captured files, with the session windows and probe results gi
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import subprocess
@@ -491,6 +492,22 @@ def test_a_power_off_never_keeps_a_manifest_without_the_files_it_lists(
     assert capture.assemble() == 0
 
     assert durable == [set(), outputs - {"manifest.json"}, outputs]
+
+
+def test_a_second_run_on_the_same_folder_is_refused_and_touches_nothing(
+    capture: Capture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert capture.assemble() == 0
+    before = capture.read("manifest.json")
+    other_run = os.open(capture.evidence, os.O_RDONLY)
+    fcntl.flock(other_run, fcntl.LOCK_EX)
+
+    assert capture.assemble() == 1
+
+    assert "another run is assembling" in capsys.readouterr().err
+    assert capture.read("manifest.json") == before
+    os.close(other_run)
+    assert capture.assemble() == 0
 
 
 def test_every_missing_file_is_named_at_once(

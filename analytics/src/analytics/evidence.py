@@ -16,6 +16,7 @@ is absent is an error.
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -23,7 +24,8 @@ import re
 import statistics
 import sys
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -325,22 +327,28 @@ def write_json(path: Path, document: object) -> None:
     publish_text(json.dumps(document, ensure_ascii=False, indent=2) + "\n", path)
 
 
-def sync_folder(folder: Path) -> None:
-    """Make the names in `folder` survive a power-off; publish_text syncs only the contents."""
+@contextmanager
+def locked_folder(folder: Path) -> Iterator[int]:
+    """`folder`'s open descriptor, held by this run alone, so two runs can't mix their outputs.
+    Fsync it to make the names in it survive a power-off: publish_text syncs only contents."""
     fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
     try:
-        os.fsync(fd)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise UnusableInput(f"another run is assembling {folder}") from error
+        yield fd
     finally:
-        os.close(fd)
+        os.close(fd)  # drops the lock too
 
 
-def assemble(args: argparse.Namespace) -> list[str]:
+def assemble(args: argparse.Namespace, folder_fd: int) -> list[str]:
     """Write the evidence folder's four outputs; what fails the evidence, one line each."""
     folder: Path = args.evidence_dir
     for name in OUTPUTS:  # a run that fails must not leave an earlier run's manifest
         for path in (folder / name, *folder.glob(f".{name}.*.tmp")):  # publish_text's, if killed
             path.unlink(missing_ok=True)
-    sync_folder(folder)
+    os.fsync(folder_fd)
     check_captured(folder)
     log_path = folder / SURFACE_LOG_FILENAME
     sessions = [read_session(SCRIPTED, args.scripted_window)]
@@ -365,9 +373,9 @@ def assemble(args: argparse.Namespace) -> list[str]:
     write_json(folder / "sessions.json", sessions_document(sessions, labelled, log_path))
     write_json(folder / "verdicts.json", verdicts_document(labelled))
     write_json(folder / "timings.json", timings)
-    sync_folder(folder)
+    os.fsync(folder_fd)
     write_json(folder / MANIFEST, manifest_document(folder))  # last: it hashes the others
-    sync_folder(folder)
+    os.fsync(folder_fd)
 
     failures = failed_verdicts(labelled)
     if unreadable := unreadable_lines(log_path, commits):
@@ -404,7 +412,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     ]
     args = parser.parse_args(argv)
     try:
-        failures = assemble(args)
+        with locked_folder(args.evidence_dir) as folder_fd:
+            failures = assemble(args, folder_fd)
     except UnusableInput as error:
         failures = list(error.args)
     except OSError as error:
