@@ -7,6 +7,7 @@ import fcntl
 import json
 import os
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -266,13 +267,13 @@ def test_the_polars_readouts_are_read_as_analytics_gate_prints_them(
         assert not real[name]["passed"]
 
 
+@pytest.mark.parametrize(
+    "readout", ["no Pulse Snapshot to time", "best of 5: 9.8.1 ms over 212 Pulse Snapshots"]
+)
 def test_a_gate_report_without_a_readout_timing_fails(
-    capture: Capture, capsys: pytest.CaptureFixture[str]
+    capture: Capture, capsys: pytest.CaptureFixture[str], readout: str
 ) -> None:
-    capture.put(
-        "gate.md",
-        GATE_MD.replace("best of 5: 9.8 ms over 212 Pulse Snapshots", "no Pulse Snapshot to time"),
-    )
+    capture.put("gate.md", GATE_MD.replace("best of 5: 9.8 ms over 212 Pulse Snapshots", readout))
 
     assert capture.assemble() == 1
 
@@ -463,19 +464,6 @@ def test_a_missing_or_empty_required_file_fails_and_writes_nothing(
         assert f"{name} {problem}" in capsys.readouterr().err
         for output in ("sessions.json", "verdicts.json", "timings.json", "manifest.json"):
             assert not (capture.evidence / output).exists()
-
-
-def test_a_captured_file_that_cannot_be_hashed_leaves_no_outputs(
-    capture: Capture, capsys: pytest.CaptureFixture[str]
-) -> None:
-    # Reading it fails for every user; a mode 000 file still opens for root.
-    (capture.evidence / "unreadable.log").symlink_to("/proc/self/mem")
-
-    assert capture.assemble() == 1
-
-    assert "Input/output error" in capsys.readouterr().err
-    for output in ("sessions.json", "verdicts.json", "timings.json", "manifest.json"):
-        assert not (capture.evidence / output).exists()
 
 
 def test_a_killed_runs_temp_file_is_no_evidence(capture: Capture) -> None:
@@ -698,6 +686,16 @@ def test_a_surface_log_line_torn_after_the_sessions_is_no_corruption(capture: Ca
     assert capture.assemble() == 0
 
 
+def test_any_later_acknowledgement_shows_a_torn_surface_log_covers_the_sessions(
+    capture: Capture,
+) -> None:
+    capture.log(*SURFACE_LOG, ack("s-filter", 200, session_id="k_later"))
+    with (capture.evidence / "surface_log.jsonl").open("a", encoding="utf-8") as log:
+        log.write('{"kind": "commit", "sta')
+
+    assert capture.assemble() == 0
+
+
 def test_a_surface_log_cut_off_inside_a_session_fails(
     capture: Capture, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -735,25 +733,26 @@ def test_text_from_the_surface_log_that_cannot_be_written_leaves_no_outputs(
     assert not (capture.evidence / "sessions.json").exists()
 
 
-def test_the_manifest_lists_the_files_of_a_linked_folder(capture: Capture) -> None:
-    screenshots = capture.evidence / "screenshots"
-    screenshots.symlink_to(screenshots.rename(capture.inputs / "screenshots"))
-
-    assert capture.assemble() == 0
-
-    listed = [file["path"] for file in capture.read("manifest.json")["files"]]
-    assert {f"screenshots/{name}" for name in SCREENSHOTS} <= set(listed)
-
-
-def test_a_broken_link_fails_rather_than_go_unlisted(
-    capture: Capture, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    "spoil",
+    [
+        lambda path, target: path.symlink_to(target),
+        lambda path, target: path.symlink_to(target.parent),
+        lambda path, target: path.symlink_to(target.parent / "gone"),
+        lambda path, target: os.mkfifo(path),
+    ],
+    ids=["linked-file", "linked-folder", "broken-link", "named-pipe"],
+)
+def test_what_a_copy_of_the_folder_would_not_carry_leaves_no_outputs(
+    capture: Capture, capsys: pytest.CaptureFixture[str], spoil: Callable[[Path, Path], None]
 ) -> None:
-    (capture.evidence / "journal.txt").symlink_to(capture.inputs / "gone")
+    spoil(capture.evidence / "journal", capture.flags["--scripted-window"])
 
     assert capture.assemble() == 1
 
-    assert "journal.txt" in capsys.readouterr().err
-    assert not (capture.evidence / "manifest.json").exists()
+    assert "journal is not a regular file" in capsys.readouterr().err
+    for output in ("sessions.json", "verdicts.json", "timings.json", "manifest.json"):
+        assert not (capture.evidence / output).exists()
 
 
 def test_a_folder_that_cannot_be_written_fails_without_a_traceback(

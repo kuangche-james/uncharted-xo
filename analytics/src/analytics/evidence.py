@@ -21,6 +21,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import statistics
 import sys
 from collections import Counter
@@ -86,7 +87,7 @@ INDEPENDENT_NOTE = (
 READOUT_LINE = re.compile(
     r"^- (?P<status>PASS|FAIL) (?P<name>\w+) under \S+ ms "
     rf"\((?P<window>{SYNTHETIC_DAY}|{REAL_WINDOW})\): "
-    r"best of (?P<runs>\d+): (?P<ms>[\d.]+) ms over (?P<snapshots>\d+) Pulse Snapshots?$",
+    r"best of (?P<runs>\d+): (?P<ms>\d+(?:\.\d+)?) ms over (?P<snapshots>\d+) Pulse Snapshots?$",
     re.MULTILINE,
 )
 
@@ -188,18 +189,17 @@ def label_commits(sessions: list[Session], commits: list[CommitVerdict]) -> list
     ]
 
 
-def answers(log_path: Path) -> Iterator[tuple[str, str]]:
-    """`state_id` and `session_id` of each Acknowledgement that commit_verdicts counts."""
+def answers(log_path: Path) -> Iterator[tuple[str, datetime, object]]:
+    """`state_id`, `received_at` and `session_id` (unchecked) of each Acknowledgement that
+    commit_verdicts counts."""
     for line in read_lines(log_path):
         if line.get("kind") != "ack":
             continue
         try:
-            state_id, _ = read_ack(line)
+            state_id, received_at = read_ack(line)
         except UNREADABLE_LINE:
             continue
-        session_id = line.get("session_id")
-        if isinstance(session_id, str):
-            yield state_id, session_id
+        yield state_id, received_at, line.get("session_id")
 
 
 def sessions_document(
@@ -209,7 +209,11 @@ def sessions_document(
     described: dict[str, object] = {SCRIPTED: None, OWNER_OPERATED: None}
     for session in sessions:
         state_ids = [commit.state_id for label, commit in labelled if label == session.label]
-        session_ids = [session_id for state_id, session_id in answered if state_id in state_ids]
+        session_ids = [
+            session_id
+            for state_id, _, session_id in answered
+            if state_id in state_ids and isinstance(session_id, str)
+        ]
         described[session.label] = {
             "started_at": session.started_at.isoformat(),
             "ended_at": session.ended_at.isoformat(),
@@ -262,12 +266,13 @@ def unreadable_lines(log_path: Path, commits: list[CommitVerdict]) -> int:
 
 
 def cut_off(log_path: Path, sessions: list[Session], commits: list[CommitVerdict]) -> bool:
-    """The Surface Log ends mid-line, and no whole line in it is later than the sessions, so
-    the copy may have lost a session's last lines. After the sessions a torn line is fine: the
-    Writer was appending it."""
+    """The Surface Log ends mid-line, and no commit or Acknowledgement in it is later than the
+    sessions, so the copy may have lost a session's last lines. After the sessions a torn line is
+    fine: the Writer was appending it."""
     if log_path.read_bytes().endswith(b"\n"):
         return False
-    times = [time for c in commits for time in (c.updated_at, c.first_ack_at) if time is not None]
+    times = [commit.updated_at for commit in commits]
+    times += [received_at for _, received_at, _ in answers(log_path)]
     last_end = max(session.ended_at for session in sessions)
     return all(time <= last_end for time in times)
 
@@ -334,13 +339,17 @@ def polars_timings(gate_md: str) -> dict[str, dict[str, dict[str, object] | None
 
 
 def every_file(folder: Path) -> Iterator[Path]:
-    """Every file under `folder`, linked folders included; raises for one it can't list."""
+    """Every file under `folder`. Raises for a folder it can't list, and for a link, a pipe and
+    the like: #138 packs the folder with tar, which keeps a link but not what it points to."""
 
     def refuse(error: OSError) -> None:
         raise error
 
-    for parent, _, names in folder.walk(on_error=refuse, follow_symlinks=True):
-        yield from (parent / name for name in names)
+    for parent, _, names in folder.walk(on_error=refuse):  # links to folders are among names
+        for path in (parent / name for name in names):
+            if not stat.S_ISREG(path.lstat().st_mode):
+                raise OSError(f"{path} is not a regular file; put a copy of the file there")
+            yield path
 
 
 def manifest_document(folder: Path) -> dict[str, object]:
