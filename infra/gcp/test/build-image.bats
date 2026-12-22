@@ -571,3 +571,21 @@ os.execv(sys.argv[1], sys.argv[1:])' "$GCP_DIR/build-image.sh" 2>&1 | head -n "$
   [ "$status" -eq 141 ]
   calls_in_order IMAGE_CREATE DISK_DELETE
 }
+
+@test "when only the warning about a failed final delete can't be read, the run fails too" {
+  given_image no
+  given_builder_reports "ok $ARCH_BOXES_SHA256"
+  expect_gcloud -- "${DETACH[@]}"
+  expect_gcloud -- "${BUILDER_DELETE[@]}"
+  expect_gcloud -- "${IMAGE_CREATE[@]}"
+  expect_gcloud --take 1 --exit 1 -- "${DISK_DELETE[@]}"
+  stderr_unread() {
+    "$GCP_DIR/build-image.sh" 2>&1 > "$BATS_TEST_TMPDIR/stdout" | true
+    return "${PIPESTATUS[0]}"
+  }
+
+  run stderr_unread
+
+  [ "$status" -eq 141 ]
+  calls_in_order IMAGE_CREATE DISK_DELETE
+}

@@ -77,14 +77,14 @@ builder_up=no  # the builder exists, with the target disk attached (auto-delete)
 keep_disk=no   # the disk holds a verified image: keep it for a retry
 detaching=no   # a detach was tried, so the disk may no longer go with the builder
 old_image=no   # with --replace: the old image still exists
+unread=""      # set when a warning that something may still bill had no reader
 
 # delete KIND NAME: deletes NAME, or says it may still be there.
 # It returns 0 outright: in a trap, a bare return gives the status from before it.
 # shellcheck disable=SC2329 # run by cleanup
 delete() {
   gcloud compute "$1" delete "$2" "${PZ[@]}" --quiet && return 0
-  warn "Couldn't confirm that $2 was deleted. If it still exists, it bills. Delete it with:"
-  warn "  gcloud compute $1 delete $2 ${PZ[*]}"
+  warn "Couldn't confirm that $2 was deleted. If it still exists, it bills. Delete it with:"$'\n'"    gcloud compute $1 delete $2 ${PZ[*]}" || unread=yes
   return 1
 }
 
@@ -116,7 +116,7 @@ cleanup() {
     delete disks "$DISK"
   fi
   # A run that made the image still fails if nobody could read how this went.
-  (( $1 != 0 )) || say "Cleanup is done." || exit 141
+  (( $1 != 0 )) || { say "Cleanup is done." && [[ -z "$unread" ]]; } || exit 141
 }
 probe_err=$(mktemp)
 cleanup_on_exit cleanup
