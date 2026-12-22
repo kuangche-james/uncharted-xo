@@ -8,7 +8,8 @@
 # AUR), if either run fails, if the second run changes anything, if a unit
 # (exact-app.service too, #90) fails `systemd-analyze verify`, if the Lavapipe
 # manifest is missing, if Hyprland rejects our config, if sshd does not pick
-# up the ClientAlive drop-in, or if arch is not in the seat and video groups
+# up the ClientAlive drop-in, if the theme-set hook (#133) is not installed for
+# arch, or if arch is not in the seat and video groups
 # (#65). Needs the network (Arch mirrors, and PyPI and GitHub for `uv sync`).
 set -euo pipefail
 
@@ -106,6 +107,10 @@ step "Hyprland's display: seatd's unit, and arch in the seat and video groups (#
 for group in seat video; do
   grep -qx "$group" <<< "$(id -nG arch | tr ' ' '\n')" || fail "arch is not in the $group group"
 done
+
+step "The theme-set hook is installed for arch (#133)"
+hook=/home/arch/.config/omarchy/hooks/theme-set
+[ "$(stat -c '%a %U:%G' "$hook")" = '755 arch:arch' ] || fail "$hook is not there with mode 755, owned by arch:arch"
 
 step "The first theme is set"
 [ "$(cat /home/arch/.local/state/omarchy/current/theme.name)" = tokyo-night ] \

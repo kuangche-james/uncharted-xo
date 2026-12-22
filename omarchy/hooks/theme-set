@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Tells the Writer that Omarchy's theme changed, so both Surfaces restyle
+# (#133, decided in #122 Q5). setup.sh installs it as arch's
+# ~/.config/omarchy/hooks/theme-set, which omarchy-theme-set runs with the
+# theme's name. It asks once, never again: after a lost reload the
+# Surface Log has no `theme` Surface Commit (ADR-0006). Each run is one
+# journal line:
+#   journalctl -t uncharted-theme-hook
+set -uo pipefail
+
+theme="${1:-$(cat "$HOME/.local/state/omarchy/current/theme.name")}"
+
+# The body, then curl's error (empty if none), then the HTTP status.
+out="$(curl -s --max-time 2 -X POST -w '\n%{errormsg}\n%{http_code}' http://127.0.0.1:8787/theme/reload)"
+curl_exit=$?
+status="${out##*$'\n'}" out="${out%$'\n'*}"
+error="${out##*$'\n'}" body="${out%$'\n'*}"
+# curl can fail after a 200 (a body cut off by the timeout), so its own exit
+# status comes first.
+[ "$curl_exit" -eq 0 ] || status="\"curl $curl_exit: $error\""
+
+state_id="$(jq -r '.state.state_id // "none"' <<< "$body")"
+logger -t uncharted-theme-hook "theme=${theme:-unknown} status=$status state_id=${state_id:-none}"
+[[ $status == 2?? ]]
