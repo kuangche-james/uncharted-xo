@@ -7,6 +7,7 @@
 # HUD turns Tab and Space into Surface State changes on a fake Writer.
 
 bats_require_minimum_version 1.5.0
+load hyprland-helpers
 
 setup() {
   WORK="$(mktemp -d)"
@@ -20,33 +21,16 @@ setup() {
   echo '{"district":"大安區","layer":"AirBox","theme_version":0}' > "$FAKES/state.json"
   echo 0 > "$FAKES/focus"
 
-  # A live Hyprland session, as $XDG_RUNTIME_DIR holds it on the VM: the live
-  # instance, whose hyprland.lock names its PID and Wayland socket, and a
-  # newer one left by a Hyprland that crashed. The stand-in is a script named
-  # Hyprland, so its process name matches; it waits on a FIFO with bash's own
-  # `read`, as a symlinked `sleep` is refused by multicall coreutils (uutils).
-  mkfifo "$WORK/hyprland-fifo"
-  printf '#!/bin/bash\nread -r -t 300 _ <> "$1"\n' > "$WORK/Hyprland"
-  chmod +x "$WORK/Hyprland"
-  "$WORK/Hyprland" "$WORK/hyprland-fifo" 3>&- &
-  HYPRLAND_PID=$!
-  mkdir -p "$RUNTIME/hypr/live_1700000000_1" "$RUNTIME/hypr/crashed_1700000500_2"
-  printf '%s\nwayland-1\n' "$HYPRLAND_PID" > "$RUNTIME/hypr/live_1700000000_1/hyprland.lock"
-  printf '%s\nwayland-2\n' "$(dead_pid)" > "$RUNTIME/hypr/crashed_1700000500_2/hyprland.lock"
+  # The live Hyprland, and a newer folder left by one that crashed.
+  live_hyprland live_1700000000_1
+  crashed_hyprland crashed_1700000500_2 wayland-2
   touch -d '2 hours ago' "$RUNTIME/hypr/live_1700000000_1"
 
   write_fakes
 }
 
-# dead_pid: a PID no process has.
-dead_pid() {
-  local pid=99999
-  while [ -d "/proc/$pid" ]; do pid=$(( pid + 1 )); done
-  echo "$pid"
-}
-
 teardown() {
-  kill "$HYPRLAND_PID" 2>/dev/null || true
+  stop_hyprland
   rm -rf "$WORK"
 }
 

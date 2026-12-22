@@ -4,11 +4,17 @@
 # command it reads is a fake here, and so is the Python gate helper.
 
 bats_require_minimum_version 1.5.0
+load hyprland-helpers
 
 setup() {
   WORK="$(mktemp -d)"
   FAKES="$WORK/fakes"
   mkdir -p "$WORK/bin" "$FAKES/active" "$WORK/home/.local/state/omarchy/current"
+
+  RUNTIME="$WORK/run/user/1000"
+  LIVE=live_1700000500_2
+  CRASHED=crashed_1700000000_1 # sorted before the live one
+  live_hyprland "$LIVE"
 
   # A fake that prints $FAKES/<name>.out and exits with $FAKES/<name>.status.
   local name
@@ -33,10 +39,15 @@ for unit in "\$@"; do
 done
 exit "\$status"
 FAKE
-  # Fake hyprctl: `hyprctl [-i N] -j monitors` prints $FAKES/hyprctl-j.out,
-  # anything else $FAKES/hyprctl.out.
+  # Fake hyprctl: only the live instance, named in HYPRLAND_INSTANCE_SIGNATURE,
+  # answers: `-j monitors` with $FAKES/hyprctl-j.out, anything else with
+  # $FAKES/hyprctl.out.
   cat > "$WORK/bin/hyprctl" <<FAKE
 #!/usr/bin/env bash
+if [ "\${HYPRLAND_INSTANCE_SIGNATURE:-}" != "$LIVE" ]; then
+  echo "Couldn't connect to \$XDG_RUNTIME_DIR/hypr/\${HYPRLAND_INSTANCE_SIGNATURE:-}/.socket.sock. (4)"
+  exit 4
+fi
 case " \$* " in
   *" -j "*) cat "$FAKES/hyprctl-j.out" ;;
   *) cat "$FAKES/hyprctl.out" ;;
@@ -128,6 +139,7 @@ FAKE
 }
 
 teardown() {
+  stop_hyprland
   rm -rf "$WORK"
 }
 
@@ -192,6 +204,7 @@ writer_logged() {
 
 gate_report() {
   run --separate-stderr env -i PATH="$WORK/bin:/usr/bin:/bin" HOME="$WORK/home" \
+    XDG_RUNTIME_DIR="$RUNTIME" \
     OMARCHY_GATE_PYTHON="$WORK/bin/gate-python" OMARCHY_SETUP_LOG="$WORK/setup.log" \
     OMARCHY_PULSE_ENV="${OMARCHY_PULSE_ENV:-$WORK/no-pulse.env}" OMARCHY_EXACT_DIR="$WORK/home/exact" \
     OMARCHY_HUD_DEV_BINARY="$WORK/bin/exact-app-linux" \
@@ -451,17 +464,46 @@ WRITER_CHECK="Writer's latest Pulse Snapshot under 2 minutes old with YouBike li
   grep -Fqx -- '- FAIL a Traditional Chinese font: fc-list exited 1' <<< "$output"
 }
 
-@test "over SSH, with no Hyprland signature set, hyprctl asks the first instance" {
-  cat > "$WORK/bin/hyprctl" <<FAKE
-#!/usr/bin/env bash
-echo "\$*" >> "$WORK/hyprctl-args"
-cat "$FAKES/hyprctl.out"
-FAKE
+@test "a crashed Hyprland's leftover folder, sorted first, fails neither monitor check" {
+  crashed_hyprland "$CRASHED"
 
   gate_report
 
-  grep -Fqx -- '-i 0 monitors' "$WORK/hyprctl-args"
-  grep -Fqx -- '-i 0 -j monitors' "$WORK/hyprctl-args"
+  [ "$status" -eq 0 ]
+  grep -Fqx -- '- PASS Virtual-1 in hyprctl monitors: Monitor Virtual-1 (ID 0):' <<< "$output"
+  grep -Fqx -- '- PASS monitor scale 1.0: Virtual-1 at 1' <<< "$output"
+}
+
+@test "with no live Hyprland, both monitor checks fail and name the folder searched" {
+  rm -r "$RUNTIME/hypr/$LIVE"
+  crashed_hyprland "$CRASHED"
+
+  gate_report
+
+  [ "$status" -eq 1 ]
+  grep -Fqx -- "- FAIL Virtual-1 in hyprctl monitors: no live Hyprland instance in $RUNTIME/hypr" <<< "$output"
+  grep -Fqx -- "- FAIL monitor scale 1.0: no live Hyprland instance in $RUNTIME/hypr" <<< "$output"
+}
+
+@test "hyprctl failing on the live Hyprland fails both monitor checks" {
+  printf '#!/usr/bin/env bash\necho "Couldn'"'"'t connect"\nexit 4\n' > "$WORK/bin/hyprctl"
+
+  gate_report
+
+  [ "$status" -eq 1 ]
+  grep -Fqx -- '- FAIL Virtual-1 in hyprctl monitors: hyprctl exited 4' <<< "$output"
+  grep -Fqx -- '- FAIL monitor scale 1.0: hyprctl exited 4' <<< "$output"
+  grep -Fqx "Couldn't connect" <<< "$output"
+}
+
+@test "an inherited signature from a crashed Hyprland is ignored" {
+  crashed_hyprland "$CRASHED"
+
+  DISPLAY_ENV="HYPRLAND_INSTANCE_SIGNATURE=$CRASHED" gate_report
+
+  [ "$status" -eq 0 ]
+  grep -Fqx -- '- PASS Virtual-1 in hyprctl monitors: Monitor Virtual-1 (ID 0):' <<< "$output"
+  grep -Fqx -- '- PASS monitor scale 1.0: Virtual-1 at 1' <<< "$output"
 }
 
 @test "M3: every monitor at scale 1.0 passes the scale gate" {

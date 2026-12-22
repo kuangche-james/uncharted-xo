@@ -9,7 +9,8 @@ set -uo pipefail
 # live_instance: the live Hyprland's instance signature, empty if none. Each
 # instance folder under $XDG_RUNTIME_DIR/hypr/ holds a hyprland.lock with its
 # PID; a crashed Hyprland leaves its folder behind, so the live one is the one
-# whose PID is still a running Hyprland (as hud-window-check finds it).
+# whose PID is still a running Hyprland (a copy of live-hyprland's loop, as
+# this script is installed alone).
 live_instance() {
   local lock pid
   for lock in "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/hypr/*/hyprland.lock; do

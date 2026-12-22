@@ -5,6 +5,7 @@
 # fakes, and the deadlines are a second or two.
 
 bats_require_minimum_version 1.5.0
+load hyprland-helpers
 
 setup() {
   WORK="$(mktemp -d)"
@@ -34,31 +35,8 @@ FAKE
 }
 
 teardown() {
-  [ -z "${HYPRLAND_PID:-}" ] || kill "$HYPRLAND_PID" 2>/dev/null || true
+  stop_hyprland
   rm -rf "$WORK"
-}
-
-# live_hyprland: a live Hyprland session in $XDG_RUNTIME_DIR, as on the VM:
-# the live instance, whose hyprland.lock names its PID and Wayland socket,
-# and one left behind by a Hyprland that crashed. The stand-in is a script
-# named Hyprland, so its process name matches (as in hud-window-check.bats).
-live_hyprland() {
-  mkfifo "$WORK/hyprland-fifo"
-  # shellcheck disable=SC2016 # the stand-in's own $1
-  printf '#!/bin/bash\nread -r -t 300 _ <> "$1"\n' > "$WORK/Hyprland"
-  chmod +x "$WORK/Hyprland"
-  "$WORK/Hyprland" "$WORK/hyprland-fifo" 3>&- &
-  HYPRLAND_PID=$!
-  mkdir -p "$RUNTIME/hypr/crashed_1700000000_1" "$RUNTIME/hypr/live_1700000500_2"
-  printf '%s\nwayland-1\n' "$(dead_pid)" > "$RUNTIME/hypr/crashed_1700000000_1/hyprland.lock"
-  printf '%s\nwayland-1\n' "$HYPRLAND_PID" > "$RUNTIME/hypr/live_1700000500_2/hyprland.lock"
-}
-
-# dead_pid: a PID no process has.
-dead_pid() {
-  local pid=99999
-  while [ -d "/proc/$pid" ]; do pid=$(( pid + 1 )); done
-  echo "$pid"
 }
 
 # make_socket PATH: a Unix socket at PATH, as Hyprland's Wayland socket is.
@@ -96,14 +74,16 @@ console_wait() {
 }
 
 @test "a timeout shows its line on screen through the live Hyprland" {
-  live_hyprland
+  crashed_hyprland crashed_1700000000_1
+  live_hyprland live_1700000500_2
   console_wait socket 1
   [ "$status" -eq 1 ]
   [ "$(cat "$CALLS")" = "hyprctl notify 3 600000 0 ${stderr_lines[0]} [sig=live_1700000500_2]" ]
 }
 
 @test "a notify that fails still fails the wait, and says why on a line of its own" {
-  live_hyprland
+  crashed_hyprland crashed_1700000000_1
+  live_hyprland live_1700000500_2
   printf '#!/usr/bin/env bash\necho "invalid command"\nexit 1\n' > "$WORK/bin/hyprctl"
   console_wait socket 1
   [ "$status" -eq 1 ]
@@ -113,8 +93,7 @@ console_wait() {
 }
 
 @test "with no live Hyprland, a timeout fails without trying to notify" {
-  mkdir -p "$RUNTIME/hypr/crashed_1700000000_1"
-  printf '%s\nwayland-1\n' "$(dead_pid)" > "$RUNTIME/hypr/crashed_1700000000_1/hyprland.lock"
+  crashed_hyprland crashed_1700000000_1
   console_wait socket 1
   [ "$status" -eq 1 ]
   [ "${#stderr_lines[@]}" -eq 1 ]
