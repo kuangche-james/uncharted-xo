@@ -451,18 +451,25 @@ sys.exit(run.wait(timeout=10))
 PY
 }
 
+# now_us: the time as the Writer logs it. Cut from %N, as the Rust date on CI's
+# runner drops %6N's leading zeros.
+now_us() {
+  local now
+  now="$(date -u +%Y-%m-%dT%H:%M:%S.%N)" && echo "${now:0:26}+00:00"
+}
+
 # owner_clicks: in the walkthrough, a filter the Workbench acknowledges only
 # during the script's wait after it, so a log copied too early has no verdict.
 owner_clicks() {
   {
-    declare -f log_commit log_ack
+    declare -f now_us log_commit log_ack
     printf 'DATA=%q\nsleep 0.2\n' "$DATA"
-    echo 'log_commit o-filter filter "$(date -u +%Y-%m-%dT%H:%M:%S.%6N+00:00)"; sleep 0.2'
+    echo 'log_commit o-filter filter "$(now_us)"; sleep 0.2'
   } > "$FAKES/owner"
   {
-    declare -f log_ack
+    declare -f now_us log_ack
     printf 'DATA=%q\n' "$DATA"
-    echo 'log_ack o-filter "$(date -u +%Y-%m-%dT%H:%M:%S.%6N+00:00)"'
+    echo 'log_ack o-filter "$(now_us)"'
   } > "$FAKES/after-walkthrough"
   fake sleep <<< '[ "$1" -lt 6 ] || bash "$FAKES/after-walkthrough"'
 }
