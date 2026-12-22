@@ -66,7 +66,9 @@ if [[ -z "$status" ]]; then
   commit=$(git -C "$GCP_DIR" rev-parse --verify --quiet "$ref^{commit}" \
     || git -C "$GCP_DIR" rev-parse --verify --quiet "origin/$ref^{commit}") \
     || fail "$ref is not a commit here or on origin."
-  if [[ -z "$(git -C "$GCP_DIR" for-each-ref --contains "$commit" refs/remotes/origin)" ]]; then
+  on_origin=$(git -C "$GCP_DIR" for-each-ref --contains "$commit" refs/remotes/origin) \
+    || fail "git couldn't tell whether commit $commit is on origin."
+  if [[ -z "$on_origin" ]]; then
     fail "Commit $commit isn't on origin, so the VM couldn't check it out. git push it first, or pick a pushed one with --commit."
   fi
   # First boot runs it; without it the VM would only end in setup-missing.

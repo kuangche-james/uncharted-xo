@@ -61,7 +61,7 @@ fetch() {
   local name="$1" url="$2" sha="$3" dir
   dir="$CACHE/$name-$sha"
   if [[ ! -d "$dir" ]]; then
-    curl -fsSL -o "$tmp/$name" "$url" || fail "Couldn't download $name from $url."
+    curl -fsSL --max-time 120 -o "$tmp/$name" "$url" || fail "Couldn't download $name from $url."
     sha256sum --status -c <<< "$sha  $tmp/$name" ||
       fail "The $name download's SHA256 differs from novnc.pin, so it wasn't used: $url"
     mkdir "$tmp/$name.d"
@@ -106,7 +106,8 @@ PYTHONPATH="$websockify" "$PYTHON" -m websockify --web "$web" \
 websockify_pid=$!
 # Wait up to 10 s for websockify to listen; port 6080 was free, so whatever
 # listens now is this run's websockify.
-for (( i = 0; i < 50; i++ )); do
+deadline=$((SECONDS + 10))
+while ((SECONDS < deadline)); do
   if ! kill -0 "$websockify_pid" 2> /dev/null; then
     websockify_pid=""
     cat "$log" >&2
@@ -130,5 +131,5 @@ say "(vnc.sh's 127.0.0.1 addresses below are inside Cloud Shell.)"
 
 # Ctrl-C belongs to vnc.sh, which closes the tunnel cleanly. A trap, not an
 # ignored signal: vnc.sh can't catch a signal its parent ignored.
-trap ':' INT
+trap ':' INT # shell-lint: allowed, leaves Ctrl-C to vnc.sh and cleans nothing up
 "$GCP_DIR/vnc.sh" "$@"

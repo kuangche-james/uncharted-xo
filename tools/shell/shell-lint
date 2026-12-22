@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+"""shell-lint [FILE...]: the mechanical half of CODING_STANDARDS.md (#113).
+
+With no FILE it checks every script the standards cover in the repo it runs in.
+A line that is right as it stands ends in `# shell-lint: allowed, REASON`.
+
+Prints one `file:line: problem: fix` line per finding. Exits 1 on findings and
+2 when a file can't be read, so an unread script never counts as clean.
+"""
+
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+# The folders CODING_STANDARDS.md § Shell scripts covers, and what it leaves out.
+COVERED = ["omarchy", "infra/gcp", "exact-app/scripts"]
+NOT_COVERED = re.compile(r"^omarchy/vendor/|/test/")
+SHEBANG = re.compile(rb"#!.*\b(?:ba)?sh\b")
+
+DEADLINE = "(CODING_STANDARDS.md, Every wait has a deadline)"
+
+# An exception, which counts only with its reason.
+ALLOWED = re.compile(r"# shell-lint: allowed, \S")
+
+
+def mask(source, inside="code"):
+    """The source with comments, quoted text, array items and heredoc bodies
+    blanked, so only code is left to match, and the comments as (start, text).
+    Every character keeps its place. Code inside `$(...)` or backticks stays even
+    within double quotes or a heredoc that expands it, and its backticks become
+    ( and )."""
+    out = list(source)
+    comments = []
+    # "code", "paren" (inside $( or a nested paren), "arithmetic", "array",
+    # "backtick", "dquote" or "heredoc" (the body of one that expands `$(...)`)
+    stack = [inside]
+    heredocs = []
+    i, n = 0, len(source)
+
+    def blank(start, end, filler="_"):
+        for k in range(start, min(end, n)):
+            out[k] = filler
+
+    while i < n:
+        c = source[i]
+        if c == "\\":
+            # An escaped newline joins two lines, so it doesn't end a command.
+            blank(i, i + 2, " " if source.startswith("\n", i + 1) else "_")
+            i += 2
+        elif c == "`":
+            if stack[-1] == "backtick":
+                stack.pop()
+                blank(i, i + 1, ")")
+            else:
+                stack.append("backtick")
+                blank(i, i + 1, "(")
+            i += 1
+        elif stack[-1] in ("dquote", "heredoc"):
+            if c == '"' and stack[-1] == "dquote":
+                stack.pop()
+            elif source.startswith("$(", i):
+                stack.append("paren")
+                i += 1
+            elif name := re.compile(r"\$\w+").match(source, i):
+                i = name.end() - 1  # "$SECONDS" reads the clock: keep it
+            else:
+                blank(i, i + 1)
+            i += 1
+        elif c == '"':
+            stack.append("dquote")
+            i += 1
+        elif c == "'":
+            end = i + 1
+            ansi = source[i - 1 : i] == "$"
+            while end < n and source[end] != "'":
+                end += 2 if ansi and source[end] == "\\" else 1
+            blank(i + 1, end)
+            i = end + 1
+        elif c == "#" and (i == 0 or source[i - 1] in " \t\n;(&|"):
+            end = source.find("\n", i)
+            end = n if end < 0 else end
+            comments.append((i, source[i:end]))
+            blank(i, end, " ")
+            i = end
+        elif c == "(":
+            before = source[i - 1 : i]
+            if before == "(" or (stack[-1] == "arithmetic" and before != "$"):
+                stack.append("arithmetic")
+            else:
+                stack.append("array" if before == "=" else "paren")
+            i += 1
+        elif c == ")":
+            if stack[-1] not in ("code", "backtick"):  # there it ends a case pattern
+                stack.pop()
+            i += 1
+        elif source.startswith("<<<", i):
+            i += 3
+        elif stack[-1] == "arithmetic" and source.startswith("<<", i):
+            i += 2  # a shift
+        elif match := re.compile(r"<<(-?)[ \t]*(['\"\\]?)([A-Za-z_]\w*)['\"]?").match(source, i):
+            heredocs.append((match[1] == "-", match[2], match[3]))
+            i = match.end()
+        elif c == "\n" and heredocs:
+            i += 1
+            for tabs, quoted, word in heredocs:
+                end = re.compile(rf"^{chr(9) + '*' if tabs else ''}{word}$", re.MULTILINE).search(source, i)
+                if end:  # no terminator: it wasn't a heredoc (`1 << x`)
+                    blank(i, end.end())
+                    if not quoted:
+                        body, notes = mask(source[i : end.start()], "heredoc")
+                        out[i : end.start()] = body
+                        comments += [(i + at, text) for at, text in notes]
+                    i = end.end()
+            heredocs = []
+        else:
+            if stack[-1] == "array" and not source.startswith("$(", i):
+                blank(i, i + 1)
+            i += 1
+    return "".join(out), comments
+
+
+# Where a command can start: after a separator, an opening or a keyword.
+COMMAND = r"(?:^|[;|&(){!`]|\s--\s|\b(?:then|do|else|elif|if|while|until|time|exec|command|sudo|env)[ \t])[ \t]*(?:\w+=(?!\()\S*[ \t]+)*"
+CURL = re.compile(COMMAND + r"(?P<name>curl)(?=\s)", re.MULTILINE)
+
+
+def command_words(code, start):
+    """The words of the command starting at `start`, up to its end, without
+    those of the commands inside its `$(...)`."""
+    depth, own = 0, ""
+    for end in range(start, len(code)):
+        c = code[end]
+        if c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+            if depth < 0:
+                break
+        elif depth == 0:
+            if c in ";|&\n":
+                break
+            own += c
+    return own.split()
+
+
+def unbounded_curls(code):
+    for match in CURL.finditer(code):
+        words = command_words(code, match.start("name"))
+        if "--max-time" not in words:
+            yield match.start("name"), f"curl has no time limit: add --max-time SECONDS {DEADLINE}"
+
+
+# Loop keywords and sleep, each where a command can start.
+KEYWORD = re.compile(COMMAND + r"(?=(?P<name>while|until|for|done|sleep)\b)", re.MULTILINE)
+CLOCK = re.compile(r"\b(?:SECONDS|EPOCHSECONDS|EPOCHREALTIME)\b|\bdate[ \t]+\+%s")
+
+
+def counted_waits(code):
+    """Loops that sleep between tries and never read the clock. A `for` that
+    always runs to its end only paces its work, so it isn't a wait."""
+    loops = []  # [start, sleeps] of each open loop
+    for match in KEYWORD.finditer(code):
+        name, at = match["name"], match.start("name")
+        if name == "sleep":
+            if loops:
+                loops[-1][1] = True
+        elif name != "done":
+            loops.append([at, False])
+        elif loops:
+            start, sleeps = loops.pop()
+            text = code[start:at]
+            paces = text.startswith("for") and not re.search(r"\b(?:break|return|exit)\b", text)
+            if sleeps and paces and loops:
+                loops[-1][1] = True  # its sleeps pace the loop around it
+            if sleeps and not paces and not CLOCK.search(text):
+                yield start, (
+                    "this loop sleeps between tries but never reads the clock: stop it at a deadline "
+                    f"in seconds, such as deadline=$((SECONDS + 30)) {DEADLINE}"
+                )
+
+
+TRAP = re.compile(COMMAND + r"(?P<name>trap)(?=\s)", re.MULTILINE)
+SIGNAL = re.compile(r"(?:SIG)?(?:INT|TERM|HUP)|1|2|15")
+
+
+def own_signal_traps(code):
+    """An EXIT trap alone is fine: bash runs it on a signal too."""
+    for match in TRAP.finditer(code):
+        if any(SIGNAL.fullmatch(word) for word in command_words(code, match.start("name"))):
+            yield match.start("name"), (
+                "this script traps signals itself, where one is easily missed: use cleanup_on_exit "
+                "from tools/shell/cleanup.sh (CODING_STANDARDS.md, A cancelled run puts back what it changed)"
+            )
+
+
+EMPTY_ANSWER = re.compile(r"(?:\[|\btest)\s(?:[^\]]*\s)?(?P<name>-[nz])[ \t]+\"?\$?\(")
+
+
+def unread_failures(code):
+    """`[ -z "$(command)" ]` can't tell a failed command from an empty answer."""
+    for match in EMPTY_ANSWER.finditer(code):
+        yield match.start("name"), (
+            "a failed command here reads as an empty answer: assign its output first, such as "
+            'out="$(git status)" || exit 1, then test "$out" (CODING_STANDARDS.md, A failed probe is a failure)'
+        )
+
+
+CHECKS = [unbounded_curls, counted_waits, own_signal_traps, unread_failures]
+
+
+def repo_scripts():
+    """Every covered script, tracked or new, so nobody keeps a list by hand.
+    Moves to the repo's root, so findings name files from there."""
+
+    def git(*args):
+        return subprocess.run(["git", *args], check=True, stdout=subprocess.PIPE, text=True).stdout
+
+    os.chdir(git("rev-parse", "--show-toplevel").rstrip("\n"))
+    listed = git("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *COVERED)
+    for path in map(Path, sorted(set(listed.split("\0")) - {""})):
+        if path.is_file() and not NOT_COVERED.search(str(path)):
+            with path.open("rb") as file:
+                if path.suffix == ".sh" or SHEBANG.match(file.readline()):
+                    yield str(path)
+
+
+def main(paths):
+    paths = paths or list(repo_scripts())
+    if not paths:
+        print("shell-lint: no scripts to check here", file=sys.stderr)
+        return 2
+    status = 0
+    for path in paths:
+        try:
+            with open(path, encoding="utf-8") as file:
+                source = file.read()
+        except (OSError, UnicodeDecodeError) as error:
+            print(f"shell-lint: can't read {path}: {error}", file=sys.stderr)
+            status = 2
+            continue
+        code, comments = mask(source)
+        allowed = {source.count("\n", 0, at) + 1 for at, text in comments if ALLOWED.search(text)}
+        for check in CHECKS:
+            for at, problem in check(code):
+                number = source.count("\n", 0, at) + 1
+                if number not in allowed:
+                    print(f"{path}:{number}: {problem}")
+                    status = max(status, 1)
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

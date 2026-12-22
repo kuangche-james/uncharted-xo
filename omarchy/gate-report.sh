@@ -17,6 +17,8 @@ set -uo pipefail
 
 OMARCHY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(dirname "$OMARCHY_DIR")"
+# shellcheck source=/dev/null # cleanup_on_exit
+source "$REPO_DIR/tools/shell/cleanup.sh" || exit 1
 LVP_ICD=/usr/share/vulkan/icd.d/lvp_icd.json
 OMARCHY_GATE_PYTHON="${OMARCHY_GATE_PYTHON:-$REPO_DIR/analytics/.venv/bin/python}"
 OMARCHY_PULSE_ENV="${OMARCHY_PULSE_ENV:-/etc/uncharted-xo/pulse.env}"
@@ -179,7 +181,7 @@ check_smoke_test() {
     return
   fi
   # From here the saved state is this check's to put back, also when the run
-  # is cancelled (on_cancel).
+  # is cancelled (clean_up).
   SMOKE_ORIGINAL="$original"
   if set_surface_state '{"district":null,"layer":"YouBike"}'; then
     EXACT="$OMARCHY_EXACT_DIR" gate_exit "$name" "$REPO_DIR/exact-app" bun exact.mjs test linux
@@ -389,19 +391,15 @@ check_setup_log() {
   fi
 }
 
-# on_cancel STATUS: a run cancelled (Ctrl-C, SIGTERM, or SIGHUP from a
-# dropped SSH session) during the smoke test puts the saved Surface State
-# back. Bash runs the trap once the foreground command ends; Ctrl-C and a
-# hang-up reach the test too, as it is in the same group.
-# shellcheck disable=SC2329 # called through the traps below
-on_cancel() {
+# clean_up: a run cancelled during the smoke test puts the saved Surface
+# State back. Ctrl-C and a hang-up reach the test too, as it is in the same
+# group.
+# shellcheck disable=SC2329 # run by cleanup_on_exit
+clean_up() {
   [ -z "$SMOKE_ORIGINAL" ] || set_surface_state "$SMOKE_ORIGINAL"
-  exit "$1"
 }
 SMOKE_ORIGINAL=""
-trap 'on_cancel 130' INT
-trap 'on_cancel 143' TERM
-trap 'on_cancel 129' HUP
+cleanup_on_exit clean_up
 
 # M3 first (#93, decided in #82), then M2's checks as regression lines.
 check_monitor_scale
