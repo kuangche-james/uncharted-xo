@@ -1,0 +1,356 @@
+#!/usr/bin/env bash
+# M4's three measurements on the VM (#135, decided in #125 Q1-Q3), for
+# capture-evidence.sh (#138). Run it as `arch`; each prints one JSON object on
+# stdout, or says why it can't on stderr and exits non-zero with no JSON:
+#
+#   m4-bench cold-start                  the last boot, until the Console was up
+#   m4-bench steady-state [--seconds N]  the idle Console's memory and CPU (10 s)
+#   m4-bench painter-bench               both painters, started cold and warm
+#
+# The last two need arch's passwordless sudo. painter-bench stops the Console's
+# HUD while it measures and starts it again, also when it is cancelled.
+set -uo pipefail
+
+BIN="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_DIR="$(dirname "$(dirname "$BIN")")"
+# shellcheck source=/dev/null # cleanup_on_exit
+source "$REPO_DIR/tools/shell/cleanup.sh" || exit 1
+ROOT="${OMARCHY_ROOT:-}" # the tests' throwaway root
+PULSE_ENV="$ROOT/etc/uncharted-xo/pulse.env"
+# SSH gives a shell neither of these.
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+if [ -z "${TAIPEI_PULSE_DATA_DIR:-}" ] && [ -r "$PULSE_ENV" ]; then
+  # shellcheck source=/dev/null
+  . "$PULSE_ENV"
+fi
+
+# The Console's user units.
+CONSOLE_UNITS=(writer workbench hyprland-headless wayvnc exact-app workbench-window)
+# painter-bench's own HUD, and the build exact-app.service runs.
+HUD_UNIT=m4-bench-hud
+HUD_BINARY="$HOME/.local/lib/exact-app/exact-app"
+
+usage() {
+  echo "usage: m4-bench cold-start | steady-state [--seconds N] | painter-bench" >&2
+  exit 2
+}
+
+# fail LINE: ends the run with LINE on stderr.
+fail() {
+  echo "m4-bench $COMMAND: $1" >&2
+  exit 1
+}
+
+# read_clock: sets NOW to the ms since boot, in steps of 10. The wall clock can
+# be set while something is timed.
+read_clock() {
+  local up=''
+  read -r up _ < "$ROOT/proc/uptime"
+  [[ $up =~ ^[0-9]+[.][0-9]{2}$ ]] || fail "can't read $ROOT/proc/uptime"
+  NOW=$(( 10#${up/./} * 10 ))
+}
+
+# unit_info UNIT: which run of it this is and the cgroups its processes are in;
+# nothing if it isn't running. Chromium moves itself out of its unit's cgroup
+# into a scope of its own, for the desktop portal, and may leave some of its
+# processes behind, so the main process's cgroup counts too.
+unit_info() {
+  local info pid
+  info="$(systemctl --user show "$1.service" -p ControlGroup -p InvocationID -p MainPID)" || return
+  grep -q '^ControlGroup=/' <<< "$info" || return 0
+  pid="$(sed -n 's/^MainPID=//p' <<< "$info")"
+  echo "$info"
+  sed -n 's/^0::/MainCgroup=/p' "$ROOT/proc/$pid/cgroup"
+}
+
+# cgroups INFO: the folders of those cgroups, from unit_info.
+cgroups() {
+  sed -nE "s#^(ControlGroup|MainCgroup)=#$ROOT/sys/fs/cgroup#p" <<< "$1" | sort -u
+}
+
+# cpu_usec UNIT INFO: the CPU time UNIT's cgroups have used since it started.
+cpu_usec() {
+  local folder usec total=0
+  for folder in $(cgroups "$2"); do
+    usec="$(sed -n 's/^usage_usec //p' "$folder/cpu.stat")"
+    [[ $usec =~ ^[0-9]+$ ]] || fail "can't read $1's CPU time"
+    total=$(( total + usec ))
+  done
+  echo "$total"
+}
+
+# memory UNIT INFO: "RSS PSS" in kB, summed over UNIT's processes. RSS counts a
+# page once in each process that shares it, PSS once in all. Read with sudo,
+# since the kernel hides the memory of a process with privileges of its own.
+memory() {
+  local folder pid pids='' rollup all=''
+  for folder in $(cgroups "$2"); do
+    pids+="$(cat "$folder/cgroup.procs") " || fail "can't list $1's processes"
+  done
+  for pid in $pids; do
+    if rollup="$(sudo -n cat "$ROOT/proc/$pid/smaps_rollup")"; then
+      all+="$rollup"$'\n'
+    # A zombie its parent hasn't collected has no memory left. Whether the
+    # process is gone comes last, as it can end at any moment.
+    elif ! grep -qs '^State:[[:space:]]*Z' "$ROOT/proc/$pid/status" && [ -d "$ROOT/proc/$pid" ]; then
+      fail "can't read the memory of $1's process $pid"
+    fi
+  done
+  [ -n "$all" ] || fail "$1 has no processes"
+  awk '$1 == "Rss:" {rss += $2} $1 == "Pss:" {pss += $2} END {print rss, pss}' <<< "$all"
+}
+
+# steady_state [--seconds N]: memory now, and CPU averaged over N seconds, in
+# percent of one CPU as `ps` gives it. The caller sees to it that the Console
+# is idle.
+steady_state() {
+  local seconds=10 unit t0 t1 usec now used rows='' meminfo
+  local -A info cpu
+  if [ $# -gt 0 ]; then
+    [ $# -eq 2 ] && [ "$1" = --seconds ] && [[ $2 =~ ^[1-9][0-9]{0,3}$ ]] || usage
+    seconds="$2"
+  fi
+  read_clock; t0="$NOW"
+  for unit in "${CONSOLE_UNITS[@]}"; do
+    info[$unit]="$(unit_info "$unit")" || fail "can't look up $unit"
+    [ -n "${info[$unit]}" ] || fail "$unit isn't running"
+    cpu[$unit]="$(cpu_usec "$unit" "${info[$unit]}")" || exit 1
+  done
+  sleep "$seconds"
+  read_clock; t1="$NOW"
+  for unit in "${CONSOLE_UNITS[@]}"; do
+    now="$(unit_info "$unit")" || fail "can't look up $unit"
+    [ "$now" = "${info[$unit]}" ] || fail "$unit restarted or stopped during the sample"
+    usec="$(cpu_usec "$unit" "${info[$unit]}")" || exit 1
+    cpu[$unit]=$(( usec - cpu[$unit] )) # now the sample's alone
+  done
+  # Only now, so that reading memory is no part of the sample.
+  for unit in "${CONSOLE_UNITS[@]}"; do
+    used="$(memory "$unit" "${info[$unit]}")" || exit 1
+    rows+="$unit $used ${cpu[$unit]}"$'\n'
+  done
+  meminfo="$(cat "$ROOT/proc/meminfo")" || fail "can't read $ROOT/proc/meminfo"
+  jq -Rn --argjson ms "$(( t1 - t0 ))" --arg meminfo "$meminfo" '
+    ($meminfo | [scan("(?m)^(\\w+): +([0-9]+) kB") | {(.[0]): (.[1] | tonumber)}] | add) as $mem
+    | {
+        seconds: ($ms / 10 | round / 100),
+        units: ([inputs | select(. != "") | split(" ")
+          | {(.[0]): {rss_kb: (.[1] | tonumber), pss_kb: (.[2] | tonumber),
+              cpu_percent: ((.[3] | tonumber) / $ms * 10 | round / 100)}}] | add),
+        vm: {mem_total_kb: $mem.MemTotal, mem_used_kb: ($mem.MemTotal - $mem.MemAvailable),
+          mem_available_kb: $mem.MemAvailable}
+      }' <<< "$rows"
+}
+
+# painter_bench: the production build with each painter, cold, then warm. Both
+# run as the same transient unit, not tiny-skia as exact-app.service, whose
+# start includes a wait for the socket.
+painter_bench() {
+  local session run rows=''
+  exec 9> "$XDG_RUNTIME_DIR/m4-bench.lock" || fail "can't write in $XDG_RUNTIME_DIR"
+  flock -n 9 || fail "another painter-bench is running"
+  [ -x "$HUD_BINARY" ] || fail "no production build at $HUD_BINARY"
+  session="$("$BIN/live-hyprland")" || fail "no live Hyprland in $XDG_RUNTIME_DIR/hypr"
+  export HYPRLAND_INSTANCE_SIGNATURE="${session% *}" WAYLAND_DISPLAY="${session##* }"
+
+  HUD_STOPPED=yes
+  cleanup_on_exit restore_hud
+  systemctl --user stop exact-app.service || fail "exact-app didn't stop"
+  for run in "tiny-skia cold cpu" "tiny-skia warm cpu" "vello cold gpu" "vello warm gpu"; do
+    # shellcheck disable=SC2086 # three arguments
+    hud_run $run
+    rows+="$ROW"$'\n'
+  done
+  # Before the JSON: a Console left without its HUD is a failed run.
+  restore_hud || fail "the Console's HUD wasn't put back"
+  await_window exact-app "the Console's HUD"
+  jq -Rn '[inputs | select(. != "") | split(" ")]
+    | reduce .[] as [$painter, $start, $window_ms, $rss, $pss, $usec, $ms] ({};
+        .[$painter][$start] = {window_ms: ($window_ms | tonumber),
+          cpu_percent: (($usec | tonumber) / ($ms | tonumber) * 10 | round / 100),
+          rss_kb: ($rss | tonumber), pss_kb: ($pss | tonumber)})' <<< "$rows"
+}
+
+# stop_bench_hud: a HUD that isn't there, or crashed and was collected, is no
+# failure.
+stop_bench_hud() {
+  local out
+  out="$(systemctl --user stop "$HUD_UNIT.service" 2>&1)" || [[ $out == *"not loaded"* ]] ||
+    { echo "$out" >&2; return 1; }
+}
+
+# restore_hud: the bench's HUD off, the Console's back on, once.
+restore_hud() {
+  local failed=0
+  [ -n "$HUD_STOPPED" ] || return 0
+  stop_bench_hud || failed=1
+  systemctl --user start exact-app.service || failed=1
+  [ "$failed" = 1 ] || HUD_STOPPED=''
+  return "$failed"
+}
+
+# clear_caches: nothing a HUD start could reuse is left: the shaders Mesa and
+# Exact compiled, and the files the kernel holds in memory. Only Exact's
+# shaders go: the rest of ~/.cache/exact is tools `exact setup` downloaded.
+clear_caches() {
+  rm -rf "$HOME"/.cache/mesa_shader_cache* "$HOME"/.cache/exact/pipelines-* || fail "can't clear the shader caches"
+  # Only clean pages are dropped.
+  sync || fail "sync failed"
+  echo 3 | sudo -n tee "$ROOT/proc/sys/vm/drop_caches" > /dev/null || fail "can't drop the page cache"
+}
+
+# has_window PID: a window of PID is mapped; else SEEN is what Hyprland said.
+has_window() {
+  local windows
+  windows="$(timeout 5 hyprctl clients -j 2>&1)" ||
+    { SEEN="hyprctl failed: ${windows:-no answer}"; return 1; }
+  SEEN="$(jq -r --argjson pid "$1" \
+    'if any(.[]; .pid == $pid) then "mapped" else "no window of PID \($pid)" end' <<< "$windows" 2> /dev/null)"
+  [ -n "$SEEN" ] || SEEN="hyprctl: ${windows:-no answer}"
+  [ "$SEEN" = mapped ]
+}
+
+# await_window UNIT WHAT: returns once UNIT's window is mapped. A HUD that exits
+# first, or has none within 60 s, ends the run, naming WHAT.
+await_window() {
+  local pid deadline
+  read_clock; deadline=$(( NOW + 60000 ))
+  pid="$(systemctl --user show "$1.service" -p MainPID --value)" || fail "$2: can't look up the HUD"
+  until has_window "$pid"; do # shell-lint: allowed, read_clock below reads the time since boot
+    # 0 once systemd has seen it exit.
+    [ "$pid" != 0 ] && [ -d "$ROOT/proc/$pid" ] ||
+      fail "$2: the HUD exited before its window mapped; journalctl --user -u $1 says why"
+    read_clock
+    [ "$NOW" -lt "$deadline" ] || fail "$2: $SEEN within 60 s"
+    sleep 0.05
+  done
+  read_clock
+  [ "$NOW" -lt "$deadline" ] || fail "$2: the window mapped after more than 60 s"
+}
+
+# hud_run PAINTER cold|warm EXACT_PAINTER: starts the HUD and sets ROW to
+# "PAINTER START WINDOW_MS RSS PSS CPU_USEC MS", the memory taken 5 s after its
+# window maps, the CPU from its start until then (MS). It runs in the script's
+# own shell, not `$(...)`, so that a signal is handled at once.
+hud_run() {
+  local run="$1 $2" t0 t1 info usec used
+  stop_bench_hud || fail "$run: the last HUD didn't stop"
+  [ "$2" = warm ] || clear_caches
+  # Reads the tools the wait below uses back from disk before the clock
+  # starts, so that a cold start times the HUD and not them.
+  has_window 0
+  systemd-run --version > /dev/null
+  read_clock; t0="$NOW"
+  systemd-run --user --quiet --collect --unit="$HUD_UNIT" --property=Type=exec \
+    --working-directory="$REPO_DIR/exact-app" --setenv=EXACT_PAINTER="$3" --setenv=NODEVICE_SELECT=1 \
+    --setenv=WAYLAND_DISPLAY="$WAYLAND_DISPLAY" "$HUD_BINARY" || fail "$run: systemd-run failed"
+  await_window "$HUD_UNIT" "$run"
+  read_clock; t1="$NOW"
+  sleep 5
+  info="$(unit_info "$HUD_UNIT")" || fail "$run: can't look up the HUD"
+  [ -n "$info" ] || fail "$run: the HUD exited after its window mapped"
+  usec="$(cpu_usec "$HUD_UNIT" "$info")" || exit 1
+  ROW="$run $(( t1 - t0 ))"
+  read_clock; t1="$NOW"
+  used="$(memory "$HUD_UNIT" "$info")" || exit 1
+  ROW+=" $used $usec $(( t1 - t0 ))"
+}
+
+# cold_start: read after a reboot, from what the boot left behind: nothing here
+# polls. Every time is in seconds since the kernel started, the journal's
+# monotonic clock. The Surface Log and the socket's file have wall-clock times
+# only, and each journal entry has both clocks. The clock may be set early in
+# the boot, so the socket's time is moved over by an entry that puts it between
+# Hyprland's start and exact-app's, and an Acknowledgement's by the last entry.
+cold_start() {
+  local analyze journal socket log="${TAIPEI_PULSE_DATA_DIR:-}/surface_log.jsonl"
+  analyze="$(systemd-analyze 2>&1)" || fail "systemd-analyze failed: $analyze"
+  journal="$(journalctl --user -b -q -o json --no-pager -u writer -u hyprland-headless -u exact-app \
+    -u workbench -u workbench-window -u console)" || fail "journalctl failed"
+  # Nothing logs the socket, but its file keeps the time Hyprland bound it.
+  socket="$(find "$XDG_RUNTIME_DIR/wayland-1" -maxdepth 0 -type s -printf '%T@' 2> /dev/null)"
+  [ -n "$socket" ] || fail "no Wayland socket at $XDG_RUNTIME_DIR/wayland-1"
+  [ -r "$log" ] || fail "can't read the Surface Log at $log"
+  jq -s --arg analyze "$analyze" --argjson socket "$socket" --rawfile log "$log" '
+    def give_up: "m4-bench cold-start: \(.)\n" | halt_error(1);
+    def seconds: . / 1000 | round / 1000;
+    # The clock was set, going by a difference in us between the two clocks of
+    # journal entries. Slewing moves both, and systemd-timesyncd sets the clock
+    # only when it is 0.4 s off or more; journald reads one just after the other.
+    def clock_set: fabs > 50000;
+    # systemd-analyze writes a duration as "1min 2.755s" or "812ms".
+    def duration: [scan("([0-9.]+)(min|ms|us|s|h)")
+      | (.[0] | tonumber) * {h: 3600, min: 60, s: 1, ms: 0.001, us: 0.000001}[.[1]]]
+      | add * 1000 | round / 1000;
+    # journald gives a line with control characters, such as colors, as bytes.
+    def text: .MESSAGE | if type == "array" then implode else . // "" end;
+    # A start job that is done: "Started" or, for a oneshot, "Finished".
+    def starts($unit): map(select(.USER_UNIT == $unit + ".service"
+      and .MESSAGE_ID == "39f53479d3a045ac8e11786248231fbf") | .mono);
+    def printed($unit; $regex): map(select(._SYSTEMD_USER_UNIT == $unit + ".service"
+      and (text | test($regex))) | .mono);
+
+    map(. + {mono: (.__MONOTONIC_TIMESTAMP | tonumber), wall: (.__REALTIME_TIMESTAMP | tonumber)})
+    | . as $entries
+    | if $entries == [] then "the user journal has nothing from the Console since boot" | give_up end
+    # A restarted Hyprland has a newer socket, and a restarted Writer a newer
+    # start in the Surface Log.
+    | reduce ("hyprland-headless", "writer") as $unit (.; (starts($unit) | length) as $n
+        | if $n > 1 then "\($unit) started \($n) times since boot; reboot and measure again" | give_up end)
+    | {
+        writer_started: starts("writer")[0],
+        writer_first_live_snapshot: printed("writer"; "Pulse Snapshot .*.YouBike.: .live.")[0],
+        # The file has a wall clock time only. Hyprland makes the socket after it
+        # starts and exact-app waits for it, which shows the clock it goes by.
+        hyprland_socket: ((starts("hyprland-headless")[0] // 0) as $after | (starts("exact-app")[0] // infinite) as $before
+          | map($socket * 1000000 - .wall + .mono | select(. >= $after and . <= $before))
+          | if . == [] or (max - min | clock_set) then
+              "can\u0027t tell when Hyprland\u0027s socket appeared, as the clock was set around then; reboot and measure again" | give_up
+            end
+          | .[0]),
+        exact_app_started: starts("exact-app")[0],
+        # marimo prints its URL as it starts to answer /health.
+        workbench_serving: printed("workbench"; "URL: http")[0],
+        workbench_window_started: starts("workbench-window")[0],
+        console_up: starts("console")[0]
+      }
+    | .writer_started as $writer
+    | ($entries[-1] | .wall - .mono) as $booted_at
+    # The Surface Log has wall clock times only.
+    | .workbench_serving as $serving
+    | if $serving != null and ($entries | any(.mono >= $serving and (.wall - .mono - $booted_at | clock_set))) then
+        "the clock was set after the Workbench came up; reboot and measure again" | give_up
+      end
+    # The log is never trimmed: the lines of this boot are those after the last
+    # Writer start. An unreadable line among them may be the first
+    # Acknowledgement; what follows the last newline is a torn line, which
+    # readers skip (ADR-0006).
+    | .first_acknowledgement = ([$log | split("\n")[:-1][] | (fromjson? | objects) // {kind: "unreadable"}]
+      | .[(map(.cause == "writer_start") | rindex(true) // -1) + 1:]
+      | map(select(.kind == "ack" or .kind == "unreadable"))[0]
+      | if . != null then
+          ((.received_at // "" | tostring | capture("^(?<s>[0-9T:-]+)([.](?<us>[0-9]{6}))?[+]00:00$")
+            | (.s + "Z" | fromdateiso8601) * 1000000 + (.us // "0" | tonumber) - $booted_at)
+            // ("the Surface Log has an unreadable line" | give_up))
+          | if . < $writer then "the Surface Log doesn\u0027t show the Writer\u0027s start since boot" | give_up end
+        end)
+    | (to_entries | map(select(.value == null) | .key) | join(", ")) as $missing
+    | if $missing != "" then "not reached since boot: \($missing)" | give_up end
+    | .first_acknowledgement as $ack
+    | {
+        boot_to_console_s: ($ack | seconds),
+        services_to_console_s: ($ack - $writer | seconds),
+        milestones_s: map_values(seconds),
+        systemd_analyze_s: ([$analyze | split("\n")[0] | split("=")[0]
+          | scan("([0-9][0-9a-z. ]*) \\(([a-z]+)\\)") | {(.[1]): (.[0] | duration)}] | add
+          // ("can\u0027t read systemd-analyze\u0027s answer: \($analyze)" | give_up))
+      }' <<< "$journal"
+}
+
+COMMAND="${1:-}"
+case "$COMMAND" in
+  cold-start) [ $# -eq 1 ] || usage; cold_start ;;
+  steady-state) steady_state "${@:2}" ;;
+  painter-bench) [ $# -eq 1 ] || usage; painter_bench ;;
+  *) usage ;;
+esac
