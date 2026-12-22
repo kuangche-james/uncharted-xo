@@ -274,8 +274,7 @@ cold_start() {
 
     map(. + {mono: (.__MONOTONIC_TIMESTAMP | tonumber), wall: (.__REALTIME_TIMESTAMP | tonumber)})
     | . as $entries
-    | def from_wall: . as $wall | $entries | min_by(.wall - $wall | fabs) | $wall - .wall + .mono;
-      if $entries == [] then "the user journal has nothing from the Console since boot" | give_up end
+    | if $entries == [] then "the user journal has nothing from the Console since boot" | give_up end
     | (starts("hyprland-headless") | length) as $hyprlands
     # Its socket, and every unit bound to it, are then from the last start.
     | if $hyprlands > 1 then
@@ -284,7 +283,14 @@ cold_start() {
     | {
         writer_started: starts("writer")[0],
         writer_first_live_snapshot: printed("writer"; "Pulse Snapshot .*.YouBike.: .live.")[0],
-        hyprland_socket: ($socket * 1000000 | from_wall),
+        # The file has a wall clock time only. Hyprland makes the socket after it
+        # starts and exact-app waits for it, which shows the clock it goes by.
+        hyprland_socket: ((starts("hyprland-headless")[0] // 0) as $after | (starts("exact-app")[0] // infinite) as $before
+          | map($socket * 1000000 - .wall + .mono | select(. >= $after and . <= $before))
+          | if . == [] or max - min > 1000000 then
+              "can\u0027t tell when Hyprland\u0027s socket appeared, as the clock was set around then; reboot and measure again" | give_up
+            end
+          | .[0]),
         exact_app_started: starts("exact-app")[0],
         # marimo prints its URL as it starts to answer /health.
         workbench_serving: printed("workbench"; "URL: http")[0],

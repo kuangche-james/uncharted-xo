@@ -246,6 +246,31 @@ fails() {
   [ "$(value .boot_to_console_s)" = 34.2 ]
 }
 
+@test "cold-start corrects the socket's time when the clock was set back after it" {
+  a_boot
+  # Until 11.3 s the clock was 2 s ahead, so by wall clock the socket is closest
+  # to a line from after the change.
+  jq -c 'if (.__MONOTONIC_TIMESTAMP | tonumber) < 11300000
+    then .__REALTIME_TIMESTAMP |= (tonumber + 2000000 | tostring) else . end' "$FAKES/journal" > "$FAKES/journal.new"
+  mv "$FAKES/journal.new" "$FAKES/journal"
+  touch -d "@$(jq -n "$BOOT + 11.25 + 2")" "$RUNTIME/wayland-1"
+  bench cold-start
+  [ "$(value .milestones_s.hyprland_socket)" = 11.25 ]
+}
+
+@test "cold-start fails when a clock change leaves the socket's time in doubt" {
+  a_boot
+  # 2 s ahead until 11.3 s, with Exact slow enough that both readings fit.
+  jq -c 'if .USER_UNIT == "exact-app.service"
+      then .__MONOTONIC_TIMESTAMP = "14000000" | .__REALTIME_TIMESTAMP |= (tonumber + 2600000 | tostring) else . end
+    | if (.__MONOTONIC_TIMESTAMP | tonumber) < 11300000
+      then .__REALTIME_TIMESTAMP |= (tonumber + 2000000 | tostring) else . end' "$FAKES/journal" > "$FAKES/journal.new"
+  mv "$FAKES/journal.new" "$FAKES/journal"
+  touch -d "@$(jq -n "$BOOT + 11.25 + 2")" "$RUNTIME/wayland-1"
+  bench cold-start
+  fails "can't tell when Hyprland's socket appeared, as the clock was set around then"
+}
+
 @test "cold-start fails when the clock was set after the Workbench came up" {
   a_boot
   jq -c 'if (.__MONOTONIC_TIMESTAMP | tonumber) > 60000000
