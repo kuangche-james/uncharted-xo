@@ -98,10 +98,11 @@ curl --max-time 5 `curl "$A"`
 curl `curl --max-time 5 "$A"`
 [ -z "`git status`" ]
 echo "run \`curl it\`" '`curl it`'
+echo "`case x in x) printf ok;; esac`"; curl "$A"
 SH
   lint a.sh
   [ "$status" -eq 1 ]
-  [ "$(cut -d: -f1,2 <<< "$output" | sort)" = $'a.sh:1\na.sh:2\na.sh:3\na.sh:4\na.sh:5' ]
+  [ "$(cut -d: -f1,2 <<< "$output" | sort)" = $'a.sh:1\na.sh:2\na.sh:3\na.sh:4\na.sh:5\na.sh:7' ]
 }
 
 @test "a shift in arithmetic doesn't start a heredoc that hides the next lines" {
@@ -112,6 +113,10 @@ shift
 (( bits = (2 << more) ))
 curl "$A"
 more
+n=$(( $(cat <<EOF
+curl as text
+EOF
+) + 1 ))
 SH
   lint a.sh
   [ "$status" -eq 1 ]

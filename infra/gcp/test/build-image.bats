@@ -343,6 +343,7 @@ NOT_SET="ERROR: (gcloud.compute.instances.get-guest-attributes) Could not fetch 
   [ "$status" -ne 0 ]
   [[ "$stderr" == *"quota exceeded"* ]]
   [[ "$output$stderr" == *"Kept the verified disk $DISK"* ]]
+  [[ "$stderr" == *"already done"* ]]
   [[ "$stderr" == *"gcloud compute images create arch-base-xo"*"--labels=arch-boxes-build="* ]]
   [[ "$(gcloud_calls)" != *"disks delete"* ]]
   [ "$(grep -cxF -- "${BUILDER_DELETE[*]}" <(gcloud_calls))" -eq 1 ]

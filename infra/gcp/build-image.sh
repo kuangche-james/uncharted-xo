@@ -106,7 +106,7 @@ cleanup() {
     fi
   fi
   if [[ "$keep_disk" == yes ]]; then
-    warn "Kept the verified disk $DISK in $ZONE. To retry, run:"
+    warn "Kept the verified disk $DISK in $ZONE. To retry, run these, skipping any that gcloud says is already done:"
     [[ "$old_image" == yes ]] && warn "  gcloud compute images delete $IMAGE ${P[*]}"
     warn "  gcloud$(printf ' %q' "${IMAGE_CREATE[@]}")"
     warn "then delete the disk: gcloud compute disks delete $DISK ${PZ[*]}"

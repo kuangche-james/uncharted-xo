@@ -84,16 +84,19 @@ def mask(source):
             blank(i, end, " ")
             i = end
         elif c == "(":
-            opens = {"=": "array", "(": "arithmetic"}
-            stack.append(opens.get(source[i - 1 : i], "paren"))
+            before = source[i - 1 : i]
+            if before == "(" or (stack[-1] == "arithmetic" and before != "$"):
+                stack.append("arithmetic")
+            else:
+                stack.append("array" if before == "=" else "paren")
             i += 1
         elif c == ")":
-            if len(stack) > 1:
+            if stack[-1] not in ("code", "backtick"):  # there it ends a case pattern
                 stack.pop()
             i += 1
         elif source.startswith("<<<", i):
             i += 3
-        elif "arithmetic" in stack and source.startswith("<<", i):
+        elif stack[-1] == "arithmetic" and source.startswith("<<", i):
             i += 2  # a shift
         elif match := re.compile(r"<<(-?)[ \t]*(['\"\\]?)([A-Za-z_]\w*)['\"]?").match(source, i):
             heredocs.append((match[1] == "-", match[3]))
