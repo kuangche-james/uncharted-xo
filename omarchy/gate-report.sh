@@ -196,13 +196,17 @@ check_split() {
 }
 
 # The live filter and theme switch, with a screenshot of the Console at each
-# stop, then the end-to-end test (#126 Q2). Each step is a gate of its own.
+# stop, then the end-to-end test (#126 Q2). Each step is a gate of its own, and
+# fails if the Console's HUD stopped during it (#168): a Commit Verdict covers
+# the Workbench only, and restore_console would hide a crash.
 # scripted-window.json says when they ran, for the evidence's session labels
 # (#136).
 check_scripted() {
   local started_at
   started_at="$(utc_now)"
   DETAIL=""
+  # What hud_up compares with, or why it can't.
+  HUD_PID="$(systemctl --user show -p MainPID --value exact-app 2>&1)"
   # Once saved, the Surface State is this run's to put back, also when it is
   # cancelled (clean_up).
   if ORIGINAL_STATE="$(surface_state)"; then
@@ -210,11 +214,11 @@ check_scripted() {
     gate_step $? "Console on tokyo-night, YouBike / All Taipei"
     select_state '{"district":"中正區","layer":"YouBike"}' && settle && screenshot console-filtered-district.png
     gate_step $? "live filter to 中正區 / YouBike"
-    select_state "$BASELINE"
+    select_state "$BASELINE" && settle
     gate_step $? "filter back to All Taipei"
     switch_theme "$ALT_THEME" && settle && screenshot console-theme-switched.png
     gate_step $? "live theme switch to $ALT_THEME"
-    switch_theme tokyo-night
+    switch_theme tokyo-night && settle
     gate_step $? "theme back to tokyo-night"
   else
     gate FAIL "live filter and theme switch" "Writer unreachable on $WRITER" "GET $WRITER/kpi failed"
@@ -223,6 +227,11 @@ check_scripted() {
   jq -n --arg started_at "$started_at" --arg ended_at "$(utc_now)" --arg alt_theme "$ALT_THEME" \
     '{started_at: $started_at, ended_at: $ended_at, alt_theme: $alt_theme}' > "$STAGE/scripted-window.json"
   [ -z "$ORIGINAL_STATE" ] || restore_state "Surface State restored after the M4 checks"
+  # The end-to-end test drives a HUD of its own, so its lines say nothing of the
+  # Console's, which also has to take its last commit and this restore.
+  settle
+  DETAIL="still PID $HUD_PID, with its window"
+  gate_step 0 "Console's HUD up through the end-to-end test"
 }
 
 # The end-to-end driver test (#134): it saves its own three files in STAGE.
@@ -284,9 +293,16 @@ utc_now() { date -u +%Y-%m-%dT%H:%M:%S.%3NZ; }
 
 # gate_step STATUS NAME: the gate NAME for the step that just ended with STATUS.
 # The step leaves the line's detail in DETAIL: its screenshot, or why it failed.
+# A step that ends without the Console's HUD fails, whatever its STATUS.
 gate_step() {
   local result=FAIL
-  [ "$1" -ne 0 ] || result=PASS
+  if hud_up; then
+    [ "$1" -ne 0 ] || result=PASS
+  elif [ "$1" -eq 0 ]; then
+    DETAIL="$HUD_ERROR"
+  elif [ "$DETAIL" != "$HUD_ERROR" ]; then
+    DETAIL+="; $HUD_ERROR"
+  fi
   gate "$result" "$2" "$DETAIL" "${DETAIL:-confirmed}"
   DETAIL=""
 }
@@ -393,18 +409,65 @@ await_confirmed() {
 }
 
 # settle: a Commit Verdict covers the Workbench's kernel only. exact-app polls
-# /kpi every 5 s, and both Surfaces still have to paint.
+# /kpi every 5 s, so only then can a new state crash it, and both Surfaces
+# still have to paint.
 settle() { sleep 6; }
 
-# screenshot NAME: the Console as noVNC shows it, staged as NAME.
+# hud_up: the Console's HUD still runs, as the process in HUD_PID, and has its
+# window. If not, or if that can't be told, it fails and HUD_ERROR says why.
+hud_up() {
+  local out state pid
+  if ! out="$(systemctl --user show -p MainPID -p ActiveState exact-app 2>&1)"; then
+    HUD_ERROR="can't tell if the Console's HUD runs: ${out%%$'\n'*}"
+    return 1
+  fi
+  state="$(sed -n 's/^ActiveState=//p' <<< "$out")"
+  if [ "$state" != active ]; then
+    HUD_ERROR="the Console's HUD stopped: exact-app is ${state:-in no known state}"
+    return 1
+  fi
+  if ! [[ $HUD_PID =~ ^[0-9]+$ ]]; then
+    HUD_ERROR="can't tell if the Console's HUD stopped: its PID at the start was not read: ${HUD_PID%%$'\n'*}"
+    return 1
+  fi
+  pid="$(sed -n 's/^MainPID=//p' <<< "$out")"
+  if [ "$pid" != "$HUD_PID" ]; then
+    HUD_ERROR="the Console's HUD was restarted: exact-app's PID was $HUD_PID, now ${pid:-unknown}"
+    return 1
+  fi
+  if ! ask_hyprland -j clients; then
+    HUD_ERROR="can't tell if the Console's HUD has its window: $HYPRCTL_ERROR"
+    return 1
+  fi
+  jq -en --argjson pid "$pid" 'input | any(.[]; .pid == $pid)' <<< "$HYPRCTL_OUT" > /dev/null 2>&1
+  case $? in
+    0) return 0 ;;
+    1) HUD_ERROR="the Console's HUD has no window" ;;
+    *) HUD_ERROR="can't tell if the Console's HUD has its window: unreadable hyprctl -j clients" ;;
+  esac
+  return 1
+}
+
+# screenshot NAME: the Console as noVNC shows it, staged as NAME only if the
+# HUD is up both before and after it.
 screenshot() {
   local file="$STAGE/screenshots/$1" session out
   if ! session="$("$OMARCHY_DIR/bin/live-hyprland")"; then
     DETAIL="no live Hyprland instance in $XDG_RUNTIME_DIR/hypr"
     return 1
   fi
+  if ! hud_up; then
+    DETAIL="$HUD_ERROR"
+    return 1
+  fi
   if ! out="$(WAYLAND_DISPLAY="${session##* }" timeout 30 grim "$file" 2>&1)"; then
+    rm -f "$file"
     DETAIL="grim failed: ${out%%$'\n'*}"
+    return 1
+  fi
+  if ! hud_up; then
+    rm -f "$file"
+    DETAIL="$HUD_ERROR"
     return 1
   fi
   DETAIL="${file/#"$HOME"/\~}"

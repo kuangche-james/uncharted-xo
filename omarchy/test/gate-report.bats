@@ -47,6 +47,17 @@ while [ "\$pid" -gt 1 ]; do
 done
 kill -"\$(cat "$FAKES/signal-in-\$1")" "\$run"
 FAKE
+  # hud-is EVENT: whether EVENT has befallen the Console's HUD, PID 4242: once
+  # $WORK/calls has a line that matches the pattern in $FAKES/hud-EVENT-at.
+  # EVENT is stopped (hud-window-check stops it too, by $FAKES/hud-stopped),
+  # windowless (it still runs) or restarted (it runs again, as PID 4343). With
+  # hud-EVENT-while, only the last line counts, so the event passes.
+  cat > "$WORK/bin/hud-is" <<FAKE
+#!/usr/bin/env bash
+[ "\$1" != stopped ] || [ ! -e "$FAKES/hud-stopped" ] || exit 0
+[ ! -e "$FAKES/hud-\$1-while" ] || { tail -n 1 "$WORK/calls" | grep -q -- "\$(cat "$FAKES/hud-\$1-while")"; exit; }
+[ -e "$FAKES/hud-\$1-at" ] && grep -q -- "\$(cat "$FAKES/hud-\$1-at")" "$WORK/calls"
+FAKE
   # Fake Python helpers. analytics.gate prints $FAKES/gate-python.out and exits
   # with $FAKES/gate-python.status; analytics.e2e does the same with e2e.out
   # and e2e.status, and writes its three files to --out-dir. `analytics.surface_log wait` prints the
@@ -94,8 +105,10 @@ exit "\$(cat "$FAKES/hud-window-check.status" 2>/dev/null || echo 0)"
 FAKE
   # Fake systemctl: `systemctl --user is-active UNIT...` prints each unit's
   # state from $FAKES/active/UNIT (default active) and, like the real one,
-  # exits 0 when at least one of them is active. restart and start bring the
-  # HUD back, or fail while $FAKES/hud-broken exists.
+  # exits 0 when at least one of them is active. `show` knows the Workbench's
+  # environment and the HUD's state and PID. restart and start bring the HUD
+  # back, or fail while $FAKES/hud-broken exists. `show` fails while
+  # $FAKES/no-user-bus exists; its first call removes one that says `once`.
   cat > "$WORK/bin/systemctl" <<FAKE
 #!/usr/bin/env bash
 verb="\$2"
@@ -104,10 +117,22 @@ case "\$verb" in
   restart | start)
     echo "systemctl \$verb \$*" >> "$WORK/calls"
     [ ! -e "$FAKES/hud-broken" ] || { printf '%s\n' 'Job for exact-app.service failed.' 'See journalctl.'; exit 1; }
-    rm -f "$FAKES/hud-stopped" ;;
+    rm -f "$FAKES/hud-stopped" "$FAKES/hud-"*-at ;;
   show)
-    [ "\$*" = "-p Environment --value workbench" ] || exit 2
-    cat "$FAKES/workbench-env" ;;
+    if [ -e "$FAKES/no-user-bus" ]; then
+      ! grep -q once "$FAKES/no-user-bus" || rm "$FAKES/no-user-bus"
+      echo 'Failed to connect to bus' >&2
+      exit 1
+    fi
+    case "\$*" in
+      "-p Environment --value workbench") cat "$FAKES/workbench-env" ;;
+      "-p MainPID --value exact-app") echo 4242 ;;
+      "-p MainPID -p ActiveState exact-app")
+        if hud-is stopped; then printf '%s\n' MainPID=0 ActiveState=failed
+        elif hud-is restarted; then printf '%s\n' MainPID=4343 ActiveState=active
+        else printf '%s\n' MainPID=4242 ActiveState=active; fi ;;
+      *) exit 2 ;;
+    esac ;;
   is-active)
     status=3
     for unit in "\$@"; do
@@ -119,8 +144,8 @@ case "\$verb" in
 esac
 FAKE
   # Fake hyprctl: only the live instance, named in HYPRLAND_INSTANCE_SIGNATURE,
-  # answers: `-j clients` with $FAKES/clients.json, less the HUD's window while
-  # $FAKES/hud-stopped exists, `-j monitors` with $FAKES/hyprctl-j.out, and
+  # answers: `-j clients` with $FAKES/clients.json, less the HUD's window once
+  # it has stopped or lost it, `-j monitors` with $FAKES/hyprctl-j.out, and
   # anything else with $FAKES/hyprctl.out.
   cat > "$WORK/bin/hyprctl" <<FAKE
 #!/usr/bin/env bash
@@ -130,8 +155,10 @@ if [ "\${HYPRLAND_INSTANCE_SIGNATURE:-}" != "$LIVE" ]; then
 fi
 case " \$* " in
   *" clients "*)
-    if [ -e "$FAKES/hud-stopped" ]; then
+    if hud-is stopped || hud-is windowless; then
       jq 'map(select(.class != "tw.uncharted.taipeipulse"))' "$FAKES/clients.json"
+    elif hud-is restarted; then
+      sed 's/"pid": 4242/"pid": 4343/' "$FAKES/clients.json"
     else
       cat "$FAKES/clients.json"
     fi ;;
@@ -226,7 +253,7 @@ FAKE
   cat > "$WORK/bin/grim" <<FAKE
 #!/usr/bin/env bash
 echo "grim \${*: -1}: \$(jq -r '"\(.layer) \(.district)"' "$FAKES/state.json") \$(jq -r .name "$FAKES/curl.out") on \${WAYLAND_DISPLAY:-}" >> "$WORK/calls"
-[ ! -e "$FAKES/grim.status" ] || { printf '%s\n' 'compositor refused' 'usage: grim'; exit "\$(cat "$FAKES/grim.status")"; }
+[ ! -e "$FAKES/grim.status" ] || { echo half > "\${*: -1}"; printf '%s\n' 'compositor refused' 'usage: grim'; exit "\$(cat "$FAKES/grim.status")"; }
 echo PNG > "\${*: -1}"
 FAKE
   # Fake sleep: returns at once, but `date +%s` moves on by as much, so a wait
@@ -340,9 +367,9 @@ OUT
 windows() {
   jq "$1" > "$FAKES/clients.json" <<'JSON'
 [{"address": "0x5581", "mapped": true, "at": [967, 12], "size": [941, 1056],
-  "workspace": {"id": 1, "name": "1"}, "floating": false, "class": "chrome-127.0.0.1__-Default"},
+  "workspace": {"id": 1, "name": "1"}, "floating": false, "class": "chrome-127.0.0.1__-Default", "pid": 4100},
  {"address": "0x5582", "mapped": true, "at": [12, 12], "size": [941, 1056],
-  "workspace": {"id": 1, "name": "1"}, "floating": false, "class": "tw.uncharted.taipeipulse"}]
+  "workspace": {"id": 1, "name": "1"}, "floating": false, "class": "tw.uncharted.taipeipulse", "pid": 4242}]
 JSON
 }
 
@@ -481,8 +508,8 @@ WRITER_CHECK="Writer's latest Pulse Snapshot under 2 minutes old with YouBike li
 @test "a fresh live capture in the Writer's journal passes" {
   gate_report
 
-  # Its 30 s, and the three 6 s waits before the screenshots.
-  grep -Eq -- "^- PASS $WRITER_CHECK: (4[89]|5[0-9]) s old, origins \{'YouBike': 'live'" <<< "$output"
+  # Its 30 s, and the M4 steps' six 6 s waits.
+  grep -Eq -- "^- PASS $WRITER_CHECK: (6[6-9]|7[0-7]) s old, origins \{'YouBike': 'live'" <<< "$output"
 }
 
 @test "a Writer capture over 2 minutes old fails the gate" {
@@ -491,7 +518,7 @@ WRITER_CHECK="Writer's latest Pulse Snapshot under 2 minutes old with YouBike li
   gate_report
 
   [ "$status" -eq 1 ]
-  grep -Eq -- "^- FAIL $WRITER_CHECK: (19[89]|20[0-9]) s old" <<< "$output"
+  grep -Eq -- "^- FAIL $WRITER_CHECK: (21[6-9]|22[0-7]) s old" <<< "$output"
 }
 
 @test "a Writer capture with YouBike from a fallback fails the gate" {
@@ -1164,6 +1191,8 @@ sleep 6' ]
 
   [ "$status" -eq 1 ]
   m4_gates | grep -Fqx -- '- FAIL Console on tokyo-night, YouBike / All Taipei: grim failed: compositor refused'
+  # Not even the part it wrote.
+  [ -z "$(ls "$WORK/home/m4-stage/screenshots")" ]
   one_line_each
 }
 
@@ -1181,12 +1210,14 @@ sleep 6
 grim ~/m4-stage/screenshots/console-filtered-district.png: YouBike 中正區 tokyo-night on wayland-1
 filter {"district":null,"layer":"YouBike"}
 verdict confirmed
+sleep 6
 theme catppuccin-latte (wait=1)
 verdict confirmed
 sleep 6
 grim ~/m4-stage/screenshots/console-theme-switched.png: YouBike null catppuccin-latte on wayland-1
 theme tokyo-night (wait=1)' ]
-  sed '1,/^theme tokyo-night/d' "$WORK/calls" | head -n 1 | grep -qx 'verdict confirmed'
+  [ "$(sed '1,/^theme tokyo-night/d' "$WORK/calls" | head -n 2)" = 'verdict confirmed
+sleep 6' ]
 }
 
 @test "M4: a theme switch the Writer never hears of fails its gate, with no screenshot" {
@@ -1234,6 +1265,126 @@ FAKE
   m4_gates | grep -Fqx -- '- FAIL live filter to 中正區 / YouBike: Commit Verdict for s_2 is late'
   [ ! -e "$WORK/home/m4-stage/screenshots/console-filtered-district.png" ]
   m4_gates | grep -Fqx -- '- PASS theme back to tokyo-night'
+}
+
+HUD_FAILED="the Console's HUD stopped: exact-app is failed"
+
+@test "M4: a HUD that crashes at the theme switch fails that step, with no screenshot" {
+  echo '^theme catppuccin-latte' > "$FAKES/hud-stopped-at"
+
+  gate_report
+
+  [ "$status" -eq 1 ]
+  m4_gates | grep -q -- '^- PASS filter back to All Taipei'
+  m4_gates | grep -Fqx -- "- FAIL live theme switch to catppuccin-latte: $HUD_FAILED"
+  m4_gates | grep -Fqx -- '- FAIL ~/m4-stage has the 5 screenshots, e2e-summary.json and scripted-window.json: missing or empty: screenshots/console-theme-switched.png'
+}
+
+@test "M4: a HUD that crashes while the filter goes back fails that step" {
+  echo '{"district":null,"layer":"YouBike"}' > "$FAKES/state.json" # so the first such filter is this step's
+  echo '^filter {"district":null' > "$FAKES/hud-stopped-at"
+
+  gate_report
+
+  [ "$status" -eq 1 ]
+  m4_gates | grep -q -- '^- PASS live filter to '
+  m4_gates | grep -Fqx -- "- FAIL filter back to All Taipei: $HUD_FAILED"
+}
+
+@test "M4: a HUD that crashes while the theme goes back fails that step" {
+  echo '^theme tokyo-night' > "$FAKES/hud-stopped-at"
+
+  gate_report
+
+  [ "$status" -eq 1 ]
+  m4_gates | grep -q -- '^- PASS live theme switch to catppuccin-latte'
+  m4_gates | grep -Fqx -- "- FAIL theme back to tokyo-night: $HUD_FAILED"
+}
+
+@test "M4: a HUD that still runs but lost its window fails the step it lost it in" {
+  echo '^filter .*中正區' > "$FAKES/hud-windowless-at"
+
+  gate_report
+
+  [ "$status" -eq 1 ]
+  m4_gates | grep -q -- '^- PASS Console on tokyo-night'
+  m4_gates | grep -Fqx -- "- FAIL live filter to 中正區 / YouBike: the Console's HUD has no window"
+  [ ! -e "$WORK/home/m4-stage/screenshots/console-filtered-district.png" ]
+}
+
+@test "M4: a HUD that crashed and was started again within a step fails that step" {
+  echo '^theme catppuccin-latte' > "$FAKES/hud-restarted-at"
+
+  gate_report
+
+  [ "$status" -eq 1 ]
+  m4_gates | grep -q -- '^- PASS filter back to All Taipei'
+  m4_gates | grep -Fqx -- "- FAIL live theme switch to catppuccin-latte: the Console's HUD was restarted: exact-app's PID was 4242, now 4343"
+  [ ! -e "$WORK/home/m4-stage/screenshots/console-theme-switched.png" ]
+}
+
+@test "M4: a HUD lost in a step that fails anyway is named in that step's line" {
+  printf '%s\n' confirmed late > "$FAKES/verdicts"
+  echo '^filter .*中正區' > "$FAKES/hud-stopped-at"
+
+  gate_report
+
+  [ "$status" -eq 1 ]
+  m4_gates | grep -Fqx -- "- FAIL live filter to 中正區 / YouBike: Commit Verdict for s_2 is late; $HUD_FAILED"
+}
+
+@test "M4: a HUD that crashes while it is pictured leaves no screenshot" {
+  echo '^grim' > "$FAKES/hud-stopped-at"
+
+  gate_report
+
+  [ "$status" -eq 1 ]
+  m4_gates | grep -Fqx -- "- FAIL Console on tokyo-night, YouBike / All Taipei: $HUD_FAILED"
+  [ -z "$(ls "$WORK/home/m4-stage/screenshots")" ]
+}
+
+@test "M4: a HUD with no window until after the settle is not pictured" {
+  echo '^sleep 6' > "$FAKES/hud-windowless-while"
+
+  gate_report
+
+  [ "$status" -eq 1 ]
+  m4_gates | grep -Fqx -- "- FAIL live theme switch to catppuccin-latte: the Console's HUD has no window"
+  [ -z "$(ls "$WORK/home/m4-stage/screenshots")" ]
+}
+
+@test "M4: a HUD whose PID was unknown at the start is not called restarted" {
+  echo once > "$FAKES/no-user-bus"
+
+  gate_report
+
+  [ "$status" -eq 1 ]
+  m4_gates | grep -Fqx -- "- FAIL Console on tokyo-night, YouBike / All Taipei: can't tell if the Console's HUD stopped: its PID at the start was not read: Failed to connect to bus"
+}
+
+@test "M4: a HUD that can't be asked about fails the steps, with no screenshots" {
+  touch "$FAKES/no-user-bus"
+
+  gate_report
+
+  [ "$status" -eq 1 ]
+  m4_gates | grep -Fqx -- "- FAIL Console on tokyo-night, YouBike / All Taipei: can't tell if the Console's HUD runs: Failed to connect to bus"
+  [ -z "$(ls "$WORK/home/m4-stage/screenshots")" ]
+}
+
+@test "M4: windows that hyprctl can't list fail the steps, with no screenshots" {
+  local step="- FAIL Console on tokyo-night, YouBike / All Taipei: can't tell if the Console's HUD has its window"
+  echo 'Unknown request' > "$FAKES/clients.json"
+
+  gate_report
+
+  [ "$status" -eq 1 ]
+  m4_gates | grep -Fqx -- "$step: unreadable hyprctl -j clients"
+  [ -z "$(ls "$WORK/home/m4-stage/screenshots")" ]
+
+  printf '#!/usr/bin/env bash\nexit 4\n' > "$WORK/bin/hyprctl"
+  gate_report
+  m4_gates | grep -Fqx -- "$step: hyprctl exited 4"
 }
 
 @test "M4: scripted-window.json holds the scripted checks' times and the other theme" {
@@ -1300,6 +1451,41 @@ FAKE
 
   [ "$status" -eq 1 ]
   m4_gates | grep -Fqx -- '- FAIL End-to-end driver test: python -m analytics.e2e exited 1'
+}
+
+@test "M4: a Console's HUD that crashes or loses its window during the end-to-end test fails the gate" {
+  echo '^e2e ' > "$FAKES/hud-stopped-at"
+
+  gate_report
+
+  [ "$status" -eq 1 ]
+  m4_gates | grep -q -- '^- PASS theme back to tokyo-night'
+  m4_gates | grep -q -- '^- PASS end-to-end tap'
+  m4_gates | grep -Fqx -- "- FAIL Console's HUD up through the end-to-end test: $HUD_FAILED"
+
+  rm -f "$FAKES/hud-stopped-at"
+  : > "$WORK/calls"
+  echo '^e2e ' > "$FAKES/hud-windowless-at"
+  gate_report
+  m4_gates | grep -Fqx -- "- FAIL Console's HUD up through the end-to-end test: the Console's HUD has no window"
+}
+
+@test "M4: a HUD that crashes when the Surface State is put back fails the gate" {
+  echo '^filter .*Parking' > "$FAKES/hud-stopped-at"
+
+  gate_report
+
+  [ "$status" -eq 1 ]
+  m4_gates | grep -Fqx -- "- FAIL Console's HUD up through the end-to-end test: $HUD_FAILED"
+  # The HUD hears of it at its next 5 s poll, so the check waits.
+  [ "$(sed '1,/^filter .*Parking/d' "$WORK/calls" | head -n 1)" = 'sleep 6' ]
+}
+
+@test "M4: the Console's HUD still up after the end-to-end test is a line of its own" {
+  gate_report
+
+  [ "$status" -eq 0 ]
+  m4_gates | grep -Fqx -- "- PASS Console's HUD up through the end-to-end test: still PID 4242, with its window"
 }
 
 @test "M4: a full staging folder passes, and gets the report too" {
