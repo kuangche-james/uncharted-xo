@@ -341,8 +341,10 @@ no_line() {
   [ "$(grep -c 'hl.dsp.window.resize.*address:0x4242' "$CALLS")" -eq 20 ]
   [ "$(grep -c 'hl.dsp.window.resize.*address:0x4343' "$CALLS")" -eq 20 ]
   [ "$(grep -cx 'sleep 0.2' "$CALLS")" -eq 40 ]
-  # Both HUD units are stopped at the end, so nothing is left running.
+  # Both HUD units are stopped, so nothing is left running. The last stop
+  # leaves exact-app alone: a HUD there by then is the Console's, not this run's.
   [ "$(jq length "$FAKES/clients.json")" -eq 0 ]
+  [ "$(grep 'systemctl --user stop' "$CALLS" | tail -n 1)" = 'systemctl --user stop hud-window-check-vello' ]
 }
 
 @test "vello runs the production binary in a transient unit with the gpu painter" {
@@ -578,7 +580,7 @@ state_is() {
   touch "$FAKES/term-at-shot"
   check
   [ "$status" -eq 143 ]
-  grep -q 'systemctl --user stop exact-app hud-window-check-vello$' <(tail -n 3 "$CALLS")
+  grep -q 'systemctl --user stop exact-app$' <(tail -n 3 "$CALLS")
   [ "$(jq length "$FAKES/clients.json")" -eq 0 ]
 }
 

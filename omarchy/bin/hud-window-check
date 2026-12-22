@@ -262,13 +262,14 @@ unit_checks() {
   line RECORD "$PAINTER CPU and RSS: ${usage[0]:-?}% CPU, ${usage[1]:-?} kB RSS"
 }
 
-# clean_up: the run, finished or cancelled, leaves no HUD unit running and
-# puts back a Surface State the keyboard check changed.
-ORIGINAL_STATE=''
+# clean_up: the run, finished or cancelled, stops the HUD unit it started last
+# (UNIT) and puts back a Surface State the keyboard check changed. Earlier units
+# are already stopped: a HUD in one of them by now was started by someone else.
+ORIGINAL_STATE='' UNIT=''
 # shellcheck disable=SC2329 # run by cleanup_on_exit
 clean_up() {
   [ -z "$ORIGINAL_STATE" ] || restore_surface_state "$ORIGINAL_STATE"
-  systemctl --user stop exact-app "$VELLO_UNIT" 2> /dev/null
+  [ -z "$UNIT" ] || systemctl --user stop "$UNIT" 2> /dev/null
 }
 cleanup_on_exit clean_up
 

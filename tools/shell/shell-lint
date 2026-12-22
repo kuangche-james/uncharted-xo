@@ -26,11 +26,14 @@ ALLOWED = re.compile(r"# shell-lint: allowed, \S")
 
 
 def mask(source):
-    """The source with comments, quoted text and heredoc bodies blanked, so only
-    code is left to match. Every character keeps its place, and code inside
-    `$(...)` stays even within double quotes."""
+    """The source with comments, quoted text, array items and heredoc bodies
+    blanked, so only code is left to match, and the comments as (start, text).
+    Every character keeps its place, and code inside `$(...)` stays even within
+    double quotes."""
     out = list(source)
-    stack = ["code"]  # "code", "paren" (inside $( or a nested paren) or "dquote"
+    comments = []
+    # "code", "paren" (inside $( or a nested paren), "array" or "dquote"
+    stack = ["code"]
     heredocs = []
     i, n = 0, len(source)
 
@@ -68,13 +71,14 @@ def mask(source):
         elif c == "#" and (i == 0 or source[i - 1] in " \t\n;(&|"):
             end = source.find("\n", i)
             end = n if end < 0 else end
+            comments.append((i, source[i:end]))
             blank(i, end, " ")
             i = end
         elif c == "(":
-            stack.append("paren")
+            stack.append("array" if source[i - 1 : i] == "=" else "paren")
             i += 1
         elif c == ")":
-            if stack[-1] == "paren":
+            if len(stack) > 1:
                 stack.pop()
             i += 1
         elif source.startswith("<<<", i):
@@ -85,24 +89,27 @@ def mask(source):
         elif c == "\n" and heredocs:
             i += 1
             for tabs, word in heredocs:
-                end = re.compile(rf"^{chr(9) + '*' if tabs else ''}{word}$", re.M).search(source, i)
+                end = re.compile(rf"^{chr(9) + '*' if tabs else ''}{word}$", re.MULTILINE).search(source, i)
                 if end:  # no terminator: it wasn't a heredoc (`1 << x`)
                     blank(i, end.end())
                     i = end.end()
             heredocs = []
         else:
+            if stack[-1] == "array" and not source.startswith("$(", i):
+                blank(i, i + 1)
             i += 1
-    return "".join(out)
+    return "".join(out), comments
 
 
 # Where a command can start: after a separator, an opening or a keyword.
 COMMAND = r"(?:^|[;|&(){!`]|\s--\s|\b(?:then|do|else|elif|if|while|until|time|exec|command|sudo|env)[ \t])[ \t]*(?:\w+=(?!\()\S*[ \t]+)*"
-CURL = re.compile(COMMAND + r"(?P<name>curl)(?=\s)", re.M)
+CURL = re.compile(COMMAND + r"(?P<name>curl)(?=\s)", re.MULTILINE)
 
 
 def command_words(code, start):
-    """The words of the command starting at `start`, up to its end."""
-    depth = 0
+    """The words of the command starting at `start`, up to its end, without
+    those of the commands inside its `$(...)`."""
+    depth, own = 0, ""
     for end in range(start, len(code)):
         c = code[end]
         if c == "(":
@@ -111,11 +118,11 @@ def command_words(code, start):
             depth -= 1
             if depth < 0:
                 break
-        elif depth == 0 and c in ";|&\n":
-            break
-    else:
-        end = len(code)
-    return code[start:end].split()
+        elif depth == 0:
+            if c in ";|&\n":
+                break
+            own += c
+    return own.split()
 
 
 def unbounded_curls(code):
@@ -126,14 +133,14 @@ def unbounded_curls(code):
 
 
 # Loop keywords and sleep, each where a command can start.
-KEYWORD = re.compile(COMMAND + r"(?=(?P<name>while|until|for|done|sleep)\b)", re.M)
+KEYWORD = re.compile(COMMAND + r"(?=(?P<name>while|until|for|done|sleep)\b)", re.MULTILINE)
 CLOCK = re.compile(r"\b(?:SECONDS|EPOCHSECONDS|EPOCHREALTIME)\b|\bdate[ \t]+\+%s")
 
 
 def counted_waits(code):
     """Loops that sleep between tries and never read the clock. A `for` that
     always runs to its end only paces its work, so it isn't a wait."""
-    loops = []  # [start, sleeps itself] of each open loop
+    loops = []  # [start, sleeps] of each open loop
     for match in KEYWORD.finditer(code):
         name, at = match["name"], match.start("name")
         if name == "sleep":
@@ -145,6 +152,8 @@ def counted_waits(code):
             start, sleeps = loops.pop()
             text = code[start:at]
             paces = text.startswith("for") and not re.search(r"\b(?:break|return|exit)\b", text)
+            if sleeps and paces and loops:
+                loops[-1][1] = True  # its sleeps pace the loop around it
             if sleeps and not paces and not CLOCK.search(text):
                 yield start, (
                     "this loop sleeps between tries but never reads the clock: stop it at a deadline "
@@ -152,7 +161,7 @@ def counted_waits(code):
                 )
 
 
-TRAP = re.compile(COMMAND + r"(?P<name>trap)(?=\s)", re.M)
+TRAP = re.compile(COMMAND + r"(?P<name>trap)(?=\s)", re.MULTILINE)
 SIGNAL = re.compile(r"(?:SIG)?(?:INT|TERM|HUP)|1|2|15")
 
 
@@ -211,11 +220,12 @@ def main(paths):
             print(f"shell-lint: can't read {path}: {error}", file=sys.stderr)
             status = 2
             continue
-        code, lines = mask(source), source.split("\n")
+        code, comments = mask(source)
+        allowed = {source.count("\n", 0, at) + 1 for at, text in comments if ALLOWED.search(text)}
         for check in CHECKS:
             for at, problem in check(code):
                 number = source.count("\n", 0, at) + 1
-                if not ALLOWED.search(lines[number - 1]):
+                if number not in allowed:
                     print(f"{path}:{number}: {problem}")
                     status = max(status, 1)
     return status

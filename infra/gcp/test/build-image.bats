@@ -55,8 +55,10 @@ given_builder_reports() {
   expect_gcloud --stdout "$1" -- "${RESULT[@]}"
 }
 
+# WAIT and POLL: the deadline and the pause between tries, in seconds, for the
+# tests that reach the deadline.
 run_script() {
-  BUILD_IMAGE_POLL_SECONDS=0.2 BUILD_IMAGE_WAIT_SECONDS=1 \
+  BUILD_IMAGE_POLL_SECONDS="${POLL:-0.2}" BUILD_IMAGE_WAIT_SECONDS="${WAIT:-20}" \
     run --separate-stderr "$GCP_DIR/build-image.sh" "$@"
 }
 
@@ -152,7 +154,7 @@ run_script() {
   expect_gcloud --stdout RUNNING -- "${STATUS[@]}"
   expect_gcloud -- "${BUILDER_DELETE[@]}"
 
-  run_script
+  WAIT=2 run_script
 
   [ "$status" -ne 0 ]
   [[ "$output$stderr" == *"No result from the builder"* ]]
@@ -246,7 +248,7 @@ NOT_SET="ERROR: (gcloud.compute.instances.get-guest-attributes) Could not fetch 
   expect_gcloud --take 1.3 --stdout RUNNING -- "${STATUS[@]}"
   expect_gcloud -- "${BUILDER_DELETE[@]}"
 
-  BUILD_IMAGE_POLL_SECONDS=0.2 BUILD_IMAGE_WAIT_SECONDS=3 run --separate-stderr "$GCP_DIR/build-image.sh"
+  WAIT=3 run_script
 
   [ "$status" -eq 1 ]
   [[ "$stderr" == *"No result from the builder after 3 seconds (last seen: no result written yet; the builder is RUNNING)"* ]]
@@ -258,16 +260,44 @@ NOT_SET="ERROR: (gcloud.compute.instances.get-guest-attributes) Could not fetch 
   expect_gcloud -- "${DISK_CREATE[@]}"
   expect_gcloud -- "${BUILDER_CREATE[@]}"
   expect_gcloud --take 60 -- "${RESULT[@]}"
-  expect_gcloud --take 60 -- "${STATUS[@]}"
   expect_gcloud -- "${BUILDER_DELETE[@]}"
 
   SECONDS=0
-  run_script
+  WAIT=1 run_script
 
+  # The first question used up the time, so no second one is asked.
   [ "$status" -eq 1 ]
   [ "$SECONDS" -lt 15 ]
   [[ "$stderr" == *"No result from the builder after 1 seconds"*"gcloud didn't answer"* ]]
   calls_in_order RESULT BUILDER_DELETE
+}
+
+@test "when the wait ends on a failed status question, says why it failed" {
+  given_image no
+  expect_gcloud -- "${LEFTOVERS[@]}"
+  expect_gcloud -- "${DISK_CREATE[@]}"
+  expect_gcloud -- "${BUILDER_CREATE[@]}"
+  expect_gcloud --exit 1 --stderr "$NOT_SET" -- "${RESULT[@]}"
+  expect_gcloud --exit 1 --stderr "ERROR: (gcloud.compute.instances.describe) HTTPError 503" -- "${STATUS[@]}"
+  expect_gcloud -- "${BUILDER_DELETE[@]}"
+
+  POLL=2 WAIT=2 run_script
+
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"(last seen: no result written yet; "*"HTTPError 503)"* ]]
+}
+
+@test "a cleanup delete that fails names what may still bill and how to delete it" {
+  given_image no
+  given_builder_reports bad-signature
+  expect_gcloud --exit 1 --stderr "ERROR: (gcloud.compute.instances.delete) backendError" -- "${BUILDER_DELETE[@]}"
+  expect_gcloud --exit 1 --stderr "ERROR: (gcloud.compute.disks.delete) backendError" -- "${DISK_DELETE[@]}"
+
+  run_script
+
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"gcloud compute instances delete $BUILDER $P $Z"* ]]
+  [[ "$stderr" == *"gcloud compute disks delete $DISK $P $Z"* ]]
 }
 
 @test "when only images create fails, keeps the verified disk and prints the retry command" {

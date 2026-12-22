@@ -61,6 +61,11 @@ SH
   script a.sh <<'SH'
 # curl waits for the Writer; curl http://example.test
 PACKAGES=(bun curl uv)
+FIRST=(curl jq)
+LINES_OF=(
+  jq
+  curl # for the Writer
+)
 echo "then; curl it" 'and | curl it'
 SEEN="${err:-curl failed with no message}"
 cat > fake <<'FAKE'
@@ -74,6 +79,26 @@ SH
   lint a.sh
   [ "$status" -eq 0 ]
   [ -z "$output" ]
+}
+
+@test "a curl that fills an array is a call too" {
+  script a.sh <<'SH'
+answers=("$(curl "$A")" $(curl "$B") curl)
+SH
+  lint a.sh
+  [ "$status" -eq 1 ]
+  [ "${#lines[@]}" -eq 2 ]
+}
+
+@test "a time limit on a curl inside another one's arguments doesn't bound the outer curl" {
+  script a.sh <<'SH'
+curl "$(curl --max-time 5 "$A")"
+curl --max-time 5 "$(curl "$A")"
+curl --max-time 5 "$(curl --max-time 5 "$A")"
+SH
+  lint a.sh
+  [ "$status" -eq 1 ]
+  [ "$(cut -d: -f1,2 <<< "$output")" = $'a.sh:1\na.sh:2' ]
 }
 
 @test "a curl in a case arm or after -- is a call too" {
@@ -140,6 +165,20 @@ SH
   [ -z "$output" ]
 }
 
+@test "a wait that sleeps through a for loop is still a wait" {
+  script a.sh <<'SH'
+while ! ready; do
+  for i in 1 2 3; do sleep 1; done
+done
+for unit in a b; do
+  for i in 1 2 3; do sleep 1; done
+done
+SH
+  lint a.sh
+  [ "$status" -eq 1 ]
+  [ "$(cut -d: -f1,2 <<< "$output")" = a.sh:1 ]
+}
+
 @test "a counted for loop that stops early is a wait, also inside another loop" {
   script a.sh <<'SH'
 for unit in a b; do
@@ -151,7 +190,7 @@ done
 SH
   lint a.sh
   [ "$status" -eq 1 ]
-  [[ $output == *"a.sh:2: "* ]]
+  [ "$(cut -d: -f1,2 <<< "$output")" = a.sh:2 ]
 }
 
 @test "nested loops pair with their own done, also when nothing is indented" {
@@ -221,6 +260,14 @@ SH
   lint a.sh
   [ "$status" -eq 1 ]
   [ "$(cut -d: -f1,2 <<< "$output")" = $'a.sh:2\na.sh:3' ]
+}
+
+@test "an exception quoted in a string is not an exception" {
+  script a.sh <<'SH'
+printf '%s' "# shell-lint: allowed, example"; curl "$URL"
+SH
+  lint a.sh
+  [ "$status" -eq 1 ]
 }
 
 @test "an empty answer read from a command that may have failed fails (exact-build.sh before PR 98's fix)" {

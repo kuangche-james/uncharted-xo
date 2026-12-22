@@ -65,9 +65,21 @@ keep_disk=no   # the disk holds a verified image: keep it for a retry
 detaching=no   # a detach was tried, so the disk may no longer go with the builder
 old_image=no   # with --replace: the old image still exists
 
+# delete KIND NAME: deletes NAME within 5 minutes, or says it may still be there.
+# It returns 0 outright: in a trap, a bare return gives the status from before it.
+# shellcheck disable=SC2329 # run by cleanup
+delete() {
+  timeout 300 gcloud compute "$1" delete "$2" "${PZ[@]}" --quiet && return 0
+  warn "Couldn't confirm that $2 was deleted. If it still exists, it bills. Delete it with:"
+  warn "  gcloud compute $1 delete $2 ${PZ[*]}"
+  return 1
+}
+
 # cleanup STATUS runs on every exit. After a failure, Ctrl-C or a dropped
 # session it deletes what this run created, except a verified target disk,
 # which it keeps for a retry. Ctrl-C can't stop it, so each delete is bounded.
+# A detach cut short counts as failed, so that disk goes too: rebuilding it
+# costs a few minutes, and a disk nobody knows about keeps billing.
 # shellcheck disable=SC2329 # run by cleanup_on_exit
 cleanup() {
   rm -f "$probe_err"
@@ -76,8 +88,7 @@ cleanup() {
     say "Deleting the builder $BUILDER and its disks."
     # The attached target disk goes with it (auto-delete=yes). If there is no
     # builder to delete, the disk is still there: delete it below.
-    if timeout 300 gcloud compute instances delete "$BUILDER" "${PZ[@]}" --quiet \
-      && [[ "$detaching" == no ]]; then
+    if delete instances "$BUILDER" && [[ "$detaching" == no ]]; then
       disk_up=no
     fi
   fi
@@ -88,7 +99,7 @@ cleanup() {
     warn "then delete the disk: gcloud compute disks delete $DISK ${PZ[*]}"
   elif [[ "$disk_up" == yes ]]; then
     say "Deleting the target disk $DISK."
-    timeout 300 gcloud compute disks delete "$DISK" "${PZ[@]}" --quiet
+    delete disks "$DISK"
   fi
 }
 probe_err=$(mktemp)
@@ -145,9 +156,11 @@ probe() {
   return 2
 }
 
-result=""
+# The deadline is read before every question. One already asked still gets its
+# PROBE_SECONDS, so a slow answer near the end isn't taken for a missing one.
+result="" builder=""
 deadline=$((SECONDS + WAIT_SECONDS))
-while :; do
+while ((SECONDS < deadline)); do
   status=0
   probe get-guest-attributes "$BUILDER" "${PZ[@]}" \
     --query-path=xo/result --format='value(value)' || status=$?
@@ -159,19 +172,20 @@ while :; do
     ((status == 0)) && result="$ANSWER"
   fi
   [[ -n "$result" ]] && break
+  ((SECONDS < deadline)) || break
   # A preempted builder deletes itself (DELETE): stop waiting at once.
   status=0
   probe describe "$BUILDER" "${PZ[@]}" --format='value(status)' || status=$?
   case "$status" in
-    0) seen+="; the builder is $ANSWER" ;;
+    0) builder="; the builder is $ANSWER" ;;
     1) fail "The builder $BUILDER is gone before reporting; Spot may have preempted it, or it reached its 30-minute limit. Rerun later." ;;
+    2) builder="; asking about the builder: $ANSWER" ;;
   esac
-  ((SECONDS < deadline)) || break
   sleep "$POLL_SECONDS"
 done
 
 case "$result" in
-  "") fail "No result from the builder after $WAIT_SECONDS seconds (last seen: $seen). Its serial console may say why: gcloud compute instances get-serial-port-output $BUILDER ${PZ[*]}" ;;
+  "") fail "No result from the builder after $WAIT_SECONDS seconds (last seen: $seen$builder). Its serial console may say why: gcloud compute instances get-serial-port-output $BUILDER ${PZ[*]}" ;;
   "ok $ARCH_BOXES_SHA256") say "✓ The builder verified the signature and SHA256 and wrote the disk." ;;
   pin-gone)
     fail "Build $ARCH_BOXES_BUILD is no longer on $ARCH_BOXES_MIRROR (Arch deletes builds after about 90 days). Pick a newer build and bump ARCH_BOXES_BUILD and ARCH_BOXES_SHA256 in infra/gcp/arch-boxes.pin, then rerun." ;;
