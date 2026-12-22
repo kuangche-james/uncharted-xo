@@ -16,7 +16,8 @@ Omarchy-Lite: what turns `arch-base-xo` into the headless desktop. `setup.sh` do
 | `config/` | Our Hyprland config (`hypr/hyprland.lua`), the shared env file (`pulse.env`) and its login-shell loader (`profile.sh`, which also puts `~/.cargo/bin` on `PATH`), and the sshd ClientAlive drop-in. |
 | `gate-report.sh` | The gate report (M4, with M3's and M2's checks as regression lines), run on the VM as `arch`. See [gate-report.sh](#gate-reportsh) below. |
 | `bin/hud-window-check` | The M3 window and keyboard check for the HUD, run from the checkout as `arch` (not installed). See [hud-window-check](#hud-window-check) below. |
-| `bin/live-hyprland` | Finds the live Hyprland's instance signature and Wayland socket for `hud-window-check` and `gate-report.sh`, run from the checkout (not installed). `console-wait`, installed alone, keeps its own copy. |
+| `bin/m4-bench` | M4's cold-start, idle and painter measurements on the VM, run from the checkout as `arch` (not installed). See [m4-bench](#m4-bench) below. |
+| `bin/live-hyprland` | Finds the live Hyprland's instance signature and Wayland socket for `hud-window-check`, `gate-report.sh` and `m4-bench`, run from the checkout (not installed). `console-wait`, installed alone, keeps its own copy. |
 | `test/` | Offline bats tests (`run.sh`) and the Arch container check (`container.sh`). |
 
 ## Why a vendored copy
@@ -151,6 +152,31 @@ The M3 window and keyboard checks for the HUD under Hyprland ([#92](https://gith
 
 It exits 1 if any line FAILed. Cancelled with Ctrl-C or SIGTERM, or cut off by a dropped SSH session (SIGHUP), it stops the HUD unit it has running and puts back a Surface State the keyboard check changed. `jq`, `grim` and `wtype` come from `packages`.
 
+## m4-bench
+
+M4's three measurements on the VM ([#135](https://github.com/kuangche-james/uncharted-xo/issues/135), decided in [#125](https://github.com/kuangche-james/uncharted-xo/issues/125) Q1–Q3), for `capture-evidence.sh` ([#138](https://github.com/kuangche-james/uncharted-xo/issues/138)), which hands each to `python -m analytics.evidence`. Run it as `arch`. Each subcommand prints one JSON object on stdout; when it can't measure, it says why on stderr, exits non-zero and prints no JSON.
+
+```bash
+~/uncharted-xo/omarchy/bin/m4-bench cold-start                  # after a reboot
+~/uncharted-xo/omarchy/bin/m4-bench steady-state [--seconds N]  # the Console idle; 10 s by default
+~/uncharted-xo/omarchy/bin/m4-bench painter-bench               # last: it stops the Console's HUD
+```
+
+- **`cold-start`** polls nothing: it reads this boot's user journal, `systemd-analyze` and the Surface Log.
+  - `boot_to_console_s` runs from the kernel's start to the first Acknowledgement after it, and `services_to_console_s` from the start of `writer.service` (the VM spike's 23.6 s). `systemd_analyze_s` is systemd's own split of the boot; `firmware` and `loader` come before the kernel's start.
+  - `milestones_s`, in seconds since the kernel's start: `writer_started`, `writer_first_live_snapshot` (the first `Pulse Snapshot` line with YouBike `live`), `hyprland_socket` (nothing logs it, so this is the time on the socket's file), `exact_app_started`, `workbench_serving` (marimo's `URL:` line, printed as it starts to answer `/health`), `workbench_window_started`, `console_up` and `first_acknowledgement`. Each is the first since boot, so a later restart changes none.
+  - It fails when a milestone is missing, naming it, and when a Surface Log line from this boot, before the first Acknowledgement, can't be read (a torn last line is skipped). It also fails when Hyprland has restarted since boot, because the socket is then a newer one, and when the clock was set after the Console came up: reboot and measure again.
+- **`steady-state`** reads the six Console units: `writer`, `workbench`, `hyprland-headless`, `wayvnc`, `exact-app` and `workbench-window`.
+  - `units` holds each one's `rss_kb` (comparable to M3's), `pss_kb` (a page that processes share, as Chromium's do, counted once) and `cpu_percent`, the average over the sample in percent of one CPU, from its cgroup. `vm` holds the whole VM's `mem_total_kb`, `mem_used_kb` (total less available) and `mem_available_kb`, and `seconds` the sample's real length.
+  - Chromium moves itself out of its unit's cgroup into a scope of its own at start, so each unit counts its main process's cgroup as well.
+  - It fails when a unit isn't running, or restarts during the sample. Whoever calls it sees to it that the Console is idle.
+- **`painter-bench`** starts the production build four times: `tiny-skia` cold and warm, then `vello` cold and warm. Both painters run as the transient unit `m4-bench-hud`, so nothing but the painter differs.
+  - Before a cold start it clears `~/.cache/mesa_shader_cache*` and Exact's compiled shaders (`~/.cache/exact/pipelines-*`), and drops the page cache. The rest of `~/.cache/exact` stays, because it holds tools `exact setup` downloaded.
+  - Each run gives `window_ms` (from the start to its window in `hyprctl clients -j`, asked every 50 ms), and `cpu_percent`, `rss_kb` and `pss_kb` 5 s after that. `cpu_percent` is the average since the start.
+  - It starts `exact-app.service` again at the end, after a failure, and when cancelled with Ctrl-C, SIGTERM or a dropped SSH session. The run fails if that HUD doesn't start or shows no window within 60 s. A second run at the same time is refused.
+
+`steady-state` and `painter-bench` use `arch`'s passwordless `sudo`, to read each process's memory and to drop the page cache.
+
 ## Testing
 
 ```bash
@@ -166,11 +192,12 @@ docker run --rm -v "$PWD:/src:ro" archlinux:latest bash /src/omarchy/test/contai
 - **The exact step** (`exact-build.bats`): `exact-build.sh` with a fake `git` and a fake `bun` whose `exact.mjs linux` writes a binary holding its trust and a desktop entry, as Exact's build does at the pin. It checks the fresh checkout, the move to the pin, the refusal of local edits, `exact setup`, the production copy and its `Exec=`, and that the dev build comes after the copy.
 - **Idle check** (`idle-check.bats`): `omarchy-idle-check` with a fake `ss` and file times set back, and a real `flock` holding a throwaway setup lock for a running `setup.sh`.
 - **Window check** (`hud-window-check.bats`): `hud-window-check` with fake `hyprctl`, `systemctl`, `systemd-run`, `journalctl`, `curl`, `wtype`, `grim`, `ps`, `sleep` and `date` that keep state: `hyprctl`'s dispatches change what `clients -j` reports, starting a HUD unit maps its window, a fake HUD turns Tab and Space into Surface State changes on a fake Writer (`curl`), and `sleep` is instant, moving the clock that `date` reads. A script named `Hyprland` stands in for the live compositor's PID. It checks the session it finds, the clean start, every PASS line for both painters, the vello unit, the FAIL lines for an unmapped window, a panic, an unreadable journal, a dead unit and an ignored resize, that a failed shot skips nothing and fails no line, a rejected dispatch, a window that stays floating, a unit that fails to start, each keyboard path (also with the HUD's change reaching the Writer late, with the Writer refusing the YouBike start or losing its reply, and with the HUD unfocusable), that the Surface State is restored, and that a window address that isn't hex never reaches a Lua dispatch, that an inherited `HYPRLAND_INSTANCE_SIGNATURE` and `WAYLAND_DISPLAY` are ignored, and that a cancelled run cleans up.
+- **Benchmarks** (`m4-bench.bats`): `m4-bench` with fake `journalctl`, `systemd-analyze`, `systemctl`, `systemd-run`, `hyprctl`, `sudo`, `sync`, `sleep` and `date`, and a throwaway `/proc` and cgroup folder (`OMARCHY_ROOT`, which only the tests set). The fake HUD maps its window later the more caches were cleared, and `sleep` is instant, moving the clock that `date` reads. It checks each number against a boot, an idle Console and a HUD made up by hand, with a clock set at different moments of the boot, every failure's message and lack of JSON, and that `exact-app` runs again after each way out, INT, TERM and HUP included.
 - **Gate report** (`gate-report.bats`): `gate-report.sh` with fake `vulkaninfo`, `hyprctl` (only the live instance answers, `-j monitors` apart), `ss`, `systemctl`, `journalctl`, `curl`, `df`, `fc-list`, `bun`, `git` (for the Exact checkout only), `omarchy-theme-set`, `grim`, `sleep` and `date`, the Python helpers (`analytics.gate`, `analytics.e2e` and `analytics.surface_log`), the dev-build binary and a canned `hud-window-check`. The fakes keep state (the fake Writer's Surface State, commits and theme, and whether the HUD runs), `sleep` is instant, moving the clock that `date` reads, and one call log shows the order. They check each PASS, FAIL, RECORD and OWNER line, that the monitor checks ask the live Hyprland and not a crashed one's leftover folder, that every check runs, in the order M4, M3, M2, Console restore, that each screenshot comes after a *confirmed* verdict and 6 s, `~/gate.md` and `~/m4-stage/`, what a cancelled run puts back, and the exit code.
 
 `container.sh` runs `setup.sh` for real in container mode, twice, as a fresh `arch` user. It fails on a package missing from Arch's official repos (or only in the AUR), on a failed run, if the second run changes anything, on `systemd-analyze verify` errors, if the Lavapipe manifest the Hyprland unit names is missing, if the `theme-set` hook is not installed for `arch`, if `Hyprland --verify-config` rejects our config, or if `sshd -T` does not show the ClientAlive settings. Behind a TLS-intercepting proxy, mount its CA into the container's trust store and pass `-e UV_SYSTEM_CERTS=1`.
 
-The `omarchy` CI workflow runs `shellcheck`, `run.sh` and, as the `setup-container` job, `container.sh`, on every change under `omarchy/` or `tools/shell/`, whose `cleanup.sh` the gate report and the window check source.
+The `omarchy` CI workflow runs `shellcheck`, `run.sh` and, as the `setup-container` job, `container.sh`, on every change under `omarchy/` or `tools/shell/`, whose `cleanup.sh` the gate report, the window check and `m4-bench` source.
 
 ## Moving to a new Omarchy commit
 

@@ -107,7 +107,7 @@ uncharted-xo/
 │   ├── stand-ins                      # 28 Omarchy commands linked to `true` on the VM
 │   ├── user/                          # arch's user services: Writer, Hyprland, wayvnc, Workbench, exact-app
 │   ├── hooks/                         # The theme-set hook: tells the Writer about each theme switch (#133)
-│   ├── system/ + bin/                 # Idle poweroff timer and its check; M3's HUD window check
+│   ├── system/ + bin/                 # Idle poweroff timer and its check; M3's HUD window check; M4's benchmarks (#135)
 │   ├── gate-report.sh                 # M4 gate report with M3's and M2's checks as regression lines, run on the VM (#48, #93, #137)
 │   ├── config/                        # hyprland.lua, shared env file and profile.sh, sshd drop-in
 │   └── test/                          # Offline bats tests + the Arch container check
@@ -207,7 +207,7 @@ uncharted-xo/
   2. Wire `~/.config/omarchy/hooks/theme-set` → `POST http://127.0.0.1:8787/theme/reload` so `omarchy-theme-set <theme>` updates `/theme` for `exact-app` and bumps `surface_state.json` so the Workbench's Altair charts restyle live without restarting either app; Marimo's own page keeps its light theme (a stated limit, [#122](https://github.com/kuangche-james/uncharted-xo/issues/122) Q6).
   3. Extend M3's `exact-app/app.test.contract` and run Exact's 10-operation driver (`tree`, `tap`, `state`, `screenshot`, `perf`) proving that tapping a District in `expo/exact` updates `127.0.0.1:8787` → `data/surface_state.json` → Marimo via `mo.watch.file()`.
   4. `omarchy/gate-report.sh` gains its M4 section ([#137](https://github.com/kuangche-james/uncharted-xo/issues/137), decided in [#126](https://github.com/kuangche-james/uncharted-xo/issues/126) Q1–Q3), run before M3's and M2's checks: the Console's units and 50/50 split, a live filter and theme switch with a *confirmed* Commit Verdict and a settled screenshot each, the end-to-end test, and `~/m4-stage/` for the evidence capture ([#138](https://github.com/kuangche-james/uncharted-xo/issues/138)). It ends by bringing the Console's HUD back, and prints three `OWNER` lines. Details in [omarchy/README.md](../omarchy/README.md#gate-reportsh). Offline tests: `omarchy/test/gate-report.bats`.
-  5. Capture VNC/Exact screenshots and record cold-start latency, RSS memory, Polars query timing, and `vello` vs. `tiny-skia` findings in `docs/poc-report.md` (M3's painter numbers, and why vello's time to window there was likely warm, are under the M3 Verification Gate; M4 measures cold start itself).
+  5. Capture VNC/Exact screenshots and record cold-start latency, RSS memory, Polars query timing, and `vello` vs. `tiny-skia` findings in `docs/poc-report.md` (M3's painter numbers, and why vello's time to window there was likely warm, are under the M3 Verification Gate; M4 measures cold start itself, with `omarchy/bin/m4-bench`, [#135](https://github.com/kuangche-james/uncharted-xo/issues/135)).
   6. Run `infra/gcp/stop.sh` and keep its proof (`TERMINATED`, no external IP, no reserved external static address), keep the stopped VM, its 30 GB disk, and `arch-base-xo`, and record the retained storage and its estimated monthly cost (`infra/gcp/teardown.sh` runs only with the owner's explicit approval, after a clean restore is proven).
 - **Verification Gate (M4):**
   - End-to-end automated test + visual screenshots committed to `uncharted-xo` (verified on the remote Omarchy desktop over IAP + noVNC).
