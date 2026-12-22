@@ -41,8 +41,10 @@ if [[ $head != "$EXACT_SHA" ]]; then
   printf 'check: %s is at %s, not at exact.pin (%s)\n' "$EXACT_DIR" "$head" "$EXACT_SHA" >&2
   exit 1
 fi
-# A detached checkout keeps local edits, so the SHA alone doesn't prove the files.
-if [[ -n $(git -C "$EXACT_DIR" status --porcelain --untracked-files=no) ]]; then
+# A detached checkout keeps local edits, so the SHA alone doesn't prove the
+# files. Assigned first, so a failing `git status` stops the script.
+changes="$(git -C "$EXACT_DIR" status --porcelain --untracked-files=no)"
+if [[ -n $changes ]]; then
   printf 'check: %s has local changes to Exact'"'"'s files; the check builds only the pin as it is\n' "$EXACT_DIR" >&2
   git -C "$EXACT_DIR" status --short --untracked-files=no >&2
   exit 1

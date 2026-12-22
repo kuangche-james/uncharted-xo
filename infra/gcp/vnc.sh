@@ -49,7 +49,7 @@ say "Ctrl-C closes the tunnel."
 # Ctrl-C is how the owner closes the tunnel, so it ends the run cleanly
 # instead of reading as a failed connection. tee -i keeps gcloud's last lines.
 closed=no
-trap 'closed=yes' INT
+trap 'closed=yes' INT # shell-lint: allowed, notes a Ctrl-C and cleans nothing up
 errlog=$(mktemp)
 trap 'rm -f "$errlog"' EXIT
 

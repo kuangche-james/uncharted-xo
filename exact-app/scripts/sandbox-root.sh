@@ -57,8 +57,9 @@ command -v zstd >/dev/null || die "needs zstd on the host to unpack the Arch tar
 if [[ ! -x "$ARCH_ROOT/usr/bin/pacman" ]]; then
   download="$(dirname "$ARCH_ROOT")/download"
   mkdir -p "$download"
-  curl -fsSL --retry 3 -o "$download/sha256sums.txt" "$ARCH_MIRROR/iso/latest/sha256sums.txt"
-  curl -fSL --retry 3 -o "$download/$TARBALL" "$ARCH_MIRROR/iso/latest/$TARBALL"
+  # --max-time bounds each of the up to four tries.
+  curl -fsSL --retry 3 --max-time 60 -o "$download/sha256sums.txt" "$ARCH_MIRROR/iso/latest/sha256sums.txt"
+  curl -fSL --retry 3 --max-time 900 -o "$download/$TARBALL" "$ARCH_MIRROR/iso/latest/$TARBALL"
   (cd "$download" && grep " $TARBALL\$" sha256sums.txt | sha256sum -c -) \
     || die "$TARBALL does not match the mirror's sha256sums.txt"
   # The tarball's top directory is root.x86_64; unpack it beside ARCH_ROOT and

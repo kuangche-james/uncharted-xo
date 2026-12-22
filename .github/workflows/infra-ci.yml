@@ -5,10 +5,12 @@ on:
     branches: [main]
     paths:
       - "infra/**"
+      - "tools/shell/**"
       - ".github/workflows/infra-ci.yml"
   pull_request:
     paths:
       - "infra/**"
+      - "tools/shell/**"
       - ".github/workflows/infra-ci.yml"
   schedule:
     # Mondays 01:00 UTC (09:00 Taipei): warns when the arch-boxes pin ages out.

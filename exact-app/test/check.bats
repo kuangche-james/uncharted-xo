@@ -39,7 +39,9 @@ case "${args[0]}" in
     elif [[ -f $FAKE_STATE/checked-out ]]; then cat "$FAKE_STATE/checked-out"
     else exit 128; fi ;;
   checkout) cp "$FAKE_STATE/fetched" "$FAKE_STATE/checked-out" ;;
-  status) [[ -n ${FAKE_DIRTY:-} ]] && printf ' M %s\n' "$FAKE_DIRTY" ;;
+  status)
+    [[ -z ${FAKE_STATUS_FAILS:-} ]] || { echo 'fatal: index file corrupt' >&2; exit 128; }
+    [[ -n ${FAKE_DIRTY:-} ]] && printf ' M %s\n' "$FAKE_DIRTY" ;;
   init) mkdir -p .git ;;
 esac
 exit 0
@@ -116,6 +118,14 @@ writer_running() {
   [ "$status" -ne 0 ]
   [[ $stderr == *"not at exact.pin"* ]]
   run ! grep -q "bun exact.mjs linux" "$FAKE_CALLS"
+}
+
+@test "fails when git can't tell whether the checkout has local changes" {
+  export FAKE_STATUS_FAILS=1
+  run --separate-stderr "$CHECK"
+  [ "$status" -ne 0 ]
+  [[ $stderr == *"index file corrupt"* ]]
+  run ! grep -q '^bun ' "$FAKE_CALLS"
 }
 
 @test "fails when the checkout has local changes to Exact's files" {

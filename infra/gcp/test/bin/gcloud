@@ -36,6 +36,12 @@ for dir in "$FAKE_GCLOUD_DIR"/expect/*/; do
   declared="$(cat "$dir/argv")"
   if [[ "$declared" == "$key" || "$declared" == "$at_key" ]]; then
     [[ -f "$dir/once" ]] && : > "$dir/used"
+    sleep "$(cat "$dir/take")"
+    if [[ -f "$dir/send-hup" ]]; then
+      caller="$PPID" # the script, or the timeout it runs gcloud with
+      [[ "$(ps -o comm= -p "$caller")" == timeout ]] && caller="$(ps -o ppid= -p "$caller" | tr -d ' ')"
+      kill -HUP "$caller"
+    fi
     mkdir -p "$FAKE_GCLOUD_DIR/metadata"
     for pair in "${metadata[@]}"; do
       cp -- "${pair#*=}" "$FAKE_GCLOUD_DIR/metadata/${pair%%=*}"

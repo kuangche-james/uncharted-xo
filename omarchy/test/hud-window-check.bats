@@ -7,6 +7,7 @@
 # HUD turns Tab and Space into Surface State changes on a fake Writer.
 
 bats_require_minimum_version 1.5.0
+load hyprland-helpers
 
 setup() {
   WORK="$(mktemp -d)"
@@ -20,33 +21,16 @@ setup() {
   echo '{"district":"大安區","layer":"AirBox","theme_version":0}' > "$FAKES/state.json"
   echo 0 > "$FAKES/focus"
 
-  # A live Hyprland session, as $XDG_RUNTIME_DIR holds it on the VM: the live
-  # instance, whose hyprland.lock names its PID and Wayland socket, and a
-  # newer one left by a Hyprland that crashed. The stand-in is a script named
-  # Hyprland, so its process name matches; it waits on a FIFO with bash's own
-  # `read`, as a symlinked `sleep` is refused by multicall coreutils (uutils).
-  mkfifo "$WORK/hyprland-fifo"
-  printf '#!/bin/bash\nread -r -t 300 _ <> "$1"\n' > "$WORK/Hyprland"
-  chmod +x "$WORK/Hyprland"
-  "$WORK/Hyprland" "$WORK/hyprland-fifo" 3>&- &
-  HYPRLAND_PID=$!
-  mkdir -p "$RUNTIME/hypr/live_1700000000_1" "$RUNTIME/hypr/crashed_1700000500_2"
-  printf '%s\nwayland-1\n' "$HYPRLAND_PID" > "$RUNTIME/hypr/live_1700000000_1/hyprland.lock"
-  printf '%s\nwayland-2\n' "$(dead_pid)" > "$RUNTIME/hypr/crashed_1700000500_2/hyprland.lock"
+  # The live Hyprland, and a newer folder left by one that crashed.
+  live_hyprland live_1700000000_1
+  crashed_hyprland crashed_1700000500_2 wayland-2
   touch -d '2 hours ago' "$RUNTIME/hypr/live_1700000000_1"
 
   write_fakes
 }
 
-# dead_pid: a PID no process has.
-dead_pid() {
-  local pid=99999
-  while [ -d "/proc/$pid" ]; do pid=$(( pid + 1 )); done
-  echo "$pid"
-}
-
 teardown() {
-  kill "$HYPRLAND_PID" 2>/dev/null || true
+  stop_hyprland
   rm -rf "$WORK"
 }
 
@@ -63,7 +47,16 @@ FAKE
 #!/usr/bin/env bash
 fake-log "hyprctl $* [sig=${HYPRLAND_INSTANCE_SIGNATURE:-} rt=${XDG_RUNTIME_DIR:-} way=${WAYLAND_DISPLAY:-}]"
 clients="$FAKES/clients.json"
-if [ "$1" = clients ]; then cat "$clients"; exit 0; fi
+if [ "$1" = clients ]; then
+  # clients-take: seconds each answer takes.
+  [ ! -e "$FAKES/clients-take" ] || fake-pass "$(cat "$FAKES/clients-take")"
+  # clients-fail: hyprctl can't reach Hyprland once a HUD unit has started.
+  if [ -e "$FAKES/clients-fail" ] && grep -q 'start exact-app' "$FAKE_CALLS"; then
+    echo "Couldn't connect to the socket"; exit 1
+  fi
+  cat "$clients"
+  exit 0
+fi
 [ "$1" = dispatch ] || exit 1
 lua="$2"
 addr="$(sed -n 's/.*window = "address:\([^"]*\)".*/\1/p' <<< "$lua")"
@@ -154,6 +147,8 @@ case "$verb" in
     if [ -e "$FAKES/start-fails" ]; then touch "$FAKES/dead.exact-app"; exit 1; fi
     fake-map-window 4242 exact-app ;;
   stop)
+    # stop-fails: systemd refuses to stop the unit named in it.
+    if [ "$*" = "$(cat "$FAKES/stop-fails" 2> /dev/null)" ]; then echo "Failed to stop $*" >&2; exit 1; fi
     for unit in "$@"; do
       jq --argjson pid "$(pid_of "$unit")" 'map(select(.pid != $pid))' "$FAKES/clients.json" \
         > "$FAKES/clients.new" && mv "$FAKES/clients.new" "$FAKES/clients.json"
@@ -248,8 +243,26 @@ FAKE
 echo ' 12.5 81234'
 FAKE
 
-  # sleep: instant, so the 0.2 s burst and the waits cost nothing.
-  printf '#!/usr/bin/env bash\nfake-log "sleep $*"\n' > "$WORK/bin/sleep"
+  # sleep: instant, so the 0.2 s burst and the waits cost nothing. It moves
+  # the clock that date reads (ns in $FAKES/clock) instead. fake-pass SECONDS
+  # moves it too, for a fake that takes time to answer.
+  echo 1700000000000000000 > "$FAKES/clock"
+  cat > "$WORK/bin/fake-pass" <<'FAKE'
+#!/usr/bin/env bash
+awk -v s="$1" -v now="$(cat "$FAKES/clock")" 'BEGIN {
+  ms = substr(now, 1, 13) + s * 1000; printf "%.0f%s\n", ms, substr(now, 14) }' > "$FAKES/clock.new"
+mv "$FAKES/clock.new" "$FAKES/clock"
+FAKE
+  printf '#!/usr/bin/env bash\nfake-log "sleep $*"\nfake-pass "$1"\n' > "$WORK/bin/sleep"
+  # date +%s or +%s%N; anything else is the real one.
+  cat > "$WORK/bin/date" <<'FAKE'
+#!/usr/bin/env bash
+case "$*" in
+  +%s%N) cat "$FAKES/clock" ;;
+  +%s) echo $(( $(cat "$FAKES/clock") / 1000000000 )) ;;
+  *) exec /usr/bin/date "$@" ;;
+esac
+FAKE
   chmod +x "$WORK/bin/"*
 }
 
@@ -314,8 +327,10 @@ no_line() {
   [ "$(grep -c 'hl.dsp.window.resize.*address:0x4242' "$CALLS")" -eq 20 ]
   [ "$(grep -c 'hl.dsp.window.resize.*address:0x4343' "$CALLS")" -eq 20 ]
   [ "$(grep -cx 'sleep 0.2' "$CALLS")" -eq 40 ]
-  # Both HUD units are stopped at the end, so nothing is left running.
+  # Both HUD units are stopped, so nothing is left running. The last stop
+  # leaves exact-app alone: a HUD there by then is the Console's, not this run's.
   [ "$(jq length "$FAKES/clients.json")" -eq 0 ]
+  [ "$(grep 'systemctl --user stop' "$CALLS" | tail -n 1)" = 'systemctl --user stop hud-window-check-vello' ]
 }
 
 @test "vello runs the production binary in a transient unit with the gpu painter" {
@@ -329,14 +344,13 @@ no_line() {
   [[ $run == *" --working-directory=$(cd "$BATS_TEST_DIRNAME/../.." && pwd)/exact-app "* ]]
   [[ $run == *" $WORK/home/.local/lib/exact-app/exact-app" ]]
   calls_before 'systemctl --user stop exact-app$' '^systemd-run '
-  calls_before '^systemd-run ' 'systemctl --user stop hud-window-check-vello$'
 }
 
 @test "a window that never maps fails that painter and the other still runs" {
   touch "$FAKES/no-window.exact-app"
   check
   [ "$status" -eq 1 ]
-  grep -qx -- "- FAIL tiny-skia window mapped to its PID: no window within 60 s" <<< "$output"
+  grep -qx -- "- FAIL tiny-skia window mapped to its PID: no window within 60 s (last seen: no window of PID 4242)" <<< "$output"
   grep -qx -- "- FAIL Keyboard picks the Parking Layer: no tiny-skia window" <<< "$output"
   # The unit and journal lines still print: a crash at start is the likely
   # reason a window never maps.
@@ -347,6 +361,24 @@ no_line() {
   grep -qx -- "- PASS vello re-tile took effect" <<< "$output"
   grep -qx -- "- PASS vello journal has no panic" <<< "$output"
   grep -q 'systemctl --user stop exact-app$' "$CALLS"
+}
+
+@test "a hyprctl that keeps failing is named in the window's FAIL line" {
+  touch "$FAKES/clients-fail"
+  check
+  [ "$status" -eq 1 ]
+  grep -qxF -- "- FAIL tiny-skia window mapped to its PID: no window within 60 s (last seen: hyprctl failed: Couldn't connect to the socket)" <<< "$output"
+}
+
+@test "a slow hyprctl can't stretch the 60 s wait for a window" {
+  touch "$FAKES/no-window.exact-app"
+  echo 5 > "$FAKES/clients-take"
+  check
+  grep -q -- '- FAIL tiny-skia window mapped to its PID: no window within 60 s' <<< "$output"
+  # The 5.5 s tries between the unit's start and its lines after the wait.
+  local tries
+  tries="$(sed -n '/user start exact-app/,/is-active/p' "$CALLS" | grep -c 'hyprctl clients')"
+  [ "$tries" -ge 10 ] && [ "$tries" -le 12 ]
 }
 
 @test "a panic in the unit's journal fails that painter's line" {
@@ -498,7 +530,7 @@ state_is() {
   [ "$status" -eq 1 ]
   local painter
   for painter in tiny-skia vello; do
-    grep -qx -- "- FAIL $painter window mapped to its PID: no window within 60 s" <<< "$output"
+    grep -q -- "^- FAIL $painter window mapped to its PID: no window within 60 s (last seen: no window of PID 4[23]4[23])$" <<< "$output"
     grep -qx -- "- FAIL $painter unit active after the burst" <<< "$output"
   done
   no_line '^- PASS .*float'
@@ -530,11 +562,18 @@ state_is() {
   state_is 大安區 AirBox
 }
 
+@test "a HUD unit that can't be stopped at the end is said on stderr" {
+  echo hud-window-check-vello > "$FAKES/stop-fails"
+  check
+  [ "$status" -eq 0 ]
+  [[ $stderr == *"Failed to stop hud-window-check-vello"* ]]
+}
+
 @test "a cancelled run stops the HUD unit it started" {
   touch "$FAKES/term-at-shot"
   check
   [ "$status" -eq 143 ]
-  grep -q 'systemctl --user stop exact-app hud-window-check-vello$' <(tail -n 3 "$CALLS")
+  grep -q 'systemctl --user stop exact-app$' <(tail -n 3 "$CALLS")
   [ "$(jq length "$FAKES/clients.json")" -eq 0 ]
 }
 

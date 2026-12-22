@@ -1,0 +1,49 @@
+name: Shell standards CI
+
+# The checks behind CODING_STANDARDS.md's shell rules (#113), on every script
+# the rules cover: omarchy/, infra/gcp/ and exact-app/scripts/. One job rather
+# than a step in each folder's workflow, so a rule lives in one place.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "omarchy/**"
+      - "infra/**"
+      - "exact-app/scripts/**"
+      - "tools/shell/**"
+      - ".github/workflows/shell-standards-ci.yml"
+  pull_request:
+    paths:
+      - "omarchy/**"
+      - "infra/**"
+      - "exact-app/scripts/**"
+      - "tools/shell/**"
+      - ".github/workflows/shell-standards-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  shell-standards:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install shellcheck 0.12
+        run: |
+          pipx install shellcheck-py==0.12.0.1
+          shellcheck --version | grep -x 'version: 0.12.0'
+
+      - name: Install bats
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq bats
+
+      - name: Lint the helper with shellcheck
+        run: shellcheck tools/shell/cleanup.sh tools/shell/test/run.sh
+
+      - name: Run the lint's and the helper's offline tests
+        run: tools/shell/test/run.sh
+
+      - name: Check every covered script against CODING_STANDARDS.md
+        run: tools/shell/shell-lint

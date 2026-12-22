@@ -12,28 +12,18 @@
 # are data only. grim shots go to ~/gate-shots/, never posted (#49's rule).
 # It exits 1 if any check failed.
 set -uo pipefail
+# shellcheck source=/dev/null # cleanup_on_exit
+source "$(dirname "${BASH_SOURCE[0]}")/../../tools/shell/cleanup.sh" || exit 1
 
-# The Hyprland session: SSH gives none of these, so find them. Each instance
-# directory under $XDG_RUNTIME_DIR/hypr/ holds a hyprland.lock with its PID and
-# Wayland socket; a crashed Hyprland leaves its directory behind, so the live
-# instance is the one whose PID is still a running Hyprland. Values the shell
-# inherited are never trusted: they may name a Hyprland that has since died.
+# The Hyprland session: SSH gives none of these, so live-hyprland finds them.
+# Values the shell inherited are never trusted: they may name a Hyprland that
+# has since died.
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-HYPRLAND_INSTANCE_SIGNATURE='' WAYLAND_DISPLAY=''
-for lock in "$XDG_RUNTIME_DIR"/hypr/*/hyprland.lock; do
-  { read -r pid && read -r socket; } < "$lock" 2>/dev/null || continue
-  [[ $pid =~ ^[0-9]+$ && $socket =~ ^wayland-[0-9]+$ ]] || continue
-  if [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = Hyprland ]; then
-    HYPRLAND_INSTANCE_SIGNATURE="$(basename "$(dirname "$lock")")"
-    WAYLAND_DISPLAY="$socket"
-    break
-  fi
-done
-if [ -z "$HYPRLAND_INSTANCE_SIGNATURE" ]; then
+if ! session="$("$(dirname "${BASH_SOURCE[0]}")/live-hyprland")"; then
   echo "- FAIL Hyprland session found: no live instance in $XDG_RUNTIME_DIR/hypr"
   exit 1
 fi
-export HYPRLAND_INSTANCE_SIGNATURE WAYLAND_DISPLAY
+export HYPRLAND_INSTANCE_SIGNATURE="${session% *}" WAYLAND_DISPLAY="${session##* }"
 
 VELLO_UNIT=hud-window-check-vello
 HUD_BINARY="$HOME/.local/lib/exact-app/exact-app"
@@ -98,20 +88,27 @@ clean_start() {
 # window_loop PAINTER UNIT START...: starts UNIT with START and runs the
 # spike's loop on its window (#77): tile, float, 20 resizes 0.2 s apart,
 # re-tile, with a grim shot after each. It sets PAINTER, UNIT, PID, ADDRESS
-# (empty when no window mapped) and SINCE for the checks that follow, and
-# returns 1 when no window mapped.
+# (empty when no window mapped), SEEN (what the wait for it saw last) and
+# SINCE for the checks that follow, and returns 1 when no window mapped.
 window_loop() {
   PAINTER="$1" UNIT="$2"
   shift 2
-  local t0 i w h
+  local t0 deadline windows i w h
   t0="$(date +%s%N)"
   SINCE="@$(( t0 / 1000000000 ))"
   "$@" > /dev/null
   PID="$(systemctl --user show -p MainPID --value "$UNIT")"
-  for i in $(seq 120); do
-    ADDRESS="$(hyprctl clients -j |
-      jq -r --argjson pid "$PID" "first(.[] | select(.pid == \$pid) | $HEX_ADDRESS | .address) // empty")"
-    [ -z "$ADDRESS" ] || break
+  ADDRESS=''
+  deadline=$(( $(date +%s) + 60 ))
+  while [ "$(date +%s)" -lt "$deadline" ]; do
+    if windows="$(timeout 5 hyprctl clients -j)"; then
+      SEEN="no window of PID $PID"
+      ADDRESS="$(jq -r --argjson pid "$PID" \
+        "first(.[] | select(.pid == \$pid) | $HEX_ADDRESS | .address) // empty" <<< "$windows")"
+      [ -z "$ADDRESS" ] || break
+    else
+      SEEN="hyprctl failed: ${windows:-no answer in 5 s}"
+    fi
     sleep 0.5
   done
   [ -n "$ADDRESS" ] || return 1
@@ -159,8 +156,9 @@ wtype_key() {
 # layer_becomes_parking: polls /kpi for 2 s, since the HUD's POST /filter
 # can land after the key.
 layer_becomes_parking() {
-  local i
-  for i in 1 2 3 4; do
+  local deadline
+  deadline=$(( $(date +%s%N) + 2000000000 ))
+  while [ "$(date +%s%N)" -lt "$deadline" ]; do
     sleep 0.5
     [ "$(surface_state | jq -r .layer)" != Parking ] || return 0
   done
@@ -191,7 +189,7 @@ keyboard_check() {
     return
   fi
   # From here the Surface State is the check's to put back, also when the
-  # run is cancelled (on_cancel).
+  # run is cancelled (clean_up).
   ORIGINAL_STATE="$original"
   # Without the YouBike start, a Layer already on Parking would read as a
   # pass. A failed POST may still have been applied, so restore anyway.
@@ -245,26 +243,23 @@ unit_checks() {
   if [ -n "$ADDRESS" ]; then
     check_line "$PAINTER window mapped to its PID" "" window_is 'true'
   else
-    line FAIL "$PAINTER window mapped to its PID: no window within 60 s"
+    line FAIL "$PAINTER window mapped to its PID: no window within 60 s (last seen: $SEEN)"
   fi
   journal_line
   read -r -a usage <<< "$(ps -o pcpu=,rss= -p "$PID")"
   line RECORD "$PAINTER CPU and RSS: ${usage[0]:-?}% CPU, ${usage[1]:-?} kB RSS"
 }
 
-# on_cancel STATUS: a cancelled run (Ctrl-C, SIGTERM, or SIGHUP from a
-# dropped SSH session) leaves no HUD unit running and puts back a Surface
-# State the keyboard check changed.
-ORIGINAL_STATE=''
-# shellcheck disable=SC2329 # called through the traps below
-on_cancel() {
+# clean_up: the run, finished or cancelled, stops the HUD unit it started last
+# (UNIT) and puts back a Surface State the keyboard check changed. Earlier units
+# are already stopped: a HUD in one of them by now was started by someone else.
+ORIGINAL_STATE='' UNIT=''
+# shellcheck disable=SC2329 # run by cleanup_on_exit
+clean_up() {
   [ -z "$ORIGINAL_STATE" ] || restore_surface_state "$ORIGINAL_STATE"
-  systemctl --user stop exact-app "$VELLO_UNIT" 2> /dev/null
-  exit "$1"
+  [ -z "$UNIT" ] || systemctl --user stop "$UNIT"
 }
-trap 'on_cancel 130' INT
-trap 'on_cancel 143' TERM
-trap 'on_cancel 129' HUP
+cleanup_on_exit clean_up
 
 mkdir -p "$SHOTS"
 clean_start
@@ -279,5 +274,4 @@ window_loop vello "$VELLO_UNIT" systemd-run --user --unit="$VELLO_UNIT" \
   --working-directory="$HUD_DIR" --setenv=WAYLAND_DISPLAY="$WAYLAND_DISPLAY" \
   --setenv=EXACT_PAINTER=gpu --setenv=NODEVICE_SELECT=1 "$HUD_BINARY"
 unit_checks
-systemctl --user stop "$VELLO_UNIT"
 exit "$FAILED"

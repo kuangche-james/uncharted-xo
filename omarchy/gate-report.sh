@@ -1,22 +1,29 @@
 #!/usr/bin/env bash
-# The gate report: M3's checks (#93, decided in #82 Q1-Q4, Q6 and Q8), then
-# M2's (#48, decided in #39) as regression lines. Run it on the VM as `arch`,
-# over IAP SSH, in the foreground while you watch noVNC, and paste what it
-# prints into the "M3 bring-up" issue:
+# The gate report: M4's checks (#137, decided in #126 Q1-Q3), then M3's (#93,
+# decided in #82 Q1-Q4, Q6 and Q8) and M2's (#48, decided in #39) as regression
+# lines. Run it on the VM as `arch`, over IAP SSH, in the foreground while you
+# watch noVNC, and paste what it prints into the "M4 bring-up" issue:
 #
 #   ~/uncharted-xo/omarchy/gate-report.sh
 #
 # It runs every check, never stopping at a failure, and prints one Markdown
-# block: a PASS/FAIL line per check, the owner's line, then each check's raw
-# output. The same block goes to ~/gate.md. It exits 1 if any gate check
-# failed; bring-up checks are recorded only. Nothing here writes the Writer's
-# data/: the Python checks work on scratch copies. The smoke test and the
-# keyboard check change the Surface State through the Writer's API, which
-# saves it, and both put it back.
+# block: a PASS/FAIL line per check, the owner's lines, then each check's raw
+# output. The same block goes to ~/gate.md, and to ~/m4-stage/ with the
+# screenshots and timings capture-evidence.sh (#138) picks up. It exits 1 if
+# any gate check failed; bring-up checks are recorded only.
+#
+# Nothing here writes the Writer's data/: the Python checks work on scratch
+# copies, and the Surface State and theme change only through the Writer's API
+# and omarchy-theme-set. The run puts the Surface State and the Console's HUD
+# back and leaves the theme on tokyo-night, also when it is cancelled. Run one
+# at a time: a second run would save the first's test selection as yours, and
+# clear its staged files.
 set -uo pipefail
 
 OMARCHY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(dirname "$OMARCHY_DIR")"
+# shellcheck source=/dev/null # cleanup_on_exit
+source "$REPO_DIR/tools/shell/cleanup.sh" || exit 1
 LVP_ICD=/usr/share/vulkan/icd.d/lvp_icd.json
 OMARCHY_GATE_PYTHON="${OMARCHY_GATE_PYTHON:-$REPO_DIR/analytics/.venv/bin/python}"
 OMARCHY_PULSE_ENV="${OMARCHY_PULSE_ENV:-/etc/uncharted-xo/pulse.env}"
@@ -32,6 +39,10 @@ fi
 
 OMARCHY_HUD_WINDOW_CHECK="${OMARCHY_HUD_WINDOW_CHECK:-$OMARCHY_DIR/bin/hud-window-check}"
 WRITER=http://127.0.0.1:8787
+# Where the scripted checks and exact-app's smoke test start from.
+BASELINE='{"district":null,"layer":"YouBike"}'
+# The live theme switch goes from dark to light, so it shows (#126 Q2).
+ALT_THEME=catppuccin-latte
 # exact-app's dev build, which omarchy/exact-build.sh leaves in place.
 OMARCHY_HUD_DEV_BINARY="${OMARCHY_HUD_DEV_BINARY:-$REPO_DIR/exact-app/target/host-dev/exact-app-linux}"
 # Exact's checkout at exact-app/exact.pin, as omarchy/exact-build.sh makes it.
@@ -43,8 +54,15 @@ case ":$PATH:" in
   *) PATH="$HOME/.cargo/bin:$PATH" ;;
 esac
 
+# As hud-window-check: pam_systemd sets it over SSH, other shells may not.
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+
 THEME_NAME_FILE="$HOME/.local/state/omarchy/current/theme.name"
 OMARCHY_SETUP_LOG="${OMARCHY_SETUP_LOG:-/var/log/omarchy-setup.log}"
+
+# What capture-evidence.sh (#138) picks up: the screenshots, the end-to-end
+# test's summary, the scripted window and this report.
+STAGE="$HOME/m4-stage"
 
 GATE_LINES=""
 GATE_FAILED=0
@@ -78,6 +96,30 @@ raw() {
   RAW+="<details><summary>$1</summary>"$'\n\n''```'$'\n'"$2"$'\n''```'$'\n'"</details>"$'\n'
 }
 
+# What the theme switch and an open Workbench page rely on (#122 Q5, Q7).
+check_theme_hook() {
+  local hook="$HOME/.config/omarchy/hooks/theme-set" result=FAIL
+  [ ! -x "$hook" ] || result=PASS
+  record "$result" "theme-set hook executable" "${hook/#"$HOME"/\~}" "$(ls -l "$hook" 2>&1)"
+}
+
+check_hash_seed() {
+  local name="workbench.service sets PYTHONHASHSEED=0" out
+  if out="$(systemctl --user show -p Environment --value workbench 2>&1)" && [[ " $out " == *" PYTHONHASHSEED=0 "* ]]; then
+    record PASS "$name" "" "$out"
+  else
+    record FAIL "$name" "$out" "$out"
+  fi
+}
+
+# The Console's launcher and its two tiles (#131).
+check_console_units() {
+  local out
+  out="$(systemctl --user is-active console exact-app workbench-window 2>&1)"
+  gate "$(units_verdict "$out" console exact-app workbench-window)" \
+    "console, exact-app and workbench-window active" "$(paste -sd ' ' <<< "$out")" "$out"
+}
+
 check_lavapipe() {
   local out device
   out="$(VK_ICD_FILENAMES="$LVP_ICD" vulkaninfo --summary 2>&1)"
@@ -89,36 +131,311 @@ check_lavapipe() {
   fi
 }
 
+# ask_hyprland ARG...: sets HYPRCTL_OUT to what `hyprctl ARG...` prints for the
+# live Hyprland. With none, or when hyprctl fails, it fails and HYPRCTL_ERROR
+# says why. An SSH shell names no instance, and `-i 0` or an inherited
+# signature may be one that crashed.
+ask_hyprland() {
+  local session status
+  if ! session="$("$OMARCHY_DIR/bin/live-hyprland")"; then
+    HYPRCTL_ERROR="no live Hyprland instance in $XDG_RUNTIME_DIR/hypr"
+    HYPRCTL_OUT="$HYPRCTL_ERROR"
+    return 1
+  fi
+  HYPRCTL_OUT="$(HYPRLAND_INSTANCE_SIGNATURE="${session% *}" timeout 10 hyprctl "$@" 2>&1)"
+  status=$?
+  HYPRCTL_ERROR="hyprctl exited $status"
+  return "$status"
+}
+
+# live_hyprctl NAME ARG...: ask_hyprland, failing the gate NAME when it fails.
+live_hyprctl() {
+  local name="$1"
+  shift
+  ask_hyprland "$@" && return
+  gate FAIL "$name" "$HYPRCTL_ERROR" "$HYPRCTL_OUT"
+  return 1
+}
+
+# split_verdict: `PASS|FAIL DETAIL` for the windows in HYPRCTL_OUT (`hyprctl
+# -j clients`): the HUD left of the Workbench's Chromium on one workspace,
+# neither floating, not overlapping, and as wide as each other to 4 px.
+split_verdict() {
+  # input: with no JSON at all, jq fails instead of printing nothing.
+  jq -rn '
+    def place: "\(.size[0])x\(.size[1]) at \(.at[0]),\(.at[1]) on workspace \(.workspace.id)"
+      + if .floating then ", floating" else "" end;
+    input
+    | map(select(.class == "tw.uncharted.taipeipulse")) as $huds
+    | map(select(.class == "chrome-127.0.0.1__-Default")) as $workbenches
+    | if ($huds | length) != 1 or ($workbenches | length) != 1 then
+        "FAIL \($huds | length) HUD and \($workbenches | length) Workbench windows"
+      else
+        $huds[0] as $hud | $workbenches[0] as $workbench
+        | (if $hud.workspace.id == $workbench.workspace.id
+              and ($hud.floating or $workbench.floating | not)
+              and $hud.at[0] + $hud.size[0] <= $workbench.at[0]
+              and ($hud.size[0] - $workbench.size[0] | fabs) <= 4
+          then "PASS" else "FAIL" end)
+          + " HUD \($hud | place); Workbench \($workbench | place)"
+      end' <<< "$HYPRCTL_OUT" 2>/dev/null || echo "FAIL unreadable hyprctl -j clients"
+}
+
+# check_split NAME SECONDS: the gate NAME, which waits up to SECONDS for the
+# split, as a tile that has just started has no window yet. It fails without it.
+check_split() {
+  local verdict deadline
+  deadline=$(( $(date +%s) + $2 ))
+  while true; do
+    if ask_hyprland -j clients; then verdict="$(split_verdict)"; else verdict="FAIL $HYPRCTL_ERROR"; fi
+    [[ $verdict != PASS* ]] && [ "$(date +%s)" -lt "$deadline" ] || break
+    sleep 1
+  done
+  gate "${verdict%% *}" "$1" "${verdict#* }" "$HYPRCTL_OUT"
+  [[ $verdict == PASS* ]]
+}
+
+# The live filter and theme switch, with a screenshot of the Console at each
+# stop, then the end-to-end test (#126 Q2). Each step is a gate of its own.
+# scripted-window.json says when they ran, for the evidence's session labels
+# (#136).
+check_scripted() {
+  local started_at
+  started_at="$(utc_now)"
+  DETAIL=""
+  # Once saved, the Surface State is this run's to put back, also when it is
+  # cancelled (clean_up).
+  if ORIGINAL_STATE="$(surface_state)"; then
+    show_baseline
+    gate_step $? "Console on tokyo-night, YouBike / All Taipei"
+    select_state '{"district":"中正區","layer":"YouBike"}' && settle && screenshot console-filtered-district.png
+    gate_step $? "live filter to 中正區 / YouBike"
+    select_state "$BASELINE"
+    gate_step $? "filter back to All Taipei"
+    switch_theme "$ALT_THEME" && settle && screenshot console-theme-switched.png
+    gate_step $? "live theme switch to $ALT_THEME"
+    switch_theme tokyo-night
+    gate_step $? "theme back to tokyo-night"
+  else
+    gate FAIL "live filter and theme switch" "Writer unreachable on $WRITER" "GET $WRITER/kpi failed"
+  fi
+  check_e2e
+  jq -n --arg started_at "$started_at" --arg ended_at "$(utc_now)" --arg alt_theme "$ALT_THEME" \
+    '{started_at: $started_at, ended_at: $ended_at, alt_theme: $alt_theme}' > "$STAGE/scripted-window.json"
+  [ -z "$ORIGINAL_STATE" ] || restore_state "Surface State restored after the M4 checks"
+}
+
+# The end-to-end driver test (#134): it saves its own three files in STAGE.
+check_e2e() {
+  local out status
+  out="$(cd "$REPO_DIR/analytics" && "$OMARCHY_GATE_PYTHON" -m analytics.e2e \
+    --exact-dir "$OMARCHY_EXACT_DIR" --out-dir "$STAGE" 2>&1)"
+  status=$?
+  copy_gate_lines "End-to-end driver test" "python -m analytics.e2e" "$out" "$status"
+}
+
+# Everything this run stages before its report, so a file an earlier run left
+# never passes for this one's.
+STAGED=(
+  screenshots/console-baseline-tokyo-night.png
+  screenshots/console-filtered-district.png
+  screenshots/console-theme-switched.png
+  e2e-district.png
+  e2e-layer-Parking.png
+  e2e-summary.json
+  scripted-window.json
+)
+
+empty_stage() {
+  local out
+  out="$({ mkdir -p "$STAGE/screenshots" && cd "$STAGE" && rm -f gate.md "${STAGED[@]}"; } 2>&1)" ||
+    gate FAIL "last run's files cleared from ~/m4-stage" "$(tail -n 1 <<< "$out")" "$out"
+}
+
+check_stage() {
+  # shellcheck disable=SC2088 # a name to print, not a path
+  local name="~/m4-stage has the 5 screenshots, e2e-summary.json and scripted-window.json"
+  local file missing=""
+  for file in "${STAGED[@]}"; do
+    [ -s "$STAGE/$file" ] || missing+=" $file"
+  done
+  if [ -z "$missing" ]; then
+    gate PASS "$name" "" "$(ls -lR "$STAGE")"
+  else
+    gate FAIL "$name" "missing or empty:$missing" "$(ls -lR "$STAGE" 2>&1)"
+  fi
+}
+
+# hud-window-check stops the Console's HUD, so bring it back beside the
+# Workbench, for the owner and for capture-evidence.sh.
+restore_console() {
+  local name="Console restored after the M3 regression" out
+  if ! out="$(systemctl --user restart exact-app 2>&1)"; then
+    gate FAIL "$name" "exact-app did not restart: ${out%%$'\n'*}" "$out"
+    return
+  fi
+  # A HUD that dies before its window maps is still clean_up's to start.
+  check_split "$name" 60 && HUD_STOPPED=""
+}
+
+# In milliseconds: cut down to whole seconds, ended_at could fall before the
+# end-to-end test's last Surface Commit and leave it outside the window.
+utc_now() { date -u +%Y-%m-%dT%H:%M:%S.%3NZ; }
+
+# gate_step STATUS NAME: the gate NAME for the step that just ended with STATUS.
+# The step leaves the line's detail in DETAIL: its screenshot, or why it failed.
+gate_step() {
+  local result=FAIL
+  [ "$1" -ne 0 ] || result=PASS
+  gate "$result" "$2" "$DETAIL" "${DETAIL:-confirmed}"
+  DETAIL=""
+}
+
+# show_baseline: tokyo-night and YouBike / All Taipei on both Surfaces, then
+# the screenshot. A Console already there is not touched.
+show_baseline() {
+  local changed="" theme_status state
+  # Both answers before any change: a failed request is no other value.
+  theme_is tokyo-night
+  theme_status=$?
+  if [ "$theme_status" -gt 1 ]; then
+    DETAIL="GET /theme failed"
+    return 1
+  fi
+  if ! state="$(surface_state)"; then
+    DETAIL="Writer unreachable on $WRITER"
+    return 1
+  fi
+  if [ "$theme_status" -eq 1 ]; then
+    switch_theme tokyo-night || return
+    changed=yes
+  fi
+  if [ "$state" != "$BASELINE" ]; then
+    select_state "$BASELINE" || return
+    changed=yes
+  fi
+  [ -z "$changed" ] || settle
+  screenshot console-baseline-tokyo-night.png
+}
+
+# select_state STATE: sets the Surface State and waits until both Surfaces have it.
+select_state() {
+  if ! set_surface_state "$1"; then
+    DETAIL="POST /filter $1 failed"
+    return 1
+  fi
+  await_confirmed "{district, layer} == $1"
+}
+
+# theme_is NAME: the Writer serves theme NAME, not its fallback. Exits 1 when it
+# serves another, and higher when it gives no readable answer.
+theme_is() {
+  local theme
+  theme="$(curl -fsS --max-time 5 "$WRITER/theme")" || return 2
+  jq -e --arg name "$1" '.name == $name and (.is_fallback | not)' <<< "$theme" > /dev/null
+}
+
+# switch_theme NAME: a real theme switch, waiting for the theme-set hook, until
+# both Surfaces have the theme.
+switch_theme() {
+  local before out status
+  if ! before="$(writer_state | jq -e .theme_version)"; then
+    DETAIL="Writer unreachable on $WRITER"
+    return 1
+  fi
+  # Until tokyo-night is back, it is this run's to put back (clean_up).
+  THEME_CHANGED=yes
+  out="$(set_theme "$1" 2>&1)"
+  status=$?
+  if [ "$status" -ne 0 ]; then
+    DETAIL="omarchy-theme-set $1 exited $status: $(tail -n 1 <<< "$out")"
+    return 1
+  fi
+  await_confirmed ".theme_version > $before" || return
+  if ! theme_is "$1"; then
+    DETAIL="GET /theme does not answer $1"
+    return 1
+  fi
+  [ "$1" != tokyo-night ] || THEME_CHANGED=""
+}
+
+# set_theme NAME: Omarchy's own switch, which returns once the theme-set hook ran.
+set_theme() { OMARCHY_THEME_WAIT=1 timeout 60 omarchy-theme-set "$1" < /dev/null; }
+
+# await_confirmed JQ: waits until the Surface Commit the Writer serves, whose
+# state must match JQ, has a confirmed Commit Verdict (ADR-0006). A superseded
+# one is no failure: the commit that replaced it is judged instead. `wait`
+# gives each commit 30 s.
+await_confirmed() {
+  local state id out status deadline
+  deadline=$(( $(date +%s) + 60 ))
+  while [ "$(date +%s)" -lt "$deadline" ]; do
+    if ! state="$(writer_state)"; then
+      DETAIL="Writer unreachable on $WRITER"
+      return 1
+    fi
+    if ! jq -e "$1" <<< "$state" > /dev/null; then
+      DETAIL="the Writer holds $state"
+      return 1
+    fi
+    id="$(jq -r .state_id <<< "$state")"
+    out="$(cd "$REPO_DIR/analytics" && "$OMARCHY_GATE_PYTHON" -m analytics.surface_log wait --state-id "$id" 2>&1)"
+    status=$?
+    out="${out##*$'\n'}"
+    [ "$status $out" != "0 confirmed" ] || return 0
+    if [ "$status $out" != "0 superseded" ]; then
+      DETAIL="Commit Verdict for $id is $out"
+      return 1
+    fi
+  done
+  DETAIL="commits kept superseding each other for 60 s, last $id"
+  return 1
+}
+
+# settle: a Commit Verdict covers the Workbench's kernel only. exact-app polls
+# /kpi every 5 s, and both Surfaces still have to paint.
+settle() { sleep 6; }
+
+# screenshot NAME: the Console as noVNC shows it, staged as NAME.
+screenshot() {
+  local file="$STAGE/screenshots/$1" session out
+  if ! session="$("$OMARCHY_DIR/bin/live-hyprland")"; then
+    DETAIL="no live Hyprland instance in $XDG_RUNTIME_DIR/hypr"
+    return 1
+  fi
+  if ! out="$(WAYLAND_DISPLAY="${session##* }" timeout 30 grim "$file" 2>&1)"; then
+    DETAIL="grim failed: ${out%%$'\n'*}"
+    return 1
+  fi
+  DETAIL="${file/#"$HOME"/\~}"
+}
+
 check_headless_monitor() {
-  local out monitor seen instance=()
-  # An SSH shell has no HYPRLAND_INSTANCE_SIGNATURE, and hyprctl won't guess:
-  # ask the first (on the VM, the only) instance in $XDG_RUNTIME_DIR/hypr.
-  [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || instance=(-i 0)
-  out="$(hyprctl "${instance[@]}" monitors 2>&1)"
+  local monitor seen
+  live_hyprctl "Virtual-1 in hyprctl monitors" monitors || return
   # vkms's one connector (#65).
-  monitor="$(grep -m 1 '^Monitor Virtual-1 ' <<< "$out")"
+  monitor="$(grep -m 1 '^Monitor Virtual-1 ' <<< "$HYPRCTL_OUT")"
   if [ -n "$monitor" ]; then
-    gate PASS "Virtual-1 in hyprctl monitors" "$monitor" "$out"
+    gate PASS "Virtual-1 in hyprctl monitors" "$monitor" "$HYPRCTL_OUT"
   else
     # Name what is there, to tell a wrong name from a missing output.
-    seen="$(sed -n 's/^Monitor \([^ ]*\) .*/\1/p' <<< "$out" | paste -sd ' ')"
-    gate FAIL "Virtual-1 in hyprctl monitors" "no Virtual-1 monitor; saw ${seen:-none}" "$out"
+    seen="$(sed -n 's/^Monitor \([^ ]*\) .*/\1/p' <<< "$HYPRCTL_OUT" | paste -sd ' ')"
+    gate FAIL "Virtual-1 in hyprctl monitors" "no Virtual-1 monitor; saw ${seen:-none}" "$HYPRCTL_OUT"
   fi
 }
 
 # A blurry HUD's known cause on this stack is a scaled monitor (#82 Q6): every
 # monitor must be at scale 1.0. Adding 0 makes jq print 1.00 as 1.
 check_monitor_scale() {
-  local out monitors instance=()
-  [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || instance=(-i 0)
-  out="$(hyprctl "${instance[@]}" -j monitors 2>&1)"
-  monitors="$(jq -r '[.[] | "\(.name) at \(.scale + 0)"] | join(", ")' <<< "$out" 2>/dev/null)"
+  local monitors
+  live_hyprctl "monitor scale 1.0" -j monitors || return
+  monitors="$(jq -r '[.[] | "\(.name) at \(.scale + 0)"] | join(", ")' <<< "$HYPRCTL_OUT" 2>/dev/null)"
   if [ -z "$monitors" ]; then
-    gate FAIL "monitor scale 1.0" "no monitors in hyprctl -j monitors" "$out"
-  elif jq -e 'all(.[]; .scale == 1)' <<< "$out" > /dev/null 2>&1; then
-    gate PASS "monitor scale 1.0" "$monitors" "$out"
+    gate FAIL "monitor scale 1.0" "no monitors in hyprctl -j monitors" "$HYPRCTL_OUT"
+  elif jq -e 'all(.[]; .scale == 1)' <<< "$HYPRCTL_OUT" > /dev/null 2>&1; then
+    gate PASS "monitor scale 1.0" "$monitors" "$HYPRCTL_OUT"
   else
-    gate FAIL "monitor scale 1.0" "$monitors" "$out"
+    gate FAIL "monitor scale 1.0" "$monitors" "$HYPRCTL_OUT"
   fi
 }
 
@@ -179,26 +496,38 @@ check_smoke_test() {
     return
   fi
   # From here the saved state is this check's to put back, also when the run
-  # is cancelled (on_cancel).
-  SMOKE_ORIGINAL="$original"
-  if set_surface_state '{"district":null,"layer":"YouBike"}'; then
+  # is cancelled (clean_up). One the M4 checks failed to put back still counts:
+  # what the Writer holds now is not the owner's.
+  ORIGINAL_STATE="${ORIGINAL_STATE:-$original}"
+  if set_surface_state "$BASELINE"; then
     EXACT="$OMARCHY_EXACT_DIR" gate_exit "$name" "$REPO_DIR/exact-app" bun exact.mjs test linux
   else
     gate FAIL "$name" "POST /filter to start from YouBike and All Taipei failed" ""
   fi
-  # A failed POST may still have been applied, so put it back anyway.
-  set_surface_state "$original"
-  SMOKE_ORIGINAL=""
-  if [ "$(surface_state)" = "$original" ]; then
-    gate PASS "Surface State restored after the smoke test" "" "$original"
+  restore_state "Surface State restored after the smoke test"
+}
+
+# restore_state NAME: puts ORIGINAL_STATE back, as the gate NAME. A failed POST
+# may still have been applied, so only /kpi says whether it is back. Until it
+# is, ORIGINAL_STATE stays set for the next restore, clean_up's at the latest.
+restore_state() {
+  set_surface_state "$ORIGINAL_STATE"
+  if [ "$(surface_state)" = "$ORIGINAL_STATE" ]; then
+    gate PASS "$1" "" "$ORIGINAL_STATE"
+    ORIGINAL_STATE=""
   else
-    gate FAIL "Surface State restored after the smoke test" "$original not put back" "$original"
+    gate FAIL "$1" "$ORIGINAL_STATE not put back" "$ORIGINAL_STATE"
   fi
+}
+
+# The Writer's whole Surface State.
+writer_state() {
+  curl -fsS --max-time 5 "$WRITER/kpi" | jq -ce .state
 }
 
 # The Surface State on the Writer, as {district, layer}.
 surface_state() {
-  curl -fsS --max-time 5 "$WRITER/kpi" | jq -ce '.state | {district, layer}'
+  writer_state | jq -ce '{district, layer}'
 }
 
 set_surface_state() {
@@ -292,6 +621,8 @@ copy_gate_lines() {
 # RSS come back as RECORD lines.
 check_hud_window() {
   local out status
+  # It stops the Console's HUD: this run's to bring back (restore_console).
+  HUD_STOPPED=yes
   out="$("$OMARCHY_HUD_WINDOW_CHECK" 2>&1)"
   status=$?
   copy_gate_lines "HUD window checks" "hud-window-check" "$out" "$status"
@@ -389,21 +720,38 @@ check_setup_log() {
   fi
 }
 
-# on_cancel STATUS: a run cancelled (Ctrl-C, SIGTERM, or SIGHUP from a
-# dropped SSH session) during the smoke test puts the saved Surface State
-# back. Bash runs the trap once the foreground command ends; Ctrl-C and a
-# hang-up reach the test too, as it is in the same group.
-# shellcheck disable=SC2329 # called through the traps below
-on_cancel() {
-  [ -z "$SMOKE_ORIGINAL" ] || set_surface_state "$SMOKE_ORIGINAL"
-  exit "$1"
+# clean_up: a cancelled run puts back tokyo-night, the Surface State it had
+# saved and the Console's HUD, and says what it could not. Ctrl-C and a hang-up
+# reach the running check too, as it is in the same group.
+# shellcheck disable=SC2329 # run by cleanup_on_exit
+clean_up() {
+  if [ -n "$THEME_CHANGED" ] && ! { set_theme tokyo-night > /dev/null && theme_is tokyo-night; }; then
+    echo "gate-report: could not put the theme back to tokyo-night" >&2
+  fi
+  if [ -n "$ORIGINAL_STATE" ]; then
+    set_surface_state "$ORIGINAL_STATE"
+    [ "$(surface_state)" = "$ORIGINAL_STATE" ] ||
+      echo "gate-report: could not put the Surface State back to $ORIGINAL_STATE" >&2
+  fi
+  if [ -n "$HUD_STOPPED" ] && ! systemctl --user start exact-app; then
+    echo "gate-report: could not start the Console's HUD (exact-app)" >&2
+  fi
 }
-SMOKE_ORIGINAL=""
-trap 'on_cancel 130' INT
-trap 'on_cancel 143' TERM
-trap 'on_cancel 129' HUP
+THEME_CHANGED="" ORIGINAL_STATE="" HUD_STOPPED=""
+cleanup_on_exit clean_up
 
-# M3 first (#93, decided in #82), then M2's checks as regression lines.
+# M4 first (#137, decided in #126), then M3's and M2's checks as regression
+# lines.
+check_console_units
+check_split "50/50 split, HUD left of the Workbench" 0
+empty_stage
+check_scripted
+check_stage
+check_theme_hook
+check_hash_seed
+M4_GATE_LINES="$GATE_LINES" M4_RECORD_LINES="$RECORD_LINES"
+GATE_LINES="" RECORD_LINES=""
+
 check_monitor_scale
 check_exact_setup
 check_smoke_test
@@ -427,10 +775,15 @@ check_theme_api
 check_disk
 check_cjk_font
 check_setup_log
+M2_GATE_LINES="$GATE_LINES"
+GATE_LINES=""
+
+restore_console
+M4_GATE_LINES+="$GATE_LINES"
 
 # report: the Markdown block the owner pastes into the bring-up issue.
 report() {
-  echo "## M3 gate report"
+  echo "## M4 gate report"
   echo
   echo "Commit \`$(git -C "$REPO_DIR" rev-parse HEAD 2>/dev/null || echo unknown)\`, run at $(date -u +%Y-%m-%dT%H:%M:%SZ)."
   echo
@@ -438,17 +791,25 @@ report() {
   echo
   echo "### Gate checks"
   echo
-  echo "#### M3"
+  echo "#### M4"
+  echo
+  printf '%s' "$M4_GATE_LINES"
+  echo
+  echo "#### M3 regression"
   echo
   printf '%s' "$M3_GATE_LINES"
   echo
   echo "#### M2 regression"
   echo
-  printf '%s' "$GATE_LINES"
+  printf '%s' "$M2_GATE_LINES"
   echo
   echo "### Bring-up checks (record only)"
   echo
-  echo "#### M3"
+  echo "#### M4"
+  echo
+  printf '%s' "$M4_RECORD_LINES"
+  echo
+  echo "#### M3 regression"
   echo
   printf '%s' "$M3_RECORD_LINES"
   echo
@@ -458,17 +819,26 @@ report() {
   echo
   echo "### Owner checks"
   echo
-  echo "- OWNER crisp in noVNC (tick in the bring-up issue)"
+  echo "Tick them in the bring-up issue."
+  echo
+  echo "- OWNER 50/50 split, and both painters in the M3 regression, crisp in noVNC"
+  echo "- OWNER live theme switch (tokyo-night → $ALT_THEME → tokyo-night) visibly restyled the HUD and the Workbench charts (marimo's outer page stays light)"
+  echo "- OWNER owner-operated walkthrough responsive: HUD clicks update the Workbench, and its map brush filters the bar chart and table"
   echo
   echo "### Raw output"
   echo
   printf '%s' "$RAW"
 }
 
-# Printed and kept in ~/gate.md, which the next run replaces. A report that
-# can't be saved fails the run, whatever the gate said.
+# Printed and kept in ~/gate.md, which the next run replaces, and in the
+# staging folder. A report that can't be saved fails the run, whatever the
+# gate said.
 if ! report | tee "$HOME/gate.md"; then
   echo "gate-report: could not save the report to $HOME/gate.md" >&2
+  exit 1
+fi
+if ! cp -T "$HOME/gate.md" "$STAGE/gate.md"; then
+  echo "gate-report: could not save the report to $STAGE/gate.md" >&2
   exit 1
 fi
 exit "$GATE_FAILED"

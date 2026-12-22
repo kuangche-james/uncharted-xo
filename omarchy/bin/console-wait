@@ -9,7 +9,8 @@ set -uo pipefail
 # live_instance: the live Hyprland's instance signature, empty if none. Each
 # instance folder under $XDG_RUNTIME_DIR/hypr/ holds a hyprland.lock with its
 # PID; a crashed Hyprland leaves its folder behind, so the live one is the one
-# whose PID is still a running Hyprland (as hud-window-check finds it).
+# whose PID is still a running Hyprland (a copy of live-hyprland's loop, as
+# this script is installed alone).
 live_instance() {
   local lock pid
   for lock in "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/hypr/*/hyprland.lock; do
@@ -68,8 +69,11 @@ esac
 
 SEEN=''
 deadline=$(( $(date +%s) + 10#$2 ))
-while [ "$(date +%s)" -lt "$deadline" ]; do
+# Looks before it reads the clock: in whole seconds, a 1 s deadline set at the
+# end of a second has passed moments later.
+while true; do
   "$1_ready" && exit 0
+  [ "$(date +%s)" -lt "$deadline" ] || break
   sleep 0.5
 done
 fail "console-wait: $waiting after $2 s (last seen: $SEEN)"

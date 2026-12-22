@@ -94,6 +94,16 @@ load setup-helpers
   called "chown -R arch:arch $ROOT/home/arch/.config"
 }
 
+@test "it installs the theme-set hook where omarchy-hook looks for it, owned by arch" {
+  run_setup
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  local hook="$ROOT/home/arch/.config/omarchy/hooks/theme-set"
+  cmp "$OMARCHY_DIR/hooks/theme-set" "$hook"
+  [ "$(stat -c %a "$hook")" = 755 ]
+  called "chown -R arch:arch $ROOT/home/arch/.config"
+}
+
 @test "with no theme chosen yet, it sets tokyo-night once as arch with OMARCHY_THEME_WAIT=1" {
   run_setup
 

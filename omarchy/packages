@@ -43,7 +43,8 @@ diffutils
 # The M3 window and keyboard check, omarchy/bin/hud-window-check (#92): jq
 # reads `hyprctl clients -j` and the Writer's /kpi, grim takes the gate shots,
 # and wtype is the keyboard fallback. gate-report.sh's M3 section (#93) uses
-# jq too, for `hyprctl -j monitors` and /kpi.
+# jq too, for `hyprctl -j monitors` and /kpi, and so does the theme-set hook
+# (#133), for the Writer's answer.
 jq
 grim
 wtype
