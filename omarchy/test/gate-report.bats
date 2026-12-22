@@ -1322,7 +1322,11 @@ HUD_FAILED="the Console's HUD stopped: exact-app is failed"
 
   [ "$status" -eq 1 ]
   m4_gates | grep -q -- '^- PASS filter back to All Taipei'
-  m4_gates | grep -Fqx -- "- FAIL live theme switch to catppuccin-latte: the Console's HUD was restarted: exact-app's PID was 4242, now 4343"
+  local why="the Console's HUD was restarted: exact-app's PID was 4242, now 4343"
+  m4_gates | grep -Fqx -- "- FAIL live theme switch to catppuccin-latte: $why"
+  # The later steps fail too: it is not the HUD the run began with.
+  m4_gates | grep -Fqx -- "- FAIL theme back to tokyo-night: $why"
+  m4_gates | grep -Fqx -- "- FAIL Console's HUD up through the end-to-end test: $why"
   [ ! -e "$WORK/home/m4-stage/screenshots/console-theme-switched.png" ]
 }
 
