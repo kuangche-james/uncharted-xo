@@ -15,27 +15,15 @@ set -uo pipefail
 # shellcheck source=/dev/null # cleanup_on_exit
 source "$(dirname "${BASH_SOURCE[0]}")/../../tools/shell/cleanup.sh" || exit 1
 
-# The Hyprland session: SSH gives none of these, so find them. Each instance
-# directory under $XDG_RUNTIME_DIR/hypr/ holds a hyprland.lock with its PID and
-# Wayland socket; a crashed Hyprland leaves its directory behind, so the live
-# instance is the one whose PID is still a running Hyprland. Values the shell
-# inherited are never trusted: they may name a Hyprland that has since died.
+# The Hyprland session: SSH gives none of these, so live-hyprland finds them.
+# Values the shell inherited are never trusted: they may name a Hyprland that
+# has since died.
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-HYPRLAND_INSTANCE_SIGNATURE='' WAYLAND_DISPLAY=''
-for lock in "$XDG_RUNTIME_DIR"/hypr/*/hyprland.lock; do
-  { read -r pid && read -r socket; } < "$lock" 2>/dev/null || continue
-  [[ $pid =~ ^[0-9]+$ && $socket =~ ^wayland-[0-9]+$ ]] || continue
-  if [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = Hyprland ]; then
-    HYPRLAND_INSTANCE_SIGNATURE="$(basename "$(dirname "$lock")")"
-    WAYLAND_DISPLAY="$socket"
-    break
-  fi
-done
-if [ -z "$HYPRLAND_INSTANCE_SIGNATURE" ]; then
+if ! session="$("$(dirname "${BASH_SOURCE[0]}")/live-hyprland")"; then
   echo "- FAIL Hyprland session found: no live instance in $XDG_RUNTIME_DIR/hypr"
   exit 1
 fi
-export HYPRLAND_INSTANCE_SIGNATURE WAYLAND_DISPLAY
+export HYPRLAND_INSTANCE_SIGNATURE="${session% *}" WAYLAND_DISPLAY="${session##* }"
 
 VELLO_UNIT=hud-window-check-vello
 HUD_BINARY="$HOME/.local/lib/exact-app/exact-app"

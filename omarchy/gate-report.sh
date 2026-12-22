@@ -45,6 +45,9 @@ case ":$PATH:" in
   *) PATH="$HOME/.cargo/bin:$PATH" ;;
 esac
 
+# As hud-window-check: pam_systemd sets it over SSH, other shells may not.
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+
 THEME_NAME_FILE="$HOME/.local/state/omarchy/current/theme.name"
 OMARCHY_SETUP_LOG="${OMARCHY_SETUP_LOG:-/var/log/omarchy-setup.log}"
 
@@ -91,36 +94,50 @@ check_lavapipe() {
   fi
 }
 
+# live_hyprctl NAME ARG...: sets HYPRCTL_OUT to what `hyprctl ARG...` prints
+# for the live Hyprland. With none, or when hyprctl fails, the gate NAME fails
+# and so does this. An SSH shell names no instance, and `-i 0` or an inherited
+# signature may be one that crashed.
+live_hyprctl() {
+  local name="$1" session status
+  shift
+  if ! session="$("$OMARCHY_DIR/bin/live-hyprland")"; then
+    HYPRCTL_OUT="no live Hyprland instance in $XDG_RUNTIME_DIR/hypr"
+    gate FAIL "$name" "$HYPRCTL_OUT" "$HYPRCTL_OUT"
+    return 1
+  fi
+  HYPRCTL_OUT="$(HYPRLAND_INSTANCE_SIGNATURE="${session% *}" hyprctl "$@" 2>&1)"
+  status=$?
+  [ "$status" -eq 0 ] || gate FAIL "$name" "hyprctl exited $status" "$HYPRCTL_OUT"
+  return "$status"
+}
+
 check_headless_monitor() {
-  local out monitor seen instance=()
-  # An SSH shell has no HYPRLAND_INSTANCE_SIGNATURE, and hyprctl won't guess:
-  # ask the first (on the VM, the only) instance in $XDG_RUNTIME_DIR/hypr.
-  [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || instance=(-i 0)
-  out="$(hyprctl "${instance[@]}" monitors 2>&1)"
+  local monitor seen
+  live_hyprctl "Virtual-1 in hyprctl monitors" monitors || return
   # vkms's one connector (#65).
-  monitor="$(grep -m 1 '^Monitor Virtual-1 ' <<< "$out")"
+  monitor="$(grep -m 1 '^Monitor Virtual-1 ' <<< "$HYPRCTL_OUT")"
   if [ -n "$monitor" ]; then
-    gate PASS "Virtual-1 in hyprctl monitors" "$monitor" "$out"
+    gate PASS "Virtual-1 in hyprctl monitors" "$monitor" "$HYPRCTL_OUT"
   else
     # Name what is there, to tell a wrong name from a missing output.
-    seen="$(sed -n 's/^Monitor \([^ ]*\) .*/\1/p' <<< "$out" | paste -sd ' ')"
-    gate FAIL "Virtual-1 in hyprctl monitors" "no Virtual-1 monitor; saw ${seen:-none}" "$out"
+    seen="$(sed -n 's/^Monitor \([^ ]*\) .*/\1/p' <<< "$HYPRCTL_OUT" | paste -sd ' ')"
+    gate FAIL "Virtual-1 in hyprctl monitors" "no Virtual-1 monitor; saw ${seen:-none}" "$HYPRCTL_OUT"
   fi
 }
 
 # A blurry HUD's known cause on this stack is a scaled monitor (#82 Q6): every
 # monitor must be at scale 1.0. Adding 0 makes jq print 1.00 as 1.
 check_monitor_scale() {
-  local out monitors instance=()
-  [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || instance=(-i 0)
-  out="$(hyprctl "${instance[@]}" -j monitors 2>&1)"
-  monitors="$(jq -r '[.[] | "\(.name) at \(.scale + 0)"] | join(", ")' <<< "$out" 2>/dev/null)"
+  local monitors
+  live_hyprctl "monitor scale 1.0" -j monitors || return
+  monitors="$(jq -r '[.[] | "\(.name) at \(.scale + 0)"] | join(", ")' <<< "$HYPRCTL_OUT" 2>/dev/null)"
   if [ -z "$monitors" ]; then
-    gate FAIL "monitor scale 1.0" "no monitors in hyprctl -j monitors" "$out"
-  elif jq -e 'all(.[]; .scale == 1)' <<< "$out" > /dev/null 2>&1; then
-    gate PASS "monitor scale 1.0" "$monitors" "$out"
+    gate FAIL "monitor scale 1.0" "no monitors in hyprctl -j monitors" "$HYPRCTL_OUT"
+  elif jq -e 'all(.[]; .scale == 1)' <<< "$HYPRCTL_OUT" > /dev/null 2>&1; then
+    gate PASS "monitor scale 1.0" "$monitors" "$HYPRCTL_OUT"
   else
-    gate FAIL "monitor scale 1.0" "$monitors" "$out"
+    gate FAIL "monitor scale 1.0" "$monitors" "$HYPRCTL_OUT"
   fi
 }
 

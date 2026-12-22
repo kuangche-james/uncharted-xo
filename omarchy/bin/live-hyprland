@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Prints the live Hyprland's instance signature and Wayland socket, separated
+# by a space, or nothing and exits 1 when there is none. SSH gives a shell
+# neither, so hud-window-check and gate-report.sh find them here. console-wait
+# is installed alone, so it keeps a copy of this loop: change both together.
+#
+# Each instance folder under $XDG_RUNTIME_DIR/hypr/ holds a hyprland.lock with
+# its PID and Wayland socket; a crashed Hyprland leaves its folder behind, so
+# the live instance is the one whose PID is still a running Hyprland.
+set -uo pipefail
+
+for lock in "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/hypr/*/hyprland.lock; do
+  { read -r pid && read -r socket; } 2>/dev/null < "$lock" || continue
+  [[ $pid =~ ^[0-9]+$ && $socket =~ ^wayland-[0-9]+$ ]] || continue
+  if [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = Hyprland ]; then
+    echo "$(basename "$(dirname "$lock")") $socket"
+    exit 0
+  fi
+done
+exit 1
