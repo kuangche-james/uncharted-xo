@@ -257,7 +257,8 @@ echo "grim \${*: -1}: \$(jq -r '"\(.layer) \(.district)"' "$FAKES/state.json") \
 echo PNG > "\${*: -1}"
 FAKE
   # Fake sleep: returns at once, but `date +%s` moves on by as much, so a wait
-  # reaches its deadline.
+  # reaches its deadline. It refuses %3N, which the Rust date on CI's runner
+  # gets wrong: .018 s prints as 183.
   echo 0 > "$FAKES/slept"
   cat > "$WORK/bin/sleep" <<FAKE
 #!/usr/bin/env bash
@@ -266,7 +267,9 @@ echo "\$(( \$(cat "$FAKES/slept") + \$1 ))" > "$FAKES/slept"
 FAKE
   cat > "$WORK/bin/date" <<FAKE
 #!/usr/bin/env bash
-if [ "\$*" = +%s ]; then
+if [[ "\$*" == *%3N* ]]; then
+  exit 1
+elif [ "\$*" = +%s ]; then
   echo "\$(( \$(/usr/bin/date +%s) + \$(cat "$FAKES/slept") ))"
 else
   exec /usr/bin/date "\$@"
@@ -1389,12 +1392,12 @@ HUD_FAILED="the Console's HUD stopped: exact-app is failed"
 
 @test "M4: scripted-window.json holds the scripted checks' times and the other theme" {
   local before after window
-  before="$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)"
+  before="$(date -u +%Y-%m-%dT%H:%M:%S.%N)"
   gate_report
-  after="$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)"
+  after="$(date -u +%Y-%m-%dT%H:%M:%S.%N)"
 
   window="$WORK/home/m4-stage/scripted-window.json"
-  jq -e --arg before "$before" --arg after "$after" \
+  jq -e --arg before "${before:0:23}Z" --arg after "${after:0:23}Z" \
     '$before <= .started_at and .started_at <= .ended_at and .ended_at <= $after
      and (.ended_at | test("[.][0-9]{3}Z$"))
      and .alt_theme == "catppuccin-latte" and length == 3' "$window"

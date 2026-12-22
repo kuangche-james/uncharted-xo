@@ -289,7 +289,11 @@ restore_console() {
 
 # In milliseconds: cut down to whole seconds, ended_at could fall before the
 # end-to-end test's last Surface Commit and leave it outside the window.
-utc_now() { date -u +%Y-%m-%dT%H:%M:%S.%3NZ; }
+# Cut from %N, as not every date gets %3N right (Rust coreutils 0.10 doesn't).
+utc_now() {
+  local now
+  now="$(date -u +%Y-%m-%dT%H:%M:%S.%N)" && echo "${now:0:23}Z"
+}
 
 # gate_step STATUS NAME: the gate NAME for the step that just ended with STATUS.
 # The step leaves the line's detail in DETAIL: its screenshot, or why it failed.
