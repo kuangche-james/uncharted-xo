@@ -46,7 +46,7 @@ Invoke as `mattpocock-skills:<name>` when the plugin is installed, or read the v
 - **Python analytics & theme logic** (`analytics/src/analytics/`) → red-green-refactor with `tdd`.
 - **Human-only GCP/OS setup** (auth, billing alerts, image build, VNC connect) → generate interactive bash scripts with `wizard` (`gcloud` only).
 - **Unproven rendering or host seam** (`expo/exact` Contract drawing under Lavapipe) → run a throwaway spike with `prototype`.
-- **Self-review** a branch before its PR → `code-review`, plus the vendored `thermo-nuclear-review`, `code-review-and-quality` and `security-and-hardening`, then `ponytail-review` in a fresh sub-agent (`.agents/skills/`, `docs/agents/sdlc.md` step 4). **After the PR opens** → `make-pr-easy-to-review` for the description (step 6). **Sign off** a milestone → `code-review`, then `ponytail-audit` and `correct` (§ Milestone close).
+- **Self-review** a branch before its PR → `code-review`, plus the vendored `thermo-nuclear-review`, `code-review-and-quality` and `security-and-hardening`, then the failure-path check (`docs/agents/failure-path-check.md`; docs-only PRs skip it) and `ponytail-review`, each in a fresh sub-agent (`.agents/skills/`, `docs/agents/sdlc.md` step 4). **After the PR opens** → `make-pr-easy-to-review` for the description (step 6). **Sign off** a milestone → `code-review`, then `ponytail-audit` and `correct` (§ Milestone close).
 - **Wayland, Lavapipe, `wgpu`, or pipeline failures** → isolate root cause with `diagnosing-bugs`.
 - **New external technology questions** → record primary-source findings under `docs/research/` with `research`.
 - **Editing** `AGENTS.md`, `docs/agents/`, or skills → `writing-for-agents`.
