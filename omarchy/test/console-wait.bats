@@ -116,13 +116,27 @@ console_wait() {
   [ "${stderr_lines[0]}" = "console-wait: no answer from marimo on http://127.0.0.1:2718/health after 1 s (last seen: curl: (7) Failed to connect to 127.0.0.1 port 2718 after 0 ms: Couldn't connect to server)" ]
 }
 
+@test "a 1 s wait that starts at the end of a second still looks once" {
+  # date answers one second, then the next: the clock ticked over right after
+  # the deadline was set, before the first look.
+  cat > "$WORK/bin/date" <<'FAKE'
+#!/usr/bin/env bash
+echo tick >> "$FAKE_WORK/ticks"
+echo $(( 1700000000 + $(wc -l < "$FAKE_WORK/ticks") ))
+FAKE
+  chmod +x "$WORK/bin/date"
+  touch "$WORK/marimo-up"
+  console_wait health 1
+  [ "$status" -eq 0 ]
+}
+
 @test "an unknown wait is refused" {
   console_wait window 5
   [ "$status" -eq 2 ]
   [ "${stderr_lines[0]}" = "usage: console-wait socket|health SECONDS" ]
 }
 
-@test "a zero deadline is refused, since it would never look" {
+@test "a zero deadline is refused" {
   console_wait socket 0
   [ "$status" -eq 2 ]
   [ "${stderr_lines[0]}" = "usage: console-wait socket|health SECONDS" ]
