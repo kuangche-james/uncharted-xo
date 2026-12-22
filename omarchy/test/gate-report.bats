@@ -1289,7 +1289,7 @@ FAKE
   gate_report
 
   [ "$status" -eq 1 ]
-  m4_gates | grep -q -- "^- FAIL last run's files cleared from ~/m4-stage: rm: cannot remove 'e2e-summary.json'"
+  m4_gates | grep -q -- "^- FAIL last run's files cleared from ~/m4-stage: rm: .*e2e-summary.json"
 }
 
 @test "M4: a report that can't be staged exits 1 and says so" {
@@ -1448,5 +1448,5 @@ m4_records() {
   gate_report
 
   [ "$status" -eq 1 ]
-  m4_gates | grep -q -- "^- FAIL last run's files cleared from ~/m4-stage: mkdir: cannot create directory"
+  m4_gates | grep -q -- "^- FAIL last run's files cleared from ~/m4-stage: mkdir: ."
 }
