@@ -156,7 +156,7 @@ fails() {
 
 @test "cold-start fails when no Acknowledgement came after the reboot" {
   a_boot
-  sed -i '3,$d' "$DATA/surface_log.jsonl"
+  sed -i '4,$d' "$DATA/surface_log.jsonl"
   bench cold-start
   fails "not reached since boot: first_acknowledgement"
 }
@@ -184,6 +184,28 @@ fails() {
   sed -i '1i not JSON' "$DATA/surface_log.jsonl"
   bench cold-start
   [ "$(value .boot_to_console_s)" = 34.2 ]
+}
+
+@test "cold-start leaves out an earlier boot's Acknowledgements even when its clock was ahead" {
+  a_boot
+  sed -i 's/T03:50/T04:50/g' "$DATA/surface_log.jsonl"
+  bench cold-start
+  [ "$(value .boot_to_console_s)" = 34.2 ]
+}
+
+@test "cold-start fails when the Surface Log doesn't show the Writer's start since boot" {
+  a_boot
+  sed -i 3,5d "$DATA/surface_log.jsonl"
+  sed -i '1s/"filter"/"writer_start"/' "$DATA/surface_log.jsonl"
+  bench cold-start
+  fails "the Surface Log doesn't show the Writer's start since boot"
+}
+
+@test "cold-start fails when the Writer restarted since boot, as the Surface Log is then in doubt" {
+  a_boot
+  journal 900 writer
+  bench cold-start
+  fails "writer started 2 times since boot"
 }
 
 @test "cold-start fails without Hyprland's socket" {

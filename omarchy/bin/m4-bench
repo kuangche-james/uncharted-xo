@@ -275,11 +275,10 @@ cold_start() {
     map(. + {mono: (.__MONOTONIC_TIMESTAMP | tonumber), wall: (.__REALTIME_TIMESTAMP | tonumber)})
     | . as $entries
     | if $entries == [] then "the user journal has nothing from the Console since boot" | give_up end
-    | (starts("hyprland-headless") | length) as $hyprlands
-    # Its socket, and every unit bound to it, are then from the last start.
-    | if $hyprlands > 1 then
-        "hyprland-headless started \($hyprlands) times since boot; reboot and measure again" | give_up
-      end
+    # A restarted Hyprland has a newer socket, and a restarted Writer a newer
+    # start in the Surface Log.
+    | reduce ("hyprland-headless", "writer") as $unit (.; (starts($unit) | length) as $n
+        | if $n > 1 then "\($unit) started \($n) times since boot; reboot and measure again" | give_up end)
     | {
         writer_started: starts("writer")[0],
         writer_first_live_snapshot: printed("writer"; "Pulse Snapshot .*.YouBike.: .live.")[0],
@@ -299,25 +298,24 @@ cold_start() {
       }
     | .writer_started as $writer
     | ($entries[-1] | .wall - .mono) as $booted_at
-    # The Surface Log has wall clock times only. Once an Acknowledgement can come,
-    # a clock change would put some of them on the wrong side of the Writer start.
+    # The Surface Log has wall clock times only.
     | .workbench_serving as $serving
     | if $serving != null and ($entries | any(.mono >= $serving and (.wall - .mono - $booted_at | fabs) > 1000000)) then
         "the clock was set after the Workbench came up; reboot and measure again" | give_up
       end
-    # The log is never trimmed, so the lines of this boot are those after the last
-    # one from before the Writer started. An unreadable line among them
-    # may be the first Acknowledgement; what follows the last newline is a torn
-    # line, which readers skip (ADR-0006).
-    | .first_acknowledgement = ([
-        $log | split("\n")[:-1][] | (fromjson? | objects) // {kind: "unreadable"}
-        | {kind, at: ((.received_at // .state.updated_at // "" | tostring
-            | capture("^(?<s>[0-9T:-]+)([.](?<us>[0-9]{6}))?[+]00:00$")
-            | (.s + "Z" | fromdateiso8601) * 1000000 + (.us // "0" | tonumber) - $booted_at) // null)}]
-      | .[(map(.at != null and .at <= $writer) | rindex(true) // -1) + 1:]
+    # The log is never trimmed: the lines of this boot are those after the last
+    # Writer start. An unreadable line among them may be the first
+    # Acknowledgement; what follows the last newline is a torn line, which
+    # readers skip (ADR-0006).
+    | .first_acknowledgement = ([$log | split("\n")[:-1][] | (fromjson? | objects) // {kind: "unreadable"}]
+      | .[(map(.cause == "writer_start") | rindex(true) // -1) + 1:]
       | map(select(.kind == "ack" or .kind == "unreadable"))[0]
-      | if . != null and .at == null then "the Surface Log has an unreadable line" | give_up end
-      | .at)
+      | if . != null then
+          ((.received_at // "" | tostring | capture("^(?<s>[0-9T:-]+)([.](?<us>[0-9]{6}))?[+]00:00$")
+            | (.s + "Z" | fromdateiso8601) * 1000000 + (.us // "0" | tonumber) - $booted_at)
+            // ("the Surface Log has an unreadable line" | give_up))
+          | if . < $writer then "the Surface Log doesn\u0027t show the Writer\u0027s start since boot" | give_up end
+        end)
     | (to_entries | map(select(.value == null) | .key) | join(", ")) as $missing
     | if $missing != "" then "not reached since boot: \($missing)" | give_up end
     | .first_acknowledgement as $ack
