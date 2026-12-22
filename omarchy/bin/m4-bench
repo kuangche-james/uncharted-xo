@@ -293,6 +293,12 @@ cold_start() {
       }
     | .writer_started as $writer
     | ($entries[-1] | .wall - .mono) as $booted_at
+    # The Surface Log has wall clock times only. Once an Acknowledgement can come,
+    # a clock change would put some of them on the wrong side of the Writer start.
+    | .workbench_serving as $serving
+    | if $serving != null and ($entries | any(.mono >= $serving and (.wall - .mono - $booted_at | fabs) > 1000000)) then
+        "the clock was set after the Workbench came up; reboot and measure again" | give_up
+      end
     # The log is never trimmed, so the lines of this boot are those after the last
     # one from before the Writer started. An unreadable line among them
     # may be the first Acknowledgement; what follows the last newline is a torn
@@ -309,9 +315,6 @@ cold_start() {
     | (to_entries | map(select(.value == null) | .key) | join(", ")) as $missing
     | if $missing != "" then "not reached since boot: \($missing)" | give_up end
     | .first_acknowledgement as $ack
-    | if $entries | min_by(.mono - $ack | fabs) | .wall - .mono - $booted_at | fabs > 1000000 then
-        "the clock was set after the Console came up; reboot and measure again" | give_up
-      end
     | {
         boot_to_console_s: ($ack | seconds),
         services_to_console_s: ($ack - $writer | seconds),

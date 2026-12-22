@@ -246,13 +246,25 @@ fails() {
   [ "$(value .boot_to_console_s)" = 34.2 ]
 }
 
-@test "cold-start fails when the clock was set after the Console came up" {
+@test "cold-start fails when the clock was set after the Workbench came up" {
   a_boot
   jq -c 'if (.__MONOTONIC_TIMESTAMP | tonumber) > 60000000
     then .__REALTIME_TIMESTAMP |= (tonumber + 5000000 | tostring) else . end' "$FAKES/journal" > "$FAKES/journal.new"
   mv "$FAKES/journal.new" "$FAKES/journal"
   bench cold-start
-  fails "the clock was set after the Console came up"
+  fails "the clock was set after the Workbench came up"
+}
+
+@test "cold-start fails when a clock set later makes the first Acknowledgement look older than the Writer" {
+  a_boot
+  # At 60 s the clock moved 90 s ahead. The first Acknowledgement, at 34.2 s,
+  # was written before that and the second one after it.
+  jq -c 'if (.__MONOTONIC_TIMESTAMP | tonumber) > 60000000
+    then .__REALTIME_TIMESTAMP |= (tonumber + 90000000 | tostring) else . end' "$FAKES/journal" > "$FAKES/journal.new"
+  mv "$FAKES/journal.new" "$FAKES/journal"
+  sed -i '5s/04:02:00/04:03:30/g' "$DATA/surface_log.jsonl"
+  bench cold-start
+  fails "the clock was set after the Workbench came up"
 }
 
 @test "cold-start says so when the Console logged nothing since boot" {
