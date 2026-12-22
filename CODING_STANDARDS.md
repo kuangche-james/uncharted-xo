@@ -7,7 +7,7 @@ Read when writing a script (`docs/agents/sdlc.md` step 2) and when reviewing one
 | Rule | Enforced by | Judgement call, review only |
 | --- | --- | --- |
 | [A failed probe is a failure](#a-failed-probe-is-a-failure) | Lint: no `[ -z "$(command)" ]` or `[ -n "$(command)" ]`, where a failed command looks like an empty answer | Every other way to trust a probe that failed; PASS only after a positive observation; a FAIL line means a non-zero exit |
-| [A cancelled run puts back what it changed](#a-cancelled-run-puts-back-what-it-changed) | Helper: `cleanup_on_exit` in `tools/shell/cleanup.sh`, tested with INT, TERM and HUP. Lint: no signal traps of a script's own | Whether a script changes shared state, and whether its cleanup undoes all of it; one HUP test per script that uses the helper |
+| [A cancelled run puts back what it changed](#a-cancelled-run-puts-back-what-it-changed) | Helper: `cleanup_on_exit` in `tools/shell/cleanup.sh`, tested with INT, TERM, HUP and a closed output pipe. Lint: no signal traps of a script's own | Whether a script changes shared state, and whether its cleanup undoes all of it; one HUP test per script that uses the helper |
 | [Every wait has a deadline](#every-wait-has-a-deadline) | Lint: no `curl` without `--max-time` or `timeout`, and no loop that sleeps between tries without reading the clock | Other network calls (`gcloud`, `git fetch`, `pacman`); that the loop really stops at its deadline and says what it saw last |
 
 A line that is right as it stands ends in `# shell-lint: allowed, REASON`; without a reason it still fails.
@@ -22,7 +22,7 @@ M3 examples: `hyprctl`'s status trusted (96), a failing `git status` read as cle
 
 ### A cancelled run puts back what it changed
 
-A script that changes shared state only for the length of its run (the Writer's Surface State during a smoke test, HUD units it starts for a check, mounts, staging folders) undoes those temporary changes on every way out: normal exit, failure, and INT, TERM and HUP. What the script exists to leave behind, such as `setup.sh`'s enabled and restarted units, stays. A dropped SSH session sends HUP, so the owner's scripts over IAP need that covered too. Each signal exits with its own status (130, 143, 129).
+A script that changes shared state only for the length of its run (the Writer's Surface State during a smoke test, HUD units it starts for a check, mounts, staging folders) undoes those temporary changes on every way out: normal exit, failure, INT, TERM and HUP, and PIPE, sent when the script writes after the reader of its output has gone (Ctrl-C stops the `tee` in `script | tee log` too). What the script exists to leave behind, such as `setup.sh`'s enabled and restarted units, stays. A dropped SSH session sends HUP, so the owner's scripts over IAP need that covered too. Each signal exits with its own status (130, 143, 129, 141). The cleanup's own messages may have no reader, so no step in it may depend on one being written.
 
 Use `cleanup_on_exit` from `tools/shell/cleanup.sh`, which handles all of this, and send the script one real HUP in its bats suite. A plain `trap … EXIT` is enough for cleanup that is the same after success and failure, such as removing a temporary file: bash runs it on a signal too, but `$?` is then the last command's status, often 0, so it can't tell a cancelled run from a finished one.
 

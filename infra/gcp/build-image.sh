@@ -77,26 +77,27 @@ builder_up=no  # the builder exists, with the target disk attached (auto-delete)
 keep_disk=no   # the disk holds a verified image: keep it for a retry
 detaching=no   # a detach was tried, so the disk may no longer go with the builder
 old_image=no   # with --replace: the old image still exists
+unread=""      # set when a warning that something may still bill had no reader
 
 # delete KIND NAME: deletes NAME, or says it may still be there.
 # It returns 0 outright: in a trap, a bare return gives the status from before it.
 # shellcheck disable=SC2329 # run by cleanup
 delete() {
   gcloud compute "$1" delete "$2" "${PZ[@]}" --quiet && return 0
-  warn "Couldn't confirm that $2 was deleted. If it still exists, it bills. Delete it with:"
-  warn "  gcloud compute $1 delete $2 ${PZ[*]}"
+  warn "Couldn't confirm that $2 was deleted. If it still exists, it bills. Delete it with:"$'\n'"    gcloud compute $1 delete $2 ${PZ[*]}" || unread=yes
   return 1
 }
 
-# cleanup STATUS runs on every exit. After a failure, Ctrl-C or a dropped
-# session it deletes what this run created, except a verified target disk,
-# which it keeps for a retry. Ctrl-C can't stop it, so each delete is bounded.
-# A detach cut short counts as failed, so that disk goes too: rebuilding it
-# costs a few minutes, and a disk nobody knows about keeps billing.
+# cleanup runs on every exit and deletes what this run created and still has:
+# after a success only the target disk; after a failure, Ctrl-C, a dropped
+# session or a closed output pipe everything but a verified target disk, which it
+# keeps for a retry. Ctrl-C can't stop it, so each delete is bounded. A detach
+# cut short counts as failed, so that disk goes too, and so does a verified one
+# when nobody can read that it was kept, even if the old image is already gone:
+# rebuilding it costs a few minutes, and a disk nobody knows about keeps billing.
 # shellcheck disable=SC2329 # run by cleanup_on_exit
 cleanup() {
   rm -f "$probe_err"
-  (( $1 == 0 )) && return
   if [[ "$builder_up" == yes ]]; then
     say "Deleting the builder $BUILDER and its disks."
     # The attached target disk goes with it (auto-delete=yes). If there is no
@@ -105,15 +106,17 @@ cleanup() {
       disk_up=no
     fi
   fi
-  if [[ "$keep_disk" == yes ]]; then
-    warn "Kept the verified disk $DISK in $ZONE. To retry, run these, skipping any that gcloud says is already done:"
-    [[ "$old_image" == yes ]] && warn "  gcloud compute images delete $IMAGE ${P[*]}"
-    warn "  gcloud$(printf ' %q' "${IMAGE_CREATE[@]}")"
-    warn "then delete the disk: gcloud compute disks delete $DISK ${PZ[*]}"
-  elif [[ "$disk_up" == yes ]]; then
+  local kept="Kept the verified disk $DISK in $ZONE. To retry, run these, skipping any that gcloud says is already done:"
+  [[ "$old_image" == yes ]] && kept+=$'\n'"    gcloud compute images delete $IMAGE ${P[*]}"
+  kept+=$'\n'"    gcloud$(printf ' %q' "${IMAGE_CREATE[@]}")"
+  kept+=$'\n'"    then delete the disk: gcloud compute disks delete $DISK ${PZ[*]}"
+  # One warn, which fails when any line of it can't be written.
+  if [[ "$disk_up" == yes ]] && ! { [[ "$keep_disk" == yes ]] && warn "$kept"; }; then
     say "Deleting the target disk $DISK."
     delete disks "$DISK"
   fi
+  # A run that made the image still fails if nobody could read how this went.
+  (( $1 != 0 )) || { say "Cleanup is done." && [[ -z "$unread" ]]; } || exit 141
 }
 probe_err=$(mktemp)
 cleanup_on_exit cleanup
@@ -219,10 +222,5 @@ if [[ -n "$existing" ]]; then
   old_image=no
 fi
 gcloud "${IMAGE_CREATE[@]}"
-keep_disk=no
-disk_up=no # from here a failed delete is reported, not retried by cleanup
+keep_disk=no # done with: cleanup deletes the disk, out of reach of a Ctrl-C
 say "✓ $IMAGE is ready."
-if ! gcloud compute disks delete "$DISK" "${PZ[@]}" --quiet; then
-  warn "Couldn't delete the disk $DISK; it still bills. Delete it with:"
-  warn "  gcloud compute disks delete $DISK ${PZ[*]}"
-fi

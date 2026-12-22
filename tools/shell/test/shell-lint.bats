@@ -300,10 +300,11 @@ trap 'on_cancel 130' INT
 trap 'on_cancel 143' TERM
 trap - SIGHUP
 trap on_cancel 2 15
+trap on_cancel PIPE
 SH
   lint a.sh
   [ "$status" -eq 1 ]
-  [ "$output" = "$(printf 'a.sh:%s: this script traps signals itself, where one is easily missed: use cleanup_on_exit from tools/shell/cleanup.sh (CODING_STANDARDS.md, A cancelled run puts back what it changed)\n' 2 3 4 5)" ]
+  [ "$output" = "$(printf 'a.sh:%s: this script traps signals itself, where one is easily missed: use cleanup_on_exit from tools/shell/cleanup.sh (CODING_STANDARDS.md, A cancelled run puts back what it changed)\n' 2 3 4 5 6)" ]
 }
 
 @test "an exception needs its reason on the offending line" {

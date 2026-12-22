@@ -182,7 +182,7 @@ def counted_waits(code):
 
 
 TRAP = re.compile(COMMAND + r"(?P<name>trap)(?=\s)", re.MULTILINE)
-SIGNAL = re.compile(r"(?:SIG)?(?:INT|TERM|HUP)|1|2|15")
+SIGNAL = re.compile(r"(?:SIG)?(?:INT|TERM|HUP|PIPE)|1|2|13|15")
 
 
 def own_signal_traps(code):

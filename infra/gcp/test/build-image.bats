@@ -474,3 +474,118 @@ NOT_SET="ERROR: (gcloud.compute.instances.get-guest-attributes) Could not fetch 
   [ "$status" -eq 129 ]
   calls_in_order BUILDER_CREATE BUILDER_DELETE
 }
+
+# run_unread LINES: runs the script with its output, stderr too, piped to a
+# reader that leaves after LINES lines, as `| tee log` does on Ctrl-C. The call
+# after the last line read takes a second, so the reader is gone by its end.
+# Python undoes an ignored PIPE, which a CI runner can hand down and bash can't
+# trap.
+run_unread() {
+  BUILD_IMAGE_POLL_SECONDS=0.2 BUILD_IMAGE_WAIT_SECONDS=20 python3 -c 'import os, signal, sys
+signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+os.execv(sys.argv[1], sys.argv[1:])' "$GCP_DIR/build-image.sh" 2>&1 | head -n "$1" > /dev/null
+  return "${PIPESTATUS[0]}"
+}
+
+@test "when the reader of its output leaves during the build, deletes the builder and its disk" {
+  given_image no
+  expect_gcloud -- "${LEFTOVERS[@]}"
+  expect_gcloud -- "${DISK_CREATE[@]}"
+  expect_gcloud -- "${BUILDER_CREATE[@]}"
+  expect_gcloud --take 1 --stdout "ok $ARCH_BOXES_SHA256" -- "${RESULT[@]}"
+  expect_gcloud -- "${BUILDER_DELETE[@]}"
+
+  run run_unread 1
+
+  [ "$status" -eq 141 ]
+  calls_in_order BUILDER_CREATE BUILDER_DELETE
+}
+
+@test "a cancelled run whose output pipe is closed deletes the builder and then the disk" {
+  given_image no
+  given_builder_reports "ok $ARCH_BOXES_SHA256"
+  expect_gcloud --take 1 --send-hup -- "${DETACH[@]}"
+  expect_gcloud -- "${BUILDER_DELETE[@]}"
+  expect_gcloud -- "${DISK_DELETE[@]}"
+
+  run run_unread 2
+
+  [ "$status" -eq 129 ]
+  calls_in_order DETACH BUILDER_DELETE DISK_DELETE
+}
+
+@test "when the reader of its output leaves while the image is created, still deletes the disk" {
+  given_image no
+  given_builder_reports "ok $ARCH_BOXES_SHA256"
+  expect_gcloud -- "${DETACH[@]}"
+  expect_gcloud -- "${BUILDER_DELETE[@]}"
+  expect_gcloud --take 1 -- "${IMAGE_CREATE[@]}"
+  expect_gcloud -- "${DISK_DELETE[@]}"
+
+  run run_unread 2
+
+  [ "$status" -eq 141 ]
+  calls_in_order IMAGE_CREATE DISK_DELETE
+}
+
+@test "a verified disk isn't kept for a retry when nobody can read that it was" {
+  given_image no
+  given_builder_reports "ok $ARCH_BOXES_SHA256"
+  expect_gcloud -- "${DETACH[@]}"
+  expect_gcloud -- "${BUILDER_DELETE[@]}"
+  expect_gcloud --take 1 --send-hup -- "${IMAGE_CREATE[@]}"
+  expect_gcloud -- "${DISK_DELETE[@]}"
+
+  run run_unread 2
+
+  [ "$status" -eq 129 ]
+  calls_in_order IMAGE_CREATE DISK_DELETE
+}
+
+@test "a session dropped during the final disk delete doesn't delete it twice or call it left over" {
+  given_image no
+  given_builder_reports "ok $ARCH_BOXES_SHA256"
+  expect_gcloud -- "${DETACH[@]}"
+  expect_gcloud -- "${BUILDER_DELETE[@]}"
+  expect_gcloud -- "${IMAGE_CREATE[@]}"
+  expect_gcloud --once --send-hup -- "${DISK_DELETE[@]}"
+  expect_gcloud --exit 1 --stderr "ERROR: (gcloud.compute.disks.delete) not found" -- "${DISK_DELETE[@]}"
+
+  run_script
+
+  [ "$status" -eq 0 ]
+  calls_in_order IMAGE_CREATE DISK_DELETE
+  [ -z "$stderr" ]
+}
+
+@test "when the final disk delete fails and nobody can read that, the run fails" {
+  given_image no
+  given_builder_reports "ok $ARCH_BOXES_SHA256"
+  expect_gcloud -- "${DETACH[@]}"
+  expect_gcloud -- "${BUILDER_DELETE[@]}"
+  expect_gcloud -- "${IMAGE_CREATE[@]}"
+  expect_gcloud --take 1 --exit 1 -- "${DISK_DELETE[@]}"
+
+  run run_unread 4 # the last line read says that the disk is being deleted
+
+  [ "$status" -eq 141 ]
+  calls_in_order IMAGE_CREATE DISK_DELETE
+}
+
+@test "when only the warning about a failed final delete can't be read, the run fails too" {
+  given_image no
+  given_builder_reports "ok $ARCH_BOXES_SHA256"
+  expect_gcloud -- "${DETACH[@]}"
+  expect_gcloud -- "${BUILDER_DELETE[@]}"
+  expect_gcloud -- "${IMAGE_CREATE[@]}"
+  expect_gcloud --take 1 --exit 1 -- "${DISK_DELETE[@]}"
+  stderr_unread() {
+    "$GCP_DIR/build-image.sh" 2>&1 > "$BATS_TEST_TMPDIR/stdout" | true
+    return "${PIPESTATUS[0]}"
+  }
+
+  run stderr_unread
+
+  [ "$status" -eq 141 ]
+  calls_in_order IMAGE_CREATE DISK_DELETE
+}
