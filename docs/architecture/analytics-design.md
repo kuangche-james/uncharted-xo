@@ -1,6 +1,6 @@
 # Analytics Module Design (`analytics/`)
 
-> **Pattern:** Recommended Hybrid — synchronous deep **Module** (`PulseEngine`) with 2 smart constructors, `watch_paths`, 5 entry points, and the Writer's `retry_fallback_theme` and `close`, flanked by exactly 2 real **Seams** (`LayerSource` and HTTP transport).
+> **Pattern:** Recommended Hybrid — synchronous deep **Module** (`PulseEngine`) with 2 smart constructors, `watch_paths`, 5 entry points, the Writer's `retry_fallback_theme`, `acknowledge` and `acknowledgements` (ADR-0006), and `close`, flanked by exactly 2 real **Seams** (`LayerSource` and HTTP transport).
 
 ---
 
@@ -8,7 +8,7 @@
 
 - **Deep Module (`PulseEngine`):** Hides Polars LazyFrame execution, TWD97→WGS84 projection, missing and `-9` sentinel count filtering, nearest-centroid **District** mapping, cross-district **Spatial Anomaly** z-scores, 24h rolling Parquet compaction, atomic `os.replace()` swaps, per-**Layer** fallback, and Omarchy `Theme Palette` loading behind a compact, synchronous **Interface**.
 - **Zero `async` coloring & minimal dependencies:** Concurrency across the 3 municipal feeds is hidden inside `HttpxTaipeiSource` / `capture_snapshot`, and the loopback HTTP **Adapter** uses stdlib `ThreadingHTTPServer`. Dependencies stay strictly `polars`, `marimo`, `altair`, `httpx`, `pytest`, and `ruff`.
-- **Two real Seams, zero speculative ports:** Every **Seam** in `analytics/` has at least two real **Adapters**. Local files (`taipei_pulse.parquet`, `surface_state.json`, `colors.toml`) are parameterized via `PulseConfig` paths and verified against real files in `pytest` `tmp_path`.
+- **Two real Seams, zero speculative ports:** Every **Seam** in `analytics/` has at least two real **Adapters**. Local files (`taipei_pulse.parquet`, `surface_state.json`, `surface_log.jsonl`, `colors.toml`) are parameterized via `PulseConfig` paths and verified against real files in `pytest` `tmp_path`.
 
 ---
 
@@ -328,7 +328,7 @@ class PulseEngine:
 
     def close(self) -> None: ...  # releases the writer lock (a writer holds it until then)
 
-    # 5 public entry points
+    # 5 public entry points; three more methods, Writer only, follow them
     def capture_snapshot(
         self,
         *,
@@ -542,7 +542,8 @@ Exactly one process, the **Writer** (`python -m analytics.poller --serve`), writ
 | :--- | :--- | :--- | :--- | :--- |
 | **Writer**: `poller --serve` (poller + HUD API, one `PulseEngine`) | systemd user unit for `arch`, linger on | `data/taipei_pulse.parquet` (whole 24h file, atomic rename every 60 s); `data/surface_state.json`; `data/surface_log.jsonl` (appended, never trimmed; ADR-0006); `.…tmp` temp files; holds `data/.writer.lock` | Taipei feeds, fixtures, `colors.toml`, `surface_log.jsonl` at start | last good (lost on restart), Surface State, Theme Palette, committed `state_id`s and first Acknowledgements (reloaded from the Surface Log), both locks |
 | **Workbench**: `marimo run`, `127.0.0.1:2718` only, `read_only=True` | `workbench.service`, a systemd user unit ([#38](https://github.com/kuangche-james/uncharted-xo/issues/38)) | nothing on disk; sends `POST /ack` to the Writer (port `TAIPEI_PULSE_WRITER_PORT`, default 8787) | both data files (`mo.watch.file`), `colors.toml` | synced copy of the Surface State and palette; its Workbench Session's `session_id` |
-| **HUD**: `exact-app` (M3) | Hyprland launcher | nothing on disk | HTTP only: `/kpi`, `/theme`, `POST /filter` | none |
+| **HUD**: `exact-app` (M3) | `exact-app.service`, started by `console-launch` ([#131](https://github.com/kuangche-james/uncharted-xo/issues/131)) | nothing on disk | HTTP only: `/kpi`, `/theme`, `POST /filter` | none |
+| **Workbench window**: Chromium in `--app` mode (M4) | `workbench-window.service`, started by `console-launch` | only its own browser profile, `~/.local/state/workbench-window/` | the Workbench's page on `127.0.0.1:2718` | the open page |
 | **End-to-end driver test**: `python -m analytics.e2e` (M4) | `omarchy/gate-report.sh`, or a person | only `--out-dir` (screenshots, `e2e-summary.json`; without it, the screenshots go to a temporary folder it deletes) and the drive's scratch store; sends `POST /filter` for its baseline and restore, and taps the HUD through Exact's agent drive | `surface_state.json`, `surface_log.jsonl` | the saved selection, its steps' timings and verdicts |
 | **Evidence assembler**: `python -m analytics.evidence` (M4) | `omarchy/capture-evidence.sh` (#138), or a person | only its evidence folder (`sessions.json`, `verdicts.json`, `timings.json`, `manifest.json`) | that folder's captured files, the windows and probe JSON named by flag; nothing in `data/` | none |
 | **`theme-set` hook** | `omarchy-theme-set` | nothing | — | sends `POST /theme/reload` |

@@ -1,12 +1,12 @@
 # Review Finding Records
 
-From Milestone 4 onward, every PR, every milestone sign-off review and every milestone-close audit commits a JSONL record of all review findings in the repo so retro tallies are mechanical (for example with `jq`) and findings can be replayed in later milestones.
+From Milestone 4 onward, every PR (apart from Dependabot's, see below), every milestone sign-off review and every milestone-close audit commits a JSONL record of all review findings in the repo so retro tallies are mechanical (for example with `jq`) and findings can be replayed in later milestones.
 
 Other M4 PRs opened before [#128](https://github.com/kuangche-james/uncharted-xo/issues/128) merged keep only the PR description lines and have no record file; the PR for `#128` is the first with a record file.
 
 ## Files
 
-- **Per PR:** `docs/reviews/m<milestone>/pr-<n>.jsonl` (where `<n>` is the GitHub PR number; for M4: `docs/reviews/m4/pr-<n>.jsonl`), committed in that PR. One JSON object per line, one line per finding. If a PR has zero findings across all reviews, commit an empty file.
+- **Per PR:** `docs/reviews/m<milestone>/pr-<n>.jsonl` (where `<n>` is the GitHub PR number; for M4: `docs/reviews/m4/pr-<n>.jsonl`), committed in that PR. One JSON object per line, one line per finding. If a PR has zero findings across all reviews, commit an empty file. A Dependabot PR needs no file, since Dependabot can't commit one; the owner reviews it (`docs/agents/sdlc.md` § Dependabot PRs).
 - **Milestone sign-off:** `docs/reviews/m<milestone>/signoff.jsonl` (for M4: `docs/reviews/m4/signoff.jsonl`), written by the sign-off `mattpocock-skills:code-review` (`docs/agents/sdlc.md` § Milestone close) in the same format.
 - **Milestone-close audit:** `docs/reviews/m<milestone>/audit.jsonl` (for M4: `docs/reviews/m4/audit.jsonl`), written by `ponytail-audit` in the same format.
 
