@@ -15,9 +15,8 @@
 # Nothing here writes the Writer's data/: the Python checks work on scratch
 # copies, and the Surface State and theme change only through the Writer's API
 # and omarchy-theme-set. The run puts the Surface State and the Console's HUD
-# back and leaves the theme on tokyo-night, also when it is cancelled. Run one
-# at a time: a second run would save the first's test selection as yours, and
-# clear its staged files.
+# back and leaves the theme on tokyo-night, also when it is cancelled. While one
+# run is going, a second one refuses to start and changes nothing (#169).
 set -uo pipefail
 
 OMARCHY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -805,6 +804,20 @@ clean_up() {
   fi
 }
 THEME_CHANGED="" ORIGINAL_STATE="" HUD_STOPPED=""
+
+# One run at a time (#169): a second one would save the first's test selection
+# as the owner's, and clear its staged files. Locked before cleanup_on_exit, so
+# a refused run puts nothing "back".
+exec 9> "$XDG_RUNTIME_DIR/gate-report.lock" || exit 1
+if ! flock -w 2 9; then
+  echo "gate-report: another gate-report.sh is still running, so this one changed nothing. Try again once it has ended, which can take a few minutes after its SSH session dropped." >&2
+  exit 1
+fi
+# This run's children would inherit the lock, and one that outlives a SIGKILL
+# would keep it. So only this tail holds it, out of reach of Ctrl-C and a
+# hang-up, and lets go within a second of the run's end (hence -w 2 above).
+setsid tail --pid=$$ -s 0.5 -f /dev/null < /dev/null > /dev/null 2>&1 &
+exec 9>&-
 cleanup_on_exit clean_up
 
 # M4 first (#137, decided in #126), then M3's and M2's checks as regression
