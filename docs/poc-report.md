@@ -236,4 +236,4 @@ Rates are from [`gcp-guardrails.md` § 3](research/gcp-guardrails.md#3-what-a-st
 | [#175](https://github.com/kuangche-james/uncharted-xo/issues/175) | Microsoft AGT as a PR check | M5, needs triage |
 | [#68](https://github.com/kuangche-james/uncharted-xo/issues/68) | Next-day billing check and first invoice | M5 |
 
-The one to settle first is #183: until it is, two of the three Layers show old data as current.
+The first data problem to settle is #183: until it is, two of the three Layers show old data as current.
