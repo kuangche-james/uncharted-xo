@@ -783,6 +783,10 @@ unit() {
 }
 
 @test "with a private umask, arch can still read last-run.json" {
+  # A run before last-run.json existed may have left the folder private.
+  mkdir -p "$ROOT/var/lib/omarchy-setup"
+  chmod 700 "$ROOT/var/lib/omarchy-setup"
+
   (umask 077 && run_setup)
 
   [ "$(stat -c %a "$ROOT/var/lib/omarchy-setup")" = 755 ]
@@ -834,15 +838,16 @@ unit() {
   called "systemctl --user -M arch@ start console.service"
 }
 
-# fake_sync [FAIL_AT]: a `sync` that logs each path it is given and the result in
-# last-run.json at that moment, and fails from its FAIL_ATth call on.
+# fake_sync [FAIL_AT]: a `sync` that logs what it is given and the result in
+# last-run.json at that moment, and fails its FAIL_ATth call.
 fake_sync() {
   cat > "$FAKE_BIN/sync" <<FAKE
 #!/usr/bin/env bash
 state="\$OMARCHY_ROOT/var/lib/omarchy-setup"
 result="\$(jq -r .result "\$state/last-run.json" 2>/dev/null)"
-echo "sync \${1#"\$state"} \${result:-none}" >> "\$FAKE_CALLS"
-[ "\$(grep -c '^sync' "\$FAKE_CALLS")" -lt "${1:-99}" ]
+paths="\$*"
+echo "sync \${paths//"\$OMARCHY_ROOT/var/lib"/} \${result:-none}" >> "\$FAKE_CALLS"
+[ "\$(grep -c '^sync' "\$FAKE_CALLS")" -ne "${1:-0}" ]
 FAKE
   chmod +x "$FAKE_BIN/sync"
 }
@@ -854,8 +859,10 @@ FAKE
   rerun
 
   [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
-  [ "$(grep -E '^(sync|pacman)' "$CALLS" | cut -d' ' -f1-3 | sed 's/^pacman.*/pacman/' | uniq)" = \
-    "$(printf '%s\n' 'sync  none' pacman 'sync /last-run.json.new none' 'sync  READY')" ]
+  # The state folder's own name too, as the first boot makes it.
+  [ "$(grep -E '^(sync|pacman)' "$CALLS" | sed 's/^pacman.*/pacman/' | uniq)" = \
+    "$(printf '%s\n' 'sync /omarchy-setup  none' pacman 'sync /omarchy-setup/last-run.json.new none' \
+      'sync /omarchy-setup READY')" ]
 }
 
 @test "a run whose last-run.json can't be synced ends FAILED record and leaves none" {
@@ -868,6 +875,8 @@ FAKE
     [ "$status" -ne 0 ]
     [ "$(tail -n1 "$ROOT/dev/console")" = "OMARCHY-LITE FAILED record" ]
     [ ! -e "$ROOT/var/lib/omarchy-setup/last-run.json" ]
+    # Nor after a power-off: the name that was there for a moment is gone.
+    [ "$(grep '^sync' "$CALLS" | tail -n1)" = "sync /omarchy-setup none" ]
   done
 }
 

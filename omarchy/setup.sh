@@ -14,8 +14,6 @@
 # systemd or kernel (enabling and restarting units, linger, modprobe, sshd
 # reload, reboot).
 set -euo pipefail
-# arch reads what this writes as root, whatever umask the owner has.
-umask 022
 
 ROOT="${OMARCHY_ROOT:-}"
 CONTAINER="${OMARCHY_CONTAINER:-}"
@@ -88,9 +86,10 @@ record_run() {
       "$STARTED_AT" "$ended_at" "$(seconds $((end - ${STEPS[0]#* })))"
     printf ' "steps": {%s},\n "free_mib": %s, "result": "%s"}\n' "$steps" "${free_mb:-null}" "$1"
   } > "$STATE/last-run.json.new" || return
-  if ! { sync "$STATE/last-run.json.new" &&
+  if ! { chmod 644 "$STATE/last-run.json.new" && sync "$STATE/last-run.json.new" &&
     mv -T "$STATE/last-run.json.new" "$STATE/last-run.json" && sync "$STATE"; }; then
     rm -f "$STATE/last-run.json"
+    sync "$STATE"
     return 1
   fi
 }
@@ -113,11 +112,12 @@ exec 9>> "$ROOT/run/omarchy-setup.lock"
 flock -n 9 || { echo "Another setup.sh run is still going; this one changed nothing."; exit 1; }
 
 ARCH_HOME=/home/arch
-mkdir -p "$STATE"
+# arch reads last-run.json in it, whatever umask the owner has.
+install -d -m 755 "$STATE"
 [ -e "$STATE/first-boot-done" ] || FIRST_BOOT=1
 # A run that never ends leaves no record, rather than the run's before it.
 rm -f "$STATE/last-run.json"
-sync "$STATE"
+sync "$STATE" "$(dirname "$STATE")"
 trap 'record_run "FAILED $STEP" || true; say "OMARCHY-LITE FAILED $STEP"; exit 1' ERR
 
 # put SRC DEST MODE [GROUP]: installs SRC at $ROOT/DEST with MODE unless it is
