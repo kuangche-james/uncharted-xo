@@ -1,0 +1,30 @@
+{
+  "tiny-skia": {
+    "cold": {
+      "window_ms": 3040,
+      "cpu_percent": 2.41,
+      "rss_kb": 70408,
+      "pss_kb": 59930
+    },
+    "warm": {
+      "window_ms": 330,
+      "cpu_percent": 2.69,
+      "rss_kb": 70564,
+      "pss_kb": 60053
+    }
+  },
+  "vello": {
+    "cold": {
+      "window_ms": 10170,
+      "cpu_percent": 41.37,
+      "rss_kb": 451592,
+      "pss_kb": 405061
+    },
+    "warm": {
+      "window_ms": 690,
+      "cpu_percent": 17.3,
+      "rss_kb": 355652,
+      "pss_kb": 318569
+    }
+  }
+}

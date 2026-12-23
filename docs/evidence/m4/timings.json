@@ -1,0 +1,1796 @@
+{
+  "polars": {
+    "synthetic 24h history": {
+      "hud_readout": {
+        "best_ms": 60.5,
+        "runs": 5,
+        "snapshots": 1440,
+        "passed": true
+      },
+      "workbench_view": {
+        "best_ms": 58.6,
+        "runs": 5,
+        "snapshots": 1440,
+        "passed": true
+      }
+    },
+    "real window": {
+      "hud_readout": {
+        "best_ms": 28.3,
+        "runs": 5,
+        "snapshots": 95,
+        "passed": true
+      },
+      "workbench_view": {
+        "best_ms": 26.0,
+        "runs": 5,
+        "snapshots": 95,
+        "passed": true
+      }
+    }
+  },
+  "commit_to_ack": {
+    "scripted": {
+      "filter": {
+        "count": 9,
+        "min_ms": 493.3,
+        "median_ms": 824.3,
+        "p95_ms": 1108.4,
+        "max_ms": 1108.4
+      },
+      "theme": {
+        "count": 2,
+        "min_ms": 508.9,
+        "median_ms": 586.8,
+        "p95_ms": 664.6,
+        "max_ms": 664.6
+      }
+    },
+    "owner-operated": {
+      "filter": {
+        "count": 19,
+        "min_ms": 207.8,
+        "median_ms": 481.7,
+        "p95_ms": 972.9,
+        "max_ms": 972.9
+      },
+      "theme": {
+        "count": 0,
+        "min_ms": null,
+        "median_ms": null,
+        "p95_ms": null,
+        "max_ms": null
+      }
+    },
+    "unassigned": {
+      "filter": {
+        "count": 61,
+        "min_ms": 206.2,
+        "median_ms": 631.0,
+        "p95_ms": 1062.0,
+        "max_ms": 1181.5
+      },
+      "theme": {
+        "count": 0,
+        "min_ms": null,
+        "median_ms": null,
+        "p95_ms": null,
+        "max_ms": null
+      }
+    }
+  },
+  "e2e": {
+    "steps": [
+      {
+        "tap": "district-中正區",
+        "district": "中正區",
+        "layer": "YouBike",
+        "tap_ms": 22,
+        "clock_data_ms": 89,
+        "state_id": "9fecc2cc47664b80814c45f5f08cde2a",
+        "commit_seen_ms": 111,
+        "session_id": "s_erzjd4",
+        "ack_seen_ms": 1124,
+        "verdict": "confirmed"
+      },
+      {
+        "tap": "district-all",
+        "district": null,
+        "layer": "YouBike",
+        "tap_ms": 22,
+        "clock_data_ms": 53,
+        "state_id": "c218baf76a674c40b49d04f5fd383161",
+        "commit_seen_ms": 76,
+        "session_id": "s_erzjd4",
+        "ack_seen_ms": 1092,
+        "verdict": "confirmed"
+      },
+      {
+        "tap": "district-大安區",
+        "district": "大安區",
+        "layer": "YouBike",
+        "tap_ms": 24,
+        "clock_data_ms": 53,
+        "state_id": "28d2437478c2461183a838debb578ca4",
+        "commit_seen_ms": 78,
+        "session_id": "s_erzjd4",
+        "ack_seen_ms": 891,
+        "verdict": "confirmed"
+      },
+      {
+        "tap": "district-all",
+        "district": null,
+        "layer": "YouBike",
+        "tap_ms": 17,
+        "clock_data_ms": 73,
+        "state_id": "2bd8555c0a7e4fcbb044b7b472839f1c",
+        "commit_seen_ms": 91,
+        "session_id": "s_erzjd4",
+        "ack_seen_ms": 1106,
+        "verdict": "confirmed"
+      },
+      {
+        "tap": "layer-Parking",
+        "district": null,
+        "layer": "Parking",
+        "tap_ms": 25,
+        "clock_data_ms": 120,
+        "state_id": "23a4bb64a86c47f98d7c42647b607a84",
+        "commit_seen_ms": 146,
+        "session_id": "s_erzjd4",
+        "ack_seen_ms": 958,
+        "verdict": "confirmed"
+      },
+      {
+        "tap": "layer-YouBike",
+        "district": null,
+        "layer": "YouBike",
+        "tap_ms": 22,
+        "clock_data_ms": 70,
+        "state_id": "153167695a864b29ad6b1935e30c5322",
+        "commit_seen_ms": 93,
+        "session_id": "s_erzjd4",
+        "ack_seen_ms": 908,
+        "verdict": "confirmed"
+      }
+    ],
+    "acknowledging_session_ids": [
+      "s_erzjd4"
+    ],
+    "perf": {
+      "target": null,
+      "epoch": 9,
+      "incarnation": 1,
+      "clock": 0,
+      "seq": 22,
+      "plan": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+      "sites": [
+        {
+          "site": 0,
+          "instances": 1,
+          "live": 1,
+          "created": 1,
+          "retired": 0,
+          "evaluated": 4,
+          "unchanged": 2,
+          "authored": 1,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 0,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 109,
+            "col": 5,
+            "end_col": 8,
+            "component": "ExactApp",
+            "chain": []
+          }
+        },
+        {
+          "site": 1,
+          "instances": 1,
+          "live": 1,
+          "created": 1,
+          "retired": 0,
+          "evaluated": 2,
+          "unchanged": 1,
+          "authored": 1,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 0,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 111,
+            "col": 7,
+            "end_col": 13,
+            "component": "ExactApp",
+            "chain": []
+          }
+        },
+        {
+          "site": 2,
+          "instances": 1,
+          "live": 1,
+          "created": 1,
+          "retired": 0,
+          "evaluated": 0,
+          "unchanged": 0,
+          "authored": 0,
+          "inherited": 1,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 0,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 112,
+            "col": 9,
+            "end_col": 13,
+            "component": "ExactApp",
+            "chain": []
+          }
+        },
+        {
+          "site": 3,
+          "instances": 3,
+          "live": 3,
+          "created": 3,
+          "retired": 0,
+          "evaluated": 48,
+          "unchanged": 38,
+          "authored": 5,
+          "inherited": 3,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 0,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 189,
+            "col": 5,
+            "end_col": 11,
+            "component": "RailItem",
+            "chain": [
+              {
+                "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+                "line": 114,
+                "col": 11,
+                "end_col": 19,
+                "component": "ExactApp"
+              }
+            ]
+          }
+        },
+        {
+          "site": 4,
+          "instances": 3,
+          "live": 3,
+          "created": 3,
+          "retired": 0,
+          "evaluated": 0,
+          "unchanged": 0,
+          "authored": 0,
+          "inherited": 3,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 0,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 190,
+            "col": 7,
+            "end_col": 10,
+            "component": "RailItem",
+            "chain": [
+              {
+                "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+                "line": 114,
+                "col": 11,
+                "end_col": 19,
+                "component": "ExactApp"
+              }
+            ]
+          }
+        },
+        {
+          "site": 5,
+          "instances": 3,
+          "live": 3,
+          "created": 3,
+          "retired": 0,
+          "evaluated": 27,
+          "unchanged": 19,
+          "authored": 8,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 0,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 191,
+            "col": 9,
+            "end_col": 13,
+            "component": "RailItem",
+            "chain": [
+              {
+                "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+                "line": 114,
+                "col": 11,
+                "end_col": 19,
+                "component": "ExactApp"
+              }
+            ]
+          }
+        },
+        {
+          "site": 7,
+          "instances": 1,
+          "live": 1,
+          "created": 1,
+          "retired": 0,
+          "evaluated": 0,
+          "unchanged": 0,
+          "authored": 0,
+          "inherited": 1,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 0,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 115,
+            "col": 9,
+            "end_col": 13,
+            "component": "ExactApp",
+            "chain": []
+          }
+        },
+        {
+          "site": 8,
+          "instances": 1,
+          "live": 1,
+          "created": 1,
+          "retired": 0,
+          "evaluated": 16,
+          "unchanged": 7,
+          "authored": 5,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 0,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 189,
+            "col": 5,
+            "end_col": 11,
+            "component": "RailItem",
+            "chain": [
+              {
+                "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+                "line": 116,
+                "col": 9,
+                "end_col": 17,
+                "component": "ExactApp"
+              }
+            ]
+          }
+        },
+        {
+          "site": 9,
+          "instances": 1,
+          "live": 1,
+          "created": 1,
+          "retired": 0,
+          "evaluated": 0,
+          "unchanged": 0,
+          "authored": 0,
+          "inherited": 1,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 0,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 190,
+            "col": 7,
+            "end_col": 10,
+            "component": "RailItem",
+            "chain": [
+              {
+                "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+                "line": 116,
+                "col": 9,
+                "end_col": 17,
+                "component": "ExactApp"
+              }
+            ]
+          }
+        },
+        {
+          "site": 10,
+          "instances": 1,
+          "live": 1,
+          "created": 1,
+          "retired": 0,
+          "evaluated": 9,
+          "unchanged": 4,
+          "authored": 5,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 0,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 191,
+            "col": 9,
+            "end_col": 13,
+            "component": "RailItem",
+            "chain": [
+              {
+                "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+                "line": 116,
+                "col": 9,
+                "end_col": 17,
+                "component": "ExactApp"
+              }
+            ]
+          }
+        },
+        {
+          "site": 12,
+          "instances": 12,
+          "live": 12,
+          "created": 12,
+          "retired": 0,
+          "evaluated": 192,
+          "unchanged": 184,
+          "authored": 4,
+          "inherited": 12,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 0,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 189,
+            "col": 5,
+            "end_col": 11,
+            "component": "RailItem",
+            "chain": [
+              {
+                "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+                "line": 118,
+                "col": 11,
+                "end_col": 19,
+                "component": "ExactApp"
+              }
+            ]
+          }
+        },
+        {
+          "site": 13,
+          "instances": 12,
+          "live": 12,
+          "created": 12,
+          "retired": 0,
+          "evaluated": 0,
+          "unchanged": 0,
+          "authored": 0,
+          "inherited": 12,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 0,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 190,
+            "col": 7,
+            "end_col": 10,
+            "component": "RailItem",
+            "chain": [
+              {
+                "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+                "line": 118,
+                "col": 11,
+                "end_col": 19,
+                "component": "ExactApp"
+              }
+            ]
+          }
+        },
+        {
+          "site": 14,
+          "instances": 12,
+          "live": 12,
+          "created": 12,
+          "retired": 0,
+          "evaluated": 108,
+          "unchanged": 92,
+          "authored": 16,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 0,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 191,
+            "col": 9,
+            "end_col": 13,
+            "component": "RailItem",
+            "chain": [
+              {
+                "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+                "line": 118,
+                "col": 11,
+                "end_col": 19,
+                "component": "ExactApp"
+              }
+            ]
+          }
+        },
+        {
+          "site": 16,
+          "instances": 1,
+          "live": 1,
+          "created": 1,
+          "retired": 0,
+          "evaluated": 0,
+          "unchanged": 0,
+          "authored": 0,
+          "inherited": 1,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 0,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 119,
+            "col": 9,
+            "end_col": 13,
+            "component": "ExactApp",
+            "chain": []
+          }
+        },
+        {
+          "site": 17,
+          "instances": 1,
+          "live": 1,
+          "created": 1,
+          "retired": 0,
+          "evaluated": 2,
+          "unchanged": 1,
+          "authored": 1,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 0,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 120,
+            "col": 9,
+            "end_col": 15,
+            "component": "ExactApp",
+            "chain": []
+          }
+        },
+        {
+          "site": 18,
+          "instances": 1,
+          "live": 1,
+          "created": 1,
+          "retired": 0,
+          "evaluated": 2,
+          "unchanged": 1,
+          "authored": 1,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 0,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 121,
+            "col": 11,
+            "end_col": 15,
+            "component": "ExactApp",
+            "chain": []
+          }
+        },
+        {
+          "site": 19,
+          "instances": 1,
+          "live": 1,
+          "created": 1,
+          "retired": 0,
+          "evaluated": 0,
+          "unchanged": 0,
+          "authored": 1,
+          "inherited": 1,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 0,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 122,
+            "col": 7,
+            "end_col": 13,
+            "component": "ExactApp",
+            "chain": []
+          }
+        },
+        {
+          "site": 21,
+          "instances": 0,
+          "live": 0,
+          "created": 1,
+          "retired": 1,
+          "evaluated": 0,
+          "unchanged": 0,
+          "authored": 0,
+          "inherited": 1,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 0,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 126,
+            "col": 11,
+            "end_col": 19,
+            "component": "ExactApp",
+            "chain": []
+          }
+        },
+        {
+          "site": 22,
+          "instances": 1,
+          "live": 1,
+          "created": 1,
+          "retired": 0,
+          "evaluated": 5,
+          "unchanged": 0,
+          "authored": 0,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 5,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 129,
+            "col": 11,
+            "end_col": 14,
+            "component": "ExactApp",
+            "chain": []
+          }
+        },
+        {
+          "site": 23,
+          "instances": 1,
+          "live": 1,
+          "created": 1,
+          "retired": 0,
+          "evaluated": 13,
+          "unchanged": 0,
+          "authored": 6,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 5,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 130,
+            "col": 13,
+            "end_col": 17,
+            "component": "ExactApp",
+            "chain": []
+          }
+        },
+        {
+          "site": 24,
+          "instances": 1,
+          "live": 1,
+          "created": 1,
+          "retired": 0,
+          "evaluated": 10,
+          "unchanged": 6,
+          "authored": 0,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 5,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 131,
+            "col": 13,
+            "end_col": 17,
+            "component": "ExactApp",
+            "chain": []
+          }
+        },
+        {
+          "site": 25,
+          "instances": 1,
+          "live": 1,
+          "created": 1,
+          "retired": 0,
+          "evaluated": 14,
+          "unchanged": 1,
+          "authored": 0,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 5,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 133,
+            "col": 11,
+            "end_col": 14,
+            "component": "ExactApp",
+            "chain": []
+          }
+        },
+        {
+          "site": 26,
+          "instances": 1,
+          "live": 1,
+          "created": 1,
+          "retired": 0,
+          "evaluated": 12,
+          "unchanged": 1,
+          "authored": 0,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 5,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 176,
+            "col": 5,
+            "end_col": 11,
+            "component": "Tile",
+            "chain": [
+              {
+                "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+                "line": 134,
+                "col": 13,
+                "end_col": 17,
+                "component": "ExactApp"
+              }
+            ]
+          }
+        },
+        {
+          "site": 27,
+          "instances": 1,
+          "live": 1,
+          "created": 1,
+          "retired": 0,
+          "evaluated": 12,
+          "unchanged": 7,
+          "authored": 0,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 5,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 177,
+            "col": 7,
+            "end_col": 11,
+            "component": "Tile",
+            "chain": [
+              {
+                "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+                "line": 134,
+                "col": 13,
+                "end_col": 17,
+                "component": "ExactApp"
+              }
+            ]
+          }
+        },
+        {
+          "site": 28,
+          "instances": 1,
+          "live": 1,
+          "created": 1,
+          "retired": 0,
+          "evaluated": 3,
+          "unchanged": 0,
+          "authored": 0,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 5,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 178,
+            "col": 7,
+            "end_col": 11,
+            "component": "Tile",
+            "chain": [
+              {
+                "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+                "line": 134,
+                "col": 13,
+                "end_col": 17,
+                "component": "ExactApp"
+              }
+            ]
+          }
+        },
+        {
+          "site": 29,
+          "instances": 1,
+          "live": 1,
+          "created": 1,
+          "retired": 0,
+          "evaluated": 12,
+          "unchanged": 1,
+          "authored": 0,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 5,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 176,
+            "col": 5,
+            "end_col": 11,
+            "component": "Tile",
+            "chain": [
+              {
+                "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+                "line": 135,
+                "col": 13,
+                "end_col": 17,
+                "component": "ExactApp"
+              }
+            ]
+          }
+        },
+        {
+          "site": 30,
+          "instances": 1,
+          "live": 1,
+          "created": 1,
+          "retired": 0,
+          "evaluated": 12,
+          "unchanged": 7,
+          "authored": 0,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 5,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 177,
+            "col": 7,
+            "end_col": 11,
+            "component": "Tile",
+            "chain": [
+              {
+                "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+                "line": 135,
+                "col": 13,
+                "end_col": 17,
+                "component": "ExactApp"
+              }
+            ]
+          }
+        },
+        {
+          "site": 31,
+          "instances": 1,
+          "live": 1,
+          "created": 1,
+          "retired": 0,
+          "evaluated": 3,
+          "unchanged": 0,
+          "authored": 0,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 5,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 178,
+            "col": 7,
+            "end_col": 11,
+            "component": "Tile",
+            "chain": [
+              {
+                "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+                "line": 135,
+                "col": 13,
+                "end_col": 17,
+                "component": "ExactApp"
+              }
+            ]
+          }
+        },
+        {
+          "site": 32,
+          "instances": 1,
+          "live": 1,
+          "created": 1,
+          "retired": 0,
+          "evaluated": 12,
+          "unchanged": 1,
+          "authored": 0,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 5,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 176,
+            "col": 5,
+            "end_col": 11,
+            "component": "Tile",
+            "chain": [
+              {
+                "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+                "line": 136,
+                "col": 13,
+                "end_col": 17,
+                "component": "ExactApp"
+              }
+            ]
+          }
+        },
+        {
+          "site": 33,
+          "instances": 1,
+          "live": 1,
+          "created": 1,
+          "retired": 0,
+          "evaluated": 12,
+          "unchanged": 7,
+          "authored": 0,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 5,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 177,
+            "col": 7,
+            "end_col": 11,
+            "component": "Tile",
+            "chain": [
+              {
+                "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+                "line": 136,
+                "col": 13,
+                "end_col": 17,
+                "component": "ExactApp"
+              }
+            ]
+          }
+        },
+        {
+          "site": 34,
+          "instances": 1,
+          "live": 1,
+          "created": 1,
+          "retired": 0,
+          "evaluated": 3,
+          "unchanged": 0,
+          "authored": 0,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 5,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 178,
+            "col": 7,
+            "end_col": 11,
+            "component": "Tile",
+            "chain": [
+              {
+                "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+                "line": 136,
+                "col": 13,
+                "end_col": 17,
+                "component": "ExactApp"
+              }
+            ]
+          }
+        },
+        {
+          "site": 35,
+          "instances": 1,
+          "live": 1,
+          "created": 1,
+          "retired": 0,
+          "evaluated": 12,
+          "unchanged": 1,
+          "authored": 0,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 5,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 137,
+            "col": 13,
+            "end_col": 19,
+            "component": "ExactApp",
+            "chain": []
+          }
+        },
+        {
+          "site": 36,
+          "instances": 1,
+          "live": 1,
+          "created": 1,
+          "retired": 0,
+          "evaluated": 12,
+          "unchanged": 7,
+          "authored": 0,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 5,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 138,
+            "col": 15,
+            "end_col": 19,
+            "component": "ExactApp",
+            "chain": []
+          }
+        },
+        {
+          "site": 37,
+          "instances": 1,
+          "live": 1,
+          "created": 1,
+          "retired": 0,
+          "evaluated": 5,
+          "unchanged": 0,
+          "authored": 0,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 5,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 139,
+            "col": 15,
+            "end_col": 18,
+            "component": "ExactApp",
+            "chain": []
+          }
+        },
+        {
+          "site": 38,
+          "instances": 1,
+          "live": 1,
+          "created": 1,
+          "retired": 0,
+          "evaluated": 3,
+          "unchanged": 0,
+          "authored": 0,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 5,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 140,
+            "col": 17,
+            "end_col": 21,
+            "component": "ExactApp",
+            "chain": []
+          }
+        },
+        {
+          "site": 39,
+          "instances": 1,
+          "live": 1,
+          "created": 1,
+          "retired": 0,
+          "evaluated": 19,
+          "unchanged": 1,
+          "authored": 6,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 5,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 141,
+            "col": 17,
+            "end_col": 21,
+            "component": "ExactApp",
+            "chain": []
+          }
+        },
+        {
+          "site": 40,
+          "instances": 1,
+          "live": 1,
+          "created": 1,
+          "retired": 0,
+          "evaluated": 5,
+          "unchanged": 0,
+          "authored": 0,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 5,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 143,
+            "col": 11,
+            "end_col": 17,
+            "component": "ExactApp",
+            "chain": []
+          }
+        },
+        {
+          "site": 41,
+          "instances": 1,
+          "live": 1,
+          "created": 1,
+          "retired": 0,
+          "evaluated": 5,
+          "unchanged": 0,
+          "authored": 0,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 5,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 144,
+            "col": 13,
+            "end_col": 19,
+            "component": "ExactApp",
+            "chain": []
+          }
+        },
+        {
+          "site": 45,
+          "instances": 1,
+          "live": 1,
+          "created": 1,
+          "retired": 0,
+          "evaluated": 3,
+          "unchanged": 0,
+          "authored": 2,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 5,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 153,
+            "col": 17,
+            "end_col": 20,
+            "component": "ExactApp",
+            "chain": []
+          }
+        },
+        {
+          "site": 46,
+          "instances": 1,
+          "live": 1,
+          "created": 1,
+          "retired": 0,
+          "evaluated": 6,
+          "unchanged": 0,
+          "authored": 0,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 7,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 154,
+            "col": 19,
+            "end_col": 23,
+            "component": "ExactApp",
+            "chain": []
+          }
+        },
+        {
+          "site": 47,
+          "instances": 0,
+          "live": 0,
+          "created": 1,
+          "retired": 1,
+          "evaluated": 5,
+          "unchanged": 0,
+          "authored": 0,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 1,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 156,
+            "col": 21,
+            "end_col": 25,
+            "component": "ExactApp",
+            "chain": []
+          }
+        },
+        {
+          "site": 48,
+          "instances": 1,
+          "live": 1,
+          "created": 2,
+          "retired": 1,
+          "evaluated": 10,
+          "unchanged": 0,
+          "authored": 4,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 6,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 158,
+            "col": 21,
+            "end_col": 25,
+            "component": "ExactApp",
+            "chain": []
+          }
+        },
+        {
+          "site": 49,
+          "instances": 1,
+          "live": 1,
+          "created": 1,
+          "retired": 0,
+          "evaluated": 9,
+          "unchanged": 1,
+          "authored": 0,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 5,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 159,
+            "col": 17,
+            "end_col": 20,
+            "component": "ExactApp",
+            "chain": []
+          }
+        },
+        {
+          "site": 50,
+          "instances": 1,
+          "live": 1,
+          "created": 1,
+          "retired": 0,
+          "evaluated": 12,
+          "unchanged": 0,
+          "authored": 6,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 5,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 160,
+            "col": 19,
+            "end_col": 27,
+            "component": "ExactApp",
+            "chain": []
+          }
+        },
+        {
+          "site": 51,
+          "instances": 1,
+          "live": 1,
+          "created": 1,
+          "retired": 0,
+          "evaluated": 5,
+          "unchanged": 0,
+          "authored": 2,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 5,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 161,
+            "col": 13,
+            "end_col": 19,
+            "component": "ExactApp",
+            "chain": []
+          }
+        },
+        {
+          "site": 52,
+          "instances": 8,
+          "live": 8,
+          "created": 14,
+          "retired": 6,
+          "evaluated": 26,
+          "unchanged": 0,
+          "authored": 6,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 52,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 163,
+            "col": 17,
+            "end_col": 20,
+            "component": "ExactApp",
+            "chain": []
+          }
+        },
+        {
+          "site": 53,
+          "instances": 8,
+          "live": 8,
+          "created": 14,
+          "retired": 6,
+          "evaluated": 42,
+          "unchanged": 6,
+          "authored": 6,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 52,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 164,
+            "col": 19,
+            "end_col": 23,
+            "component": "ExactApp",
+            "chain": []
+          }
+        },
+        {
+          "site": 54,
+          "instances": 8,
+          "live": 8,
+          "created": 14,
+          "retired": 6,
+          "evaluated": 52,
+          "unchanged": 8,
+          "authored": 6,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 52,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 165,
+            "col": 19,
+            "end_col": 23,
+            "component": "ExactApp",
+            "chain": []
+          }
+        },
+        {
+          "site": 55,
+          "instances": 8,
+          "live": 8,
+          "created": 14,
+          "retired": 6,
+          "evaluated": 105,
+          "unchanged": 44,
+          "authored": 10,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 56,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 166,
+            "col": 21,
+            "end_col": 25,
+            "component": "ExactApp",
+            "chain": []
+          }
+        },
+        {
+          "site": 56,
+          "instances": 8,
+          "live": 8,
+          "created": 14,
+          "retired": 6,
+          "evaluated": 80,
+          "unchanged": 32,
+          "authored": 10,
+          "inherited": 0,
+          "rowConstructed": 0,
+          "rowRebound": 0,
+          "rowRetired": 0,
+          "moved": 52,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 167,
+            "col": 19,
+            "end_col": 23,
+            "component": "ExactApp",
+            "chain": []
+          }
+        }
+      ],
+      "handlers": [
+        {
+          "site": 3,
+          "event": "press",
+          "dispatched": 2,
+          "committed": 0,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 189,
+            "col": 5,
+            "end_col": 11,
+            "component": "RailItem",
+            "chain": [
+              {
+                "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+                "line": 114,
+                "col": 11,
+                "end_col": 19,
+                "component": "ExactApp"
+              }
+            ]
+          }
+        },
+        {
+          "site": 8,
+          "event": "press",
+          "dispatched": 2,
+          "committed": 0,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 189,
+            "col": 5,
+            "end_col": 11,
+            "component": "RailItem",
+            "chain": [
+              {
+                "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+                "line": 116,
+                "col": 9,
+                "end_col": 17,
+                "component": "ExactApp"
+              }
+            ]
+          }
+        },
+        {
+          "site": 12,
+          "event": "press",
+          "dispatched": 2,
+          "committed": 0,
+          "source": {
+            "status": "compatible",
+            "digest": "3a2a2e281e10c564253c2ce9b2c3affe39bb17f04bd60a440f53b233959d7e9b",
+            "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+            "line": 189,
+            "col": 5,
+            "end_col": 11,
+            "component": "RailItem",
+            "chain": [
+              {
+                "file": "/home/arch/uncharted-xo/exact-app/app.contract",
+                "line": 118,
+                "col": 11,
+                "end_col": 19,
+                "component": "ExactApp"
+              }
+            ]
+          }
+        }
+      ],
+      "work": {
+        "scope": "session",
+        "since": 0,
+        "timebase": "runner-clock-ms",
+        "counts": {},
+        "coverage": "virtual row operations by collection site; kernelLayouts only when the host reports actual entries"
+      },
+      "resources": [
+        {
+          "name": "k",
+          "asked": 6
+        },
+        {
+          "name": "palette",
+          "asked": 1
+        }
+      ],
+      "walked": 122,
+      "truncated": false,
+      "generation": 1
+    },
+    "http_timings": [
+      "t=0 fulfil 2 (palette) [HTTP 200, 254 bytes; wall 3 ms; delivery wait 5 ms] → epoch 2 (+0 −0 ~57)",
+      "t=0 fulfil 1 (k) [HTTP 200, 4566 bytes; wall 36 ms] → epoch 3 (+66 −1 ~3)",
+      "t=0 fulfil 3 (palette) [HTTP 200, 254 bytes; wall 1 ms; delivery wait 18 ms] → epoch 3 (+0 −0 ~0)",
+      "t=0 fulfil 4 (filterSent) [HTTP 200, 442 bytes; wall 8 ms; delivery wait 4 ms] → epoch 3 (+0 −0 ~0)",
+      "t=0 fulfil 5 (k) [HTTP 200, 4563 bytes; wall 32 ms; delivery wait 9 ms] → epoch 4 (+0 −0 ~8)",
+      "t=0 fulfil 6 (filterSent) [HTTP 200, 435 bytes; wall 13 ms; delivery wait 3 ms] → epoch 4 (+0 −0 ~0)",
+      "t=0 fulfil 7 (k) [HTTP 200, 4566 bytes; wall 38 ms; delivery wait 3 ms] → epoch 5 (+0 −0 ~8)",
+      "t=0 fulfil 8 (filterSent) [HTTP 200, 442 bytes; wall 8 ms] → epoch 5 (+0 −0 ~0)",
+      "t=0 fulfil 9 (k) [HTTP 200, 4505 bytes; wall 33 ms; delivery wait 15 ms] → epoch 6 (+0 −0 ~8)",
+      "t=0 fulfil 10 (filterSent) [HTTP 200, 435 bytes; wall 8 ms; delivery wait 4 ms] → epoch 6 (+0 −0 ~0)",
+      "t=0 fulfil 11 (k) [HTTP 200, 4565 bytes; wall 45 ms; delivery wait 15 ms] → epoch 7 (+0 −0 ~8)",
+      "t=0 fulfil 12 (filterSent) [HTTP 200, 435 bytes; wall 11 ms] → epoch 7 (+0 −0 ~0)",
+      "t=0 fulfil 13 (k) [HTTP 200, 4310 bytes; wall 93 ms; delivery wait 17 ms] → epoch 8 (+16 −16 ~28)",
+      "t=0 fulfil 14 (filterSent) [HTTP 200, 435 bytes; wall 17 ms] → epoch 8 (+0 −0 ~0)",
+      "t=0 fulfil 15 (k) [HTTP 200, 4563 bytes; wall 56 ms; delivery wait 5 ms] → epoch 9 (+16 −16 ~28)"
+    ]
+  },
+  "cold_start": {
+    "boot_to_console_s": 50.619,
+    "services_to_console_s": 23.54,
+    "milestones_s": {
+      "writer_started": 27.079,
+      "writer_first_live_snapshot": 43.882,
+      "hyprland_socket": 36.214,
+      "exact_app_started": 36.918,
+      "workbench_serving": 40.493,
+      "workbench_window_started": 40.736,
+      "console_up": 40.739,
+      "first_acknowledgement": 50.619
+    },
+    "systemd_analyze_s": {
+      "kernel": 0.594,
+      "initrd": 3.417,
+      "userspace": 47.664
+    }
+  },
+  "steady_state": {
+    "seconds": 10.13,
+    "units": {
+      "writer": {
+        "rss_kb": 245828,
+        "pss_kb": 212421,
+        "cpu_percent": 4.23
+      },
+      "workbench": {
+        "rss_kb": 238220,
+        "pss_kb": 205157,
+        "cpu_percent": 3.04
+      },
+      "hyprland-headless": {
+        "rss_kb": 346976,
+        "pss_kb": 253930,
+        "cpu_percent": 22.38
+      },
+      "wayvnc": {
+        "rss_kb": 83412,
+        "pss_kb": 56923,
+        "cpu_percent": 0.77
+      },
+      "exact-app": {
+        "rss_kb": 89972,
+        "pss_kb": 77511,
+        "cpu_percent": 0.24
+      },
+      "workbench-window": {
+        "rss_kb": 1444608,
+        "pss_kb": 851999,
+        "cpu_percent": 19.3
+      }
+    },
+    "vm": {
+      "mem_total_kb": 16367520,
+      "mem_used_kb": 1753988,
+      "mem_available_kb": 14613532
+    }
+  },
+  "painter_bench": {
+    "tiny-skia": {
+      "cold": {
+        "window_ms": 3040,
+        "cpu_percent": 2.41,
+        "rss_kb": 70408,
+        "pss_kb": 59930
+      },
+      "warm": {
+        "window_ms": 330,
+        "cpu_percent": 2.69,
+        "rss_kb": 70564,
+        "pss_kb": 60053
+      }
+    },
+    "vello": {
+      "cold": {
+        "window_ms": 10170,
+        "cpu_percent": 41.37,
+        "rss_kb": 451592,
+        "pss_kb": 405061
+      },
+      "warm": {
+        "window_ms": 690,
+        "cpu_percent": 17.3,
+        "rss_kb": 355652,
+        "pss_kb": 318569
+      }
+    }
+  },
+  "rebuild": {
+    "commit": "ae7d7e1bdd25de8180080550677c14bbe1e7d4b8",
+    "mode": "rerun",
+    "started_at": "2026-12-23T11:38:10Z",
+    "ended_at": "2026-12-23T11:41:55Z",
+    "total_s": 224.26,
+    "steps": {
+      "start": 0.0,
+      "lock": 0.13,
+      "packages": 3.63,
+      "analytics": 0.22,
+      "theme_engine": 0.36,
+      "first_theme": 0.01,
+      "system": 0.75,
+      "display": 0.66,
+      "linger": 0.01,
+      "user_services": 0.69,
+      "restarts": 0.77,
+      "exact": 216.89,
+      "console": 0.12,
+      "checkout_moved": 0.01,
+      "kernel": 0.01
+    },
+    "free_mib": 16397,
+    "result": "READY"
+  },
+  "bringup_wall_minutes": {
+    "started_at": "2026-12-23T10:25:15+00:00",
+    "ended_at": "2026-12-23T12:37:40+00:00",
+    "wall_minutes": 132.4
+  }
+}

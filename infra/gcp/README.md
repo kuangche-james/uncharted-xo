@@ -130,7 +130,7 @@ It keeps the NTD 100 budget, and leaves the service agent's `roles/compute.insta
 
 ## After M4: retention, access, and teardown
 
-M4 closes with the VM stopped and its storage kept, not torn down ([#114](https://github.com/kuangche-james/uncharted-xo/issues/114)). M4 acceptance uses only the remote Omarchy desktop over IAP + noVNC (`cloudshell-vnc.sh`, HUD left tile + Chromium Workbench right tile), not the `--workbench` `:2718` browser mirror (`vnc.sh --workbench` or Web Preview port `2718`).
+M4's bring-up ended on 2026-12-23 with the VM stopped and its storage kept, not torn down ([#114](https://github.com/kuangche-james/uncharted-xo/issues/114); what is kept and what it costs: [`docs/poc-report.md` § 7](../../docs/poc-report.md#7-gcp-cost-shutdown-proof--retained-storage)). M4 acceptance uses only the remote Omarchy desktop over IAP + noVNC (`cloudshell-vnc.sh`, HUD left tile + Chromium Workbench right tile), not the `--workbench` `:2718` browser mirror (`vnc.sh --workbench` or Web Preview port `2718`).
 
 - **`up.sh`:** start the retained `TERMINATED` `omarchy-exact-poc` VM (reusing its existing 30 GB disk and checkout) when resuming work for later milestones; creating a fresh VM from `arch-base-xo` (when no `omarchy-exact-poc` exists) is the fresh-provision path.
 - **`stop.sh`:** run after every session and at M4 close; keep its proof (`TERMINATED`, no external IP, no reserved external static address) while retaining the stopped VM, its 30 GB disk, and `arch-base-xo`.
@@ -138,7 +138,7 @@ M4 closes with the VM stopped and its storage kept, not torn down ([#114](https:
 
 Two owner-scheduled read-only retention reviews (outside GCP automation and repo CI) are set for **2026-12-29** and **2027-01-29** at **09:00 Asia/Taipei** to inspect retained storage and billing without modifying resources. Before any removal with `teardown.sh`, confirm:
 
-1. a clean restore is proven;
+1. a clean restore is proven (no documented way yet, [#187](https://github.com/kuangche-james/uncharted-xo/issues/187): `up.sh` starts the kept VM on its old disk, which proves nothing);
 2. recovery instructions and preserved artifacts are available; and
 3. the owner gives explicit approval.
 

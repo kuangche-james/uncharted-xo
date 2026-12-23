@@ -1,0 +1,4 @@
+{"commit": "ae7d7e1bdd25de8180080550677c14bbe1e7d4b8", "mode": "rerun",
+ "started_at": "2026-12-23T11:38:10Z", "ended_at": "2026-12-23T11:41:55Z", "total_s": 224.26,
+ "steps": {"start": 0.00, "lock": 0.13, "packages": 3.63, "analytics": 0.22, "theme_engine": 0.36, "first_theme": 0.01, "system": 0.75, "display": 0.66, "linger": 0.01, "user_services": 0.69, "restarts": 0.77, "exact": 216.89, "console": 0.12, "checkout_moved": 0.01, "kernel": 0.01},
+ "free_mib": 16397, "result": "READY"}

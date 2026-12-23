@@ -1,0 +1,19 @@
+{
+  "boot_to_console_s": 50.619,
+  "services_to_console_s": 23.54,
+  "milestones_s": {
+    "writer_started": 27.079,
+    "writer_first_live_snapshot": 43.882,
+    "hyprland_socket": 36.214,
+    "exact_app_started": 36.918,
+    "workbench_serving": 40.493,
+    "workbench_window_started": 40.736,
+    "console_up": 40.739,
+    "first_acknowledgement": 50.619
+  },
+  "systemd_analyze_s": {
+    "kernel": 0.594,
+    "initrd": 3.417,
+    "userspace": 47.664
+  }
+}

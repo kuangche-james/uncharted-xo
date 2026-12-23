@@ -1,0 +1,33 @@
+{
+  "versions": {
+    "kernel": "7.3.9-arch1-1",
+    "hyprland": "0.57.2-5",
+    "mesa": "1:26.3.3-1",
+    "vulkan-swrast": "1:26.3.3-1",
+    "chromium": "159.0.8154.112-1",
+    "wayvnc": "0.10.2-1",
+    "seatd": "0.9.3-1",
+    "bun": "1.4.5-1",
+    "uv": "0.14.0-1",
+    "rustc": "1.100.1",
+    "cargo": "1.100.1",
+    "python": "3.13.18",
+    "polars": "2.2.0",
+    "marimo": "0.26.0",
+    "altair": "6.3.0"
+  },
+  "commit": "ae7d7e1bdd25de8180080550677c14bbe1e7d4b8",
+  "pins": {
+    "exact": "e525fdb8735f6fc44e4e97eb7c538ee1a2301853",
+    "arch_boxes": {
+      "build": "20261201.633489",
+      "sha256": "5f4797b16fa8a3eb8a0fcb1bb14ba779e5f229122a23c605715ad43a4d57f361"
+    },
+    "omarchy": "a5874a35ffd4c5ce111ed113776f858789504d98",
+    "uv_lock_sha256": "a3bdb81fb0183aae34a2147078e1e3f4b928d8264410211b6fbe33e6899d24e2"
+  },
+  "disk": {
+    "size_mib": 30417,
+    "free_mib": 16355
+  }
+}

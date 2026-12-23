@@ -57,19 +57,27 @@ gcloud compute ssh arch@omarchy-exact-poc --project=uncharted-xo --zone=us-centr
 ```text
 uncharted-xo/
 ├── AGENTS.md                          # Context pointers, uv commands, mattpocock-skills & invariants
+├── CODING_STANDARDS.md                # Shell rules the reviews cite
 ├── CONTEXT.md                         # Domain glossary (via domain-modeling)
 ├── README.md
+├── .agents/skills/                    # Vendored skills, pinned in each SOURCE
+├── .github/                           # CI workflows and the PR template
 ├── docs/
 │   ├── adr/                           # Architecture decision records (via domain-modeling)
 │   ├── architecture/
 │   │   └── analytics-design.md        # Deep-module PulseEngine interfaces & seams (via codebase-design)
 │   ├── poc-plan.md
-│   ├── poc-report.md                  # Milestone 4 benchmark & Go/No-Go readout
+│   ├── poc-report.md                  # M4's report: Go/No-Go, benchmarks, limits, cost (#140)
+│   ├── evidence/m4/                   # What the M4 report rests on, captured on the VM (#138); inputs/ reruns the assembler
+│   ├── agents/                        # How agents work here: sdlc.md, domain docs, issue tracker, triage labels, failure-path check
+│   ├── reviews/                       # Every review finding per PR, as JSONL, from M4 (#128)
+│   ├── retros/                        # One retro per milestone, and the reviewer comparisons
 │   └── research/
 │       ├── gcp-runtime.md
 │       ├── omarchy-headless-wayland.md
 │       ├── expo-exact-framework.md
 │       ├── exact-data-seam.md, exact-linux-setup.md, exact-spike.md
+│       ├── gcp-guardrails.md, arch-image-builder.md, omarchy-theme-engine-lite.md
 │       └── polars-marimo-taipei-viz.md
 ├── analytics/                         # Milestone 1 (uv Python + Polars + Marimo)
 │   ├── pyproject.toml
@@ -105,9 +113,9 @@ uncharted-xo/
 │   ├── packages                       # Arch packages setup.sh installs
 │   ├── vendor/                        # Omarchy's theme engine + 24 colors.toml, pinned in SOURCE
 │   ├── stand-ins                      # 28 Omarchy commands linked to `true` on the VM
-│   ├── user/                          # arch's user services: Writer, Hyprland, wayvnc, Workbench, exact-app
+│   ├── user/                          # arch's user services: Writer, Hyprland, wayvnc, Workbench, and the Console's three (console, exact-app, workbench-window; #131)
 │   ├── hooks/                         # The theme-set hook: tells the Writer about each theme switch (#133)
-│   ├── system/ + bin/                 # Idle poweroff timer and its check; M3's HUD window check; M4's benchmarks (#135)
+│   ├── system/ + bin/                 # Idle poweroff timer and its check, seatd's drop-in (#179); the Console's launcher and wait (#131); M3's HUD window check; M4's benchmarks (#135)
 │   ├── gate-report.sh                 # M4 gate report with M3's and M2's checks as regression lines, run on the VM (#48, #93, #137)
 │   ├── capture-evidence.sh            # Packs M4's evidence on the VM for docs/evidence/m4/ (#138)
 │   ├── config/                        # hyprland.lua, shared env file and profile.sh, sshd drop-in
@@ -204,15 +212,18 @@ uncharted-xo/
 - **Goal:** Wire `expo/exact`, Polars, Marimo, and live Omarchy theme switching into one Hyprland split-screen workflow on the remote Omarchy desktop, verify end-to-end with Exact's driver, and close with a verified VM shutdown and retained storage.
 - **Skills (`mattpocock-skills`):** `code-review` (final Standards + Spec gate before M4 close).
 - **Deliverables:**
-  1. Start the Console automatically at boot from a user unit and its launcher script (`exact-app` left tile + `marimo run` in Chromium `--app` mode right tile), with the remote Omarchy desktop (IAP + noVNC) as the only M4 acceptance path (no `:2718` local browser mirror and no Console `.desktop` launcher, [#122](https://github.com/kuangche-james/uncharted-xo/issues/122) Q4; the HUD's own `.desktop` from [#90](https://github.com/kuangche-james/uncharted-xo/issues/90) is untouched).
-  2. Wire `~/.config/omarchy/hooks/theme-set` → `POST http://127.0.0.1:8787/theme/reload` so `omarchy-theme-set <theme>` updates `/theme` for `exact-app` and bumps `surface_state.json` so the Workbench's Altair charts restyle live without restarting either app; Marimo's own page keeps its light theme (a stated limit, [#122](https://github.com/kuangche-james/uncharted-xo/issues/122) Q6).
-  3. Extend M3's `exact-app/app.test.contract` and run Exact's 10-operation driver (`tree`, `tap`, `state`, `screenshot`, `perf`) proving that tapping a District in `expo/exact` updates `127.0.0.1:8787` → `data/surface_state.json` → Marimo via `mo.watch.file()`.
+  1. Start the Console automatically at boot from a user unit and its launcher script (`console.service` and `console-launch`, [#131](https://github.com/kuangche-james/uncharted-xo/issues/131); `exact-app` left tile + `marimo run` in Chromium `--app` mode right tile), with the remote Omarchy desktop (IAP + noVNC) as the only M4 acceptance path (no `:2718` local browser mirror and no Console `.desktop` launcher, [#122](https://github.com/kuangche-james/uncharted-xo/issues/122) Q4; the HUD's own `.desktop` from [#90](https://github.com/kuangche-james/uncharted-xo/issues/90) is untouched).
+  2. Wire `~/.config/omarchy/hooks/theme-set` → `POST http://127.0.0.1:8787/theme/reload` ([#133](https://github.com/kuangche-james/uncharted-xo/issues/133)) so `omarchy-theme-set <theme>` updates `/theme` for `exact-app` and bumps `surface_state.json` so the Workbench's Altair charts restyle live without restarting either app; Marimo's own page keeps its light theme (a stated limit, [#122](https://github.com/kuangche-james/uncharted-xo/issues/122) Q6).
+  3. Extend M3's `exact-app/app.test.contract` with a `perf` check, and run Exact's agent driver (`tap`, `clock`, `state`, `tree`, `screenshot`, `perf`, `logs`) from `python -m analytics.e2e` ([#134](https://github.com/kuangche-james/uncharted-xo/issues/134), decided in [#123](https://github.com/kuangche-james/uncharted-xo/issues/123)), proving that tapping a District or Layer in `expo/exact` updates `127.0.0.1:8787` → `data/surface_state.json` → Marimo via `mo.watch.file()`. The Workbench's side is proven by a *confirmed* Commit Verdict: it acknowledges each Surface Commit whose view it has computed ([ADR-0006](adr/0006-acknowledgements-through-the-writer-into-one-surface-log.md), [#130](https://github.com/kuangche-james/uncharted-xo/issues/130), [#132](https://github.com/kuangche-james/uncharted-xo/issues/132)).
   4. `omarchy/gate-report.sh` gains its M4 section ([#137](https://github.com/kuangche-james/uncharted-xo/issues/137), decided in [#126](https://github.com/kuangche-james/uncharted-xo/issues/126) Q1–Q3), run before M3's and M2's checks: the Console's units and 50/50 split, a live filter and theme switch with a *confirmed* Commit Verdict and a settled screenshot each, the end-to-end test, a check after each of them that the Console's HUD is still up ([#168](https://github.com/kuangche-james/uncharted-xo/issues/168)), and `~/m4-stage/` for the evidence capture ([#138](https://github.com/kuangche-james/uncharted-xo/issues/138)). It ends by bringing the Console's HUD back, and prints three `OWNER` lines. Details in [omarchy/README.md](../omarchy/README.md#gate-reportsh). Offline tests: `omarchy/test/gate-report.bats`.
   5. Capture M4's evidence with `omarchy/capture-evidence.sh` ([#138](https://github.com/kuangche-james/uncharted-xo/issues/138), decided in [#124](https://github.com/kuangche-james/uncharted-xo/issues/124) and [#125](https://github.com/kuangche-james/uncharted-xo/issues/125)): after the gate, it adds the owner's walkthrough, the benchmarks and the package and rebuild records (`setup.sh`'s `last-run.json`) to what `~/m4-stage/` holds, and packs `~/m4-evidence.tar.gz` for `docs/evidence/m4/`. Then record cold-start latency, RSS memory, Polars query timing, and `vello` vs. `tiny-skia` findings, with the VM-side screenshots, in `docs/poc-report.md` (M3's painter numbers, and why vello's time to window there was likely warm, are under the M3 Verification Gate; M4 measures cold start itself, with `omarchy/bin/m4-bench`, [#135](https://github.com/kuangche-james/uncharted-xo/issues/135)).
   6. Run `infra/gcp/stop.sh` and keep its proof (`TERMINATED`, no external IP, no reserved external static address), keep the stopped VM, its 30 GB disk, and `arch-base-xo`, and record the retained storage and its estimated monthly cost (`infra/gcp/teardown.sh` runs only with the owner's explicit approval, after a clean restore is proven).
-- **Verification Gate (M4):**
-  - End-to-end automated test + visual screenshots committed to `uncharted-xo` (verified on the remote Omarchy desktop over IAP + noVNC).
-  - Total PoC GCP spend stays under the **NTD 100** alert threshold, with verified shutdown (`stop.sh` proof), preserved evidence, and the retained-storage and cost record committed.
+- **Verification Gate (M4):** the bring-up was [#139](https://github.com/kuangche-james/uncharted-xo/issues/139); every M4 gate line, every M3 and M2 regression line, the Console restore and the three owner checks passed (**Gate: PASS**, [gate report at `ae7d7e1`, 2026-12-23](https://github.com/kuangche-james/uncharted-xo/issues/139#issuecomment-7992775456)), and the evidence capture finished on its second try ([#182](https://github.com/kuangche-james/uncharted-xo/issues/182)), so nothing was deferred. The full readout is [`docs/poc-report.md`](poc-report.md).
+  - End-to-end automated test + visual screenshots committed to `uncharted-xo` (verified on the remote Omarchy desktop over IAP + noVNC): **met** (`analytics.e2e` made six taps on the HUD, four on Districts or All Taipei and two on Layers, each with a *confirmed* Commit Verdict; the live filter and the `tokyo-night` → `catppuccin-latte` → `tokyo-night` switch were *confirmed* too, [gate report](https://github.com/kuangche-james/uncharted-xo/issues/139#issuecomment-7992775456); the owner ticked the 50/50 split, the theme switch and the walkthrough, [steps 3 to 7](https://github.com/kuangche-james/uncharted-xo/issues/139#issuecomment-7992617414); the five VM-side screenshots are in [`docs/evidence/m4/screenshots/`](evidence/m4/screenshots/)). The Parking and AirBox values on them are months old, because both Feeds froze upstream while their Layers still read `live` ([#183](https://github.com/kuangche-james/uncharted-xo/issues/183)).
+  - Total PoC GCP spend stays under the **NTD 100** alert threshold, with verified shutdown (`stop.sh` proof), preserved evidence, and the retained-storage and cost record committed: **met** (NTD 23.16 month to date on 2026-12-23 at 12:40 UTC, before any late usage, with no alert; VM `TERMINATED`, no external IP, no reserved static addresses, no stray builder VM or disk, [steps 8 to 10](https://github.com/kuangche-james/uncharted-xo/issues/139#issuecomment-7992921622); evidence in [`docs/evidence/m4/`](evidence/m4/)). The next-day usage check and the first invoice stay in [#68](https://github.com/kuangche-james/uncharted-xo/issues/68) (M5).
+  - M3 and M2 regression: **met** (M3's smoke test 13 passed, 0 failed, and both painters survived the resize burst; best of 5: HUD 60.5 ms and Workbench 58.6 ms over a synthetic 24h of 1,440 Pulse Snapshots, 28.3 ms and 26.0 ms over the real window of 95, [gate report](https://github.com/kuangche-james/uncharted-xo/issues/139#issuecomment-7992775456)).
+  - Bring-up checks (record only): all passed. `setup.sh` needed three runs: a Spot preemption cut the first off, and the second failed because `seatd` couldn't start under the systemd 262.3 it had just installed ([#179](https://github.com/kuangche-james/uncharted-xo/issues/179), fixed in PR 181). The third ended `OMARCHY-LITE READY ae7d7e1` with 16.0 GiB free ([steps 1 and 2](https://github.com/kuangche-james/uncharted-xo/issues/139#issuecomment-7991305020)).
+  - Retained storage, kept until the owner approves `teardown.sh`: the 30 GB `pd-standard` boot disk (at most about $1.20 a month) and `arch-base-xo` (557,005,888 bytes, about $0.03 a month). The owner reviews them on **2026-12-29** and **2027-01-29** ([poc-report § 7](poc-report.md#7-gcp-cost-shutdown-proof--retained-storage)).
 
 ---
 

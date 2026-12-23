@@ -1,0 +1,120 @@
+{
+  "reviews": "docs/reviews/m4/",
+  "files": [
+    {
+      "path": "baseline.json",
+      "bytes": 900,
+      "sha256": "e076430d7697608c8d82af785336f13458907e2d0a924c01a26279f8f4de535b"
+    },
+    {
+      "path": "e2e-summary.json",
+      "bytes": 43592,
+      "sha256": "4f2e3fd47dc8c0490c7a56e796a8219aa38794f16cabcc480c65e175261bdd71"
+    },
+    {
+      "path": "expected/kpi.json",
+      "bytes": 4686,
+      "sha256": "cfb1286b5c75be3eb745015fe1045e388e04ff2005eb5fb1608aecf67a9e6725"
+    },
+    {
+      "path": "expected/surface_state.json",
+      "bytes": 158,
+      "sha256": "9b768f52256031143cd5dcdecada0244e52988721500d636477e02f62737424d"
+    },
+    {
+      "path": "expected/theme.json",
+      "bytes": 255,
+      "sha256": "0f66782667260b9360e8bf10aa5f179a6bac3a3091c770f9df98f8e33448fc57"
+    },
+    {
+      "path": "gate.md",
+      "bytes": 32845,
+      "sha256": "aa954493eab69f477a51a3e465a6d9f27aba1adf79d55089534e38a3cfca456b"
+    },
+    {
+      "path": "inputs/bringup.json",
+      "bytes": 81,
+      "sha256": "549eeb86f95eb5d16fcf5711d16e02c53fbe3c22be453db7128ef1b2e2f9c8c4"
+    },
+    {
+      "path": "inputs/cold-start.json",
+      "bytes": 460,
+      "sha256": "6a8289fad1bd60a7026d8ef71d850f1518110a89f23650ae02a8b9684d448b54"
+    },
+    {
+      "path": "inputs/owner-window.json",
+      "bytes": 89,
+      "sha256": "99ab1031104af4e790ead892e2f2673a18be7bd87a3833bf0685524181a2f5a2"
+    },
+    {
+      "path": "inputs/painter-bench.json",
+      "bytes": 517,
+      "sha256": "467fe939a1b1ad5ee5f19da4e01fc5fdb30ca41b5a97c838b4ea340c90978fbc"
+    },
+    {
+      "path": "inputs/scripted-window.json",
+      "bytes": 124,
+      "sha256": "bae663a2d4293bd408079fe4df209151220e2ba3d1d11d14e22c46805c826259"
+    },
+    {
+      "path": "inputs/steady-state.json",
+      "bytes": 753,
+      "sha256": "48a566a0b87bc1f0b55502aaf7b3f26cdf49b8a2d1daa227985572bcdc3fa091"
+    },
+    {
+      "path": "packages-pacman.txt",
+      "bytes": 8739,
+      "sha256": "84d9947224b8dfc409fd6e79e1ded926300a91ee13171bee1d9f770abc954e17"
+    },
+    {
+      "path": "rebuild.json",
+      "bytes": 490,
+      "sha256": "e2cdba5e0ba43a80ba90cceebf3e24440f51bbc47986c2cbf7653f5640f8acd1"
+    },
+    {
+      "path": "screenshots/console-baseline-tokyo-night.png",
+      "bytes": 218712,
+      "sha256": "fcb570e5e0d34192ddadbbac1eb97ddba69d9ab054eb6e53c7a4bc1061ca0d05"
+    },
+    {
+      "path": "screenshots/console-filtered-district.png",
+      "bytes": 132524,
+      "sha256": "4222026bd8149841d000bd7f8ec662adcbc28f9136fe59f0d9db803986de12f2"
+    },
+    {
+      "path": "screenshots/console-theme-switched.png",
+      "bytes": 207206,
+      "sha256": "05a7988368f21cf696d2c566fa34eef82d9f448fcf7dababd5a64ea093711f37"
+    },
+    {
+      "path": "screenshots/e2e-district.png",
+      "bytes": 68556,
+      "sha256": "5d3111fbf8b33452482cd44d65cebafc3b5f57569f500afdf188fe4d91054c1c"
+    },
+    {
+      "path": "screenshots/e2e-layer-Parking.png",
+      "bytes": 59261,
+      "sha256": "8b335a0d58ff70bd8e26eea8db20988c26a70d09418f5d2238e6c136137a6449"
+    },
+    {
+      "path": "sessions.json",
+      "bytes": 2209,
+      "sha256": "2a35bd001de66178cbc09aad88fef15f9c2193a77c60486dc20111fe04bc3239"
+    },
+    {
+      "path": "surface_log.jsonl",
+      "bytes": 58913,
+      "sha256": "5d9cec810efca33a5cb68a0b334ea88efc863ebafdc44289aeb56e280a1bd0a6"
+    },
+    {
+      "path": "timings.json",
+      "bytes": 51114,
+      "sha256": "0a56d8ab8e60ce16c200743b987250e0b63fb20896d418e33ffabd3d80762555"
+    },
+    {
+      "path": "verdicts.json",
+      "bytes": 31748,
+      "sha256": "1ee64ee12361c4107d8ceeb275424462bb22bf72a60ed6e268151aa00b93764c"
+    }
+  ]
+}

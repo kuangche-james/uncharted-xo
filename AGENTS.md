@@ -5,7 +5,8 @@
 ## Context Pointers
 
 - **Plan & milestones** (`docs/poc-plan.md`): Read before starting, scoping, or signing off any milestone.
-- **SDLC** (`docs/agents/sdlc.md`): Read before picking up an issue, opening or updating a PR, or closing a milestone. Edits outside `*.md`, `docs/reviews/**`, or `.coderabbit.yaml` run in a remote Linux/cloud session (docs-only edits, PR replies, and review records may run locally on Windows).
+- **PoC report & reference baseline** (`docs/poc-report.md`, evidence in `docs/evidence/m4/`): Read before comparing a change with M4's versions, timings, memory or costs, or planning M5 and later.
+- **SDLC** (`docs/agents/sdlc.md`): Read before picking up an issue, opening or updating a PR, or closing a milestone. Edits outside `*.md` or `docs/reviews/**` run in a remote Linux/cloud session (docs-only edits, PR replies, and review records may run locally on Windows).
 - **Domain glossary & ADRs** (`CONTEXT.md`, `docs/adr/`): Read before naming domain types, metrics, fields, or changing architecture.
 - **Analytics module design** (`docs/architecture/analytics-design.md`): Read before implementing or reviewing any `analytics/` module or seam.
 - **GCP cost & Arch VM** (`docs/research/gcp-runtime.md`): Read when working on `infra/gcp/` Spot VM sizing, IAP tunnels, or the monthly cost estimate.
@@ -57,6 +58,8 @@ Codex follows this section when it reviews a PR on GitHub (`docs/agents/sdlc.md`
 
 - **Skip** `docs/reviews/**`, `docs/evidence/**`, `.agents/skills/**`, `analytics/uv.lock`, `analytics/fixtures/**` and `omarchy/vendor/**`: the owner reviews those diffs.
 - **Failure paths:** for each write, append, publish, rename or fsync in the diff, ask what a later reader concludes if that step fails, if the process dies right after it, or if two runs interleave. A new file's name survives a power-off only once its folder is fsynced.
+- **Python (`analytics/`):** check it against `docs/architecture/analytics-design.md`. Flag a Pulse Snapshot column that doesn't match `PULSE_SCHEMA`, a third-party import outside `analytics/pyproject.toml`'s dependencies, and a test that touches the network, the real `data/` or `~/.config`. Flag a new write to `surface_state.json` or `taipei_pulse.parquet` that bypasses `PulseEngine`. Eager Parquet reads are fine in tests only.
+- **Docs:** check every function, command, flag and gate check a doc names against the code.
 - **Shell scripts:** apply `CODING_STANDARDS.md` (failed probes, cancelled runs, deadlines) and cite the rule by its heading.
 
 ## Project Invariants
