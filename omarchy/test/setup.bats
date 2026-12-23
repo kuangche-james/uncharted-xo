@@ -229,6 +229,16 @@ unit() {
   ! called 'systemctl restart user@.*'
 }
 
+@test "it lets seatd write its socket in /run, which systemd 262.3 made read-only, before starting it" {
+  run_setup
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  # As systemd read it at the last reload, which came right before the start.
+  grep -vE '^#' "$CALLS.loaded/seatd.service.d/run.conf" |
+    diff - <(printf '[Service]\nReadWritePaths=/run\n')
+  [ "$(grep -B1 -x 'systemctl enable --now seatd.service' "$CALLS" | head -n1)" = "systemctl daemon-reload" ]
+}
+
 @test "a rerun with arch already in both groups leaves its groups and user manager alone" {
   run_setup
 
