@@ -58,7 +58,7 @@ Codex follows this section when it reviews a PR on GitHub (`docs/agents/sdlc.md`
 
 - **Skip** `docs/reviews/**`, `docs/evidence/**`, `.agents/skills/**`, `analytics/uv.lock`, `analytics/fixtures/**` and `omarchy/vendor/**`: the owner reviews those diffs.
 - **Failure paths:** for each write, append, publish, rename or fsync in the diff, ask what a later reader concludes if that step fails, if the process dies right after it, or if two runs interleave. A new file's name survives a power-off only once its folder is fsynced.
-- **Python (`analytics/`):** check it against `docs/architecture/analytics-design.md`. Flag a column that doesn't match `PULSE_SCHEMA`, a third-party import outside `analytics/pyproject.toml`'s dependencies, and a test that touches the network, the real `data/` or `~/.config`. Flag a new write to `surface_state.json` or `taipei_pulse.parquet` that bypasses `PulseEngine`. Eager Parquet reads are fine in tests only.
+- **Python (`analytics/`):** check it against `docs/architecture/analytics-design.md`. Flag a Pulse Snapshot column that doesn't match `PULSE_SCHEMA`, a third-party import outside `analytics/pyproject.toml`'s dependencies, and a test that touches the network, the real `data/` or `~/.config`. Flag a new write to `surface_state.json` or `taipei_pulse.parquet` that bypasses `PulseEngine`. Eager Parquet reads are fine in tests only.
 - **Docs:** check every function, command, flag and gate check a doc names against the code.
 - **Shell scripts:** apply `CODING_STANDARDS.md` (failed probes, cancelled runs, deadlines) and cite the rule by its heading.
 
