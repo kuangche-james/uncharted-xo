@@ -1788,5 +1788,9 @@
     "free_mib": 16397,
     "result": "READY"
   },
-  "bringup_wall_minutes": null
+  "bringup_wall_minutes": {
+    "started_at": "2026-12-23T10:25:15+00:00",
+    "ended_at": "2026-12-23T12:37:40+00:00",
+    "wall_minutes": 132.4
+  }
 }

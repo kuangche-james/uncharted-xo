@@ -32,6 +32,11 @@
       "sha256": "aa954493eab69f477a51a3e465a6d9f27aba1adf79d55089534e38a3cfca456b"
     },
     {
+      "path": "inputs/bringup.json",
+      "bytes": 81,
+      "sha256": "549eeb86f95eb5d16fcf5711d16e02c53fbe3c22be453db7128ef1b2e2f9c8c4"
+    },
+    {
       "path": "inputs/cold-start.json",
       "bytes": 460,
       "sha256": "6a8289fad1bd60a7026d8ef71d850f1518110a89f23650ae02a8b9684d448b54"
@@ -103,8 +108,8 @@
     },
     {
       "path": "timings.json",
-      "bytes": 50995,
-      "sha256": "faef509bb542bf15f198d66f1cc0822b5104bc73e750337f4c1e6ed3269fe88a"
+      "bytes": 51114,
+      "sha256": "0a56d8ab8e60ce16c200743b987250e0b63fb20896d418e33ffabd3d80762555"
     },
     {
       "path": "verdicts.json",

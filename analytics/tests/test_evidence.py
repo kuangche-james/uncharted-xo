@@ -341,10 +341,7 @@ def test_timings_json_merges_the_other_measurements(capture: Capture) -> None:
     capture.give("--cold-start", {"boot_to_console_s": 41.2})
     capture.give("--steady-state", {"units": {"writer": {"rss_kb": 180_000}}})
     capture.give("--painter-bench", {"tiny-skia": {"cold": {"window_ms": 900}}})
-    capture.give(
-        "--bringup",
-        {"started_at": at(0), "ended_at": at(5430), "active_minutes_estimate": 35},
-    )
+    capture.give("--bringup", {"started_at": at(0), "ended_at": at(5430)})
 
     assert capture.assemble() == 0
 
@@ -358,7 +355,21 @@ def test_timings_json_merges_the_other_measurements(capture: Capture) -> None:
         "started_at": "2026-12-06T08:00:00+00:00",
         "ended_at": "2026-12-06T09:30:30+00:00",
         "wall_minutes": 90.5,
-        "active_minutes_estimate": 35,
+    }
+
+
+def test_a_bringup_file_gives_only_its_wall_clock(capture: Capture) -> None:
+    """The owner's active time is not recorded, even when the file holds an estimate (#140)."""
+    capture.give(
+        "--bringup", {"started_at": at(0), "ended_at": at(90), "active_minutes_estimate": 35}
+    )
+
+    assert capture.assemble() == 0
+
+    assert capture.read("timings.json")["bringup_wall_minutes"] == {
+        "started_at": "2026-12-06T08:00:00+00:00",
+        "ended_at": "2026-12-06T08:01:30+00:00",
+        "wall_minutes": 1.5,
     }
 
 

@@ -1,6 +1,6 @@
 # uncharted-xo — Taipei Urban Pulse PoC
 
-A Proof of Concept exploring a **split-screen Omarchy desktop data visualizations* on GCP (`uncharted-xo`), combining:
+A Proof of Concept exploring a **split-screen Omarchy desktop data console** on GCP (`uncharted-xo`), combining:
 
 - **[`expo/exact`](https://github.com/expo/exact):** Native Wayland HUD (`Contract` UI with bars and an SVG trend line, reading the Writer through Contract declared sources)
 - **[Polars](https://docs.pola.rs/):** Fast LazyFrame analytics over live Taipei City open data feeds
@@ -11,8 +11,9 @@ A Proof of Concept exploring a **split-screen Omarchy desktop data visualization
 
 - **[Agent Guide (`AGENTS.md`)](AGENTS.md)** — Context pointers, `mattpocock-skills` workflow routing, and project invariants.
 - **[Domain Glossary (`CONTEXT.md`)](CONTEXT.md)** — Canonical ubiquitous language for Taipei Urban Pulse.
-- **[Architecture Decision Records (`docs/adr/`)](docs/adr/)** — Key architectural trade-offs (`0001`–`0005`).
+- **[Architecture Decision Records (`docs/adr/`)](docs/adr/)** — Key architectural trade-offs (`0001`–`0006`).
 - **[Analytics Module Design](docs/architecture/analytics-design.md)** — Deep-module `PulseEngine` interfaces, seams, and adapters for Milestone 1 (`analytics/`).
+- **[PoC Report](docs/poc-report.md)** — What M4 proved on the VM: Go/No-Go, screenshots, benchmarks, known limits and cost, from the evidence in [`docs/evidence/m4/`](docs/evidence/m4/).
 - **[4-Milestone PoC Plan](docs/poc-plan.md)** — Architecture, dual-tunnel access, 4 milestones with verification gates, and risk mitigations.
 
 ### Research Notes

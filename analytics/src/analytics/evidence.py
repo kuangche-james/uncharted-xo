@@ -55,7 +55,7 @@ OPTIONAL_FLAGS = {
     "--cold-start": "the cold_start probe's JSON object (#135)",
     "--steady-state": "the steady_state probe's JSON object (#135)",
     "--painter-bench": "the painter_bench probe's JSON object (#135)",
-    "--bringup": "the bring-up's started_at and ended_at, maybe active_minutes_estimate",
+    "--bringup": "the bring-up's started_at and ended_at",
 }
 REQUIRED = (  # what omarchy/capture-evidence.sh (#138) puts in the evidence folder
     SURFACE_LOG_FILENAME,
@@ -310,16 +310,12 @@ def latency_stats(ms: list[float]) -> dict[str, float | None]:
 
 def bringup_minutes(path: Path) -> dict[str, object]:
     """The bring-up's wall clock (#124 Q6), from up.sh to stop.sh."""
-    given = read_object(path)
-    started_at, ended_at = read_window(path, given)
-    minutes: dict[str, object] = {
+    started_at, ended_at = read_window(path, read_object(path))
+    return {
         "started_at": started_at.isoformat(),
         "ended_at": ended_at.isoformat(),
         "wall_minutes": round((ended_at - started_at).total_seconds() / 60, 1),
     }
-    if "active_minutes_estimate" in given:
-        minutes["active_minutes_estimate"] = given["active_minutes_estimate"]
-    return minutes
 
 
 def polars_timings(gate_md: str) -> dict[str, dict[str, dict[str, object] | None]]:
