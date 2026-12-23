@@ -1,6 +1,6 @@
 # Coding standards
 
-Read when writing a script (`docs/agents/sdlc.md` step 2) and when reviewing one (step 4: the Standards axis of `mattpocock-skills:code-review` reads this file). Each rule covers a kind of real bug that the M3 reviewers found again and again (`docs/retros/m3-reviewers.md` § Recurring classes). Cite the rule by its heading.
+Read when writing a script, or any code that saves a result or measures time (`docs/agents/sdlc.md` step 2), and when reviewing one (step 4: the Standards axis of `mattpocock-skills:code-review` reads this file). Each rule covers a kind of real bug that reviewers found again and again: the shell rules in M3 (`docs/retros/m3-reviewers.md` § Recurring classes), the other two in M4 (`docs/retros/m4.md`). Cite the rule by its heading.
 
 `tools/shell/shell-lint` checks the parts a script can tell, in CI and locally, and its errors name the fix. What it can't tell is yours to judge:
 
@@ -9,6 +9,8 @@ Read when writing a script (`docs/agents/sdlc.md` step 2) and when reviewing one
 | [A failed probe is a failure](#a-failed-probe-is-a-failure) | Lint: no `[ -z "$(command)" ]` or `[ -n "$(command)" ]`, where a failed command looks like an empty answer | Every other way to trust a probe that failed; PASS only after a positive observation; a FAIL line means a non-zero exit |
 | [A cancelled run puts back what it changed](#a-cancelled-run-puts-back-what-it-changed) | Helper: `cleanup_on_exit` in `tools/shell/cleanup.sh`, tested with INT, TERM, HUP and a closed output pipe. Lint: no signal traps of a script's own | Whether a script changes shared state, and whether its cleanup undoes all of it; one HUP test per script that uses the helper |
 | [Every wait has a deadline](#every-wait-has-a-deadline) | Lint: no `curl` without `--max-time` or `timeout`, and no loop that sleeps between tries without reading the clock | Other network calls (`gcloud`, `git fetch`, `pacman`); that the loop really stops at its deadline and says what it saw last |
+| [A saved result survives a power cut](#a-saved-result-survives-a-power-cut) | Nothing yet ([#198](https://github.com/kuangche-james/uncharted-xo/issues/198)) | All of it |
+| [Elapsed time comes from a clock that can't be set](#elapsed-time-comes-from-a-clock-that-cant-be-set) | Nothing yet ([#199](https://github.com/kuangche-james/uncharted-xo/issues/199)) | All of it |
 
 A line that is right as it stands ends in `# shell-lint: allowed, REASON`; without a reason it still fails.
 
@@ -30,6 +32,22 @@ M3 examples: staging folders left on early exit (97), HUD units left running aft
 
 ### Every wait has a deadline
 
-A network call or poll loop is bounded in wall-clock seconds: `curl --max-time`, `timeout`, or a deadline compared with the clock. A count of attempts is not a deadline. When the deadline passes, the script reports what it was waiting for and what it saw last.
+A network call or poll loop is bounded in seconds: `curl --max-time`, `timeout`, or a deadline compared with a clock ([which one](#elapsed-time-comes-from-a-clock-that-cant-be-set)). A count of attempts is not a deadline. When the deadline passes, the script reports what it was waiting for and what it saw last.
 
 M3 examples: `curl` without `--max-time` outlasting the Writer timeout, and a wait that counted requests, not seconds (97).
+
+## All code
+
+### A saved result survives a power cut
+
+The VM is a Spot VM and can stop at any moment. Save a file that a later run or reader trusts (`last-run.json`, the evidence folder) in this order: write it under a temporary name, sync the file, rename it into place, sync its folder. If the folder is new, sync its parent too. After deleting an old result, sync the folder, or the old one can come back. Sync a file that only grows, such as the Surface Log, after each whole line, and its folder once per process, not only when it creates the file; a line may go unsynced where losing it is harmless and the code says why. Where an older copy is good enough (a Pulse Snapshot, the Surface State), skip the folder sync but not the file sync: without it, the new name can point at an empty file. Build output needs neither.
+
+M4 examples: the Surface Log's folder never synced (147), the evidence folder never synced, so an earlier run's manifest could come back (166), a `READY` record of a failed run brought back (177).
+
+### Elapsed time comes from a clock that can't be set
+
+The VM corrects its wall clock shortly after boot, so the clock can jump either way. Take a duration or a deadline from a clock that only runs forward: `/proc/uptime` in shell on Linux, `time.monotonic()` or `time.perf_counter()` in Python. `date`, and bash's `SECONDS`, `EPOCHSECONDS` and `EPOCHREALTIME`, follow the wall clock. Keep the wall clock for when something happened, and before comparing two such times from around a boot, check that the clock wasn't set between them.
+
+Until #199 lands, `shell-lint` knows only the wall clock: a waiting loop that reads `/proc/uptime` needs `# shell-lint: allowed, REASON` at the end of its first line, as in `m4-bench`, and the error message's `SECONDS` example breaks this rule. #199 also covers the older scripts that still use `date` or `SECONDS`, and those that run on macOS too, which has no `/proc/uptime`: until then, leave them as they are, and use `SECONDS` in a new script that must run on macOS.
+
+M4 examples, all in `m4-bench` (172): a clock set back during a sample gave negative CPU use, and an acknowledgement from an earlier boot was taken for this boot's first.

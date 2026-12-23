@@ -60,7 +60,7 @@ gcloud compute ssh arch@omarchy-exact-poc --project=uncharted-xo --zone=us-centr
 ```text
 uncharted-xo/
 ├── AGENTS.md                          # Context pointers, uv commands, mattpocock-skills & invariants
-├── CODING_STANDARDS.md                # Shell rules the reviews cite
+├── CODING_STANDARDS.md                # Rules the reviews cite, for shell and more
 ├── CONTEXT.md                         # Domain glossary (via domain-modeling)
 ├── README.md
 ├── .agents/skills/                    # Vendored skills, pinned in each SOURCE
