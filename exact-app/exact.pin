@@ -2,7 +2,7 @@
 # The one expo/exact commit that exact-app builds against (#81 Q2, ADR-0005).
 # check.sh and omarchy/exact-build.sh (setup.sh's exact step, #90) read this
 # file, and the exact-app CI job (#91) keys its caches on EXACT_SHA.
-# Hold it through M4. Bump it only for a blocker fixed upstream, through its own
+# Hold it through M5. Bump it only for a blocker fixed upstream, through its own
 # diagnosing-bugs issue, and write the reason beside the new date (AGENTS.md
 # "Exact pin & seam").
 EXACT_REPO=https://github.com/expo/exact.git
