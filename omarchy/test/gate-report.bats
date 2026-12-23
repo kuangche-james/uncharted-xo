@@ -63,7 +63,7 @@ FAKE
   # doesn't end it, as with a check that is slow to stop.
   cat > "$WORK/bin/hold-e2e" <<FAKE
 #!/usr/bin/env bash
-trap '' HUP INT
+trap '' HUP INT TERM
 mv "$FAKES/hold-e2e" "$FAKES/held-e2e" 2> /dev/null || exit 0
 while [ -e "$FAKES/held-e2e" ] && [ "\$SECONDS" -lt 60 ]; do /usr/bin/sleep 0.05; done
 rm -f "$FAKES/held-e2e"
@@ -1790,9 +1790,9 @@ what_a_run_changes() {
   [ "$status" -eq 0 ]
 }
 
-@test "a run cut off by a dropped SSH session or Ctrl-C keeps a second one out until it has put everything back" {
+@test "a run cut off by a dropped SSH session, Ctrl-C or SIGTERM keeps a second one out until it has put everything back" {
   local signal run
-  for signal in HUP INT; do
+  for signal in HUP INT TERM; do
     first_run_in_e2e
     run="$(pgrep -P "$FIRST_RUN")" # gate-report.sh itself
     kill -"$signal" -- "-$FIRST_RUN"
