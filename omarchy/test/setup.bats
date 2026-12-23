@@ -753,3 +753,154 @@ unit() {
   [ "$(grep -nF 'exact-build.sh' "$CALLS" | cut -d: -f1)" -lt \
     "$(grep -nxF 'systemctl --user -M arch@ restart exact-app.service' "$CALLS" | cut -d: -f1)" ]
 }
+
+@test "last-run.json records a first boot: its commit, times, seconds per step, free space and READY" {
+  local before after
+  before="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+  run_setup
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  after="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  [ "$(last_run 'del(.started_at, .ended_at, .steps)')" = \
+    "{\"commit\":\"$(commit)\",\"mode\":\"first_boot\",\"total_s\":690.5,\"free_mib\":22000,\"result\":\"READY\"}" ]
+  [ "$(last_run '.steps | with_entries(select(.value > 0))')" = '{"packages":90.5,"exact":600}' ]
+  # Every step, in the order they ran.
+  [ "$(last_run '.steps | keys_unsorted | join(" ")')" = \
+    '"start lock packages analytics theme_engine first_theme system display linger user_services restarts exact console checkout_moved kernel"' ]
+  jq -e --arg before "$before" --arg after "$after" \
+    '$before <= .started_at and .started_at <= .ended_at and .ended_at <= $after' "$ROOT/var/lib/omarchy-setup/last-run.json"
+  # capture-evidence.sh reads it as arch.
+  [ "$(stat -c %a "$ROOT/var/lib/omarchy-setup/last-run.json")" = 644 ]
+}
+
+@test "last-run.json records a rerun as one" {
+  run_setup
+  rerun
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  [ "$(last_run '[.mode, .result, .total_s]')" = '["rerun","READY",690.5]' ]
+}
+
+@test "with a private umask, arch can still read last-run.json" {
+  # A run before last-run.json existed may have left the folder private.
+  mkdir -p "$ROOT/var/lib/omarchy-setup"
+  chmod 700 "$ROOT/var/lib/omarchy-setup"
+
+  (umask 077 && run_setup)
+
+  [ "$(stat -c %a "$ROOT/var/lib/omarchy-setup")" = 755 ]
+  [ "$(stat -c %a "$ROOT/var/lib/omarchy-setup/last-run.json")" = 644 ]
+}
+
+@test "last-run.json records a failed run, with the steps up to the one that failed" {
+  FAKE_FAIL=pacman run_setup
+
+  [ "$(last_run '[.mode, .result, .total_s, .free_mib]')" = '["first_boot","FAILED packages",90.5,null]' ]
+  [ "$(last_run '.steps | keys_unsorted')" = '["start","lock","packages"]' ]
+
+  # Two steps' failures wait for the end of the run.
+  FAKE_FREE_MB=5000 run_setup
+  [ "$(last_run '[.result, .free_mib]')" = '["FAILED exact",5000]' ]
+  FAKE_FAIL=console-start run_setup
+  [ "$(last_run .result)" = '"FAILED console"' ]
+  FAKE_FAIL=df run_setup
+  [ "$(last_run '[.result, .free_mib]')" = '["FAILED exact",null]' ]
+}
+
+@test "last-run.json is written before first boot reboots into a new kernel" {
+  rm -r "$ROOT/usr/lib/modules/$KERNEL"
+  printf '#!/usr/bin/env bash\ncp "$OMARCHY_ROOT/var/lib/omarchy-setup/last-run.json" "$FAKE_CALLS.at-reboot"\n' > "$FAKE_BIN/reboot"
+
+  run_setup
+
+  [ "$(jq -r .result "$CALLS.at-reboot")" = READY ]
+}
+
+@test "a run that never ends leaves no last-run.json of the run before it" {
+  run_setup
+  printf '#!/usr/bin/env bash\nkill -9 "$PPID"\n' > "$FAKE_BIN/pacman"
+
+  rerun
+
+  [ "$status" -ne 0 ]
+  [ ! -e "$ROOT/var/lib/omarchy-setup/last-run.json" ]
+}
+
+@test "a run that can't write last-run.json does all the rest, then ends FAILED record" {
+  # A folder in the way of the file it writes first.
+  mkdir -p "$ROOT/var/lib/omarchy-setup/last-run.json.new"
+
+  run_setup
+
+  [ "$status" -ne 0 ]
+  [ "$(tail -n1 "$ROOT/dev/console")" = "OMARCHY-LITE FAILED record" ]
+  called "systemctl --user -M arch@ start console.service"
+}
+
+# fake_sync [FAIL_AT]: a `sync` that logs what it is given and the result in
+# last-run.json at that moment, and fails its FAIL_ATth call.
+fake_sync() {
+  cat > "$FAKE_BIN/sync" <<FAKE
+#!/usr/bin/env bash
+state="\$OMARCHY_ROOT/var/lib/omarchy-setup"
+result="\$(jq -r .result "\$state/last-run.json" 2>/dev/null)"
+paths="\$*"
+echo "sync \${paths//"\$OMARCHY_ROOT/var/lib"/} \${result:-none}" >> "\$FAKE_CALLS"
+[ "\$(grep -c '^sync' "\$FAKE_CALLS")" -ne "${1:-0}" ]
+FAKE
+  chmod +x "$FAKE_BIN/sync"
+}
+
+@test "last-run.json survives a power-off: its removal, content and name are each synced" {
+  run_setup
+  fake_sync
+
+  rerun
+
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  # The state folder's own name too, as the first boot makes it.
+  [ "$(grep -E '^(sync|pacman)' "$CALLS" | sed 's/^pacman.*/pacman/' | uniq)" = \
+    "$(printf '%s\n' 'sync /omarchy-setup  none' pacman 'sync /omarchy-setup/last-run.json.new none' \
+      'sync /omarchy-setup READY')" ]
+}
+
+@test "a run whose last-run.json can't be synced ends FAILED record and leaves none" {
+  local fail_at
+  for fail_at in 2 3; do
+    fake_sync "$fail_at"
+
+    rerun
+
+    [ "$status" -ne 0 ]
+    [ "$(tail -n1 "$ROOT/dev/console")" = "OMARCHY-LITE FAILED record" ]
+    [ ! -e "$ROOT/var/lib/omarchy-setup/last-run.json" ]
+    # Nor after a power-off: the name that was there for a moment is gone.
+    [ "$(grep '^sync' "$CALLS" | tail -n1)" = "sync /omarchy-setup none" ]
+  done
+}
+
+@test "a run refused because another is going leaves last-run.json alone" {
+  run_setup
+  local before
+  before="$(last_run .)"
+  exec 8>> "$ROOT/run/omarchy-setup.lock"
+  flock 8
+
+  rerun
+
+  [ "$status" -ne 0 ]
+  [ "$(last_run .)" = "$before" ]
+}
+
+@test "a run that fails before it has the lock says so, and writes no record" {
+  mkdir -p "$ROOT/run/omarchy-setup.lock" "$ROOT/var/lib/omarchy-setup"
+  run_setup
+  [ "$status" -ne 0 ]
+  [ ! -e "$ROOT/var/lib/omarchy-setup/last-run.json" ]
+
+  rm "$ROOT/proc/uptime"
+  run_setup
+  [ "$status" -ne 0 ]
+  [ "$(tail -n1 "$ROOT/dev/console")" = "OMARCHY-LITE FAILED start" ]
+}

@@ -5,12 +5,13 @@
 #   docker run --rm -v "$PWD:/src:ro" archlinux:latest bash /src/omarchy/test/container.sh
 #
 # It fails if a package is missing from Arch's official repos (or only in the
-# AUR), if either run fails, if the second run changes anything, if a unit
-# (exact-app.service too, #90) fails `systemd-analyze verify`, if the Lavapipe
-# manifest is missing, if Hyprland rejects our config, if sshd does not pick
-# up the ClientAlive drop-in, if the theme-set hook (#133) is not installed for
-# arch, or if arch is not in the seat and video groups
-# (#65). Needs the network (Arch mirrors, and PyPI and GitHub for `uv sync`).
+# AUR), if either run fails or leaves no last-run.json (#138), if the second
+# run changes anything else, if a unit (exact-app.service too, #90) fails
+# `systemd-analyze verify`, if the Lavapipe manifest is missing, if Hyprland
+# rejects our config, if sshd does not pick up the ClientAlive drop-in, if the
+# theme-set hook (#133) is not installed for arch, or if arch is not in the seat
+# and video groups (#65). Needs the network (Arch mirrors, and PyPI and GitHub
+# for `uv sync`).
 set -euo pipefail
 
 SRC="${1:-/src}"
@@ -49,20 +50,30 @@ run_setup() {
 }
 
 # snapshot: what setup.sh owns, with sizes, modes, times and content hashes,
-# plus the installed package versions.
+# plus the installed package versions. Without last-run.json, which each run
+# replaces, and so without its folder's own time.
 snapshot() {
   local paths=(/etc/uncharted-xo /etc/profile.d/uncharted-xo.sh /etc/ssh/sshd_config.d
     /etc/modules-load.d/vkms.conf /etc/systemd/system /usr/local/bin /home/arch/.config /home/arch/.local/state/omarchy
     /var/lib/omarchy-setup "$CHECKOUT/analytics/.venv")
-  find "${paths[@]}" -printf '%p %y %s %m %T@ %l\n' | sort
-  find "${paths[@]}" -type f -print0 | sort -z | xargs -0 -r md5sum
+  find "${paths[@]}" ! -name last-run.json ! -path /var/lib/omarchy-setup -printf '%p %y %s %m %T@ %l\n' | sort
+  find "${paths[@]}" -type f ! -name last-run.json -print0 | sort -z | xargs -0 -r md5sum
   pacman -Q
   id -nG arch
 }
 
+# check_record MODE: arch can read the record the last run left (#138).
+check_record() {
+  runuser -u arch -- cat /var/lib/omarchy-setup/last-run.json | tee /dev/stderr |
+    jq -e --arg mode "$1" '.mode == $mode and .result == "READY" and .steps.packages > 0' ||
+    fail "last-run.json is not a READY $1"
+}
+
 run_setup 1
+check_record first_boot
 before="$(snapshot)"
 run_setup 2
+check_record rerun
 diff <(echo "$before") <(snapshot) || fail "the second run changed the files above"
 
 # as_arch CMD...: runs CMD as arch with a runtime folder, which the user units'

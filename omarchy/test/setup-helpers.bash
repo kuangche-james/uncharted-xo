@@ -11,7 +11,9 @@
 # FAKE_ACTIVATING=<unit> makes it answer `activating` for that unit; a
 # Hyprland restart stops exact-app.service, as its BindsTo does. The fake
 # usermod remembers the groups it added arch to, and `id -nG` lists them. The
-# fake df answers FAKE_FREE_MB (default 22000) MiB free.
+# fake df answers FAKE_FREE_MB (default 22000) MiB free. $ROOT/proc/uptime is
+# the clock setup.sh times its steps with, and only two fakes move it on:
+# pacman by 90.5 s and exact-build.sh's runuser by 600 s.
 
 TEST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OMARCHY_DIR="$(dirname "$TEST_DIR")"
@@ -25,8 +27,9 @@ setup() {
   ROOT="$WORK/root"
   FAKE_BIN="$WORK/bin"
   CALLS="$WORK/calls"
-  mkdir -p "$ROOT/dev" "$ROOT/usr/lib/modules/$KERNEL" "$FAKE_BIN"
+  mkdir -p "$ROOT/dev" "$ROOT/proc" "$ROOT/usr/lib/modules/$KERNEL" "$FAKE_BIN"
   : > "$ROOT/dev/console"
+  echo "1000.00 3900.00" > "$ROOT/proc/uptime"
   : > "$CALLS"
 
   local cmd
@@ -35,6 +38,16 @@ setup() {
 #!/usr/bin/env bash
 printf '%s\n' "$cmd \$*" >> "\$FAKE_CALLS"
 printf 'fake: %s\n' "$cmd \$*" >&2
+case "$cmd \$*" in
+  pacman*) advance=9050 ;;
+  runuser*exact-build.sh*) advance=60000 ;;
+  *) advance= ;;
+esac
+if [ -n "\$advance" ]; then
+  read -r up _ < "\$OMARCHY_ROOT/proc/uptime"
+  up=\$(( \${up/./} + advance ))
+  echo "\${up%??}.\${up: -2} 3900.00" > "\$OMARCHY_ROOT/proc/uptime"
+fi
 # FAKE_FAIL=id fails only id -u, the call after the user units are written.
 [ "$cmd" = id ] && [ "\$1" = -nG ] && { echo arch \$(cat "\$FAKE_CALLS.groups" 2>/dev/null); exit 0; }
 [ "\${FAKE_FAIL:-}" = "$cmd" ] && exit 1
@@ -136,12 +149,21 @@ run_setup_on_terminal() {
 }
 
 # snapshot: every path under $ROOT with its type, size, mode, mtime, link
-# target and content hash, except the log and console, which each run appends.
+# target and content hash, except the log and console, which each run appends,
+# last-run.json, which each run replaces (with it, its folder's mtime), and the
+# clock.
 snapshot() {
   (cd "$ROOT" && find . -path ./var/log/omarchy-setup.log -prune -o -path ./dev/console -prune \
-    -o -printf '%p %y %s %m %T@ %l\n' | sort
-   find . -type f ! -path ./var/log/omarchy-setup.log ! -path ./dev/console -print0 |
-     sort -z | xargs -0 -r md5sum)
+    -o -path ./proc -prune -o -name last-run.json -prune \
+    -o -path ./var/lib/omarchy-setup -printf '%p %y %m\n' -o -printf '%p %y %s %m %T@ %l\n' | sort
+   find . -type f ! -path ./var/log/omarchy-setup.log ! -path ./dev/console ! -path './proc/*' \
+     ! -name last-run.json -print0 | sort -z | xargs -0 -r md5sum)
+}
+
+# last_run JQ: JQ of the record the last run left. Adding 0 drops the trailing
+# zeros that some versions of jq keep.
+last_run() {
+  jq -c "walk(if type == \"number\" then . + 0 else . end) | $1" "$ROOT/var/lib/omarchy-setup/last-run.json"
 }
 
 # rerun: clears the call record, then runs setup.sh again.
