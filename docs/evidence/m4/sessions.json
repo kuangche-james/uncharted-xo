@@ -1,0 +1,57 @@
+{
+  "sessions": {
+    "scripted": {
+      "started_at": "2026-12-23T12:06:42.952000+00:00",
+      "ended_at": "2026-12-23T12:07:39.525000+00:00",
+      "state_ids": [
+        "4864354dd02a4f96b39939a209d97df1",
+        "24f69680d1c34ae08cb692f21a335041",
+        "9cf9a86d747140b3b408c63a552978c7",
+        "3b990664e0dc46aa9c3b6b82d53eb161",
+        "a917c6f75648427bba5aa58849962a38",
+        "9fecc2cc47664b80814c45f5f08cde2a",
+        "c218baf76a674c40b49d04f5fd383161",
+        "28d2437478c2461183a838debb578ca4",
+        "2bd8555c0a7e4fcbb044b7b472839f1c",
+        "23a4bb64a86c47f98d7c42647b607a84",
+        "153167695a864b29ad6b1935e30c5322",
+        "fc1c983aa59c46bdb4020b98a6418394"
+      ],
+      "workbench_session_ids": [
+        "s_erzjd4"
+      ],
+      "notes": "omarchy/gate-report.sh's scripted checks: a live filter, a theme switch to catppuccin-latte and back, then analytics.e2e; gate.md says how each went"
+    },
+    "owner-operated": {
+      "started_at": "2026-12-23T12:17:45.309000+00:00",
+      "ended_at": "2026-12-23T12:22:30.812000+00:00",
+      "state_ids": [
+        "28aaa306846b43fa9dff194ff11a605b",
+        "d1afa8bc159f46b7b47de1eac6a85d47",
+        "017632cdabf84e02b305b2151763fd8e",
+        "3b5b0f263ca04f54a570323361aebe91",
+        "7530dce96b744936adf30db7e2345c90",
+        "348c8e3277ba485594ca279990291443",
+        "57377ec579914d138eb838f30d72ee12",
+        "c435858a64794bcabf662b952353d754",
+        "d1d76ae912754daaaf044ee0bc7c2f1e",
+        "d39903119bf245b2bf110e3b000b541b",
+        "8b124ae571144f419ba99193322d5815",
+        "3fce2f1592cf46e6bfe410421af5c48b",
+        "71e521fdca444fb8b8ea2d3bc9974b39",
+        "dff80d91716146ccb7126da251e8b078",
+        "4ab81723929b49d79135aadf4f69219e",
+        "46d3124873794d4887a592762be73a47",
+        "689ff3522d864409b33b5c4c74acb184",
+        "ffa33f44e5d54f8eaa2942a5bc495290",
+        "1a729ea2111644668453cc6cd1db55c2"
+      ],
+      "workbench_session_ids": [
+        "s_zekh42"
+      ],
+      "notes": "The owner's walkthrough in noVNC"
+    }
+  },
+  "independent": 0,
+  "independent_note": "No independent session in M4: only the owner can reach this single-owner VM (over IAP). Deferred to M5+."
+}

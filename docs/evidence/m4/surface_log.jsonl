@@ -1,0 +1,341 @@
+{"kind": "commit", "state_id": "99cba9822fc340bab30526495d45c38f", "cause": "writer_start", "state": {"district": null, "layer": "YouBike", "theme_version": 16, "updated_at": "2026-12-23T10:30:54.844174+00:00", "state_id": "99cba9822fc340bab30526495d45c38f"}}
+{"kind": "published", "state_id": "99cba9822fc340bab30526495d45c38f"}
+{"kind": "ack", "state_id": "99cba9822fc340bab30526495d45c38f", "session_id": "s_gyb0ve", "applied_at": "2026-12-23T10:30:59.812354+00:00", "received_at": "2026-12-23T10:30:59.889355+00:00"}
+{"kind": "commit", "state_id": "dcc938dc7a1b43f584d38f96133f0c7c", "cause": "writer_start", "state": {"district": null, "layer": "YouBike", "theme_version": 17, "updated_at": "2026-12-23T10:38:16.626338+00:00", "state_id": "dcc938dc7a1b43f584d38f96133f0c7c"}}
+{"kind": "published", "state_id": "dcc938dc7a1b43f584d38f96133f0c7c"}
+{"kind": "commit", "state_id": "f08afefe1a044066b9be7d61b0c2cad2", "cause": "writer_start", "state": {"district": null, "layer": "YouBike", "theme_version": 18, "updated_at": "2026-12-23T10:39:15.929225+00:00", "state_id": "f08afefe1a044066b9be7d61b0c2cad2"}}
+{"kind": "published", "state_id": "f08afefe1a044066b9be7d61b0c2cad2"}
+{"kind": "ack", "state_id": "f08afefe1a044066b9be7d61b0c2cad2", "session_id": "s_t9uplk", "applied_at": "2026-12-23T11:08:09.457107+00:00", "received_at": "2026-12-23T11:08:09.561810+00:00"}
+{"kind": "commit", "state_id": "d1e202218565477396081d3217c8ee6a", "cause": "filter", "state": {"district": "內湖區", "layer": "YouBike", "theme_version": 18, "updated_at": "2026-12-23T11:30:56.437124+00:00", "state_id": "d1e202218565477396081d3217c8ee6a"}}
+{"kind": "published", "state_id": "d1e202218565477396081d3217c8ee6a"}
+{"kind": "ack", "state_id": "d1e202218565477396081d3217c8ee6a", "session_id": "s_t9uplk", "applied_at": "2026-12-23T11:30:57.368019+00:00", "received_at": "2026-12-23T11:30:57.380086+00:00"}
+{"kind": "commit", "state_id": "c7dd94aafb484ed2a9889390670e695b", "cause": "filter", "state": {"district": "信義區", "layer": "YouBike", "theme_version": 18, "updated_at": "2026-12-23T11:30:57.517637+00:00", "state_id": "c7dd94aafb484ed2a9889390670e695b"}}
+{"kind": "published", "state_id": "c7dd94aafb484ed2a9889390670e695b"}
+{"kind": "commit", "state_id": "67eeb386f56243179e4ad8fd550b0c54", "cause": "filter", "state": {"district": null, "layer": "YouBike", "theme_version": 18, "updated_at": "2026-12-23T11:30:58.379528+00:00", "state_id": "67eeb386f56243179e4ad8fd550b0c54"}}
+{"kind": "published", "state_id": "67eeb386f56243179e4ad8fd550b0c54"}
+{"kind": "ack", "state_id": "c7dd94aafb484ed2a9889390670e695b", "session_id": "s_t9uplk", "applied_at": "2026-12-23T11:30:58.394691+00:00", "received_at": "2026-12-23T11:30:58.406392+00:00"}
+{"kind": "commit", "state_id": "cc2d4d75bfbf408d8fb276d22c95ac18", "cause": "filter", "state": {"district": "中山區", "layer": "YouBike", "theme_version": 18, "updated_at": "2026-12-23T11:30:59.119567+00:00", "state_id": "cc2d4d75bfbf408d8fb276d22c95ac18"}}
+{"kind": "published", "state_id": "cc2d4d75bfbf408d8fb276d22c95ac18"}
+{"kind": "ack", "state_id": "cc2d4d75bfbf408d8fb276d22c95ac18", "session_id": "s_t9uplk", "applied_at": "2026-12-23T11:30:59.371514+00:00", "received_at": "2026-12-23T11:30:59.384258+00:00"}
+{"kind": "commit", "state_id": "a020c8a5c11e47a9a7d3c1a334a7bd03", "cause": "filter", "state": {"district": "中正區", "layer": "YouBike", "theme_version": 18, "updated_at": "2026-12-23T11:30:59.897230+00:00", "state_id": "a020c8a5c11e47a9a7d3c1a334a7bd03"}}
+{"kind": "published", "state_id": "a020c8a5c11e47a9a7d3c1a334a7bd03"}
+{"kind": "ack", "state_id": "a020c8a5c11e47a9a7d3c1a334a7bd03", "session_id": "s_t9uplk", "applied_at": "2026-12-23T11:31:00.402272+00:00", "received_at": "2026-12-23T11:31:00.420241+00:00"}
+{"kind": "commit", "state_id": "dc83320a3b4547958a13a7932de40711", "cause": "filter", "state": {"district": "中正區", "layer": "YouBike", "theme_version": 18, "updated_at": "2026-12-23T11:31:00.911336+00:00", "state_id": "dc83320a3b4547958a13a7932de40711"}}
+{"kind": "published", "state_id": "dc83320a3b4547958a13a7932de40711"}
+{"kind": "ack", "state_id": "dc83320a3b4547958a13a7932de40711", "session_id": "s_t9uplk", "applied_at": "2026-12-23T11:31:01.367401+00:00", "received_at": "2026-12-23T11:31:01.379149+00:00"}
+{"kind": "commit", "state_id": "4ecc1210c7254a9da3e9b8bcf5677804", "cause": "filter", "state": {"district": "大同區", "layer": "YouBike", "theme_version": 18, "updated_at": "2026-12-23T11:31:02.081165+00:00", "state_id": "4ecc1210c7254a9da3e9b8bcf5677804"}}
+{"kind": "published", "state_id": "4ecc1210c7254a9da3e9b8bcf5677804"}
+{"kind": "ack", "state_id": "4ecc1210c7254a9da3e9b8bcf5677804", "session_id": "s_t9uplk", "applied_at": "2026-12-23T11:31:02.352394+00:00", "received_at": "2026-12-23T11:31:02.364385+00:00"}
+{"kind": "commit", "state_id": "bd38a90b2e1847d8ab74b10811bd97fd", "cause": "filter", "state": {"district": "萬華區", "layer": "YouBike", "theme_version": 18, "updated_at": "2026-12-23T11:31:04.213403+00:00", "state_id": "bd38a90b2e1847d8ab74b10811bd97fd"}}
+{"kind": "published", "state_id": "bd38a90b2e1847d8ab74b10811bd97fd"}
+{"kind": "ack", "state_id": "bd38a90b2e1847d8ab74b10811bd97fd", "session_id": "s_t9uplk", "applied_at": "2026-12-23T11:31:04.433272+00:00", "received_at": "2026-12-23T11:31:04.445142+00:00"}
+{"kind": "commit", "state_id": "aedc33142c664a908177376dbec544fb", "cause": "filter", "state": {"district": "內湖區", "layer": "YouBike", "theme_version": 18, "updated_at": "2026-12-23T11:31:05.488272+00:00", "state_id": "aedc33142c664a908177376dbec544fb"}}
+{"kind": "published", "state_id": "aedc33142c664a908177376dbec544fb"}
+{"kind": "ack", "state_id": "aedc33142c664a908177376dbec544fb", "session_id": "s_t9uplk", "applied_at": "2026-12-23T11:31:06.412577+00:00", "received_at": "2026-12-23T11:31:06.421885+00:00"}
+{"kind": "commit", "state_id": "a52dd6773b8749c1b2b81959cb491a96", "cause": "filter", "state": {"district": "大安區", "layer": "YouBike", "theme_version": 18, "updated_at": "2026-12-23T11:31:06.680203+00:00", "state_id": "a52dd6773b8749c1b2b81959cb491a96"}}
+{"kind": "published", "state_id": "a52dd6773b8749c1b2b81959cb491a96"}
+{"kind": "ack", "state_id": "a52dd6773b8749c1b2b81959cb491a96", "session_id": "s_t9uplk", "applied_at": "2026-12-23T11:31:07.357754+00:00", "received_at": "2026-12-23T11:31:07.366735+00:00"}
+{"kind": "commit", "state_id": "e425fb695a154ef8a160c0ba23903491", "cause": "filter", "state": {"district": "中正區", "layer": "YouBike", "theme_version": 18, "updated_at": "2026-12-23T11:31:08.632278+00:00", "state_id": "e425fb695a154ef8a160c0ba23903491"}}
+{"kind": "published", "state_id": "e425fb695a154ef8a160c0ba23903491"}
+{"kind": "ack", "state_id": "e425fb695a154ef8a160c0ba23903491", "session_id": "s_t9uplk", "applied_at": "2026-12-23T11:31:09.344954+00:00", "received_at": "2026-12-23T11:31:09.353219+00:00"}
+{"kind": "commit", "state_id": "ff7372d3f0bd430396e835ba5a098402", "cause": "filter", "state": {"district": "萬華區", "layer": "YouBike", "theme_version": 18, "updated_at": "2026-12-23T11:31:10.741273+00:00", "state_id": "ff7372d3f0bd430396e835ba5a098402"}}
+{"kind": "published", "state_id": "ff7372d3f0bd430396e835ba5a098402"}
+{"kind": "ack", "state_id": "ff7372d3f0bd430396e835ba5a098402", "session_id": "s_t9uplk", "applied_at": "2026-12-23T11:31:11.357086+00:00", "received_at": "2026-12-23T11:31:11.378083+00:00"}
+{"kind": "commit", "state_id": "0443c080297b4f72bb5b6eadd0daa575", "cause": "filter", "state": {"district": "文山區", "layer": "YouBike", "theme_version": 18, "updated_at": "2026-12-23T11:31:12.020355+00:00", "state_id": "0443c080297b4f72bb5b6eadd0daa575"}}
+{"kind": "published", "state_id": "0443c080297b4f72bb5b6eadd0daa575"}
+{"kind": "ack", "state_id": "0443c080297b4f72bb5b6eadd0daa575", "session_id": "s_t9uplk", "applied_at": "2026-12-23T11:31:12.359836+00:00", "received_at": "2026-12-23T11:31:12.370090+00:00"}
+{"kind": "commit", "state_id": "510ebadd14b14047b0a130ccd4b5810b", "cause": "filter", "state": {"district": "南港區", "layer": "YouBike", "theme_version": 18, "updated_at": "2026-12-23T11:31:13.364506+00:00", "state_id": "510ebadd14b14047b0a130ccd4b5810b"}}
+{"kind": "published", "state_id": "510ebadd14b14047b0a130ccd4b5810b"}
+{"kind": "ack", "state_id": "510ebadd14b14047b0a130ccd4b5810b", "session_id": "s_t9uplk", "applied_at": "2026-12-23T11:31:14.367589+00:00", "received_at": "2026-12-23T11:31:14.379975+00:00"}
+{"kind": "commit", "state_id": "425fc74c5b5944d6b98595a730f18da3", "cause": "filter", "state": {"district": "南港區", "layer": "YouBike", "theme_version": 18, "updated_at": "2026-12-23T11:31:40.989217+00:00", "state_id": "425fc74c5b5944d6b98595a730f18da3"}}
+{"kind": "published", "state_id": "425fc74c5b5944d6b98595a730f18da3"}
+{"kind": "ack", "state_id": "425fc74c5b5944d6b98595a730f18da3", "session_id": "s_t9uplk", "applied_at": "2026-12-23T11:31:41.438586+00:00", "received_at": "2026-12-23T11:31:41.453123+00:00"}
+{"kind": "commit", "state_id": "9db9cadd2b064c6ea0e2372e64ed32a8", "cause": "writer_start", "state": {"district": "南港區", "layer": "YouBike", "theme_version": 19, "updated_at": "2026-12-23T11:38:19.430992+00:00", "state_id": "9db9cadd2b064c6ea0e2372e64ed32a8"}}
+{"kind": "published", "state_id": "9db9cadd2b064c6ea0e2372e64ed32a8"}
+{"kind": "ack", "state_id": "9db9cadd2b064c6ea0e2372e64ed32a8", "session_id": "s_t9uplk", "applied_at": "2026-12-23T11:38:23.830173+00:00", "received_at": "2026-12-23T11:38:23.867987+00:00"}
+{"kind": "commit", "state_id": "785abe82560241229ff882f643ea6df2", "cause": "writer_start", "state": {"district": "南港區", "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T11:50:30.398437+00:00", "state_id": "785abe82560241229ff882f643ea6df2"}}
+{"kind": "published", "state_id": "785abe82560241229ff882f643ea6df2"}
+{"kind": "ack", "state_id": "785abe82560241229ff882f643ea6df2", "session_id": "s_erzjd4", "applied_at": "2026-12-23T11:50:42.563323+00:00", "received_at": "2026-12-23T11:50:42.591701+00:00"}
+{"kind": "commit", "state_id": "53359df19bc24a03a922ec31cc29fa58", "cause": "filter", "state": {"district": "松山區", "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T11:52:37.647809+00:00", "state_id": "53359df19bc24a03a922ec31cc29fa58"}}
+{"kind": "published", "state_id": "53359df19bc24a03a922ec31cc29fa58"}
+{"kind": "ack", "state_id": "53359df19bc24a03a922ec31cc29fa58", "session_id": "s_erzjd4", "applied_at": "2026-12-23T11:52:37.902934+00:00", "received_at": "2026-12-23T11:52:37.917121+00:00"}
+{"kind": "commit", "state_id": "2d7db164a21446098efded56f896c3f9", "cause": "filter", "state": {"district": "中正區", "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T11:52:38.402776+00:00", "state_id": "2d7db164a21446098efded56f896c3f9"}}
+{"kind": "published", "state_id": "2d7db164a21446098efded56f896c3f9"}
+{"kind": "commit", "state_id": "06ec3e97c31d46aa80a79c580f26bcff", "cause": "filter", "state": {"district": "南港區", "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T11:52:38.880613+00:00", "state_id": "06ec3e97c31d46aa80a79c580f26bcff"}}
+{"kind": "published", "state_id": "06ec3e97c31d46aa80a79c580f26bcff"}
+{"kind": "ack", "state_id": "2d7db164a21446098efded56f896c3f9", "session_id": "s_erzjd4", "applied_at": "2026-12-23T11:52:38.964936+00:00", "received_at": "2026-12-23T11:52:38.978353+00:00"}
+{"kind": "ack", "state_id": "06ec3e97c31d46aa80a79c580f26bcff", "session_id": "s_erzjd4", "applied_at": "2026-12-23T11:52:39.930777+00:00", "received_at": "2026-12-23T11:52:39.942654+00:00"}
+{"kind": "commit", "state_id": "cd9b80ab5658439ca6f026fb767b4b13", "cause": "filter", "state": {"district": "松山區", "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T11:52:39.991234+00:00", "state_id": "cd9b80ab5658439ca6f026fb767b4b13"}}
+{"kind": "published", "state_id": "cd9b80ab5658439ca6f026fb767b4b13"}
+{"kind": "ack", "state_id": "cd9b80ab5658439ca6f026fb767b4b13", "session_id": "s_erzjd4", "applied_at": "2026-12-23T11:52:40.859021+00:00", "received_at": "2026-12-23T11:52:40.901348+00:00"}
+{"kind": "commit", "state_id": "b9885bbd30ac4ea29474f6e4f118c6fa", "cause": "filter", "state": {"district": "內湖區", "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T11:52:41.490364+00:00", "state_id": "b9885bbd30ac4ea29474f6e4f118c6fa"}}
+{"kind": "published", "state_id": "b9885bbd30ac4ea29474f6e4f118c6fa"}
+{"kind": "ack", "state_id": "b9885bbd30ac4ea29474f6e4f118c6fa", "session_id": "s_erzjd4", "applied_at": "2026-12-23T11:52:41.912457+00:00", "received_at": "2026-12-23T11:52:41.926114+00:00"}
+{"kind": "commit", "state_id": "75576975f6ab4516bf34dad7bc82d1ca", "cause": "filter", "state": {"district": "信義區", "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T11:52:42.319908+00:00", "state_id": "75576975f6ab4516bf34dad7bc82d1ca"}}
+{"kind": "published", "state_id": "75576975f6ab4516bf34dad7bc82d1ca"}
+{"kind": "ack", "state_id": "75576975f6ab4516bf34dad7bc82d1ca", "session_id": "s_erzjd4", "applied_at": "2026-12-23T11:52:42.890465+00:00", "received_at": "2026-12-23T11:52:42.904683+00:00"}
+{"kind": "commit", "state_id": "1aac45447ba1426584dcfbed8aaef4dc", "cause": "filter", "state": {"district": "中正區", "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T11:52:43.422784+00:00", "state_id": "1aac45447ba1426584dcfbed8aaef4dc"}}
+{"kind": "published", "state_id": "1aac45447ba1426584dcfbed8aaef4dc"}
+{"kind": "ack", "state_id": "1aac45447ba1426584dcfbed8aaef4dc", "session_id": "s_erzjd4", "applied_at": "2026-12-23T11:52:43.860996+00:00", "received_at": "2026-12-23T11:52:43.869598+00:00"}
+{"kind": "commit", "state_id": "56b1b779356d47888fb81b3eaaaf92d9", "cause": "filter", "state": {"district": "大同區", "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T11:52:44.470453+00:00", "state_id": "56b1b779356d47888fb81b3eaaaf92d9"}}
+{"kind": "published", "state_id": "56b1b779356d47888fb81b3eaaaf92d9"}
+{"kind": "ack", "state_id": "56b1b779356d47888fb81b3eaaaf92d9", "session_id": "s_erzjd4", "applied_at": "2026-12-23T11:52:44.858179+00:00", "received_at": "2026-12-23T11:52:44.868004+00:00"}
+{"kind": "commit", "state_id": "eff08cd1ddb84f43961e894335fcab9b", "cause": "filter", "state": {"district": "文山區", "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T11:52:45.446592+00:00", "state_id": "eff08cd1ddb84f43961e894335fcab9b"}}
+{"kind": "published", "state_id": "eff08cd1ddb84f43961e894335fcab9b"}
+{"kind": "ack", "state_id": "eff08cd1ddb84f43961e894335fcab9b", "session_id": "s_erzjd4", "applied_at": "2026-12-23T11:52:45.850518+00:00", "received_at": "2026-12-23T11:52:45.862608+00:00"}
+{"kind": "commit", "state_id": "fad1b0542486499b81487e839683b3fd", "cause": "filter", "state": {"district": "中正區", "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T11:52:46.703876+00:00", "state_id": "fad1b0542486499b81487e839683b3fd"}}
+{"kind": "published", "state_id": "fad1b0542486499b81487e839683b3fd"}
+{"kind": "ack", "state_id": "fad1b0542486499b81487e839683b3fd", "session_id": "s_erzjd4", "applied_at": "2026-12-23T11:52:46.902653+00:00", "received_at": "2026-12-23T11:52:46.910055+00:00"}
+{"kind": "commit", "state_id": "d6925ae6da0140e29c70b8c0251b9852", "cause": "filter", "state": {"district": "內湖區", "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T11:52:47.791404+00:00", "state_id": "d6925ae6da0140e29c70b8c0251b9852"}}
+{"kind": "published", "state_id": "d6925ae6da0140e29c70b8c0251b9852"}
+{"kind": "commit", "state_id": "34265bc525c64229823dc92ecb8f2a0e", "cause": "filter", "state": {"district": "信義區", "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T11:52:48.829999+00:00", "state_id": "34265bc525c64229823dc92ecb8f2a0e"}}
+{"kind": "published", "state_id": "34265bc525c64229823dc92ecb8f2a0e"}
+{"kind": "ack", "state_id": "d6925ae6da0140e29c70b8c0251b9852", "session_id": "s_erzjd4", "applied_at": "2026-12-23T11:52:48.931931+00:00", "received_at": "2026-12-23T11:52:48.940924+00:00"}
+{"kind": "ack", "state_id": "34265bc525c64229823dc92ecb8f2a0e", "session_id": "s_erzjd4", "applied_at": "2026-12-23T11:52:49.919505+00:00", "received_at": "2026-12-23T11:52:49.931917+00:00"}
+{"kind": "commit", "state_id": "080f5939d8204c6583d0fb690a2f418a", "cause": "filter", "state": {"district": null, "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T11:52:50.011589+00:00", "state_id": "080f5939d8204c6583d0fb690a2f418a"}}
+{"kind": "published", "state_id": "080f5939d8204c6583d0fb690a2f418a"}
+{"kind": "ack", "state_id": "080f5939d8204c6583d0fb690a2f418a", "session_id": "s_erzjd4", "applied_at": "2026-12-23T11:52:50.891320+00:00", "received_at": "2026-12-23T11:52:50.906808+00:00"}
+{"kind": "commit", "state_id": "0bebf81897d94ae884dd3aca540ae21b", "cause": "filter", "state": {"district": "中山區", "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T11:52:51.288723+00:00", "state_id": "0bebf81897d94ae884dd3aca540ae21b"}}
+{"kind": "published", "state_id": "0bebf81897d94ae884dd3aca540ae21b"}
+{"kind": "ack", "state_id": "0bebf81897d94ae884dd3aca540ae21b", "session_id": "s_erzjd4", "applied_at": "2026-12-23T11:52:51.856751+00:00", "received_at": "2026-12-23T11:52:51.867067+00:00"}
+{"kind": "commit", "state_id": "b544db33631b4b45b20de58c98ba51c0", "cause": "filter", "state": {"district": "松山區", "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T11:52:52.516258+00:00", "state_id": "b544db33631b4b45b20de58c98ba51c0"}}
+{"kind": "published", "state_id": "b544db33631b4b45b20de58c98ba51c0"}
+{"kind": "ack", "state_id": "b544db33631b4b45b20de58c98ba51c0", "session_id": "s_erzjd4", "applied_at": "2026-12-23T11:52:52.849921+00:00", "received_at": "2026-12-23T11:52:52.859719+00:00"}
+{"kind": "commit", "state_id": "58f429ed8a6346c4b8c6ba3af0f01727", "cause": "filter", "state": {"district": "萬華區", "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T11:53:50.960677+00:00", "state_id": "58f429ed8a6346c4b8c6ba3af0f01727"}}
+{"kind": "published", "state_id": "58f429ed8a6346c4b8c6ba3af0f01727"}
+{"kind": "ack", "state_id": "58f429ed8a6346c4b8c6ba3af0f01727", "session_id": "s_erzjd4", "applied_at": "2026-12-23T11:53:51.867664+00:00", "received_at": "2026-12-23T11:53:51.875693+00:00"}
+{"kind": "commit", "state_id": "75b991f553084af8b20a6abb65e5149d", "cause": "filter", "state": {"district": "南港區", "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T11:53:52.416775+00:00", "state_id": "75b991f553084af8b20a6abb65e5149d"}}
+{"kind": "published", "state_id": "75b991f553084af8b20a6abb65e5149d"}
+{"kind": "ack", "state_id": "75b991f553084af8b20a6abb65e5149d", "session_id": "s_erzjd4", "applied_at": "2026-12-23T11:53:52.880012+00:00", "received_at": "2026-12-23T11:53:52.898583+00:00"}
+{"kind": "commit", "state_id": "64911e43f1bf4c2a93bf0f5b3038c7a8", "cause": "filter", "state": {"district": "內湖區", "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T11:53:53.796823+00:00", "state_id": "64911e43f1bf4c2a93bf0f5b3038c7a8"}}
+{"kind": "published", "state_id": "64911e43f1bf4c2a93bf0f5b3038c7a8"}
+{"kind": "ack", "state_id": "64911e43f1bf4c2a93bf0f5b3038c7a8", "session_id": "s_erzjd4", "applied_at": "2026-12-23T11:53:54.967722+00:00", "received_at": "2026-12-23T11:53:54.978321+00:00"}
+{"kind": "commit", "state_id": "127815edbeba463a9de2e7553a441bab", "cause": "filter", "state": {"district": "大同區", "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T11:59:59.411960+00:00", "state_id": "127815edbeba463a9de2e7553a441bab"}}
+{"kind": "published", "state_id": "127815edbeba463a9de2e7553a441bab"}
+{"kind": "commit", "state_id": "625dfc581c3e410e94244fedea760783", "cause": "filter", "state": {"district": "萬華區", "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T11:59:59.959868+00:00", "state_id": "625dfc581c3e410e94244fedea760783"}}
+{"kind": "published", "state_id": "625dfc581c3e410e94244fedea760783"}
+{"kind": "commit", "state_id": "b21ab8682c7b428b8c3128bd75062158", "cause": "filter", "state": {"district": "萬華區", "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T12:00:00.287817+00:00", "state_id": "b21ab8682c7b428b8c3128bd75062158"}}
+{"kind": "published", "state_id": "b21ab8682c7b428b8c3128bd75062158"}
+{"kind": "ack", "state_id": "b21ab8682c7b428b8c3128bd75062158", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:00:00.936759+00:00", "received_at": "2026-12-23T12:00:00.943815+00:00"}
+{"kind": "commit", "state_id": "43a669421f834272a7ea25a607db3a6a", "cause": "filter", "state": {"district": "內湖區", "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T12:02:36.860719+00:00", "state_id": "43a669421f834272a7ea25a607db3a6a"}}
+{"kind": "published", "state_id": "43a669421f834272a7ea25a607db3a6a"}
+{"kind": "commit", "state_id": "2f963a3ceb27490d8f26a06527b44d97", "cause": "filter", "state": {"district": "內湖區", "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T12:02:37.545008+00:00", "state_id": "2f963a3ceb27490d8f26a06527b44d97"}}
+{"kind": "published", "state_id": "2f963a3ceb27490d8f26a06527b44d97"}
+{"kind": "commit", "state_id": "194f3c5354b148eea458c75acb1c38c7", "cause": "filter", "state": {"district": "松山區", "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T12:02:38.036138+00:00", "state_id": "194f3c5354b148eea458c75acb1c38c7"}}
+{"kind": "published", "state_id": "194f3c5354b148eea458c75acb1c38c7"}
+{"kind": "ack", "state_id": "2f963a3ceb27490d8f26a06527b44d97", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:02:38.111668+00:00", "received_at": "2026-12-23T12:02:38.125988+00:00"}
+{"kind": "ack", "state_id": "194f3c5354b148eea458c75acb1c38c7", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:02:39.001491+00:00", "received_at": "2026-12-23T12:02:39.011897+00:00"}
+{"kind": "commit", "state_id": "889c8add0c134fae91e3f83eaae8e9f8", "cause": "filter", "state": {"district": "中正區", "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T12:02:39.445205+00:00", "state_id": "889c8add0c134fae91e3f83eaae8e9f8"}}
+{"kind": "published", "state_id": "889c8add0c134fae91e3f83eaae8e9f8"}
+{"kind": "ack", "state_id": "889c8add0c134fae91e3f83eaae8e9f8", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:02:40.039733+00:00", "received_at": "2026-12-23T12:02:40.054838+00:00"}
+{"kind": "commit", "state_id": "a14fd8b075b941a8abbbedee0f6c8d79", "cause": "filter", "state": {"district": "文山區", "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T12:02:40.339795+00:00", "state_id": "a14fd8b075b941a8abbbedee0f6c8d79"}}
+{"kind": "published", "state_id": "a14fd8b075b941a8abbbedee0f6c8d79"}
+{"kind": "ack", "state_id": "a14fd8b075b941a8abbbedee0f6c8d79", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:02:41.051771+00:00", "received_at": "2026-12-23T12:02:41.066496+00:00"}
+{"kind": "commit", "state_id": "3be486ba371642cc8c33e986ba4c9dee", "cause": "filter", "state": {"district": "北投區", "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T12:02:42.382697+00:00", "state_id": "3be486ba371642cc8c33e986ba4c9dee"}}
+{"kind": "published", "state_id": "3be486ba371642cc8c33e986ba4c9dee"}
+{"kind": "ack", "state_id": "3be486ba371642cc8c33e986ba4c9dee", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:02:43.016684+00:00", "received_at": "2026-12-23T12:02:43.030276+00:00"}
+{"kind": "commit", "state_id": "8ef885448fb24e8f80fa74d120502134", "cause": "filter", "state": {"district": "北投區", "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T12:02:43.129893+00:00", "state_id": "8ef885448fb24e8f80fa74d120502134"}}
+{"kind": "published", "state_id": "8ef885448fb24e8f80fa74d120502134"}
+{"kind": "commit", "state_id": "f5ed455070e14f39a85dd58f25bdd15d", "cause": "filter", "state": {"district": "士林區", "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T12:02:43.690465+00:00", "state_id": "f5ed455070e14f39a85dd58f25bdd15d"}}
+{"kind": "published", "state_id": "f5ed455070e14f39a85dd58f25bdd15d"}
+{"kind": "ack", "state_id": "f5ed455070e14f39a85dd58f25bdd15d", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:02:43.989367+00:00", "received_at": "2026-12-23T12:02:44.003477+00:00"}
+{"kind": "commit", "state_id": "f73ea5b7481f4e1dbe118d83ea96252e", "cause": "filter", "state": {"district": "中正區", "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T12:02:44.452157+00:00", "state_id": "f73ea5b7481f4e1dbe118d83ea96252e"}}
+{"kind": "published", "state_id": "f73ea5b7481f4e1dbe118d83ea96252e"}
+{"kind": "ack", "state_id": "f73ea5b7481f4e1dbe118d83ea96252e", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:02:45.041671+00:00", "received_at": "2026-12-23T12:02:45.060659+00:00"}
+{"kind": "commit", "state_id": "7f9ced77340847a5b60df45797c9ef01", "cause": "filter", "state": {"district": "中山區", "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T12:02:45.105771+00:00", "state_id": "7f9ced77340847a5b60df45797c9ef01"}}
+{"kind": "published", "state_id": "7f9ced77340847a5b60df45797c9ef01"}
+{"kind": "ack", "state_id": "7f9ced77340847a5b60df45797c9ef01", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:02:45.995078+00:00", "received_at": "2026-12-23T12:02:46.002311+00:00"}
+{"kind": "commit", "state_id": "16f33d06fc494142b9a2a0a01fac5bdd", "cause": "filter", "state": {"district": "大同區", "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T12:02:50.326543+00:00", "state_id": "16f33d06fc494142b9a2a0a01fac5bdd"}}
+{"kind": "published", "state_id": "16f33d06fc494142b9a2a0a01fac5bdd"}
+{"kind": "ack", "state_id": "16f33d06fc494142b9a2a0a01fac5bdd", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:02:51.002200+00:00", "received_at": "2026-12-23T12:02:51.012764+00:00"}
+{"kind": "commit", "state_id": "a430904163e242949a5ab5ed42cfc4bc", "cause": "filter", "state": {"district": "大同區", "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T12:02:51.136835+00:00", "state_id": "a430904163e242949a5ab5ed42cfc4bc"}}
+{"kind": "published", "state_id": "a430904163e242949a5ab5ed42cfc4bc"}
+{"kind": "ack", "state_id": "a430904163e242949a5ab5ed42cfc4bc", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:02:51.981163+00:00", "received_at": "2026-12-23T12:02:51.988698+00:00"}
+{"kind": "commit", "state_id": "48c777f0201e4673b88f12ec875bb514", "cause": "filter", "state": {"district": "松山區", "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T12:05:42.980985+00:00", "state_id": "48c777f0201e4673b88f12ec875bb514"}}
+{"kind": "published", "state_id": "48c777f0201e4673b88f12ec875bb514"}
+{"kind": "commit", "state_id": "8bb4ba2e361c4da2ba2b0f56dd224f5d", "cause": "filter", "state": {"district": "文山區", "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T12:05:44.047140+00:00", "state_id": "8bb4ba2e361c4da2ba2b0f56dd224f5d"}}
+{"kind": "published", "state_id": "8bb4ba2e361c4da2ba2b0f56dd224f5d"}
+{"kind": "ack", "state_id": "48c777f0201e4673b88f12ec875bb514", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:05:44.056217+00:00", "received_at": "2026-12-23T12:05:44.070864+00:00"}
+{"kind": "commit", "state_id": "0407e88ce9c449408b2fa590cdaa6876", "cause": "filter", "state": {"district": "北投區", "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T12:05:44.649093+00:00", "state_id": "0407e88ce9c449408b2fa590cdaa6876"}}
+{"kind": "published", "state_id": "0407e88ce9c449408b2fa590cdaa6876"}
+{"kind": "ack", "state_id": "0407e88ce9c449408b2fa590cdaa6876", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:05:45.097882+00:00", "received_at": "2026-12-23T12:05:45.120029+00:00"}
+{"kind": "commit", "state_id": "4864354dd02a4f96b39939a209d97df1", "cause": "filter", "state": {"district": null, "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T12:06:43.074678+00:00", "state_id": "4864354dd02a4f96b39939a209d97df1"}}
+{"kind": "published", "state_id": "4864354dd02a4f96b39939a209d97df1"}
+{"kind": "ack", "state_id": "4864354dd02a4f96b39939a209d97df1", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:06:44.082016+00:00", "received_at": "2026-12-23T12:06:44.093674+00:00"}
+{"kind": "commit", "state_id": "24f69680d1c34ae08cb692f21a335041", "cause": "filter", "state": {"district": "中正區", "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T12:06:50.576716+00:00", "state_id": "24f69680d1c34ae08cb692f21a335041"}}
+{"kind": "published", "state_id": "24f69680d1c34ae08cb692f21a335041"}
+{"kind": "ack", "state_id": "24f69680d1c34ae08cb692f21a335041", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:06:51.063278+00:00", "received_at": "2026-12-23T12:06:51.070062+00:00"}
+{"kind": "commit", "state_id": "9cf9a86d747140b3b408c63a552978c7", "cause": "filter", "state": {"district": null, "layer": "YouBike", "theme_version": 20, "updated_at": "2026-12-23T12:06:57.383732+00:00", "state_id": "9cf9a86d747140b3b408c63a552978c7"}}
+{"kind": "published", "state_id": "9cf9a86d747140b3b408c63a552978c7"}
+{"kind": "ack", "state_id": "9cf9a86d747140b3b408c63a552978c7", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:06:58.060201+00:00", "received_at": "2026-12-23T12:06:58.067118+00:00"}
+{"kind": "commit", "state_id": "3b990664e0dc46aa9c3b6b82d53eb161", "cause": "theme", "state": {"district": null, "layer": "YouBike", "theme_version": 21, "updated_at": "2026-12-23T12:07:04.408197+00:00", "state_id": "3b990664e0dc46aa9c3b6b82d53eb161"}}
+{"kind": "published", "state_id": "3b990664e0dc46aa9c3b6b82d53eb161"}
+{"kind": "ack", "state_id": "3b990664e0dc46aa9c3b6b82d53eb161", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:07:05.064434+00:00", "received_at": "2026-12-23T12:07:05.072786+00:00"}
+{"kind": "commit", "state_id": "a917c6f75648427bba5aa58849962a38", "cause": "theme", "state": {"district": null, "layer": "YouBike", "theme_version": 22, "updated_at": "2026-12-23T12:07:11.598125+00:00", "state_id": "a917c6f75648427bba5aa58849962a38"}}
+{"kind": "published", "state_id": "a917c6f75648427bba5aa58849962a38"}
+{"kind": "ack", "state_id": "a917c6f75648427bba5aa58849962a38", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:07:12.095736+00:00", "received_at": "2026-12-23T12:07:12.107044+00:00"}
+{"kind": "commit", "state_id": "9fecc2cc47664b80814c45f5f08cde2a", "cause": "filter", "state": {"district": "中正區", "layer": "YouBike", "theme_version": 22, "updated_at": "2026-12-23T12:07:32.969466+00:00", "state_id": "9fecc2cc47664b80814c45f5f08cde2a"}}
+{"kind": "published", "state_id": "9fecc2cc47664b80814c45f5f08cde2a"}
+{"kind": "ack", "state_id": "9fecc2cc47664b80814c45f5f08cde2a", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:07:34.067353+00:00", "received_at": "2026-12-23T12:07:34.077880+00:00"}
+{"kind": "commit", "state_id": "c218baf76a674c40b49d04f5fd383161", "cause": "filter", "state": {"district": null, "layer": "YouBike", "theme_version": 22, "updated_at": "2026-12-23T12:07:34.156872+00:00", "state_id": "c218baf76a674c40b49d04f5fd383161"}}
+{"kind": "published", "state_id": "c218baf76a674c40b49d04f5fd383161"}
+{"kind": "ack", "state_id": "c218baf76a674c40b49d04f5fd383161", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:07:35.074765+00:00", "received_at": "2026-12-23T12:07:35.084973+00:00"}
+{"kind": "commit", "state_id": "28d2437478c2461183a838debb578ca4", "cause": "filter", "state": {"district": "大安區", "layer": "YouBike", "theme_version": 22, "updated_at": "2026-12-23T12:07:35.258621+00:00", "state_id": "28d2437478c2461183a838debb578ca4"}}
+{"kind": "published", "state_id": "28d2437478c2461183a838debb578ca4"}
+{"kind": "ack", "state_id": "28d2437478c2461183a838debb578ca4", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:07:36.073438+00:00", "received_at": "2026-12-23T12:07:36.082920+00:00"}
+{"kind": "commit", "state_id": "2bd8555c0a7e4fcbb044b7b472839f1c", "cause": "filter", "state": {"district": null, "layer": "YouBike", "theme_version": 22, "updated_at": "2026-12-23T12:07:36.154768+00:00", "state_id": "2bd8555c0a7e4fcbb044b7b472839f1c"}}
+{"kind": "published", "state_id": "2bd8555c0a7e4fcbb044b7b472839f1c"}
+{"kind": "ack", "state_id": "2bd8555c0a7e4fcbb044b7b472839f1c", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:07:37.101766+00:00", "received_at": "2026-12-23T12:07:37.110763+00:00"}
+{"kind": "commit", "state_id": "23a4bb64a86c47f98d7c42647b607a84", "cause": "filter", "state": {"district": null, "layer": "Parking", "theme_version": 22, "updated_at": "2026-12-23T12:07:37.269892+00:00", "state_id": "23a4bb64a86c47f98d7c42647b607a84"}}
+{"kind": "published", "state_id": "23a4bb64a86c47f98d7c42647b607a84"}
+{"kind": "ack", "state_id": "23a4bb64a86c47f98d7c42647b607a84", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:07:38.076707+00:00", "received_at": "2026-12-23T12:07:38.088859+00:00"}
+{"kind": "commit", "state_id": "153167695a864b29ad6b1935e30c5322", "cause": "filter", "state": {"district": null, "layer": "YouBike", "theme_version": 22, "updated_at": "2026-12-23T12:07:38.271444+00:00", "state_id": "153167695a864b29ad6b1935e30c5322"}}
+{"kind": "published", "state_id": "153167695a864b29ad6b1935e30c5322"}
+{"kind": "ack", "state_id": "153167695a864b29ad6b1935e30c5322", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:07:39.066071+00:00", "received_at": "2026-12-23T12:07:39.074741+00:00"}
+{"kind": "commit", "state_id": "fc1c983aa59c46bdb4020b98a6418394", "cause": "filter", "state": {"district": null, "layer": "YouBike", "theme_version": 22, "updated_at": "2026-12-23T12:07:39.466929+00:00", "state_id": "fc1c983aa59c46bdb4020b98a6418394"}}
+{"kind": "published", "state_id": "fc1c983aa59c46bdb4020b98a6418394"}
+{"kind": "commit", "state_id": "60ad63010c2741049dc160f15cb5bd62", "cause": "filter", "state": {"district": "北投區", "layer": "YouBike", "theme_version": 22, "updated_at": "2026-12-23T12:07:39.535169+00:00", "state_id": "60ad63010c2741049dc160f15cb5bd62"}}
+{"kind": "published", "state_id": "60ad63010c2741049dc160f15cb5bd62"}
+{"kind": "ack", "state_id": "60ad63010c2741049dc160f15cb5bd62", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:07:40.071417+00:00", "received_at": "2026-12-23T12:07:40.081223+00:00"}
+{"kind": "commit", "state_id": "7e2f3d68f8154cf39c695a5033c997dd", "cause": "filter", "state": {"district": null, "layer": "YouBike", "theme_version": 22, "updated_at": "2026-12-23T12:07:51.491481+00:00", "state_id": "7e2f3d68f8154cf39c695a5033c997dd"}}
+{"kind": "published", "state_id": "7e2f3d68f8154cf39c695a5033c997dd"}
+{"kind": "ack", "state_id": "7e2f3d68f8154cf39c695a5033c997dd", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:07:52.105995+00:00", "received_at": "2026-12-23T12:07:52.122515+00:00"}
+{"kind": "commit", "state_id": "65e3958c8f894f38a71016db63f17b52", "cause": "filter", "state": {"district": "中正區", "layer": "YouBike", "theme_version": 22, "updated_at": "2026-12-23T12:07:55.036308+00:00", "state_id": "65e3958c8f894f38a71016db63f17b52"}}
+{"kind": "published", "state_id": "65e3958c8f894f38a71016db63f17b52"}
+{"kind": "commit", "state_id": "0935b875045c46d393cf0597d27fbea0", "cause": "filter", "state": {"district": null, "layer": "YouBike", "theme_version": 22, "updated_at": "2026-12-23T12:07:55.127950+00:00", "state_id": "0935b875045c46d393cf0597d27fbea0"}}
+{"kind": "published", "state_id": "0935b875045c46d393cf0597d27fbea0"}
+{"kind": "ack", "state_id": "0935b875045c46d393cf0597d27fbea0", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:07:56.074571+00:00", "received_at": "2026-12-23T12:07:56.084103+00:00"}
+{"kind": "commit", "state_id": "3de65e74dea14ea9a16efaa880239e9a", "cause": "filter", "state": {"district": null, "layer": "Parking", "theme_version": 22, "updated_at": "2026-12-23T12:07:56.816074+00:00", "state_id": "3de65e74dea14ea9a16efaa880239e9a"}}
+{"kind": "published", "state_id": "3de65e74dea14ea9a16efaa880239e9a"}
+{"kind": "commit", "state_id": "4b65d09d9ee24bdfa570cb6fed58fbb2", "cause": "filter", "state": {"district": null, "layer": "AirBox", "theme_version": 22, "updated_at": "2026-12-23T12:07:56.929480+00:00", "state_id": "4b65d09d9ee24bdfa570cb6fed58fbb2"}}
+{"kind": "published", "state_id": "4b65d09d9ee24bdfa570cb6fed58fbb2"}
+{"kind": "commit", "state_id": "bea2095e85d14c6c841f457615a9e20c", "cause": "filter", "state": {"district": null, "layer": "YouBike", "theme_version": 22, "updated_at": "2026-12-23T12:07:57.050876+00:00", "state_id": "bea2095e85d14c6c841f457615a9e20c"}}
+{"kind": "published", "state_id": "bea2095e85d14c6c841f457615a9e20c"}
+{"kind": "ack", "state_id": "4b65d09d9ee24bdfa570cb6fed58fbb2", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:07:57.087869+00:00", "received_at": "2026-12-23T12:07:57.101880+00:00"}
+{"kind": "commit", "state_id": "2f7849c5497f4e27a120c8d93efc1af6", "cause": "filter", "state": {"district": null, "layer": "AirBox", "theme_version": 22, "updated_at": "2026-12-23T12:07:58.062033+00:00", "state_id": "2f7849c5497f4e27a120c8d93efc1af6"}}
+{"kind": "published", "state_id": "2f7849c5497f4e27a120c8d93efc1af6"}
+{"kind": "ack", "state_id": "bea2095e85d14c6c841f457615a9e20c", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:07:58.087270+00:00", "received_at": "2026-12-23T12:07:58.098635+00:00"}
+{"kind": "commit", "state_id": "8ee80ad941f24fde80c2835faf9ff1d6", "cause": "filter", "state": {"district": null, "layer": "YouBike", "theme_version": 22, "updated_at": "2026-12-23T12:07:58.155560+00:00", "state_id": "8ee80ad941f24fde80c2835faf9ff1d6"}}
+{"kind": "published", "state_id": "8ee80ad941f24fde80c2835faf9ff1d6"}
+{"kind": "ack", "state_id": "8ee80ad941f24fde80c2835faf9ff1d6", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:07:59.076769+00:00", "received_at": "2026-12-23T12:07:59.087471+00:00"}
+{"kind": "commit", "state_id": "a78fc780421a432d9c153de6a3230f7c", "cause": "filter", "state": {"district": "北投區", "layer": "YouBike", "theme_version": 22, "updated_at": "2026-12-23T12:08:04.651484+00:00", "state_id": "a78fc780421a432d9c153de6a3230f7c"}}
+{"kind": "published", "state_id": "a78fc780421a432d9c153de6a3230f7c"}
+{"kind": "ack", "state_id": "a78fc780421a432d9c153de6a3230f7c", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:08:05.081844+00:00", "received_at": "2026-12-23T12:08:05.091653+00:00"}
+{"kind": "commit", "state_id": "472a584ae7374caca23590695327f880", "cause": "filter", "state": {"district": "北投區", "layer": "YouBike", "theme_version": 22, "updated_at": "2026-12-23T12:08:28.669568+00:00", "state_id": "472a584ae7374caca23590695327f880"}}
+{"kind": "published", "state_id": "472a584ae7374caca23590695327f880"}
+{"kind": "ack", "state_id": "472a584ae7374caca23590695327f880", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:08:29.082310+00:00", "received_at": "2026-12-23T12:08:29.091573+00:00"}
+{"kind": "commit", "state_id": "d18e26c024ef4e6a8fdff5c0e1a7957f", "cause": "filter", "state": {"district": "北投區", "layer": "YouBike", "theme_version": 22, "updated_at": "2026-12-23T12:08:31.002277+00:00", "state_id": "d18e26c024ef4e6a8fdff5c0e1a7957f"}}
+{"kind": "published", "state_id": "d18e26c024ef4e6a8fdff5c0e1a7957f"}
+{"kind": "ack", "state_id": "d18e26c024ef4e6a8fdff5c0e1a7957f", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:08:32.128074+00:00", "received_at": "2026-12-23T12:08:32.145317+00:00"}
+{"kind": "commit", "state_id": "7821c76bfb554d0c8190297b25c2fccc", "cause": "filter", "state": {"district": "北投區", "layer": "Parking", "theme_version": 22, "updated_at": "2026-12-23T12:08:33.315703+00:00", "state_id": "7821c76bfb554d0c8190297b25c2fccc"}}
+{"kind": "published", "state_id": "7821c76bfb554d0c8190297b25c2fccc"}
+{"kind": "commit", "state_id": "da6536f9bf0e473abf2b337f4fdbfaeb", "cause": "filter", "state": {"district": "北投區", "layer": "YouBike", "theme_version": 22, "updated_at": "2026-12-23T12:08:33.872081+00:00", "state_id": "da6536f9bf0e473abf2b337f4fdbfaeb"}}
+{"kind": "published", "state_id": "da6536f9bf0e473abf2b337f4fdbfaeb"}
+{"kind": "ack", "state_id": "da6536f9bf0e473abf2b337f4fdbfaeb", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:08:34.082789+00:00", "received_at": "2026-12-23T12:08:34.095210+00:00"}
+{"kind": "commit", "state_id": "212fa46fe46b4407a66693847253bb22", "cause": "filter", "state": {"district": null, "layer": "YouBike", "theme_version": 22, "updated_at": "2026-12-23T12:10:47.495241+00:00", "state_id": "212fa46fe46b4407a66693847253bb22"}}
+{"kind": "published", "state_id": "212fa46fe46b4407a66693847253bb22"}
+{"kind": "ack", "state_id": "212fa46fe46b4407a66693847253bb22", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:10:48.167268+00:00", "received_at": "2026-12-23T12:10:48.179734+00:00"}
+{"kind": "commit", "state_id": "3f62596321034b969b7cad84a4b4b2f7", "cause": "filter", "state": {"district": null, "layer": "YouBike", "theme_version": 22, "updated_at": "2026-12-23T12:11:02.101497+00:00", "state_id": "3f62596321034b969b7cad84a4b4b2f7"}}
+{"kind": "published", "state_id": "3f62596321034b969b7cad84a4b4b2f7"}
+{"kind": "ack", "state_id": "3f62596321034b969b7cad84a4b4b2f7", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:11:03.153747+00:00", "received_at": "2026-12-23T12:11:03.162995+00:00"}
+{"kind": "commit", "state_id": "29c0d1b605ad4089a638abb8e1838eb1", "cause": "filter", "state": {"district": null, "layer": "YouBike", "theme_version": 22, "updated_at": "2026-12-23T12:11:05.432577+00:00", "state_id": "29c0d1b605ad4089a638abb8e1838eb1"}}
+{"kind": "published", "state_id": "29c0d1b605ad4089a638abb8e1838eb1"}
+{"kind": "ack", "state_id": "29c0d1b605ad4089a638abb8e1838eb1", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:11:06.164290+00:00", "received_at": "2026-12-23T12:11:06.173840+00:00"}
+{"kind": "commit", "state_id": "468c97b8a2f94a4c83be541f132d9dba", "cause": "filter", "state": {"district": "大安區", "layer": "YouBike", "theme_version": 22, "updated_at": "2026-12-23T12:11:18.697932+00:00", "state_id": "468c97b8a2f94a4c83be541f132d9dba"}}
+{"kind": "published", "state_id": "468c97b8a2f94a4c83be541f132d9dba"}
+{"kind": "ack", "state_id": "468c97b8a2f94a4c83be541f132d9dba", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:11:19.187936+00:00", "received_at": "2026-12-23T12:11:19.197633+00:00"}
+{"kind": "commit", "state_id": "fb2777c4257f4261b9a538d17f2ecd88", "cause": "filter", "state": {"district": null, "layer": "YouBike", "theme_version": 22, "updated_at": "2026-12-23T12:11:19.616693+00:00", "state_id": "fb2777c4257f4261b9a538d17f2ecd88"}}
+{"kind": "published", "state_id": "fb2777c4257f4261b9a538d17f2ecd88"}
+{"kind": "ack", "state_id": "fb2777c4257f4261b9a538d17f2ecd88", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:11:20.117525+00:00", "received_at": "2026-12-23T12:11:20.125350+00:00"}
+{"kind": "commit", "state_id": "c42e6b9442fb4ebdabf97a4fcf0304e8", "cause": "filter", "state": {"district": null, "layer": "YouBike", "theme_version": 22, "updated_at": "2026-12-23T12:11:21.658442+00:00", "state_id": "c42e6b9442fb4ebdabf97a4fcf0304e8"}}
+{"kind": "published", "state_id": "c42e6b9442fb4ebdabf97a4fcf0304e8"}
+{"kind": "commit", "state_id": "eae3002a58d4496fb14799a8630f1cbd", "cause": "filter", "state": {"district": null, "layer": "Parking", "theme_version": 22, "updated_at": "2026-12-23T12:11:22.256118+00:00", "state_id": "eae3002a58d4496fb14799a8630f1cbd"}}
+{"kind": "published", "state_id": "eae3002a58d4496fb14799a8630f1cbd"}
+{"kind": "ack", "state_id": "c42e6b9442fb4ebdabf97a4fcf0304e8", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:11:22.300594+00:00", "received_at": "2026-12-23T12:11:22.318224+00:00"}
+{"kind": "ack", "state_id": "eae3002a58d4496fb14799a8630f1cbd", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:11:23.146665+00:00", "received_at": "2026-12-23T12:11:23.160275+00:00"}
+{"kind": "commit", "state_id": "589500bca58b49988761ca840baa4163", "cause": "filter", "state": {"district": "大安區", "layer": "Parking", "theme_version": 22, "updated_at": "2026-12-23T12:11:24.497897+00:00", "state_id": "589500bca58b49988761ca840baa4163"}}
+{"kind": "published", "state_id": "589500bca58b49988761ca840baa4163"}
+{"kind": "ack", "state_id": "589500bca58b49988761ca840baa4163", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:11:25.148688+00:00", "received_at": "2026-12-23T12:11:25.165416+00:00"}
+{"kind": "commit", "state_id": "3256fe3fad10411db42f0c2e96b40438", "cause": "filter", "state": {"district": null, "layer": "Parking", "theme_version": 22, "updated_at": "2026-12-23T12:11:25.644744+00:00", "state_id": "3256fe3fad10411db42f0c2e96b40438"}}
+{"kind": "published", "state_id": "3256fe3fad10411db42f0c2e96b40438"}
+{"kind": "ack", "state_id": "3256fe3fad10411db42f0c2e96b40438", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:11:26.201540+00:00", "received_at": "2026-12-23T12:11:26.219698+00:00"}
+{"kind": "commit", "state_id": "a63ff7839ddc4a2a9c6dd175177bb940", "cause": "filter", "state": {"district": null, "layer": "YouBike", "theme_version": 22, "updated_at": "2026-12-23T12:11:26.701499+00:00", "state_id": "a63ff7839ddc4a2a9c6dd175177bb940"}}
+{"kind": "published", "state_id": "a63ff7839ddc4a2a9c6dd175177bb940"}
+{"kind": "ack", "state_id": "a63ff7839ddc4a2a9c6dd175177bb940", "session_id": "s_erzjd4", "applied_at": "2026-12-23T12:11:27.244011+00:00", "received_at": "2026-12-23T12:11:27.257697+00:00"}
+{"kind": "commit", "state_id": "99d4eb133d1e45e7aa3ff1f3702c4eb0", "cause": "writer_start", "state": {"district": null, "layer": "YouBike", "theme_version": 23, "updated_at": "2026-12-23T12:14:09.525664+00:00", "state_id": "99d4eb133d1e45e7aa3ff1f3702c4eb0"}}
+{"kind": "published", "state_id": "99d4eb133d1e45e7aa3ff1f3702c4eb0"}
+{"kind": "ack", "state_id": "99d4eb133d1e45e7aa3ff1f3702c4eb0", "session_id": "s_zekh42", "applied_at": "2026-12-23T12:14:21.626196+00:00", "received_at": "2026-12-23T12:14:21.665863+00:00"}
+{"kind": "commit", "state_id": "295c512ad060426099b4564bfb6b5860", "cause": "filter", "state": {"district": "信義區", "layer": "YouBike", "theme_version": 23, "updated_at": "2026-12-23T12:17:16.207214+00:00", "state_id": "295c512ad060426099b4564bfb6b5860"}}
+{"kind": "published", "state_id": "295c512ad060426099b4564bfb6b5860"}
+{"kind": "ack", "state_id": "295c512ad060426099b4564bfb6b5860", "session_id": "s_zekh42", "applied_at": "2026-12-23T12:17:16.536921+00:00", "received_at": "2026-12-23T12:17:16.558798+00:00"}
+{"kind": "commit", "state_id": "a3888a745b6f4b5daab8aa3c1a5d6cbf", "cause": "filter", "state": {"district": "中山區", "layer": "YouBike", "theme_version": 23, "updated_at": "2026-12-23T12:17:17.527064+00:00", "state_id": "a3888a745b6f4b5daab8aa3c1a5d6cbf"}}
+{"kind": "published", "state_id": "a3888a745b6f4b5daab8aa3c1a5d6cbf"}
+{"kind": "commit", "state_id": "c4d033b6148a495f95d569872eeaeee1", "cause": "filter", "state": {"district": "中山區", "layer": "Parking", "theme_version": 23, "updated_at": "2026-12-23T12:17:18.506472+00:00", "state_id": "c4d033b6148a495f95d569872eeaeee1"}}
+{"kind": "published", "state_id": "c4d033b6148a495f95d569872eeaeee1"}
+{"kind": "ack", "state_id": "a3888a745b6f4b5daab8aa3c1a5d6cbf", "session_id": "s_zekh42", "applied_at": "2026-12-23T12:17:18.509358+00:00", "received_at": "2026-12-23T12:17:18.521290+00:00"}
+{"kind": "ack", "state_id": "c4d033b6148a495f95d569872eeaeee1", "session_id": "s_zekh42", "applied_at": "2026-12-23T12:17:19.500305+00:00", "received_at": "2026-12-23T12:17:19.513774+00:00"}
+{"kind": "commit", "state_id": "13e1a6b5eba44fe2a2c896f12ec616cc", "cause": "filter", "state": {"district": "中山區", "layer": "YouBike", "theme_version": 23, "updated_at": "2026-12-23T12:17:19.611083+00:00", "state_id": "13e1a6b5eba44fe2a2c896f12ec616cc"}}
+{"kind": "published", "state_id": "13e1a6b5eba44fe2a2c896f12ec616cc"}
+{"kind": "ack", "state_id": "13e1a6b5eba44fe2a2c896f12ec616cc", "session_id": "s_zekh42", "applied_at": "2026-12-23T12:17:20.493774+00:00", "received_at": "2026-12-23T12:17:20.505108+00:00"}
+{"kind": "commit", "state_id": "7e21337c75094a38b8dc87e849a81e30", "cause": "filter", "state": {"district": null, "layer": "YouBike", "theme_version": 23, "updated_at": "2026-12-23T12:17:20.774282+00:00", "state_id": "7e21337c75094a38b8dc87e849a81e30"}}
+{"kind": "published", "state_id": "7e21337c75094a38b8dc87e849a81e30"}
+{"kind": "ack", "state_id": "7e21337c75094a38b8dc87e849a81e30", "session_id": "s_zekh42", "applied_at": "2026-12-23T12:17:21.481014+00:00", "received_at": "2026-12-23T12:17:21.490880+00:00"}
+{"kind": "commit", "state_id": "28aaa306846b43fa9dff194ff11a605b", "cause": "filter", "state": {"district": "大安區", "layer": "YouBike", "theme_version": 23, "updated_at": "2026-12-23T12:18:26.278325+00:00", "state_id": "28aaa306846b43fa9dff194ff11a605b"}}
+{"kind": "published", "state_id": "28aaa306846b43fa9dff194ff11a605b"}
+{"kind": "ack", "state_id": "28aaa306846b43fa9dff194ff11a605b", "session_id": "s_zekh42", "applied_at": "2026-12-23T12:18:26.489079+00:00", "received_at": "2026-12-23T12:18:26.501828+00:00"}
+{"kind": "commit", "state_id": "d1afa8bc159f46b7b47de1eac6a85d47", "cause": "filter", "state": {"district": "信義區", "layer": "YouBike", "theme_version": 23, "updated_at": "2026-12-23T12:18:27.513345+00:00", "state_id": "d1afa8bc159f46b7b47de1eac6a85d47"}}
+{"kind": "published", "state_id": "d1afa8bc159f46b7b47de1eac6a85d47"}
+{"kind": "ack", "state_id": "d1afa8bc159f46b7b47de1eac6a85d47", "session_id": "s_zekh42", "applied_at": "2026-12-23T12:18:28.476744+00:00", "received_at": "2026-12-23T12:18:28.486254+00:00"}
+{"kind": "commit", "state_id": "017632cdabf84e02b305b2151763fd8e", "cause": "filter", "state": {"district": "中山區", "layer": "YouBike", "theme_version": 23, "updated_at": "2026-12-23T12:18:30.615392+00:00", "state_id": "017632cdabf84e02b305b2151763fd8e"}}
+{"kind": "published", "state_id": "017632cdabf84e02b305b2151763fd8e"}
+{"kind": "ack", "state_id": "017632cdabf84e02b305b2151763fd8e", "session_id": "s_zekh42", "applied_at": "2026-12-23T12:18:31.484707+00:00", "received_at": "2026-12-23T12:18:31.492933+00:00"}
+{"kind": "commit", "state_id": "3b5b0f263ca04f54a570323361aebe91", "cause": "filter", "state": {"district": "中山區", "layer": "Parking", "theme_version": 23, "updated_at": "2026-12-23T12:18:34.156080+00:00", "state_id": "3b5b0f263ca04f54a570323361aebe91"}}
+{"kind": "published", "state_id": "3b5b0f263ca04f54a570323361aebe91"}
+{"kind": "ack", "state_id": "3b5b0f263ca04f54a570323361aebe91", "session_id": "s_zekh42", "applied_at": "2026-12-23T12:18:34.472463+00:00", "received_at": "2026-12-23T12:18:34.482682+00:00"}
+{"kind": "commit", "state_id": "7530dce96b744936adf30db7e2345c90", "cause": "filter", "state": {"district": "中山區", "layer": "AirBox", "theme_version": 23, "updated_at": "2026-12-23T12:18:36.169126+00:00", "state_id": "7530dce96b744936adf30db7e2345c90"}}
+{"kind": "published", "state_id": "7530dce96b744936adf30db7e2345c90"}
+{"kind": "ack", "state_id": "7530dce96b744936adf30db7e2345c90", "session_id": "s_zekh42", "applied_at": "2026-12-23T12:18:36.474366+00:00", "received_at": "2026-12-23T12:18:36.484425+00:00"}
+{"kind": "commit", "state_id": "348c8e3277ba485594ca279990291443", "cause": "filter", "state": {"district": "信義區", "layer": "AirBox", "theme_version": 23, "updated_at": "2026-12-23T12:18:42.851522+00:00", "state_id": "348c8e3277ba485594ca279990291443"}}
+{"kind": "published", "state_id": "348c8e3277ba485594ca279990291443"}
+{"kind": "ack", "state_id": "348c8e3277ba485594ca279990291443", "session_id": "s_zekh42", "applied_at": "2026-12-23T12:18:43.537007+00:00", "received_at": "2026-12-23T12:18:43.551064+00:00"}
+{"kind": "commit", "state_id": "57377ec579914d138eb838f30d72ee12", "cause": "filter", "state": {"district": "信義區", "layer": "YouBike", "theme_version": 23, "updated_at": "2026-12-23T12:18:44.080626+00:00", "state_id": "57377ec579914d138eb838f30d72ee12"}}
+{"kind": "published", "state_id": "57377ec579914d138eb838f30d72ee12"}
+{"kind": "ack", "state_id": "57377ec579914d138eb838f30d72ee12", "session_id": "s_zekh42", "applied_at": "2026-12-23T12:18:44.537215+00:00", "received_at": "2026-12-23T12:18:44.545706+00:00"}
+{"kind": "commit", "state_id": "c435858a64794bcabf662b952353d754", "cause": "filter", "state": {"district": "信義區", "layer": "Parking", "theme_version": 23, "updated_at": "2026-12-23T12:18:45.063390+00:00", "state_id": "c435858a64794bcabf662b952353d754"}}
+{"kind": "published", "state_id": "c435858a64794bcabf662b952353d754"}
+{"kind": "ack", "state_id": "c435858a64794bcabf662b952353d754", "session_id": "s_zekh42", "applied_at": "2026-12-23T12:18:45.536101+00:00", "received_at": "2026-12-23T12:18:45.545048+00:00"}
+{"kind": "commit", "state_id": "d1d76ae912754daaaf044ee0bc7c2f1e", "cause": "filter", "state": {"district": "信義區", "layer": "AirBox", "theme_version": 23, "updated_at": "2026-12-23T12:18:45.982896+00:00", "state_id": "d1d76ae912754daaaf044ee0bc7c2f1e"}}
+{"kind": "published", "state_id": "d1d76ae912754daaaf044ee0bc7c2f1e"}
+{"kind": "ack", "state_id": "d1d76ae912754daaaf044ee0bc7c2f1e", "session_id": "s_zekh42", "applied_at": "2026-12-23T12:18:46.553853+00:00", "received_at": "2026-12-23T12:18:46.564531+00:00"}
+{"kind": "commit", "state_id": "d39903119bf245b2bf110e3b000b541b", "cause": "filter", "state": {"district": "大安區", "layer": "AirBox", "theme_version": 23, "updated_at": "2026-12-23T12:18:46.904053+00:00", "state_id": "d39903119bf245b2bf110e3b000b541b"}}
+{"kind": "published", "state_id": "d39903119bf245b2bf110e3b000b541b"}
+{"kind": "ack", "state_id": "d39903119bf245b2bf110e3b000b541b", "session_id": "s_zekh42", "applied_at": "2026-12-23T12:18:47.530711+00:00", "received_at": "2026-12-23T12:18:47.545884+00:00"}
+{"kind": "commit", "state_id": "8b124ae571144f419ba99193322d5815", "cause": "filter", "state": {"district": "大安區", "layer": "YouBike", "theme_version": 23, "updated_at": "2026-12-23T12:18:47.714847+00:00", "state_id": "8b124ae571144f419ba99193322d5815"}}
+{"kind": "published", "state_id": "8b124ae571144f419ba99193322d5815"}
+{"kind": "ack", "state_id": "8b124ae571144f419ba99193322d5815", "session_id": "s_zekh42", "applied_at": "2026-12-23T12:18:48.521812+00:00", "received_at": "2026-12-23T12:18:48.531835+00:00"}
+{"kind": "commit", "state_id": "3fce2f1592cf46e6bfe410421af5c48b", "cause": "filter", "state": {"district": "大安區", "layer": "Parking", "theme_version": 23, "updated_at": "2026-12-23T12:18:48.736815+00:00", "state_id": "3fce2f1592cf46e6bfe410421af5c48b"}}
+{"kind": "published", "state_id": "3fce2f1592cf46e6bfe410421af5c48b"}
+{"kind": "ack", "state_id": "3fce2f1592cf46e6bfe410421af5c48b", "session_id": "s_zekh42", "applied_at": "2026-12-23T12:18:49.493221+00:00", "received_at": "2026-12-23T12:18:49.501006+00:00"}
+{"kind": "commit", "state_id": "71e521fdca444fb8b8ea2d3bc9974b39", "cause": "filter", "state": {"district": "大安區", "layer": "AirBox", "theme_version": 23, "updated_at": "2026-12-23T12:18:49.711191+00:00", "state_id": "71e521fdca444fb8b8ea2d3bc9974b39"}}
+{"kind": "published", "state_id": "71e521fdca444fb8b8ea2d3bc9974b39"}
+{"kind": "ack", "state_id": "71e521fdca444fb8b8ea2d3bc9974b39", "session_id": "s_zekh42", "applied_at": "2026-12-23T12:18:50.581449+00:00", "received_at": "2026-12-23T12:18:50.594911+00:00"}
+{"kind": "commit", "state_id": "dff80d91716146ccb7126da251e8b078", "cause": "filter", "state": {"district": "中正區", "layer": "AirBox", "theme_version": 23, "updated_at": "2026-12-23T12:22:03.409522+00:00", "state_id": "dff80d91716146ccb7126da251e8b078"}}
+{"kind": "published", "state_id": "dff80d91716146ccb7126da251e8b078"}
+{"kind": "ack", "state_id": "dff80d91716146ccb7126da251e8b078", "session_id": "s_zekh42", "applied_at": "2026-12-23T12:22:03.608063+00:00", "received_at": "2026-12-23T12:22:03.617325+00:00"}
+{"kind": "commit", "state_id": "4ab81723929b49d79135aadf4f69219e", "cause": "filter", "state": {"district": "南港區", "layer": "AirBox", "theme_version": 23, "updated_at": "2026-12-23T12:22:04.368841+00:00", "state_id": "4ab81723929b49d79135aadf4f69219e"}}
+{"kind": "published", "state_id": "4ab81723929b49d79135aadf4f69219e"}
+{"kind": "ack", "state_id": "4ab81723929b49d79135aadf4f69219e", "session_id": "s_zekh42", "applied_at": "2026-12-23T12:22:04.577874+00:00", "received_at": "2026-12-23T12:22:04.585700+00:00"}
+{"kind": "commit", "state_id": "46d3124873794d4887a592762be73a47", "cause": "filter", "state": {"district": "文山區", "layer": "AirBox", "theme_version": 23, "updated_at": "2026-12-23T12:22:05.203848+00:00", "state_id": "46d3124873794d4887a592762be73a47"}}
+{"kind": "published", "state_id": "46d3124873794d4887a592762be73a47"}
+{"kind": "ack", "state_id": "46d3124873794d4887a592762be73a47", "session_id": "s_zekh42", "applied_at": "2026-12-23T12:22:05.560405+00:00", "received_at": "2026-12-23T12:22:05.580897+00:00"}
+{"kind": "commit", "state_id": "689ff3522d864409b33b5c4c74acb184", "cause": "filter", "state": {"district": "文山區", "layer": "YouBike", "theme_version": 23, "updated_at": "2026-12-23T12:22:15.941846+00:00", "state_id": "689ff3522d864409b33b5c4c74acb184"}}
+{"kind": "published", "state_id": "689ff3522d864409b33b5c4c74acb184"}
+{"kind": "ack", "state_id": "689ff3522d864409b33b5c4c74acb184", "session_id": "s_zekh42", "applied_at": "2026-12-23T12:22:16.551716+00:00", "received_at": "2026-12-23T12:22:16.567807+00:00"}
+{"kind": "commit", "state_id": "ffa33f44e5d54f8eaa2942a5bc495290", "cause": "filter", "state": {"district": "中山區", "layer": "YouBike", "theme_version": 23, "updated_at": "2026-12-23T12:22:17.323685+00:00", "state_id": "ffa33f44e5d54f8eaa2942a5bc495290"}}
+{"kind": "published", "state_id": "ffa33f44e5d54f8eaa2942a5bc495290"}
+{"kind": "ack", "state_id": "ffa33f44e5d54f8eaa2942a5bc495290", "session_id": "s_zekh42", "applied_at": "2026-12-23T12:22:17.566257+00:00", "received_at": "2026-12-23T12:22:17.576953+00:00"}
+{"kind": "commit", "state_id": "1a729ea2111644668453cc6cd1db55c2", "cause": "filter", "state": {"district": "大同區", "layer": "YouBike", "theme_version": 23, "updated_at": "2026-12-23T12:22:18.319065+00:00", "state_id": "1a729ea2111644668453cc6cd1db55c2"}}
+{"kind": "published", "state_id": "1a729ea2111644668453cc6cd1db55c2"}
+{"kind": "ack", "state_id": "1a729ea2111644668453cc6cd1db55c2", "session_id": "s_zekh42", "applied_at": "2026-12-23T12:22:18.614030+00:00", "received_at": "2026-12-23T12:22:18.625451+00:00"}
+{"kind": "commit", "state_id": "6a5ab8ea066c4858afd50d1f78c95255", "cause": "filter", "state": {"district": null, "layer": "YouBike", "theme_version": 23, "updated_at": "2026-12-23T12:22:47.630859+00:00", "state_id": "6a5ab8ea066c4858afd50d1f78c95255"}}
+{"kind": "published", "state_id": "6a5ab8ea066c4858afd50d1f78c95255"}

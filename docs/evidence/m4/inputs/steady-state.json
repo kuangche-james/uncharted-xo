@@ -1,0 +1,40 @@
+{
+  "seconds": 10.13,
+  "units": {
+    "writer": {
+      "rss_kb": 245828,
+      "pss_kb": 212421,
+      "cpu_percent": 4.23
+    },
+    "workbench": {
+      "rss_kb": 238220,
+      "pss_kb": 205157,
+      "cpu_percent": 3.04
+    },
+    "hyprland-headless": {
+      "rss_kb": 346976,
+      "pss_kb": 253930,
+      "cpu_percent": 22.38
+    },
+    "wayvnc": {
+      "rss_kb": 83412,
+      "pss_kb": 56923,
+      "cpu_percent": 0.77
+    },
+    "exact-app": {
+      "rss_kb": 89972,
+      "pss_kb": 77511,
+      "cpu_percent": 0.24
+    },
+    "workbench-window": {
+      "rss_kb": 1444608,
+      "pss_kb": 851999,
+      "cpu_percent": 19.3
+    }
+  },
+  "vm": {
+    "mem_total_kb": 16367520,
+    "mem_used_kb": 1753988,
+    "mem_available_kb": 14613532
+  }
+}
