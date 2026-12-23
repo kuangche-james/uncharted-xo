@@ -1,5 +1,7 @@
 # Research Note: GCP Runtime (`uncharted-xo`)
 
+> **Superseded where it differs from the code.** What was built is in `infra/gcp/`. When to run `teardown.sh`, and what stays until then, is in [infra/gcp/README.md § After M4](../../infra/gcp/README.md#after-m4-retention-access-and-teardown).
+
 > **Scope:** Running an Arch Linux + Omarchy + `expo/exact` (Rust) + Polars/Marimo PoC on Google Cloud Compute Engine with minimal monthly spend.
 
 ---

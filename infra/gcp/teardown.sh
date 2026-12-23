@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# teardown.sh: the owner runs this once at M4 close, signed in with
-# `gcloud auth login`, to delete everything up.sh and build-image.sh made.
-# The NTD 100 budget is kept.
-# Background: issues #30, #44.
+# teardown.sh: deletes everything up.sh and build-image.sh made. Run it only
+# with the owner's explicit approval, after a clean restore is proven, signed
+# in with `gcloud auth login`. The NTD 100 budget is kept.
+# Background: issues #30, #44, #114.
 set -euo pipefail
 
 PROJECT=uncharted-xo

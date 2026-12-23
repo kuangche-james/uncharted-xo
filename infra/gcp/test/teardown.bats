@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# teardown.sh: deletes everything up.sh and build-image.sh made, at M4 close (#44; #30).
+# teardown.sh: deletes everything up.sh and build-image.sh made (#44; #30).
 
 bats_require_minimum_version 1.5.0
 load helpers
