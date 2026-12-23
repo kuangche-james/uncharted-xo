@@ -58,6 +58,16 @@ FAKE
 [ ! -e "$FAKES/hud-\$1-while" ] || { tail -n 1 "$WORK/calls" | grep -q -- "\$(cat "$FAKES/hud-\$1-while")"; exit; }
 [ -e "$FAKES/hud-\$1-at" ] && grep -q -- "\$(cat "$FAKES/hud-\$1-at")" "$WORK/calls"
 FAKE
+  # hold-e2e: with $FAKES/hold-e2e, which only its first caller finds, stops
+  # there until the test removes $FAKES/held-e2e, for 60 s at most. A signal
+  # doesn't end it, as with a check that is slow to stop.
+  cat > "$WORK/bin/hold-e2e" <<FAKE
+#!/usr/bin/env bash
+trap '' HUP INT TERM
+mv "$FAKES/hold-e2e" "$FAKES/held-e2e" 2> /dev/null || exit 0
+while [ -e "$FAKES/held-e2e" ] && [ "\$SECONDS" -lt 60 ]; do /usr/bin/sleep 0.05; done
+rm -f "$FAKES/held-e2e"
+FAKE
   # Fake Python helpers. analytics.gate prints $FAKES/gate-python.out and exits
   # with $FAKES/gate-python.status; analytics.e2e does the same with e2e.out
   # and e2e.status, and writes its three files to --out-dir. `analytics.surface_log wait` prints the
@@ -73,6 +83,7 @@ case "\$2" in
   analytics.e2e)
     echo "e2e in \$PWD: \${*:3}" >> "$WORK/calls"
     signal-run e2e
+    hold-e2e
     while [ "\$1" != --out-dir ]; do shift; done
     for file in e2e-district.png e2e-layer-Parking.png e2e-summary.json; do
       echo fake > "\$2/\$file"
@@ -224,6 +235,7 @@ case "\$url" in
         exit 22
       fi
       echo "filter \$2" >> "$WORK/calls"
+      if flock -n "\$XDG_RUNTIME_DIR/gate-report.lock" true; then echo free; else echo held; fi > "$FAKES/lock-at-last-filter"
       echo "\$2" > "$FAKES/state.json"
       echo >> "$FAKES/commits"
     else
@@ -301,6 +313,8 @@ FAKE
 }
 
 teardown() {
+  rm -f "$FAKES/held-e2e"
+  [ -z "${FIRST_RUN:-}" ] || wait "$FIRST_RUN" || true
   stop_hyprland
   rm -rf "$WORK"
 }
@@ -384,8 +398,10 @@ writer_logged() {
     > "$FAKES/journalctl.out"
 }
 
-gate_report() {
-  run --separate-stderr env -i PATH="$WORK/bin:/usr/bin:/bin" HOME="$WORK/home" \
+gate_report() { run --separate-stderr gate_run; }
+
+gate_run() {
+  env -i PATH="$WORK/bin:/usr/bin:/bin" HOME="$WORK/home" \
     XDG_RUNTIME_DIR="$RUNTIME" \
     OMARCHY_GATE_PYTHON="$WORK/bin/gate-python" OMARCHY_SETUP_LOG="$WORK/setup.log" \
     OMARCHY_PULSE_ENV="${OMARCHY_PULSE_ENV:-$WORK/no-pulse.env}" OMARCHY_EXACT_DIR="$WORK/home/exact" \
@@ -1718,4 +1734,93 @@ m4_records() {
 
   [ "$status" -eq 1 ]
   m4_gates | grep -q -- "^- FAIL last run's files cleared from ~/m4-stage: mkdir: ."
+}
+
+# first_run_in_e2e: starts a run in the background and returns once it is inside
+# the end-to-end test, where it stays until $FAKES/held-e2e is gone. FIRST_RUN
+# is its process group, as in an SSH session of its own.
+first_run_in_e2e() {
+  local deadline=$(( SECONDS + 30 ))
+  touch "$FAKES/hold-e2e"
+  set -m
+  gate_run > "$WORK/first-run.log" 2>&1 3>&- &
+  FIRST_RUN=$!
+  set +m
+  until [ -e "$FAKES/held-e2e" ]; do
+    [ "$SECONDS" -lt "$deadline" ] || { echo "the first run is not in the end-to-end test after 30 s"; return 1; }
+    /usr/bin/sleep 0.05
+  done
+}
+
+# what_a_run_changes: the calls to the fakes, the Surface State and every file
+# in the home folder, the theme, ~/m4-stage and ~/gate.md among them.
+what_a_run_changes() {
+  cat "$WORK/calls" "$FAKES/state.json"
+  (cd "$WORK/home" && find . -type f -exec sha256sum {} + | sort -k 2)
+}
+
+@test "a second run during another refuses and changes nothing, and the first puts the owner's Surface State back" {
+  echo "the last run's report" > "$WORK/home/gate.md"
+  first_run_in_e2e
+  local before
+  before="$(what_a_run_changes)"
+
+  gate_report
+
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  grep -q '^gate-report: another gate-report.sh is still running, so this one changed nothing' <<< "$stderr"
+  [ "$(what_a_run_changes)" = "$before" ]
+
+  rm "$FAKES/held-e2e"
+  wait "$FIRST_RUN"
+  grep -Fqx '**Gate: PASS**' "$WORK/first-run.log"
+  [ "$(jq -c . "$FAKES/state.json")" = '{"district":"中正區","layer":"Parking"}' ]
+}
+
+@test "a run killed with SIGKILL lets the next one start, although the check it was in goes on" {
+  first_run_in_e2e
+  pkill -KILL -P "$FIRST_RUN" # gate-report.sh itself
+  local killed=0
+  wait "$FIRST_RUN" || killed=$?
+  [ "$killed" -eq 137 ]
+
+  gate_report
+
+  [ -e "$FAKES/held-e2e" ] # the killed run's end-to-end test
+  [ "$status" -eq 0 ]
+}
+
+@test "a run cut off by a dropped SSH session, Ctrl-C or SIGTERM keeps a second one out until it has put everything back" {
+  local signal run
+  for signal in HUP INT TERM; do
+    first_run_in_e2e
+    run="$(pgrep -P "$FIRST_RUN")" # gate-report.sh itself
+    kill -"$signal" -- "-$FIRST_RUN"
+
+    gate_report
+
+    [ "$status" -eq 1 ]
+    grep -q 'another gate-report.sh is still running' <<< "$stderr"
+
+    rm "$FAKES/held-e2e"
+    timeout 30 tail --pid="$run" -f /dev/null
+    [ "$(jq -c . "$FAKES/state.json")" = '{"district":"中正區","layer":"Parking"}' ]
+    [ "$(cat "$FAKES/lock-at-last-filter")" = held ] # still, while putting it back
+  done
+}
+
+@test "a run whose lock watcher can't start tail keeps a second one out too" {
+  cat > "$WORK/bin/tail" <<'FAKE'
+#!/usr/bin/env bash
+case "$*" in *--pid=*) exit 127 ;; esac
+exec /usr/bin/tail "$@"
+FAKE
+  chmod +x "$WORK/bin/tail"
+  first_run_in_e2e
+
+  gate_report
+
+  [ "$status" -eq 1 ]
+  grep -q 'another gate-report.sh is still running' <<< "$stderr"
 }

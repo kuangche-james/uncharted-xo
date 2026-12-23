@@ -80,7 +80,9 @@ Security-update PRs go through the same CI and ruleset, and the owner merges the
 ## Milestone close
 
 - Check the exit gate in `docs/poc-plan.md`.
-- Run `mattpocock-skills:code-review` against the milestone's spec issue.
+- Run `mattpocock-skills:code-review` against the milestone's spec issue, over the whole milestone:
+  - After `git fetch origin +main:refs/remotes/origin/main`, check out `origin/main`. The fixed point is the first parent of the milestone's first merged PR (`<merge commit>^1`): `a17c4c1` for M4, from [#112](https://github.com/kuangche-james/uncharted-xo/pull/112).
+  - Write every finding to `docs/reviews/m<milestone>/signoff.jsonl` (schema in `docs/reviews/README.md`), so the retro tally counts it.
 - Close the spec issue with a summary comment, then the GitHub milestone. Set the spec's Linear issue to Done by hand: closing a GitHub issue does not reach Linear, while title and body edits do, so mirror nothing else.
 - Before the retro, run `.agents/skills/ponytail-audit/SKILL.md` on the whole repo and write every finding to `docs/reviews/m<milestone>/audit.jsonl` (schema in `docs/reviews/README.md`). File each real bug it finds as a `needs-triage` issue in the next milestone, and link the issues from the retro.
 - Write a short retro as `docs/retros/m<n>.md`: what went well, what did not, and the changes agreed with the owner. Tally each review's unique and shared real findings from `docs/reviews/m<milestone>/*.jsonl` (for example with `jq`) — plus, for M4, PR descriptions and review threads of earlier M4 PRs opened before `#128` merged — rather than hand-counting all PR descriptions. Owner active time is not recorded in M4 (owner, 2026-12-16).

@@ -1,12 +1,13 @@
 # Review Finding Records
 
-From Milestone 4 onward, every PR and every milestone-close audit commits a JSONL record of all review findings in the repo so retro tallies are mechanical (for example with `jq`) and findings can be replayed in later milestones.
+From Milestone 4 onward, every PR, every milestone sign-off review and every milestone-close audit commits a JSONL record of all review findings in the repo so retro tallies are mechanical (for example with `jq`) and findings can be replayed in later milestones.
 
 Other M4 PRs opened before [#128](https://github.com/kuangche-james/uncharted-xo/issues/128) merged keep only the PR description lines and have no record file; the PR for `#128` is the first with a record file.
 
 ## Files
 
 - **Per PR:** `docs/reviews/m<milestone>/pr-<n>.jsonl` (where `<n>` is the GitHub PR number; for M4: `docs/reviews/m4/pr-<n>.jsonl`), committed in that PR. One JSON object per line, one line per finding. If a PR has zero findings across all reviews, commit an empty file.
+- **Milestone sign-off:** `docs/reviews/m<milestone>/signoff.jsonl` (for M4: `docs/reviews/m4/signoff.jsonl`), written by the sign-off `mattpocock-skills:code-review` (`docs/agents/sdlc.md` § Milestone close) in the same format.
 - **Milestone-close audit:** `docs/reviews/m<milestone>/audit.jsonl` (for M4: `docs/reviews/m4/audit.jsonl`), written by `ponytail-audit` in the same format.
 
 ## Scope
@@ -19,12 +20,12 @@ Each line is a single JSON object with these 17 fields:
 
 | Field | Type | Format / allowed values |
 | :--- | :--- | :--- |
-| `id` | string | `pr<n>-<seq>` (1-based sequential integer within the PR file, where `<n>` is the GitHub PR number, e.g. `pr141-1`), or `audit-<seq>` in `audit.jsonl` |
-| `base_sha` | string \| null | Abbreviated 7-char SHA of `origin/main` at the review base (`null` for whole-repo `audit.jsonl`) |
-| `reviewed_sha` | string | Abbreviated 7-char SHA of `HEAD` reviewed in that round (or the audited commit for `audit.jsonl`) |
+| `id` | string | `pr<n>-<seq>` (1-based sequential integer within the PR file, where `<n>` is the GitHub PR number, e.g. `pr141-1`), `signoff-<seq>` in `signoff.jsonl`, or `audit-<seq>` in `audit.jsonl` |
+| `base_sha` | string \| null | Abbreviated 7-char SHA of `origin/main` at the review base (in `signoff.jsonl`, the fixed point; `null` for whole-repo `audit.jsonl`) |
+| `reviewed_sha` | string | Abbreviated 7-char SHA of `HEAD` reviewed in that round (or the `main` commit reviewed for `signoff.jsonl` and `audit.jsonl`) |
 | `reviewer` | string | Canonical name: `thermo-nuclear-review`, `mattpocock-skills:code-review`, `code-review-and-quality`, `security-and-hardening`, `failure-path-check`, `ponytail-review`, `coderabbit`, `codex`, `ponytail-audit`, `owner`, or `ci` |
-| `stage` | string | `self-review`, `post-pr`, `owner`, or `ci` (use `audit` in `audit.jsonl`). `ponytail-review` is `post-pr` on PRs opened before the PR for #149, and `self-review` from that PR on. `failure-path-check` is `self-review`, except on PR 166, where a trial run came after the PR opened (`post-pr`) |
-| `round` | integer | 1-based review round for that reviewer on this PR (`1` for single-pass reviews and `audit.jsonl`) |
+| `stage` | string | `self-review`, `post-pr`, `owner`, or `ci` (use `signoff` in `signoff.jsonl` and `audit` in `audit.jsonl`). `ponytail-review` is `post-pr` on PRs opened before the PR for #149, and `self-review` from that PR on. `failure-path-check` is `self-review`, except on PR 166, where a trial run came after the PR opened (`post-pr`) |
+| `round` | integer | 1-based review round for that reviewer on this PR (`1` for single-pass reviews, `signoff.jsonl` and `audit.jsonl`) |
 | `location` | string | `path:line` (e.g. `docs/agents/sdlc.md:57`), `path` for a whole-file note, or `pr` for the PR description |
 | `summary` | string | Single-line summary of the finding |
 | `link` | string \| null | URL of the PR comment or review thread, or `null` when none exists (e.g. local self-reviews) |
@@ -34,7 +35,7 @@ Each line is a single JSON object with these 17 fields:
 | `verdict_by` | string | `agent` or `owner` |
 | `resolution` | string | `fixed`, `answered`, `filed`, `accepted-risk`, or `open` |
 | `same_as` | string \| null | `id` of the first record of the same defect in this file, else `null` |
-| `introduced` | string | `this-pr`, `pr<n>` (name an earlier PR only when certain), or `unknown` |
+| `introduced` | string | `this-pr` (not in `signoff.jsonl` or `audit.jsonl`), `pr<n>` (name an earlier PR only when certain), or `unknown` |
 | `fixed_in` | string \| null | Abbreviated 7-char fix commit SHA (when `resolution` is `fixed`), `needs-triage` issue number such as `#142` (when `resolution` is `filed`), or `null` otherwise |
 
 ## Rules
