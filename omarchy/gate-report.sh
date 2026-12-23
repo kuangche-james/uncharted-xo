@@ -814,11 +814,12 @@ if ! flock -w 2 9; then
   exit 1
 fi
 # This run's children would inherit the lock, and one that outlives a SIGKILL
-# would keep it. So only this tail holds it, and lets go within a second of the
-# run's end (hence -w 2 above). A signal to the whole process group must not end
-# it before the cleanup is done, so it starts with them ignored.
-trap "" INT TERM HUP # shell-lint: allowed, for the tail to inherit; cleanup_on_exit sets this run's own
-tail --pid=$$ -s 0.5 -f /dev/null < /dev/null > /dev/null 2>&1 &
+# would keep it. So only this watcher holds it, and lets go within a second of
+# the run's end (hence -w 2 above). The loop, not the tail, decides when: a tail
+# that can't start must not free the lock. A signal to the whole process group
+# must not end it before the cleanup is done, so it starts with them ignored.
+trap "" INT TERM HUP # shell-lint: allowed, for the watcher to inherit; cleanup_on_exit sets this run's own
+while kill -0 $$; do tail --pid=$$ -s 0.5 -f /dev/null; done < /dev/null > /dev/null 2>&1 &
 exec 9>&-
 cleanup_on_exit clean_up
 

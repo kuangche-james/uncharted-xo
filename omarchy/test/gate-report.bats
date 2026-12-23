@@ -235,6 +235,7 @@ case "\$url" in
         exit 22
       fi
       echo "filter \$2" >> "$WORK/calls"
+      if flock -n "\$XDG_RUNTIME_DIR/gate-report.lock" true; then echo free; else echo held; fi > "$FAKES/lock-at-last-filter"
       echo "\$2" > "$FAKES/state.json"
       echo >> "$FAKES/commits"
     else
@@ -1805,5 +1806,21 @@ what_a_run_changes() {
     rm "$FAKES/held-e2e"
     timeout 30 tail --pid="$run" -f /dev/null
     [ "$(jq -c . "$FAKES/state.json")" = '{"district":"中正區","layer":"Parking"}' ]
+    [ "$(cat "$FAKES/lock-at-last-filter")" = held ] # still, while putting it back
   done
+}
+
+@test "a run whose lock watcher can't start tail keeps a second one out too" {
+  cat > "$WORK/bin/tail" <<'FAKE'
+#!/usr/bin/env bash
+case "$*" in *--pid=*) exit 127 ;; esac
+exec /usr/bin/tail "$@"
+FAKE
+  chmod +x "$WORK/bin/tail"
+  first_run_in_e2e
+
+  gate_report
+
+  [ "$status" -eq 1 ]
+  grep -q 'another gate-report.sh is still running' <<< "$stderr"
 }
