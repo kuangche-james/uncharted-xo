@@ -814,9 +814,11 @@ if ! flock -w 2 9; then
   exit 1
 fi
 # This run's children would inherit the lock, and one that outlives a SIGKILL
-# would keep it. So only this tail holds it, out of reach of Ctrl-C and a
-# hang-up, and lets go within a second of the run's end (hence -w 2 above).
-setsid tail --pid=$$ -s 0.5 -f /dev/null < /dev/null > /dev/null 2>&1 &
+# would keep it. So only this tail holds it, and lets go within a second of the
+# run's end (hence -w 2 above). A hang-up must not end it before the cleanup is
+# done, so it starts with HUP ignored; bash has it ignore Ctrl-C.
+trap "" HUP # shell-lint: allowed, for the tail to inherit; cleanup_on_exit sets this run's own
+tail --pid=$$ -s 0.5 -f /dev/null < /dev/null > /dev/null 2>&1 &
 exec 9>&-
 cleanup_on_exit clean_up
 

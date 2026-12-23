@@ -59,11 +59,11 @@ FAKE
 [ -e "$FAKES/hud-\$1-at" ] && grep -q -- "\$(cat "$FAKES/hud-\$1-at")" "$WORK/calls"
 FAKE
   # hold-e2e: with $FAKES/hold-e2e, which only its first caller finds, stops
-  # there until the test removes $FAKES/held-e2e, for 60 s at most. A hang-up
+  # there until the test removes $FAKES/held-e2e, for 60 s at most. A signal
   # doesn't end it, as with a check that is slow to stop.
   cat > "$WORK/bin/hold-e2e" <<FAKE
 #!/usr/bin/env bash
-trap '' HUP
+trap '' HUP INT
 mv "$FAKES/hold-e2e" "$FAKES/held-e2e" 2> /dev/null || exit 0
 while [ -e "$FAKES/held-e2e" ] && [ "\$SECONDS" -lt 60 ]; do /usr/bin/sleep 0.05; done
 rm -f "$FAKES/held-e2e"
@@ -1790,18 +1790,20 @@ what_a_run_changes() {
   [ "$status" -eq 0 ]
 }
 
-@test "a run whose SSH session dropped keeps a second one out until it has put everything back" {
-  first_run_in_e2e
-  local run
-  run="$(pgrep -P "$FIRST_RUN")" # gate-report.sh itself
-  kill -HUP -- "-$FIRST_RUN"
+@test "a run cut off by a dropped SSH session or Ctrl-C keeps a second one out until it has put everything back" {
+  local signal run
+  for signal in HUP INT; do
+    first_run_in_e2e
+    run="$(pgrep -P "$FIRST_RUN")" # gate-report.sh itself
+    kill -"$signal" -- "-$FIRST_RUN"
 
-  gate_report
+    gate_report
 
-  [ "$status" -eq 1 ]
-  grep -q 'another gate-report.sh is still running' <<< "$stderr"
+    [ "$status" -eq 1 ]
+    grep -q 'another gate-report.sh is still running' <<< "$stderr"
 
-  rm "$FAKES/held-e2e"
-  timeout 30 tail --pid="$run" -f /dev/null
-  [ "$(jq -c . "$FAKES/state.json")" = '{"district":"中正區","layer":"Parking"}' ]
+    rm "$FAKES/held-e2e"
+    timeout 30 tail --pid="$run" -f /dev/null
+    [ "$(jq -c . "$FAKES/state.json")" = '{"district":"中正區","layer":"Parking"}' ]
+  done
 }
