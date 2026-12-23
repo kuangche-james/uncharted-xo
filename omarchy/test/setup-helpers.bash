@@ -8,7 +8,8 @@
 # `fake: <command line>` so the log shows it in order. FAKE_FAIL=<command> makes that fake exit 1. The fake
 # systemctl remembers the units it started or restarted, and `is-active`
 # answers from that, as on a VM where the last run left them running;
-# FAKE_ACTIVATING=<unit> makes it answer `activating` for that unit; a
+# FAKE_ACTIVATING=<unit> makes it answer `activating` for that unit; a system
+# daemon-reload copies the system units as they are then to $CALLS.loaded; a
 # Hyprland restart stops exact-app.service, as its BindsTo does. The fake
 # usermod remembers the groups it added arch to, and `id -nG` lists them. The
 # fake df answers FAKE_FREE_MB (default 22000) MiB free. $ROOT/proc/uptime is
@@ -63,6 +64,9 @@ fi
 [ "$cmd" = systemctl ] && [ "\${FAKE_FAIL:-}" = console-start ] && [[ " \$* " == *" start console.service "* ]] && exit 1
 if [ "$cmd" = systemctl ]; then
   case " \$* " in
+    " daemon-reload ")
+      rm -rf "\$FAKE_CALLS.loaded"
+      cp -r "\$OMARCHY_ROOT/etc/systemd/system" "\$FAKE_CALLS.loaded" ;;
     *" is-active "*)
       unit="\${*: -1}"
       if [ "\$unit" = "\${FAKE_ACTIVATING:-}" ]; then state=activating

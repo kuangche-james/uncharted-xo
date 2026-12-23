@@ -243,6 +243,9 @@ put "$OMARCHY_DIR/system/vkms.conf" /etc/modules-load.d/vkms.conf 644
 if kernel_modules_present; then
   live modprobe vkms
 fi
+# A running seatd keeps its socket; the drop-in matters at its next start.
+put "$OMARCHY_DIR/system/seatd-run.conf" /etc/systemd/system/seatd.service.d/run.conf 644
+live systemctl daemon-reload
 live systemctl enable --now seatd.service
 if ! arch_in seat || ! arch_in video; then
   # A running user manager keeps its old groups until it restarts.
