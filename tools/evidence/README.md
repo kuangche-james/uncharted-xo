@@ -6,6 +6,8 @@
 python3 -B -m unittest discover -s tools/evidence -v
 ```
 
+[Recorded results and tested revision](../../docs/evidence/m5/first-capture.md)
+
 A successful run exits zero and reports `OK`. The tests generate a new synthetic marker on every run. Never supply a real credential, review transcript or provider response.
 
 ## What the demonstration enforces
