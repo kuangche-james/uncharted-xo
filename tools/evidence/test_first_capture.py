@@ -95,6 +95,18 @@ class FirstCapture(unittest.TestCase):
         self.assert_rejected([dict(example(), provenance="verified")])
         self.assert_rejected([dict(example(), classification="diagnostics")])
 
+    def test_type_equality_cannot_smuggle_extra_attributes(self):
+        class Impersonator(type):
+            def __eq__(cls, other):
+                return other is str
+
+        class Label(str, metaclass=Impersonator):
+            pass
+
+        outcome = Label("pending")
+        outcome.payload = marker()
+        self.assert_rejected([dict(example(), outcome=outcome)])
+
     def test_unknown_clock_fails_closed(self):
         for unknown in (None, NOW.replace(tzinfo=None)):
             self.assert_rejected([example()], now=unknown)

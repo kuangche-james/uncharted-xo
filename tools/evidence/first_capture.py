@@ -37,7 +37,8 @@ def _utc(value: object) -> datetime | None:
 
 def _allowed(record: dict, now: datetime) -> bool:
     if any(
-        type(key) is not str or type(value) not in (str, int, type(None))
+        type(key) is not str
+        or (type(value) is not str and type(value) is not int and value is not None)
         for key, value in record.items()
     ):
         return False
