@@ -96,14 +96,27 @@ class Workflow(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "src/analytics").mkdir(parents=True)
+            (root / "src/analytics/example.py").write_text("value = 1")
             (root / "test_pr.py").write_text("def test_ok(): pass")
+            (root / "pytest.ini").write_text("[pytest]\naddopts = -s\n")
             result = self.run_tests(root, "true", COVERAGE_FILE=str(root / "test_pr.py/data"))
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("1 passed", result.stdout)
-            (root / "coverage.xml").mkdir()  # force report write failure
+            self.assertIn("Coverage unavailable:", result.stdout)
+            self.assertFalse((root / "coverage.xml").exists())
+
+            # Fail on flush after the file has been opened and partially written.
+            (root / "conftest.py").write_text(
+                "import resource\n"
+                "def pytest_sessionfinish():\n"
+                "    _, hard = resource.getrlimit(resource.RLIMIT_FSIZE)\n"
+                "    resource.setrlimit(resource.RLIMIT_FSIZE, (128, hard))\n"
+            )
             result = self.run_tests(root, "true")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("1 passed", result.stdout)
+            self.assertIn("Coverage XML unavailable", result.stdout)
+            self.assertFalse((root / "coverage.xml").exists())
 
     def test_coverage_xml_uses_package_relative_paths(self):
         with tempfile.TemporaryDirectory() as tmp:
