@@ -34,6 +34,8 @@ FIELDS = {
 def _check(merges: list[dict], bootstrap: int | None) -> None:
     seen = set()
     for place, merge in enumerate(merges, 1):
+        if type(merge) is not dict:
+            raise InvalidMerge(f"merge {place}: not an object")
         if merge.keys() != FIELDS.keys():
             raise InvalidMerge(f"merge {place}: fields must be {', '.join(FIELDS)}")
         for field, valid in FIELDS.items():

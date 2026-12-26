@@ -34,6 +34,7 @@ first=291
 bootstrap=None
 repo=kuangche-james/uncharted-xo
 work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
 count=100
 for ((page = 1; count == 100; page++)); do
   timeout 60 gh api "repos/$repo/pulls?state=closed&base=main&per_page=100&page=$page" > "$work/page.json"

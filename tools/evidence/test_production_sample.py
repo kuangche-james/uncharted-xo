@@ -96,6 +96,8 @@ class Rejection(unittest.TestCase):
         )
 
     def test_a_merge_that_cannot_be_placed_is_refused(self):
+        for value in (None, [11, "2030-01-01T12:02:00Z", ["a.py"]]):
+            self.assert_refused("merge 2: not an object", value)
         fields = "merge 2: fields must be files, merged_at, pull_request"
         self.assert_refused(fields, {"pull_request": 11, "files": ["a.py"]})
         for field, *values in (
