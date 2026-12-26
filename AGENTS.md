@@ -56,7 +56,7 @@ Invoke as `mattpocock-skills:<name>` when the plugin is installed, or read the v
 
 ## Review guidelines
 
-Codex follows this section when it reviews a PR on GitHub (`docs/agents/sdlc.md` step 6); the step-4 self-reviews follow `docs/agents/sdlc.md` instead.
+Codex (`docs/agents/sdlc.md` step 6) and Claude (`.github/workflows/claude.yml`) follow this section when they review a PR on GitHub; the step-4 self-reviews follow `docs/agents/sdlc.md` instead.
 
 - **Skip** `docs/reviews/**`, `docs/evidence/**`, `.agents/skills/**`, `analytics/uv.lock`, `analytics/fixtures/**` and `omarchy/vendor/**`: the owner reviews those diffs.
 - **Failure paths:** for each write, append, publish, rename or fsync in the diff, ask what a later reader concludes if that step fails, if the process dies right after it, or if two runs interleave.
