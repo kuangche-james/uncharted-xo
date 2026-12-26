@@ -16,10 +16,10 @@ setup() {
   git -C "$REPO" init -q
   git -C "$REPO" add .
   commit
-  for real in bash env dirname timeout git grep true sleep; do
+  for real in bash env dirname timeout git true sleep; do
     ln -s "$(command -v "$real")" "$BIN/$real"
   done
-  for tool in gh uv uvx bats jq qemu-img python3 docker curl tar zstd gpg unshare sudo; do
+  for tool in gh uv uvx bats jq qemu-img python3 docker curl tar zstd gpg gpg-agent unshare sudo; do
     fake "$tool" 'exit 0'
   done
   fake uname 'echo Linux'
@@ -74,7 +74,7 @@ check() {
 workflow git gh
 analytics git uv
 shell-standards git bats python3 uvx
-infra git bats qemu-img gpg python3 uvx
+infra git bats qemu-img gpg gpg-agent python3 uvx
 omarchy git bats jq curl python3 uv uvx
 exact-app git bats uvx
 arch-setup git docker
@@ -112,10 +112,13 @@ TOOLS
 }
 
 @test "a missing Python module that the infra tests import fails infra" {
-  fake python3 'case "$*" in *yaml*) exit 1 ;; esac'
+  fake python3 'case "$*" in *yaml*) echo "ModuleNotFoundError: yaml" >&2; exit 1 ;; esac'
   check infra
   [ "$status" -eq 1 ]
+  [[ "$output" == *"ModuleNotFoundError"* ]]
   [[ "$output" == *"python3-yaml"* ]]
+  # apt's module doesn't reach a python3 from pyenv, so the line says which it is.
+  [[ "$output" == *"python3 is $BIN/python3"*"python3 -m pip install pyyaml"* ]]
 }
 
 @test "docker without a running daemon fails arch-setup" {
@@ -127,12 +130,19 @@ TOOLS
   [[ "$output" == *'`setup-container` check'* ]]
 }
 
+@test "a docker daemon that never answers is reported as a timeout" {
+  fake docker 'case "$1" in info) while :; do sleep 1; done ;; esac'
+  PROBE_SECONDS=1 check arch-setup
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"docker info"*"didn't finish in 1 seconds"* ]]
+}
+
 @test "arch-exact fails where the session may not mount, even with every tool there" {
-  fake unshare 'exit 1'
-  fake sudo 'exit 1'
+  fake unshare 'echo "Operation not permitted" >&2; exit 1'
+  fake sudo 'echo "Operation not permitted" >&2; exit 1'
   check arch-exact
   [ "$status" -eq 1 ]
-  [[ "$output" == *"unshare --mount true"* ]]
+  [[ "$output" == *"unshare --mount true"*"Operation not permitted"* ]]
   [[ "$output" == *'`exact-app` check'* ]]
 }
 
@@ -183,5 +193,7 @@ TOOLS
   [[ "$output" == *"shell-standards"* ]]
   # Two names in one argument are not an area either.
   check "arch-setup arch-exact"
+  [ "$status" -eq 2 ]
+  check $'analytics\nbogus'
   [ "$status" -eq 2 ]
 }

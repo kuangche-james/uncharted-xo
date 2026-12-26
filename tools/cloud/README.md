@@ -36,8 +36,8 @@ tools/cloud/check.sh skills workflow analytics
 | --- | --- | --- | --- |
 | Finds the skills | Doesn't discover `.agents/skills/`: read `.agents/skills/<name>/SKILL.md` by path, or use the `mattpocock-skills` plugin where installed | Discovers `.agents/skills/` | Discovers `.agents/skills/` |
 | Repair that lasts | The cloud environment's setup script | The environment's setup script | Unknown |
-| `check.sh` run there | 2026-12-26, a fresh session: all but the two Arch areas OK | Not yet | Not yet |
-| Known gaps | Docker is installed, but its daemon isn't running. `zstd` is missing. Hosts outside the environment's allowlist are blocked. | OpenAI's public [base image](https://github.com/openai/codex-universal/blob/main/Dockerfile) (read 2026-12-26) installs `git`, `jq` and `uv`, but doesn't name `gh`, `bats`, `qemu-utils`, Docker or `zstd`. The owner's setup may add them. | Unknown |
+| `check.sh` run there | 2026-12-26, a fresh session: all but the two Arch areas OK | Not yet | No full result recorded yet |
+| Known gaps | Docker is installed, but its daemon isn't running. `zstd` is missing. Hosts outside the environment's allowlist are blocked. | OpenAI's public [base image](https://github.com/openai/codex-universal/blob/main/Dockerfile) (read 2026-12-26) installs `git`, `jq` and `uv`, but doesn't name `gh`, `bats`, `qemu-utils`, Docker or `zstd`. The owner's setup may add them. | `python3` is a `pyenv` shim, so apt's `python3-yaml` doesn't reach it: use `python3 -m pip install pyyaml` (reported by an Antigravity session, 2026-12-26). The rest is unknown. |
 
 "Unknown" means nobody has checked. The first session on a platform to run `check.sh` updates its column.
 

@@ -26,23 +26,27 @@ fault() { faults+=("$1"); }
 # How long one probe may take. The tests shorten it.
 PROBE_SECONDS="${PROBE_SECONDS:-20}"
 
-# answers COMMAND...: whether it exits 0 in time. Prints its errors.
-answers() { { timeout -k 2 "$PROBE_SECONDS" "$@" >/dev/null; } 2>&1; }
+# probe WHAT REPAIR COMMAND...: a fault, with the reason, unless COMMAND exits 0
+# in time.
+probe() {
+  local what="$1" repair="$2" status=0 error reason
+  shift 2
+  error="$({ timeout -k 2 "$PROBE_SECONDS" "$@" >/dev/null; } 2>&1)" || status=$?
+  case "$status" in
+    0) return ;;
+    124 | 137) reason="didn't finish in $PROBE_SECONDS seconds" ;;
+    *) reason="exits $status${error:+ (${error##*$'\n'})}" ;;
+  esac
+  fault "$what: \`$*\` $reason. If running it again fails too, repair: $repair"
+}
 
 # need TOOL REPAIR: the tool is on PATH and really runs.
 need() {
-  local status=0 problem
-  if ! command -v "$1" >/dev/null; then
+  if command -v "$1" >/dev/null; then
+    probe "$1 is installed, but doesn't run" "$2" "$1" --version
+  else
     fault "$1 is not installed. Repair: $2"
-    return
   fi
-  answers "$1" --version >/dev/null || status=$?
-  case "$status" in
-    0) return ;;
-    124 | 137) problem="didn't finish in $PROBE_SECONDS seconds" ;;
-    *) problem="exits $status" ;;
-  esac
-  fault "$1 is installed, but \`$1 --version\` $problem. If running it again fails too, repair: $2"
 }
 
 apt() { printf 'sudo apt-get update && sudo apt-get install -y %s' "$1"; }
@@ -77,7 +81,7 @@ need_skills() {
 # check_area AREA: fills in faults, and ci, the GitHub check that runs the same
 # thing on a pull request. What each area's checks are: AGENTS.md.
 check_area() {
-  local as_root=() error
+  local as_root=()
   case "$1" in
     skills) need_skills ;;
     workflow)
@@ -94,8 +98,9 @@ check_area() {
       ;;
     infra)
       ci=infra
-      need_base; need_apt bats; need_apt qemu-img qemu-utils; need_apt gpg; need_apt python3; need_uvx
-      answers python3 -c 'import yaml' >/dev/null || fault "python3 can't import yaml. Repair: $(apt python3-yaml)"
+      need_base; need_apt bats; need_apt qemu-img qemu-utils; need_apt gpg gnupg; need_apt gpg-agent; need_apt python3; need_uvx
+      probe "python3 can't import yaml" "$(apt python3-yaml), which serves only /usr/bin/python3. Here python3 is $(command -v python3 || echo missing); for one outside /usr/bin: python3 -m pip install pyyaml" \
+        python3 -c 'import yaml'
       ;;
     omarchy)
       ci=omarchy
@@ -108,13 +113,13 @@ check_area() {
     arch-setup) # omarchy/test/container.sh
       ci=setup-container
       need_base; need_apt docker docker.io
-      error="$(answers docker info)" || fault "docker can't reach its daemon: ${error:-no answer}. Repair: if it isn't running, run \`sudo dockerd\` in the background, if this platform allows it"
+      probe "docker can't reach its daemon" "if it isn't running, run \`sudo dockerd\` in the background, if this platform allows it" docker info
       ;;
     arch-exact) # exact-app/scripts/check.sh in sandbox-root.sh's Arch root
       ci=exact-app
       need_base; need_apt curl; need_apt tar; need_apt zstd
       [[ $EUID -eq 0 ]] || as_root=(sudo -n)
-      answers "${as_root[@]}" unshare --mount true >/dev/null || fault "sandbox-root.sh mounts folders as root, and this session can't (\`${as_root[*]:+${as_root[*]} }unshare --mount true\` fails). No repair if the platform forbids it"
+      probe "sandbox-root.sh mounts folders as root, and this session can't" "none if the platform forbids it" "${as_root[@]}" unshare --mount true
       ;;
     *) fault "check.sh lists this area but has no checks for it" ;;
   esac
@@ -123,7 +128,11 @@ check_area() {
 areas=("$@")
 [[ $# -gt 0 ]] || areas=("${AREAS[@]}")
 for area in "${areas[@]}"; do
-  if ! grep -qxF -- "$area" <<< "$(printf '%s\n' "${AREAS[@]}")"; then
+  known=no
+  for name in "${AREAS[@]}"; do
+    [[ $name != "$area" ]] || known=yes
+  done
+  if [[ $known == no ]]; then
     printf 'check.sh: no area called "%s". Areas: %s\n' "$area" "${AREAS[*]}" >&2
     exit 2
   fi
