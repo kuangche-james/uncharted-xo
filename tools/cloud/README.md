@@ -44,9 +44,9 @@ A repair is lost with the session. To keep it, add it to the environment's setup
 
 ## Hand off an issue
 
-When agents change, leave a short note on the issue or PR. See the [browser handoff for #233](../../docs/evidence/m5/handoff.md). Keep the original author, contributors, branch, full head SHA, checks with tested SHAs and run links, open findings, quota limits and who does what next. Use sanitized metadata only. Omit prompts, logs, credentials and private session links.
+When agents change, leave a short note on the issue or PR. See the [browser handoff for #233](../../docs/evidence/m5/handoff.md). Include the issue, branch, full head SHA, original author and contributors. List native and delegated checks with tested SHAs and evidence links, open findings, quota limits and who does what next. Use sanitized metadata only. Omit prompts, logs, credentials and private session links.
 
-Before continuing, compare the latest commit on the PR's **Commits** tab with the note and each check's tested SHA. Mark mismatches **STALE** and refresh the note after a push. Keep pending or unrun checks explicit. Count a delegated pass only on the matching head ([SDLC step 3](../../docs/agents/sdlc.md#per-issue-steps)).
+Before continuing, compare the latest commit on the PR's **Commits** tab (or the branch before a PR opens) with the note and each check's tested SHA. Mark mismatches **STALE** and refresh the note after a push. Keep pending or unrun checks explicit. Count a delegated pass only on the matching head ([SDLC step 3](../../docs/agents/sdlc.md#per-issue-steps)).
 
 ## Where the Arch checks run
 
