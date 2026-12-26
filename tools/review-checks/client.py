@@ -1,0 +1,66 @@
+"""The GitHub REST calls the review checks make, and no others."""
+
+import json
+import os
+import urllib.request
+
+
+class GitHub:
+    def __init__(self, repository: str, token: str, api: str = "https://api.github.com"):
+        self._root = f"{api}/repos/{repository}"
+        self._token = token
+
+    @classmethod
+    def from_env(cls) -> "GitHub":
+        """Read what every GitHub Actions job has, plus GITHUB_TOKEN."""
+        return cls(
+            os.environ["GITHUB_REPOSITORY"],
+            os.environ["GITHUB_TOKEN"],
+            os.environ.get("GITHUB_API_URL", "https://api.github.com"),
+        )
+
+    def _call(self, method: str, path: str, fields: dict | None = None):
+        request = urllib.request.Request(
+            self._root + path,
+            method=method,
+            data=None if fields is None else json.dumps(fields).encode(),
+            headers={
+                "Accept": "application/vnd.github+json",
+                "Authorization": f"Bearer {self._token}",
+                "Content-Type": "application/json",
+                "User-Agent": "review-checks",
+                "X-GitHub-Api-Version": "2022-11-28",
+            },
+        )
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return json.load(response)
+
+    def _pages(self, path: str, key: str | None = None) -> list[dict]:
+        found, page = [], 1
+        while True:
+            joiner = "&" if "?" in path else "?"
+            answer = self._call("GET", f"{path}{joiner}per_page=100&page={page}")
+            items = answer[key] if key else answer
+            found += items
+            if len(items) < 100:
+                return found
+            page += 1
+
+    def pull_request(self, number: int) -> dict:
+        return self._call("GET", f"/pulls/{number}")
+
+    def pull_request_files(self, number: int) -> list[dict]:
+        return self._pages(f"/pulls/{number}/files")
+
+    def pull_request_commits(self, number: int) -> list[dict]:
+        return self._pages(f"/pulls/{number}/commits")
+
+    def check_runs(self, head_sha: str) -> list[dict]:
+        """Every run on the commit, including older runs with the same name."""
+        return self._pages(f"/commits/{head_sha}/check-runs?filter=all", "check_runs")
+
+    def create_check_run(self, **fields) -> dict:
+        return self._call("POST", "/check-runs", fields)
+
+    def update_check_run(self, check_run_id: int, **fields) -> dict:
+        return self._call("PATCH", f"/check-runs/{check_run_id}", fields)

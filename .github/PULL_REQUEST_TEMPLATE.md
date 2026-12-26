@@ -12,5 +12,10 @@
 
 ## AI Disclosure
 
+<!-- The first two lines select the two reviewers (tools/review-checks/README.md). Use only codex, claude, antigravity or human. -->
+
+- **Primary author:** <!-- one name -->
+- **Contributors:** none
+- **Execution environment:** <!-- cloud_session, local or github_actions -->
 - **AI-assisted:** State which AI agent(s) or model(s) contributed to this PR (e.g., Claude Code with its model, or none).
 - **Human review & verification:** Summarize how the changes were tested and reviewed before merge.
