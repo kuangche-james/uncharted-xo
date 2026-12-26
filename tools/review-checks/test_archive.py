@@ -1,10 +1,12 @@
 """Archive a merged pull request's reviews from a fake GitHub (#239)."""
 
 import json
+import tempfile
 import unittest
 from datetime import timedelta
+from pathlib import Path
 
-from archive import archive
+from archive import archive, main
 from attempts import record_of
 from publisher import Refused, seal, start
 from review_attempts import read_jsonl
@@ -123,6 +125,26 @@ class Archive(unittest.TestCase):
         lost = record_of(check(hub, "Claude"))["attempt_id"]
         [problem] = merged(hub).problems
         self.assertIn(lost, problem)
+
+    def test_a_strangers_artifact_name_is_no_commit(self):
+        hub = reviewed()
+        hub.check_runs = lambda sha, real=hub.check_runs: real(sha) if len(sha) == 40 else 1 / 0
+        hub.artifacts += [{"name": f"review-300-{x}", "text": ""} for x in ("", "x-y", "../a-b")]
+        self.assertEqual(merged(hub).problems, [])
+
+    def test_a_half_saved_archive_is_completed_and_a_judged_one_kept(self):
+        hub = reviewed()
+        files = merged(hub)
+        with tempfile.TemporaryDirectory() as folder:
+            attempts, findings = (Path(folder, f"pr-300.{s}") for s in ("attempts.jsonl", "jsonl"))
+            attempts.write_text(files.attempts)
+            main(hub, 300, Path(folder))
+            self.assertEqual(findings.read_text(), files.findings)
+            self.assertEqual(len(list(Path(folder).iterdir())), 2)
+            findings.write_text("judged\n")
+            with self.assertRaises(SystemExit):
+                main(hub, 300, Path(folder))
+            self.assertEqual(findings.read_text(), "judged\n")
 
     def test_it_writes_nothing_to_github_and_waits_for_the_merge(self):
         hub = reviewed()

@@ -29,10 +29,6 @@
 
 For changes to `tools/pr-analysis/` or `.github/workflows/analytics-ci.yml`, follow the [isolated setup](tools/pr-analysis/README.md#local-verification-on-linux-x86-64), then run `python -m unittest discover tools/pr-analysis` and `actionlint .github/workflows/analytics-ci.yml` from the repo root.
 
-## Review checks (`tools/review-checks/`, `.github/workflows/claude.yml`)
-
-- **Test (offline):** `python3 -B -m unittest discover -s tools/review-checks` (needs PyYAML) and `actionlint` on the workflow; rules: `tools/review-checks/README.md`.
-
 ## Review checks and evidence
 
 For changes to `tools/review-checks/`, `tools/evidence/` or the review workflows, run these from the repo root (offline, with PyYAML): `python3 -B -m unittest discover -s tools/review-checks`, `python3 -B -m unittest discover -s tools/evidence` and `actionlint -ignore 'unexpected key "queue"' .github/workflows/claude.yml .github/workflows/review-checks*.yml` (actionlint 1.7.12 doesn't know GitHub's `queue` key).

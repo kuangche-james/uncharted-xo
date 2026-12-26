@@ -1,6 +1,6 @@
 # Review Finding Records
 
-From Milestone 4 onward, every PR (apart from Dependabot's, see below), every milestone sign-off review and every milestone-close audit commits a JSONL record of all review findings in the repo so retro tallies are mechanical (for example with `jq`) and findings can be replayed in later milestones.
+From Milestone 4 onward, every PR (apart from Dependabot's, see below), every milestone sign-off review and every milestone-close audit has a JSONL record of all its review findings in the repo so retro tallies are mechanical (for example with `jq`) and findings can be replayed in later milestones.
 
 Other M4 PRs opened before [#128](https://github.com/kuangche-james/uncharted-xo/issues/128) merged keep only the PR description lines and have no record file; the PR for `#128` is the first with a record file.
 
@@ -19,7 +19,7 @@ Record every finding from every review that ran: the step-4 self-reviews (`therm
 
 A push to a reviewed branch makes both agent reviews stale, so records reach the repository after the merge:
 
-1. Hold the self-review findings outside the branch until both agent reviews are released. Then post them on the PR as one comment: a line `Self-review findings`, then the rows in a `jsonl` code block. Never earlier, or a reviewer could read them.
+1. Hold the self-review findings outside the branch until both agent reviews are released, or the owner says none will be started. Then post them on the PR as one comment: a line `Self-review findings`, then the rows in a `jsonl` code block. Never earlier, or a reviewer could read them.
 2. After the merge, within 90 days, run `tools/review-checks/archive.py` ([how](../../tools/review-checks/README.md#archive)). It writes both files.
 3. Put the self-review rows first in `pr-<n>.jsonl`, renumber the `id`s, and set `verdict`, `resolution`, `same_as`, `introduced` and `fixed_in` on the agent rows. The script leaves `verdict` as `null`; no row is archived that way.
 4. Open a PR that changes only `docs/reviews/**`. One PR can cover several merged PRs. The owner reviews it, and it gets no agent reviews and no record of its own.

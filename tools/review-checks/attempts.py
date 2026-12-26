@@ -32,6 +32,10 @@ def elapsed(github, record: dict) -> timedelta:
     return github.now() - datetime.fromisoformat(record["started_at"])
 
 
+def deadline(record: dict) -> str:
+    return stamp(datetime.fromisoformat(record["started_at"]) + LIMIT)
+
+
 def declared(value) -> dict:
     """The provenance of what someone said, or of an unknown value."""
     assurance = "unknown" if value is None else "declared"

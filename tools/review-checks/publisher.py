@@ -15,7 +15,16 @@ from datetime import timedelta
 from pathlib import Path
 from typing import NamedTuple
 
-from assign import ASSIGNMENT, MARK, Held, authorship, fork_authorization, select
+from assign import (
+    ASSIGNMENT,
+    MARK,
+    Held,
+    authorship,
+    checks_of,
+    current_checks,
+    fork_authorization,
+    select,
+)
 from attempts import (
     LIMIT,
     SEALED,
@@ -62,6 +71,8 @@ STOPS = {"quota": "quota_exhausted", "outage": "unavailable", "error": "failed"}
 GRACE = timedelta(minutes=10)
 # Seconds between two looks at the PR.
 POLL = 30
+# The levels of docs/reviews/README.md.
+SEVERITY = {"P0": "major", "P1": "major", "P2": "minor", "P3": "trivial"}
 # Whose word a route's result is.
 METHODS = {
     "claude_action": "github_api",
@@ -130,17 +141,13 @@ def _allowed(github, number: int) -> dict:
     return pull
 
 
-def _assigned(github, head_sha: str) -> dict[str, dict]:
+def _assigned(github, number: int, head_sha: str) -> dict[str, dict]:
     """The newest check of each assigned reviewer, by reviewer."""
-    newest = {}
-    for run in sorted(github.check_runs(head_sha), key=lambda run: run["id"]):
-        external_id = run["external_id"] or ""
-        if external_id.startswith(MARK) and run["conclusion"] not in ("cancelled", "stale"):
-            newest[run["name"]] = run
+    newest = current_checks(github, number, head_sha)
     held = newest.pop(ASSIGNMENT, None)
     if held and held["conclusion"] == "failure":
         raise Refused("The reviewer assignment is held for the owner.")
-    return {run["external_id"].removeprefix(MARK).split("/")[0]: run for run in newest.values()}
+    return {run["external_id"].split("/")[-2]: run for run in newest.values()}
 
 
 def start(github, event: dict) -> dict:
@@ -165,7 +172,7 @@ def start(github, event: dict) -> dict:
     number = event["issue"]["number"]
     pull = _allowed(github, number)
     head_sha = pull["head"]["sha"]
-    run = _assigned(github, head_sha).get(reviewer)
+    run = _assigned(github, number, head_sha).get(reviewer)
     if run is None:
         raise Refused(f"{reviewer.capitalize()} is not assigned to this head.")
     if stopping:
@@ -222,9 +229,11 @@ def _new_record(github, pull: dict, run: dict, reviewer: str, comment: dict) -> 
         raise Refused(f"{reviewer.capitalize()} can't review this author's PR.")
     earlier = [
         record
-        for other in github.check_runs(head_sha)
+        for other in checks_of(github, number, head_sha)
         if other["external_id"] == run["external_id"] and (record := record_of(other))
     ]
+    if any(record["status"] == "completed" for record in earlier):
+        raise Refused("This review is already complete for this commit.")
     return {
         **opened(github, pull, run, reviewer, roles, earlier),
         "started_at": comment["created_at"],
@@ -287,6 +296,8 @@ def _result(text: str | None, trusted: bool) -> dict:
     if type(found) is dict and type(found.get("error")) is str and found["error"] in FAILURES:
         reset = found.get("resets_at")
         kept = found if trusted else {"error": found["error"]}
+        if found.get("subscription_basis") == "not_included":
+            kept["subscription_basis"] = "not_included"
         return {**kept, "resets_at": reset if FIELDS["quota_resets_at"](reset) else None}
     return found if _valid(found, trusted) else {"error": "failed"}
 
@@ -346,6 +357,8 @@ def _fail(github, run: dict, result: dict, evidence: dict | None = None) -> None
     conclusion, title, why = FAILURES[error]
     if error == "quota_exhausted":
         why += f" It resets at {reset}." if reset else " The reset time is not known."
+    if error == "ambiguous" and route_of(run) == "session":
+        why = "The submissions disagree. The owner starts another attempt to settle it."
     _finish(github, run, error, conclusion, title, why, result, evidence, quota_resets_at=reset)
 
 
@@ -353,14 +366,14 @@ def _left_out(result: dict) -> list[str]:
     return [f"- Left out: `{ref}`: {reason}" for ref, reason in result.get("left_out", [])]
 
 
-def _open_check(github, reviewer: str, attempt: dict) -> dict:
+def _open_check(github, number: int, reviewer: str, attempt: dict) -> dict:
     """The check of this attempt, or raise Refused if it no longer waits for a result."""
-    runs = github.check_runs(attempt["head_sha"])
+    runs = checks_of(github, number, attempt["head_sha"])
     run = next((run for run in runs if run["id"] == attempt["check_run"]), None)
     if (
         run is None
         or run["status"] != "in_progress"
-        or not (run["external_id"] or "").startswith(f"{MARK}{reviewer}/")
+        or run["external_id"].split("/")[-2] != reviewer
         or (record_of(run) or {}).get("attempt_id") != attempt["attempt"]
         or _sealed(run)
     ):
@@ -375,7 +388,7 @@ def seal(github, number: int, reviewer: str, attempt: dict, text: str | None) ->
     attempt ended without a usable result. Raise Refused if this attempt isn't open.
     """
     head_sha = attempt["head_sha"]
-    run = _open_check(github, reviewer, attempt)
+    run = _open_check(github, number, reviewer, attempt)
     if github.pull_request(number)["head"]["sha"] != head_sha:
         supersede(github, run, "Superseded", "The PR has a newer commit.")
         return None
@@ -384,16 +397,18 @@ def seal(github, number: int, reviewer: str, attempt: dict, text: str | None) ->
     except Refused as reason:
         _finish(github, run, "failed", "failure", "Not published", str(reason))
         return None
-    result = _result(text, trusted=route_of(run) != "claude_action")
-    if "error" in result:
-        # A job that GitHub stopped at its time limit leaves nothing that says so.
-        if result["error"] == "failed" and elapsed(github, record_of(run)) >= LIMIT:
-            result["error"] = "timed_out"
-        _fail(github, run, result)
-        return None
+    on_the_pr = route_of(run) != "claude_action"
+    result = _result(text, trusted=on_the_pr)
     if result.get("subscription_basis") == "not_included":
         why = "It was not covered by a subscription, so it doesn't count."
         _finish(github, run, "failed", "failure", "Paid use is not allowed", why, result)
+        return None
+    # collect() has compared the deadline with the time of a result that is on the PR.
+    late = not on_the_pr and elapsed(github, record_of(run)) >= LIMIT
+    if late and result.get("error", "failed") == "failed":
+        result = {"error": "timed_out"}
+    if "error" in result:
+        _fail(github, run, result)
         return None
     sealed = json.dumps(
         {
@@ -424,14 +439,14 @@ def seal(github, number: int, reviewer: str, attempt: dict, text: str | None) ->
 
 def collect(github, number: int, reviewer: str, attempt: dict) -> str | None:
     """The result that the PR holds for this attempt, or None while it may still come."""
-    run = _open_check(github, reviewer, attempt)
+    run = _open_check(github, number, reviewer, attempt)
     found = find_result(github, number, run, _valid)
     return None if found is None else json.dumps(found)
 
 
 def release(github, number: int, head_sha: str) -> None:
     """Publish the sealed reviews of this head, if both assigned reviewers have one."""
-    runs = _assigned(github, head_sha)
+    runs = _assigned(github, number, head_sha)
     seals = {
         reviewer: SEALED.search((run["output"] or {}).get("summary") or "")
         for reviewer, run in runs.items()
@@ -458,11 +473,8 @@ def release(github, number: int, head_sha: str) -> None:
             where = "in a comment on the PR."
             words = _render(reviewer, submission, findings)
             _comment_once(github, number, submission["attempt"], words)
-        priorities = Counter(finding["priority"] for finding in findings)
-        major, minor, trivial = (
-            sum(priorities[p] for p in level) for level in (("P0", "P1"), ("P2",), ("P3",))
-        )
-        if major:
+        levels = Counter(SEVERITY[finding["priority"]] for finding in findings)
+        if levels["major"]:
             conclusion, title = "failure", "Major findings"
         elif findings:
             conclusion, title = "neutral", "Minor or Trivial findings only"
@@ -477,9 +489,7 @@ def release(github, number: int, head_sha: str) -> None:
             f"{len(findings)} findings, {where}",
             result,
             ended_at=submission["ended_at"],
-            major_findings=major,
-            minor_findings=minor,
-            trivial_findings=trivial,
+            **{f"{level}_findings": levels[level] for level in ("major", "minor", "trivial")},
         )
 
 

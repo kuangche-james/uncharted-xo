@@ -23,7 +23,8 @@ CONFIRM = (
     "Only the owner starts or retries a review. First confirm that the included "
     "subscription covers it and that no paid use can start."
 )
-# Every check made here has external_id "review-checks/v1/<reviewer or assignment>/<uuid4>".
+# Every check made here has external_id
+# "review-checks/v1/<PR number>/<reviewer or assignment>/<uuid4>".
 # The UUID is the assignment's ID: made once, kept on every later run and retry.
 MARK = "review-checks/v1/"
 ASSIGNMENT = "Review assignment"
@@ -124,10 +125,25 @@ def select(author: str, number: int) -> list[str]:
     return [reviewer for reviewer in REVIEWERS if reviewer != author]
 
 
-def _retire(github, head_sha: str) -> None:
+def checks_of(github, number: int, head_sha: str) -> list[dict]:
+    """This PR's own checks on the commit, oldest first. Two PRs can share a commit."""
+    runs = sorted(github.check_runs(head_sha), key=lambda run: run["id"])
+    return [run for run in runs if (run["external_id"] or "").startswith(f"{MARK}{number}/")]
+
+
+def current_checks(github, number: int, head_sha: str) -> dict[str, dict]:
+    """The newest check that still counts, by name."""
+    return {
+        run["name"]: run
+        for run in checks_of(github, number, head_sha)
+        if run["conclusion"] not in ("cancelled", "stale")
+    }
+
+
+def _retire(github, number: int, head_sha: str) -> None:
     """End the unfinished checks of a commit that is no longer the head."""
-    for run in github.check_runs(head_sha):
-        if (run["external_id"] or "").startswith(MARK) and run["status"] != "completed":
+    for run in checks_of(github, number, head_sha):
+        if run["status"] != "completed":
             supersede(github, run, "Superseded", "The PR has a newer commit.")
 
 
@@ -135,21 +151,19 @@ def assign(github, number: int, before: str | None = None) -> None:
     """Bring the checks of the PR's head up to date. `before` is the head a push replaced."""
     pull = github.pull_request(number)
     if before and before != pull["head"]["sha"]:
-        _retire(github, before)
+        _retire(github, number, before)
     if pull["state"] != "open" or pull["draft"]:
         return
     head_sha = pull["head"]["sha"]
 
-    ours = {
-        run["name"]: run
-        for run in sorted(github.check_runs(head_sha), key=lambda run: run["id"])
-        if (run["external_id"] or "").startswith(MARK)
-        and run["conclusion"] not in ("cancelled", "stale")
-    }
+    ours = current_checks(github, number, head_sha)
 
     def create(name: str, kind: str, **fields) -> None:
         github.create_check_run(
-            name=name, head_sha=head_sha, external_id=f"{MARK}{kind}/{uuid.uuid4()}", **fields
+            name=name,
+            head_sha=head_sha,
+            external_id=f"{MARK}{number}/{kind}/{uuid.uuid4()}",
+            **fields,
         )
 
     def report(conclusion: str, title: str, summary: str) -> None:
@@ -221,7 +235,7 @@ def assign(github, number: int, before: str | None = None) -> None:
         )
     # A push after this line has its own event, which retires what was made here.
     if github.pull_request(number)["head"]["sha"] != head_sha:
-        _retire(github, head_sha)
+        _retire(github, number, head_sha)
 
 
 if __name__ == "__main__":

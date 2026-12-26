@@ -8,20 +8,21 @@ that doesn't count is left out with a reason. README.md has the rules.
 import json
 import re
 
-from attempts import LIMIT, ROUTE, elapsed, record_of
+from attempts import LIMIT, ROUTE, deadline, elapsed, record_of
 
 CODEX = "chatgpt-codex-connector[bot]"
 MARKER = "<!-- codex-review-receipt:v1 -->"
 CLEAN = "Codex Review: Didn't find any major issues."
 REVISION = re.compile(r"\*\*Reviewed commit:\*\* `([0-9a-f]{7,40})`")
 FINDING = re.compile(r"!\[(P[0-3]) Badge\]\([^)]*\)(?:</sub>)*\s*(.*?)\*\*\s*(.*)", re.DOTALL)
-SUBMISSION = re.compile(r"/submit-review ([0-9a-f-]{36})\s*```json\s*\n(.*?)\n```\s*", re.DOTALL)
+SUBMISSION = re.compile(r"/submit-review ([0-9a-f-]{36})\s*```json[ \t\r]*\n(.*?)\n```", re.DOTALL)
 # What Codex posts instead of a review.
 PROBLEMS = {
     "quota_exhausted": re.compile(r"reached your Codex usage limits", re.IGNORECASE),
     "unavailable": re.compile(r"^Codex Review: Something went wrong", re.IGNORECASE),
 }
 MAX_LEFT_OUT = 20
+LATE = "it came after the deadline"
 
 
 def from_owner(comment: dict) -> bool:
@@ -133,6 +134,8 @@ def _from_codex(github, number: int, run: dict, record: dict, left_out: list) ->
     for receipt in receipts:
         if receipt["at"] < started:
             left_out.append((receipt["reference"], "it came before this attempt"))
+        elif receipt["at"] > deadline(record):
+            left_out.append((receipt["reference"], LATE))
         else:
             current.append(receipt)
     if current and _unanswered(github, run, receipts, started):
@@ -165,6 +168,8 @@ def _from_session(github, number: int, record: dict, left_out: list) -> list[dic
             left_out.append((reference, "it was not typed by the owner"))
         elif item["created_at"] != item["updated_at"]:
             left_out.append((reference, "it was edited"))
+        elif item["created_at"] > deadline(record):
+            left_out.append((reference, LATE))
         elif type(given) is not dict or type(given.get("findings")) is not list:
             left_out.append((reference, "it is not in the agreed form"))
         elif given.pop("head_sha", None) != record["head_sha"]:

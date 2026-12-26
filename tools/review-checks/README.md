@@ -78,19 +78,20 @@ The owner settles it by correcting the description, or the commits. That runs th
 
 The checks are named `Review: Codex`, `Review: Claude` and `Review: Antigravity`. A completed review can be a `failure`, because it found a Major. A third one, `Review assignment`, appears only when the PR is held (`failure`, then `success` once settled) or changes only `docs/reviews/` (`skipped`).
 
-Each check has the `external_id` `review-checks/v1/<codex, claude, antigravity or assignment>/<UUID>`. The UUID is the assignment: made once per head and reviewer, and kept on every retry. Running `assign.py` again on the same commit keeps the checks and their results, and creates only what is missing.
+Each check has the `external_id` `review-checks/v1/<PR number>/<codex, claude, antigravity or assignment>/<UUID>`. The UUID is the assignment: made once per PR, head and reviewer, and kept on every retry. Running `assign.py` again on the same commit keeps the checks and their results, and creates only what is missing.
 
 ## Attempts
 
 Each start is one attempt with its own ID, revision and check, so a retry leaves the earlier outcome in place. The check's text holds the attempt's [version 1 record](../evidence/README.md#review-attempt-records), which says for each claim whether GitHub, the provider's receipt or the owner vouches for it. Unknown values stay `null`.
 
-- **Deadline:** 15 minutes from the owner's comment. A comment that says a review is running doesn't extend it. If the job that watches an attempt died, the owner can start again 25 minutes after the first request, and the old attempt is closed as timed out.
-- **Failure:** the check gives the cause. Nothing tries again by itself, not after a failure, a push or a quota reset.
+- **One completion:** a completed review can't be started again on the same commit.
+- **Deadline:** 15 minutes from the owner's comment. A later result doesn't count, but the owner can still settle on a late Codex receipt with `/accept-review`. A comment that says a review is running doesn't extend it. If the job that watches an attempt died, the owner can start again 25 minutes after the first request, and the old attempt is closed as timed out.
+- **Failure:** the check gives the cause. Nothing tries again by itself, not after a failure, a push or a quota reset, and re-running a workflow calls no provider.
 - **Push:** the unfinished checks of the old head are cancelled first, along with their workflow runs, and the new head gets two waiting checks. Finished reviews stay on the old commit. A late result is refused, and the head is read again right before each publication.
 
 ## Publishing a review
 
-A review and its publication are separate ([#237](https://github.com/kuangche-james/uncharted-xo/issues/237)). The reviewer can write nothing. `publisher.py` treats a result as untrusted text and is the only part that writes checks and comments.
+A review and its publication are separate ([#237](https://github.com/kuangche-james/uncharted-xo/issues/237)). The reviewer can write nothing. `publisher.py` treats a result as untrusted text and is the only part that publishes one.
 
 1. **Start** opens the attempt if the PR is open and ready, the reviewer is assigned to its head and authorship is still clear.
 2. **Seal** checks that the attempt is open, that its commit is still the head and that the result has the agreed form. The check then shows only that a result is in, with its SHA-256. The result is kept as the artifact `review-<PR>-<head SHA>-<reviewer>`.
@@ -152,7 +153,8 @@ It writes `pr-<n>.attempts.jsonl`, with every attempt and its original IDs and t
 
 - Commit addresses can be forged, and the owner's address also signs Codex's commits. So Codex, Antigravity and a human are usually **declared only**.
 - Agents work through the owner's GitHub login, so GitHub can't show whether the owner or an agent corrected a description.
-- Holding a PR leaves checks that are already on that commit in place, but no review can start or be released on them.
+- Holding a PR leaves checks that are already on that commit in place, but no review can start or be released on them. If both were sealed when the PR was held, re-run the failed publish job after correcting the disclosure.
+- Codex answers every `@codex review` comment, also one that the workflow refused, such as on a draft. Such a request isn't counted as an earlier one.
 - GitHub marks a check that waits more than 14 days as `stale`. The next event on the PR, such as an edit, replaces it.
 - A Dependabot PR has no AI Disclosure, so it is held. The owner reviews it as before (`docs/agents/sdlc.md` § Dependabot PRs).
 - The repository is public, so someone signed in to GitHub can download a sealed result before its release. Sealing keeps it from the reviewers, not from the public.

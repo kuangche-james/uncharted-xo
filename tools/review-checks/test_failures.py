@@ -47,6 +47,22 @@ class Deadline(unittest.TestCase):
         hub.clock += timedelta(minutes=15)
         self.assertEqual(finish(hub, "codex", attempt)["status"], "timed_out")
 
+    def test_a_result_after_the_deadline_does_not_count(self):
+        hub, attempt = ask_codex()
+        hub.comments.append(clean_receipt(at="2030-01-01T12:15:01Z"))
+        hub.clock += timedelta(minutes=16)
+        self.assertEqual(finish(hub, "codex", attempt)["status"], "timed_out")
+        self.assertIn("after the deadline", check(hub, "Codex")["output"]["summary"])
+        # The owner can still settle on it, with an attempt of its own.
+        accept = start(hub, request(body="/accept-review codex issue_comment/71"))
+        self.assertIsNotNone(seal(hub, 300, "codex", accept, collect(hub, 300, "codex", accept)))
+
+        hub = assigned()
+        attempt = start(hub, request())
+        hub.clock += timedelta(minutes=15)
+        self.assertIsNone(seal(hub, 300, "claude", attempt, result()))
+        self.assertEqual(record_of(check(hub, "Claude"))["status"], "timed_out")
+
     def test_a_result_that_is_there_at_the_deadline_still_counts(self):
         hub, attempt = ask_codex()
         hub.comments.append(clean_receipt(at="2030-01-01T12:14:00Z"))
@@ -240,6 +256,12 @@ class ClaudeTranscript(unittest.TestCase):
         )
         self.assertEqual(found["findings"], [])
 
+    def test_an_unknown_model_name_does_not_lose_the_review(self):
+        init = {**INIT, "model": "Some Model"}
+        found = result_of(json.dumps([init, ended(structured_output={"findings": []})]))
+        self.assertNotIn("model", found)
+        self.assertEqual(found["findings"], [])
+
     def test_a_run_on_paid_overage_does_not_count(self):
         run, record = self.publish(
             INIT,
@@ -247,6 +269,13 @@ class ClaudeTranscript(unittest.TestCase):
             ended(structured_output={"findings": []}),
         )
         self.assertEqual((record["status"], run["conclusion"]), ("failed", "failure"))
+        self.assertEqual(record["subscription_basis"], "not_included")
+
+    def test_paid_overage_is_reported_when_the_run_fails_too(self):
+        run, record = self.publish(
+            limit("allowed", isUsingOverage=True), failed_with("server_error")
+        )
+        self.assertEqual(run["output"]["title"], "Paid use is not allowed")
         self.assertEqual(record["subscription_basis"], "not_included")
 
     def test_anything_else_is_a_failed_run(self):

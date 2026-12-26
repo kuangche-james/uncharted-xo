@@ -5,17 +5,19 @@ to the reviewed branch.
 """
 
 import json
+import os
+import re
 import sys
 from pathlib import Path
 from typing import NamedTuple
 
-from assign import MARK
+from assign import MARK, checks_of
 from attempts import SEALED, attempt_name, record_of
 from client import GitHub
-from publisher import Refused, inert, matching, sealed_name
+from publisher import SEVERITY, Refused, inert, matching, sealed_name
 from review_attempts import InvalidRecord, read_jsonl, write_jsonl
 
-SEVERITY = {"P0": "major", "P1": "major", "P2": "minor", "P3": "trivial"}
+REVIEWED = r"review-(?:attempt-)?{number}-([0-9a-f]{{40}})-.*"
 FIXED = ("assignment_id", "attempt_number", "reviewer", "head_sha", "started_at")
 
 
@@ -27,11 +29,11 @@ class Files(NamedTuple):
 
 def _heads(github, number: int) -> list[str]:
     """Every commit that was reviewed, a force-pushed one included."""
-    names = github.artifact_names(f"review-attempt-{number}-")
-    names += github.artifact_names(f"review-{number}-")
-    found = [name.removeprefix("review-attempt-").removeprefix("review-") for name in names]
     commits = [commit["sha"] for commit in github.pull_request_commits(number)]
-    return list(dict.fromkeys([*commits, *(name.split("-")[1] for name in found)]))
+    # Any workflow can upload an artifact, so its name can be anything.
+    form = re.compile(REVIEWED.format(number=number))
+    names = map(form.fullmatch, github.artifact_names("review-"))
+    return list(dict.fromkeys([*commits, *(name[1] for name in names if name)]))
 
 
 def _started(github, record: dict) -> dict | None:
@@ -85,8 +87,8 @@ def archive(github, number: int) -> Files:
     }
     events, submissions, problems = {}, [], []
     for head_sha in _heads(github, number):
-        for run in github.check_runs(head_sha):
-            record = record_of(run) if (run["external_id"] or "").startswith(MARK) else None
+        for run in checks_of(github, number, head_sha):
+            record = record_of(run)
             if not record:
                 continue
             for event in (_started(github, record), record):
@@ -118,17 +120,37 @@ def archive(github, number: int) -> Files:
     )
 
 
-if __name__ == "__main__":
-    number, folder = int(sys.argv[1]), Path(sys.argv[2])
-    targets = [folder / f"pr-{number}.{suffix}" for suffix in ("attempts.jsonl", "jsonl")]
-    # An archive already there can hold verdicts, so it is never replaced.
-    if any(target.exists() for target in targets):
-        sys.exit(f"PR {number} already has an archive in {folder}.")
+def save(target: Path, text: str) -> None:
+    """Write a file that is either whole or not there, also after a power cut."""
+    partial = target.with_name(target.name + ".partial")
+    with partial.open("w") as file:
+        file.write(text)
+        file.flush()
+        os.fsync(file.fileno())
+    partial.rename(target)
+    folder = os.open(target.parent, os.O_RDONLY)
     try:
-        files = archive(GitHub.from_env(), number)
+        os.fsync(folder)
+    finally:
+        os.close(folder)
+
+
+def main(github, number: int, folder: Path) -> None:
+    targets = [folder / f"pr-{number}.{suffix}" for suffix in ("attempts.jsonl", "jsonl")]
+    try:
+        files = archive(github, number)
     except Refused as reason:
         sys.exit(str(reason))
-    for target, text in zip(targets, files, strict=False):
-        target.write_text(text)
+    texts = dict(zip(targets, (files.attempts, files.findings), strict=True))
+    # An archive already there can hold verdicts, so it is never replaced. One that a run
+    # left half done is completed.
+    if any(target.exists() and target.read_text() != text for target, text in texts.items()):
+        sys.exit(f"PR {number} already has an archive in {folder}.")
+    for target, text in texts.items():
+        save(target, text)
     if files.problems:
         sys.exit("\n".join(files.problems))
+
+
+if __name__ == "__main__":
+    main(GitHub.from_env(), int(sys.argv[1]), Path(sys.argv[2]))

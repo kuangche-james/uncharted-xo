@@ -5,6 +5,7 @@ import re
 import unittest
 
 from assign import assign
+from attempts import stamp
 from fake_github import FakeGitHub
 from publisher import Refused, release, seal, start
 
@@ -192,7 +193,7 @@ def result(*priorities, **changes):
 
 def submit(hub, reviewer="claude", text=None, before_seal=lambda: None):
     """One whole attempt: the owner starts it, the result is sealed and kept."""
-    event = request(body=f"@{reviewer} review this PR")
+    event = request(body=f"@{reviewer} review this PR", created_at=stamp(hub.clock))
     attempt = start(hub, event)
     before_seal()
     sealed = seal(hub, 300, reviewer, attempt, result() if text is None else text)

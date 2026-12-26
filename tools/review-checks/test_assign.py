@@ -1,9 +1,12 @@
 """Give assign() a pull request on a fake GitHub and read the requests it sends back."""
 
+import json
 import unittest
 
 from assign import assign
 from fake_github import FakeGitHub
+from publisher import start
+from test_publisher import assigned, request, result, submit
 
 SHA = "a" * 40
 OWNER = "2222119+kuangche-james@users.noreply.github.com"
@@ -194,14 +197,14 @@ class WhatTheOwnerReads(unittest.TestCase):
         return {run["name"]: run["output"]["summary"] for run in hub.runs}
 
     def test_each_check_says_how_the_owner_starts_that_review(self):
-        for number, name, start in (
+        for number, name, words in (
             (302, "Review: Codex", "`@codex review this PR`"),
             (301, "Review: Claude", "`@claude review this PR`"),
             (301, "Review: Antigravity", "`/start-review antigravity`"),
         ):
             with self.subTest(name):
                 text = self.summaries(number=number, body=disclosure("human"))[name]
-                self.assertIn(start, text)
+                self.assertIn(words, text)
                 self.assertIn("Only the owner", text)
                 self.assertIn("paid", text)
                 self.assertIn(SHA, text)
@@ -338,6 +341,20 @@ class NoProviderCalls(unittest.TestCase):
         for _, sent in hub.writes:
             self.assertEqual(sent["status"], "queued")
             self.assertNotIn("conclusion", sent)
+
+
+class SharedCommit(unittest.TestCase):
+    def test_another_pr_on_the_same_commit_gets_its_own_checks(self):
+        """Such as a new PR opened from the branch of a closed one."""
+        hub = assigned()
+        submit(hub, "claude", result())
+        submit(hub, "codex", result())
+        hub.pull["number"] = 303
+        assign(hub, 303)
+        new = hub.runs[-2:]
+        self.assertEqual([run["status"] for run in new], ["queued", "queued"])
+        attempt = start(hub, {**request(), "issue": {"number": 303, "pull_request": {}}})
+        self.assertEqual(json.loads(attempt["record"])["attempt_number"], 1)
 
 
 if __name__ == "__main__":

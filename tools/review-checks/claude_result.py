@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from attempts import stamp
+from review_attempts import FIELDS
 
 OUTAGES = ("overloaded", "server_error")
 
@@ -27,11 +28,15 @@ def result_of(text: str) -> dict:
     limits = [_dict(m.get("rate_limit_info")) for m in messages if "rate_limit_info" in m]
     last = next((m for m in reversed(messages) if m.get("type") == "result"), {})
     found = _dict(last.get("structured_output"))
+    # Paid use is reported even when the run failed.
+    paid = any(limit.get("isUsingOverage") or limit.get("overageInUse") for limit in limits)
+    basis = {"subscription_basis": "not_included"} if paid else {}
     if last.get("is_error") is not False or "findings" not in found:
-        return _failure(messages, limits)
-    result = {"findings": found["findings"]}
+        return _failure(messages, limits) | basis
+    result = {"findings": found["findings"], **basis}
     init = next((m for m in messages if m.get("subtype") == "init"), {})
-    if init.get("model"):
+    # A name the record doesn't know is no reason to lose the review.
+    if init.get("model") and FIELDS["model"](init["model"]):
         result["model"] = init["model"]
     if usage := _dict(last.get("usage")):
         fresh, cached, written = (
@@ -45,8 +50,6 @@ def result_of(text: str) -> dict:
         result["input_tokens"] = fresh + cached + written
         result["cached_tokens"] = cached
         result["output_tokens"] = usage.get("output_tokens")
-    if any(limit.get("isUsingOverage") or limit.get("overageInUse") for limit in limits):
-        result["subscription_basis"] = "not_included"
     return result
 
 

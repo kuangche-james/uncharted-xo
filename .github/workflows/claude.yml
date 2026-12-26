@@ -19,9 +19,11 @@ permissions: {}
 
 jobs:
   start:
-    # The repo is public, so only the owner's comments start a run.
+    # The repo is public, so only the owner's comments start a run. Running it again
+    # from the Actions tab or the API isn't the owner's comment, so that starts nothing.
     if: >-
-      github.event.issue.pull_request
+      github.run_attempt == 1
+      && github.event.issue.pull_request
       && github.event.issue.state == 'open'
       && github.event.comment.author_association == 'OWNER'
       && (startsWith(github.event.comment.body, '@claude review')
@@ -29,9 +31,10 @@ jobs:
       || startsWith(github.event.comment.body, '/start-review ')
       || startsWith(github.event.comment.body, '/accept-review ')
       || startsWith(github.event.comment.body, '/stop-review '))
-    # Two at once could each open an attempt on the same check.
+    # Two at once could each open an attempt on the same check, or lose one that
+    # review-checks.yml is just updating. It uses the same group.
     concurrency:
-      group: review-start-${{ github.event.issue.number }}
+      group: review-checks-${{ github.event.issue.number }}
       queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -72,7 +75,7 @@ jobs:
 
   review:
     needs: start
-    if: needs.start.outputs.route == 'claude_action'
+    if: github.run_attempt == 1 && needs.start.outputs.route == 'claude_action'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # The action needs a GitHub token. This one can't write anything.

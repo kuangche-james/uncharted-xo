@@ -13,7 +13,8 @@ permissions:
   checks: write
   actions: write # to cancel the review of a commit that a push replaced
 
-# One run per PR at a time, or two could each create the same check. Every push gets
+# One run per PR at a time, or two could each create the same check. The start job of
+# claude.yml shares the group, because it writes the same checks. Every push gets
 # its run, because each one names the commit that has to be retired.
 concurrency:
   group: review-checks-${{ github.event.pull_request.number }}

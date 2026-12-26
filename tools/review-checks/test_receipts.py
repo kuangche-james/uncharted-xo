@@ -1,12 +1,13 @@
 """Match each route's evidence to one owner-started attempt, on a fake GitHub (#239)."""
 
 import json
-import re
+import time
 import unittest
 from datetime import timedelta
 
 from attempts import record_of
 from publisher import Refused, collect, release, seal, start
+from receipts import SUBMISSION
 from test_publisher import HEAD, PUSHED, assigned, check, comment, posted, request, result, submit
 
 CODEX = {"login": "chatgpt-codex-connector[bot]", "type": "Bot"}
@@ -288,18 +289,26 @@ class ClaudeWorkflow(unittest.TestCase):
 
 
 class OneCompletionPerAssignment(unittest.TestCase):
-    def test_a_completed_review_is_kept_when_the_owner_asks_again(self):
+    def test_a_completed_review_is_not_started_again_on_the_same_commit(self):
         hub = assigned()
         submit(hub, "claude", result())
-        submit(hub, "codex", result())
-        first = record_of(check(hub, "Claude"))
-        attempt = start(hub, request())
-        self.assertNotEqual(attempt["attempt"], first["attempt_id"])
-        records = [record_of(r) for r in hub.runs if r["name"] == "Review: Claude"]
-        self.assertEqual([r["status"] for r in records], ["completed", "pending"])
-        self.assertEqual(records[1]["retry_of"], first["attempt_id"])
-        ids = re.findall(r"[0-9a-f-]{36}", str([r["assignment_id"] for r in records]))
-        self.assertEqual(len(set(ids)), 1)
+        codex = start(hub, request(body="@codex review"))
+        hub.comments.append(clean_receipt())
+        finish(hub, "codex", codex)
+        hub.writes.clear()
+        for body in ("@claude review", "/accept-review codex issue_comment/71"):
+            with self.subTest(body), self.assertRaises(Refused):
+                start(hub, request(body=body))
+        self.assertEqual(hub.writes, [])
+
+
+class LongComment(unittest.TestCase):
+    def test_a_strangers_crafted_comment_cannot_stall_the_search(self):
+        """The pattern once took minutes on this, and anyone can comment."""
+        words = f"/submit-review {'0' * 36} ```json" + "\n" * 60_000 + "x"
+        started = time.monotonic()
+        self.assertIsNone(SUBMISSION.fullmatch(words))
+        self.assertLess(time.monotonic() - started, 5)
 
 
 if __name__ == "__main__":
