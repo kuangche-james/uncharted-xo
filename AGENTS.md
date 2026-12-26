@@ -28,6 +28,10 @@
 
 For changes to `tools/pr-analysis/` or `.github/workflows/analytics-ci.yml`, follow the [isolated setup](tools/pr-analysis/README.md#local-verification-on-linux-x86-64), then run `python -m unittest discover tools/pr-analysis` and `actionlint .github/workflows/analytics-ci.yml` from the repo root.
 
+## Review checks (`tools/review-checks/`, `.github/workflows/claude.yml`)
+
+- **Test (offline):** `python3 -B -m unittest discover -s tools/review-checks` (needs PyYAML) and `actionlint` on the workflow; rules: `tools/review-checks/README.md`.
+
 ## Shell (`infra/gcp/`, `omarchy/`)
 
 - **Lint** (shellcheck 0.12, the version CI pins; locally, run each command below with `uvx --from shellcheck-py==0.12.0.1 shellcheck` in place of `shellcheck`): `shellcheck infra/gcp/*.sh infra/gcp/test/run.sh infra/gcp/test/*.bash infra/gcp/test/bin/gcloud infra/gcp/test/curl-bin/curl`, `shellcheck omarchy/setup.sh omarchy/exact-build.sh omarchy/gate-report.sh omarchy/capture-evidence.sh omarchy/bin/* omarchy/hooks/* omarchy/test/*.sh omarchy/test/*.bash` and `shellcheck -s sh omarchy/config/profile.sh` (never `omarchy/vendor/`, Omarchy's unchanged code)

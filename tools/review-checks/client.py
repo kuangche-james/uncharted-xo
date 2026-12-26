@@ -1,8 +1,12 @@
 """The GitHub REST calls the review checks make, and no others."""
 
+import io
 import json
 import os
 import urllib.request
+import zipfile
+
+MAX_ARTIFACT = 8_000_000  # bytes, above any result the publisher accepts
 
 
 class GitHub:
@@ -20,20 +24,24 @@ class GitHub:
         )
 
     def _call(self, method: str, path: str, fields: dict | None = None):
+        return json.loads(self._fetch(method, path, fields))
+
+    def _fetch(self, method: str, path: str, fields: dict | None = None) -> bytes:
         request = urllib.request.Request(
             self._root + path,
             method=method,
             data=None if fields is None else json.dumps(fields).encode(),
             headers={
                 "Accept": "application/vnd.github+json",
-                "Authorization": f"Bearer {self._token}",
                 "Content-Type": "application/json",
                 "User-Agent": "review-checks",
                 "X-GitHub-Api-Version": "2022-11-28",
             },
         )
+        # An artifact download redirects to another host, which must not get the token.
+        request.add_unredirected_header("Authorization", f"Bearer {self._token}")
         with urllib.request.urlopen(request, timeout=30) as response:
-            return json.load(response)
+            return response.read()
 
     def _pages(self, path: str, key: str | None = None) -> list[dict]:
         found, page = [], 1
@@ -54,6 +62,32 @@ class GitHub:
 
     def pull_request_commits(self, number: int) -> list[dict]:
         return self._pages(f"/pulls/{number}/commits")
+
+    def issue_comments(self, number: int) -> list[dict]:
+        return self._pages(f"/issues/{number}/comments")
+
+    def create_comment(self, number: int, body: str) -> None:
+        self._call("POST", f"/issues/{number}/comments", {"body": body})
+
+    def artifact_texts(self, name: str) -> list[str]:
+        """The one file inside every unexpired artifact with this name.
+
+        A PR's own workflow can upload anything under any name, so what isn't one small
+        text file is left out.
+        """
+        texts = []
+        for item in self._pages(f"/actions/artifacts?name={name}", "artifacts"):
+            if item["expired"] or item["size_in_bytes"] > MAX_ARTIFACT:
+                continue
+            packed = self._fetch("GET", f"/actions/artifacts/{item['id']}/zip")
+            try:
+                with zipfile.ZipFile(io.BytesIO(packed)) as archive:
+                    [member] = archive.infolist()
+                    if member.file_size <= MAX_ARTIFACT:
+                        texts.append(archive.read(member).decode())
+            except (zipfile.BadZipFile, ValueError):
+                continue
+        return texts
 
     def check_runs(self, head_sha: str) -> list[dict]:
         """Every run on the commit, including older runs with the same name."""

@@ -1,0 +1,35 @@
+name: Review checks CI
+
+# The offline tests of tools/review-checks/, which also read claude.yml.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "tools/review-checks/**"
+      - ".github/workflows/claude.yml"
+      - ".github/workflows/review-checks*.yml"
+  pull_request:
+    paths:
+      - "tools/review-checks/**"
+      - ".github/workflows/claude.yml"
+      - ".github/workflows/review-checks*.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  review-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install PyYAML
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq python3-yaml
+
+      - name: Run the offline tests
+        run: /usr/bin/python3 -B -m unittest discover -s tools/review-checks -v

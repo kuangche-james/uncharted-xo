@@ -49,6 +49,22 @@ class ReviewerCannotPublish(unittest.TestCase):
             self.assertNotIn("secrets.", str(JOBS[job]))
 
 
+class Sequence(unittest.TestCase):
+    def test_no_review_runs_without_an_authorized_attempt(self):
+        self.assertEqual(JOBS["review"]["needs"], "start")
+        self.assertEqual(JOBS["review"]["if"], "needs.start.outputs.attempt != ''")
+
+    def test_a_failed_review_still_closes_its_check(self):
+        self.assertEqual(JOBS["publish"]["needs"], ["start", "review"])
+        self.assertEqual(
+            JOBS["publish"]["if"], "always() && needs.start.outputs.attempt != ''"
+        )
+
+    def test_the_result_never_goes_through_a_logged_output(self):
+        self.assertNotIn("outputs", JOBS["review"])
+        self.assertNotIn("structured_output }}", WORKFLOW.read_text())
+
+
 class ReviewerOnlyReads(unittest.TestCase):
     def test_it_has_no_tool_that_runs_writes_or_reaches_the_network(self):
         args = claude_args()
@@ -124,6 +140,7 @@ class PullRequestAsFiles(unittest.TestCase):
             env=dict(
                 os.environ, RUNNER_TEMP=str(self.runner), BASE_SHA=base, HEAD_SHA=head
             ),
+            check=False,
             capture_output=True,
             text=True,
         )

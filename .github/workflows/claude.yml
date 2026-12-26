@@ -132,6 +132,9 @@ jobs:
     needs: [start, review]
     # Also after a failed or cancelled review, so its check never stays open.
     if: always() && needs.start.outputs.attempt != ''
+    # Two at once could each post the same review.
+    concurrency:
+      group: review-publish-${{ github.event.issue.number }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -172,6 +175,7 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
+      # Always, so running this job again finishes a release that failed.
       - name: Release the reviews once both are sealed
-        if: steps.seal.outputs.artifact != ''
+        if: always()
         run: python3 tools/review-checks/publisher.py release

@@ -53,10 +53,45 @@ The owner settles it by correcting the description, or the commits. That runs th
 
 Each check has the `external_id` `review-checks/v1/<codex, claude, antigravity or assignment>/<UUID>`. The UUID is made once per check. Running again on the same commit keeps the checks and their results, and creates only what is missing.
 
+## Publishing a review
+
+A review and its publication are separate ([#237](https://github.com/kuangche-james/uncharted-xo/issues/237)). The reviewer reads the PR and can write nothing. `publisher.py` runs only from `main`, treats the result as untrusted text, and is the only part that writes checks and comments. In `.github/workflows/claude.yml` these are the jobs `start`, `review` and `publish`.
+
+1. **Start.** `publisher.py start <reviewer>` opens an attempt when the owner comments `@<reviewer> review …` on an open, ready PR to which that reviewer is assigned. The check becomes `in_progress` and shows the revision and the attempt ID. A comment that an app posted in the owner's name doesn't count, so an agent can't start a review. Asking again after a finished attempt makes a new check with the same `external_id`.
+2. **Seal.** `publisher.py seal` checks that the attempt is open, that its commit is still the PR's head and that the result has the agreed form. It then shows only that a result is in, with a SHA-256 of it. A clean result and a bad one look the same. The result itself is kept as the artifact `review-<PR>-<head SHA>-<reviewer>`.
+3. **Release.** `publisher.py release` does nothing until both assigned reviewers are sealed. Then it posts each review as a comment and completes its check: `failure` with a P0 or P1, `neutral` with only P2 or P3, `success` with no findings. Running it again posts nothing twice.
+
+A result is one JSON object, `{"findings": [...]}`. Each finding has exactly `priority` (`P0` to `P3`), `path`, `line` (or null), `title` and `body`. Anything else ends the attempt as `failure`, never as clean. The reviewer's words are posted inside a code block with mentions broken, so they can't call a provider or another person.
+
+### Forks
+
+The owner has to allow every head commit of a fork, for all three reviewers, by typing this as a PR comment with the full SHA:
+
+```text
+/authorize-review <40-character head SHA>
+```
+
+It is checked before the review, before sealing and before publishing. A push changes the SHA and so ends the authorization, and deleting the comment withdraws it. An edited comment doesn't count.
+
+### How each route stays independent
+
+| Route | What the reviewer can see | What the owner does |
+| --- | --- | --- |
+| Claude in GitHub Actions | The guidelines from `main`, plus the diff and files of the exact head as plain files. No PR description, comments or `docs/reviews/`. Its only tools are Read, Grep and Glob. | Comments `@claude review this PR` |
+| Claude Code, Codex or Antigravity session | Whatever the session can open | Starts a new session with a read-only checkout of the head. Gives it neither the PR page nor another review. Doesn't post its result on the PR while the other review is open. |
+| Codex on GitHub | The PR page, probably with its comments. It posts its own review at once, so nothing can hold it back. | Requests it before any other review or self-review finding is on the PR. The Claude job can't see it. |
+
+Self-review findings stay off the PR, its description and its branch until both reviews are released.
+
 ## Limits
 
 - Commit addresses can be forged, and the owner's address also signs Codex's commits. So Codex, Antigravity and a human are usually **declared only**.
 - Agents work through the owner's GitHub login, so GitHub can't show whether the owner or an agent corrected a description.
 - Holding a PR leaves checks that are already on that commit in place. Whatever publishes a result has to check authorship again.
 - GitHub marks a check that waits more than 14 days as stale.
+- The repository is public, so someone signed in to GitHub can download a sealed result before its release. Sealing keeps it from the reviewers, not from the public.
+- The Claude action needs the owner's subscription token and a read-only GitHub token in its own process. Claude has no tool that runs a command or uses the network, and can't read `/proc`.
+- If one review never finishes, the other stays sealed. The owner can start the missing one again.
+- Only the Claude workflow calls `publisher.py` so far. [#239](https://github.com/kuangche-james/uncharted-xo/issues/239) brings in Codex receipts and signed-in sessions.
+- GitHub runs comment workflows from `main`, so `claude.yml` can only be tried for real after it is merged. Until then the tests read the file and run its file-layout step.
 - The tests use a fake GitHub. `client.py`, the real one, has no test of its own.
