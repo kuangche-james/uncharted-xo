@@ -2,11 +2,14 @@
 
 import json
 import unittest
+from datetime import timedelta
 
 from assign import assign
+from attempts import record_of
 from fake_github import FakeGitHub
-from publisher import start
-from test_publisher import assigned, request, result, submit
+from publisher import seal, start
+from test_publisher import assigned, check, comment, request, result, submit
+from test_receipts import finish, session_result
 
 SHA = "a" * 40
 OWNER = "2222119+kuangche-james@users.noreply.github.com"
@@ -341,6 +344,36 @@ class NoProviderCalls(unittest.TestCase):
         for _, sent in hub.writes:
             self.assertEqual(sent["status"], "queued")
             self.assertNotIn("conclusion", sent)
+
+
+class ChangedAuthor(unittest.TestCase):
+    """The owner corrects the primary author after reviews began."""
+
+    def correct(self, hub, author):
+        hub.pull["body"] = disclosure(author)
+        assign(hub, 300)
+
+    def test_a_finished_review_keeps_its_outcome_on_record(self):
+        hub = assigned()
+        submit(hub, "claude", result("P1"))
+        submit(hub, "codex", result())
+        before = record_of(check(hub, "Claude"))
+        hub.clock += timedelta(days=2)
+        self.correct(hub, "claude")
+        self.assertEqual(check(hub, "Claude")["conclusion"], "cancelled")
+        self.assertEqual(record_of(check(hub, "Claude")), before)
+
+    def test_no_earlier_attempt_of_the_excluded_reviewer_counts_again(self):
+        hub = assigned()
+        seal(hub, 300, "codex", start(hub, request(body="@codex review")), None)
+        start(hub, request(body="@codex review"))  # still running
+        self.correct(hub, "codex")
+        submit(hub, "claude", result("P1"))
+        attempt = start(hub, request(body="/start-review antigravity"))
+        hub.comments.append(comment(session_result(attempt)))
+        finish(hub, "antigravity", attempt)
+        self.assertEqual(check(hub, "Claude")["conclusion"], "failure")
+        self.assertEqual(check(hub, "Antigravity")["conclusion"], "success")
 
 
 class SharedCommit(unittest.TestCase):

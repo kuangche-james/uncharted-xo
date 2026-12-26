@@ -219,13 +219,15 @@ def assign(github, number: int, before: str | None = None) -> None:
 
     # Last, so a run that dies before this is still held or still shows the old check.
     settled = ours.pop(ASSIGNMENT, None)
-    for run in ours.values():
-        supersede(
-            github,
-            run,
-            "No longer assigned",
-            "The disclosed authorship changed, so another agent reviews this.",
-        )
+    for run in checks_of(github, number, head_sha):
+        # Earlier attempts too, or the last one of them would count again.
+        if run["name"] in ours and run["conclusion"] != "cancelled":
+            supersede(
+                github,
+                run,
+                "No longer assigned",
+                "The disclosed authorship changed, so another agent reviews this.",
+            )
     if settled:
         github.update_check_run(
             settled["id"],

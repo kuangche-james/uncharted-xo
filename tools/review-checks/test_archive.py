@@ -132,6 +132,13 @@ class Archive(unittest.TestCase):
         hub.artifacts += [{"name": f"review-300-{x}", "text": ""} for x in ("", "x-y", "../a-b")]
         self.assertEqual(merged(hub).problems, [])
 
+    def test_an_unknown_commit_is_reported_and_the_rest_archived(self):
+        hub = reviewed()
+        hub.artifacts.append({"name": f"review-300-{'d' * 40}-claude", "text": ""})
+        files = merged(hub)
+        self.assertIn("d" * 40, files.problems[0])
+        self.assertTrue(files.findings)
+
     def test_a_half_saved_archive_is_completed_and_a_judged_one_kept(self):
         hub = reviewed()
         files = merged(hub)

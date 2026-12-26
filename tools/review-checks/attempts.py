@@ -172,13 +172,16 @@ def notes_of(run: dict) -> list[str]:
 
 
 def supersede(github, run: dict, title: str, why: str) -> None:
-    """End an unfinished check whose result can no longer count, and its run."""
+    """Cancel a check whose result can no longer count, and its run if that is unfinished."""
     record = record_of(run)
+    running = record and run["status"] != "completed"
     fields = {"title": title, "summary": why}
     if record:
-        fields = output(title, why, closed(github, record, "superseded"), *notes_of(run))
+        # How a finished attempt ended stays on record.
+        kept = closed(github, record, "superseded") if running else record
+        fields = output(title, why, kept, *notes_of(run))
     github.update_check_run(run["id"], status="completed", conclusion="cancelled", output=fields)
-    if record:
+    if running:
         cancel_run_of(github, record)
 
 

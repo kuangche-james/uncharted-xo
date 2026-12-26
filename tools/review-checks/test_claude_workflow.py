@@ -55,6 +55,11 @@ class Sequence(unittest.TestCase):
         self.assertEqual(JOBS["publish"]["needs"], ["start", "review", "receipt"])
         self.assertEqual(JOBS["publish"]["if"], "always() && needs.start.outputs.attempt != ''")
 
+    def test_a_result_is_kept_before_it_is_shown_as_sealed(self):
+        names = [each["name"] for each in JOBS["publish"]["steps"]]
+        order = ["Verify the submission", "Keep the sealed submission", "Seal the submission"]
+        self.assertEqual([name for name in names if name in order], order)
+
     def test_the_result_never_goes_through_a_logged_output(self):
         self.assertNotIn("outputs", JOBS["review"])
         self.assertNotIn("structured_output }}", WORKFLOW.read_text())

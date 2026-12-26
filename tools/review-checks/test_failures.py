@@ -63,6 +63,16 @@ class Deadline(unittest.TestCase):
         self.assertIsNone(seal(hub, 300, "claude", attempt, result()))
         self.assertEqual(record_of(check(hub, "Claude"))["status"], "timed_out")
 
+    def test_a_claude_review_that_ended_in_time_counts_when_published_later(self):
+        for ended, counts in (("12:14:50", True), ("12:15:01", False)):
+            with self.subTest(ended):
+                hub = assigned()
+                attempt = start(hub, request())
+                hub.clock += timedelta(minutes=16)
+                given = {**json.loads(result()), "ended_at": f"2030-01-01T{ended}Z"}
+                sealed = seal(hub, 300, "claude", attempt, json.dumps(given))
+                self.assertEqual(sealed is not None, counts)
+
     def test_a_result_that_is_there_at_the_deadline_still_counts(self):
         hub, attempt = ask_codex()
         hub.comments.append(clean_receipt(at="2030-01-01T12:14:00Z"))

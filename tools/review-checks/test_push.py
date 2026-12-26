@@ -5,7 +5,7 @@ import unittest
 from assign import assign
 from attempts import record_of
 from publisher import Refused, release, seal, start
-from test_publisher import HEAD, PUSHED, assigned, check, request, result, submit
+from test_publisher import HEAD, PUSHED, assigned, check, keep, request, result, submit
 
 WAITING = ("queued", None)
 
@@ -125,7 +125,7 @@ class LateResult(unittest.TestCase):
         submit(hub, "claude", result("P1"))
         attempt = start(hub, request(body="@codex review"))
         sealed = seal(hub, 300, "codex", attempt, result("P1"))
-        hub.artifacts.append({"name": sealed.artifact, "text": sealed.text})
+        keep(hub, "codex", attempt, sealed)
         comment = hub.create_comment
 
         def pushed_meanwhile(number, body):

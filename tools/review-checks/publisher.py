@@ -31,6 +31,7 @@ from attempts import (
     attempt_name,
     cancel_run_of,
     closed,
+    deadline,
     declared,
     elapsed,
     ended_now,
@@ -38,6 +39,7 @@ from attempts import (
     opened,
     output,
     record_of,
+    stamp,
     supersede,
     verified,
 )
@@ -272,9 +274,9 @@ def _valid(result, trusted: bool = False) -> bool:
     """Whether an untrusted result has the agreed form."""
     if type(result) is not dict or type(result.get("findings")) is not list:
         return False
-    extra = result.keys() - {"findings"} - (FOUND if trusted else set())
+    extra = result.keys() - {"findings"} - (FOUND if trusted else {"ended_at"})
     return (
-        extra <= set(ABOUT)
+        extra <= {*ABOUT, "ended_at"}
         and all(FIELDS[field](result[field]) for field in extra)
         and all(
             type(item) is dict
@@ -382,10 +384,10 @@ def _open_check(github, number: int, reviewer: str, attempt: dict) -> dict:
 
 
 def seal(github, number: int, reviewer: str, attempt: dict, text: str | None) -> Sealed | None:
-    """Check one attempt's untrusted result and close it off, without showing it.
+    """Check one attempt's untrusted result.
 
-    Return what has to be kept as an artifact before release() is called, or None when the
-    attempt ended without a usable result. Raise Refused if this attempt isn't open.
+    Return what has to be kept as an artifact before mark_sealed() is called, or None when
+    the attempt ended without a usable result. Raise Refused if this attempt isn't open.
     """
     head_sha = attempt["head_sha"]
     run = _open_check(github, number, reviewer, attempt)
@@ -404,7 +406,8 @@ def seal(github, number: int, reviewer: str, attempt: dict, text: str | None) ->
         _finish(github, run, "failed", "failure", "Paid use is not allowed", why, result)
         return None
     # collect() has compared the deadline with the time of a result that is on the PR.
-    late = not on_the_pr and elapsed(github, record_of(run)) >= LIMIT
+    ended = result.pop("ended_at", None) or stamp(github.now())
+    late = not on_the_pr and ended >= deadline(record_of(run))
     if late and result.get("error", "failed") == "failed":
         result = {"error": "timed_out"}
     if "error" in result:
@@ -421,6 +424,12 @@ def seal(github, number: int, reviewer: str, attempt: dict, text: str | None) ->
             "result": result,
         }
     )
+    return Sealed(sealed_name(number, head_sha, reviewer), sealed)
+
+
+def mark_sealed(github, number: int, reviewer: str, attempt: dict, sealed: str) -> None:
+    """Show that the result is in. Only once it is kept, or a failed upload would lose it."""
+    run = _open_check(github, number, reviewer, attempt)
     digest = hashlib.sha256(sealed.encode()).hexdigest()
     github.update_check_run(
         run["id"],
@@ -430,11 +439,10 @@ def seal(github, number: int, reviewer: str, attempt: dict, text: str | None) ->
             "neither reviewer can see the other's.",
             record_of(run),
             *notes_of(run),
-            *_left_out(result),
+            *_left_out(json.loads(sealed)["result"]),
             f"- Sealed: `sha256:{digest}`",
         ),
     )
-    return Sealed(sealed_name(number, head_sha, reviewer), sealed)
 
 
 def collect(github, number: int, reviewer: str, attempt: dict) -> str | None:
@@ -536,7 +544,7 @@ def _render(reviewer: str, submission: dict, findings: list[dict]) -> str:
 
 def inert(text: str) -> str:
     """Drop control and formatting characters, and break mentions: a bot reads raw text."""
-    kept = "".join(char for char in text if char == "\n" or char.isprintable())
+    kept = "".join(char for char in text if char in "\n\t" or char.isprintable())
     return kept.replace("@", "@\N{ZERO WIDTH SPACE}")
 
 
@@ -584,6 +592,9 @@ def _main(command: str, *args: str) -> None:
             if sealed := seal(github, number, reviewer, attempt, text):
                 Path(kept).write_text(sealed.text)
                 outputs = {"artifact": sealed.artifact}
+        elif command == "mark":
+            [kept] = args
+            mark_sealed(github, number, reviewer, attempt, Path(kept).read_text())
         else:
             sys.exit(f"unknown command: {command}")
     with open(os.environ["GITHUB_OUTPUT"], "a") as file:

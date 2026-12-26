@@ -68,4 +68,5 @@ def _failure(messages: list[dict], limits: list[dict]) -> dict:
 if __name__ == "__main__":
     log, target = map(Path, sys.argv[1:])
     words = log.read_text() if log.is_file() else ""
-    target.write_text(json.dumps(result_of(words)))
+    # The publisher can start later, and the deadline is about the review.
+    target.write_text(json.dumps({**result_of(words), "ended_at": stamp(datetime.now(UTC))}))

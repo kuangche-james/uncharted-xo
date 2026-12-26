@@ -1,11 +1,13 @@
 """The GitHub REST calls the review checks make, and no others."""
 
+import http.client
 import io
 import json
 import os
 import urllib.error
 import urllib.request
 import zipfile
+import zlib
 from datetime import UTC, datetime
 
 MAX_ARTIFACT = 8_000_000  # bytes, above any result the publisher accepts
@@ -46,8 +48,11 @@ class GitHub:
         )
         # An artifact download redirects to another host, which must not get the token.
         request.add_unredirected_header("Authorization", f"Bearer {self._token}")
-        with urllib.request.urlopen(request, timeout=30) as response:
-            return response.read()
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                return response.read()
+        except http.client.HTTPException as error:  # such as an answer that was cut off
+            raise OSError(f"GitHub's answer was unusable: {error!r}") from None
 
     def _pages(self, path: str, key: str | None = None) -> list[dict]:
         found, page = [], 1
@@ -87,11 +92,11 @@ class GitHub:
         ]
 
     def cancel_workflow_run(self, run_id: int) -> None:
+        """Try to stop a run. Its attempt is closed already, so a failure changes nothing."""
         try:
             self._fetch("POST", f"/actions/runs/{run_id}/cancel")
-        except urllib.error.HTTPError as error:
-            if error.code != 409:  # it has already ended
-                raise
+        except OSError as error:  # 409 when it has already ended
+            print(f"::warning::Run {run_id} was not cancelled: {error}")
 
     def artifact_names(self, prefix: str) -> list[str]:
         """The names of all unexpired artifacts that start like this."""
@@ -117,13 +122,18 @@ class GitHub:
                     [member] = archive.infolist()
                     if member.file_size <= MAX_ARTIFACT:
                         texts.append(archive.read(member).decode())
-            except (zipfile.BadZipFile, ValueError):
+            except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError, ValueError):
                 continue
         return texts
 
     def check_runs(self, head_sha: str) -> list[dict]:
         """Every run on the commit, including older runs with the same name."""
-        return self._pages(f"/commits/{head_sha}/check-runs?filter=all", "check_runs")
+        try:
+            return self._pages(f"/commits/{head_sha}/check-runs?filter=all", "check_runs")
+        except urllib.error.HTTPError as error:
+            if error.code == 422:  # there is no such commit, or no longer
+                return []
+            raise
 
     def create_check_run(self, **fields) -> dict:
         return self._call("POST", "/check-runs", fields)

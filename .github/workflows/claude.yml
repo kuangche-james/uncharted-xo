@@ -218,15 +218,16 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
 
-      # Missing when the job before was stopped. The publisher then reports why.
+      # Missing when the job before was stopped. The publisher then reports why. If that
+      # job succeeded, this one fails instead, and can be run again.
       - name: Fetch the findings
-        continue-on-error: true
+        continue-on-error: ${{ needs.review.result != 'success' && needs.receipt.result != 'success' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: untrusted-result
           path: ${{ runner.temp }}/untrusted
 
-      - name: Verify and seal the submission
+      - name: Verify the submission
         id: seal
         run: python3 tools/review-checks/publisher.py seal "$RUNNER_TEMP/untrusted/result.json" "$RUNNER_TEMP/sealed.json"
 
@@ -237,7 +238,13 @@ jobs:
           name: ${{ steps.seal.outputs.artifact }}
           path: ${{ runner.temp }}/sealed.json
           if-no-files-found: error
+          overwrite: true # when this job runs again
           retention-days: 90
+
+      # After the upload, so a failed upload leaves the attempt open for another run.
+      - name: Seal the submission
+        if: steps.seal.outputs.artifact != ''
+        run: python3 tools/review-checks/publisher.py mark "$RUNNER_TEMP/sealed.json"
 
       # Always, so running this job again finishes a release that failed.
       - name: Release the reviews once both are sealed

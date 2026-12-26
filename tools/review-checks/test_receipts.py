@@ -3,12 +3,23 @@
 import json
 import time
 import unittest
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 from attempts import record_of
 from publisher import Refused, collect, release, seal, start
 from receipts import SUBMISSION
-from test_publisher import HEAD, PUSHED, assigned, check, comment, posted, request, result, submit
+from test_publisher import (
+    HEAD,
+    PUSHED,
+    assigned,
+    check,
+    comment,
+    keep,
+    posted,
+    request,
+    result,
+    submit,
+)
 
 CODEX = {"login": "chatgpt-codex-connector[bot]", "type": "Bot"}
 AFTER = "2030-01-01T12:05:00Z"  # requests are made at 12:00:00
@@ -64,7 +75,7 @@ def finish(hub, reviewer, attempt):
     text = collect(hub, 300, reviewer, attempt)
     sealed = seal(hub, 300, reviewer, attempt, text)
     if sealed:
-        hub.artifacts.append({"name": sealed.artifact, "text": sealed.text})
+        keep(hub, reviewer, attempt, sealed)
         release(hub, 300, attempt["head_sha"])
     return record_of(check(hub, reviewer.capitalize()))
 
@@ -185,6 +196,30 @@ class Codex(unittest.TestCase):
         self.assertEqual((record["minor_findings"], record["attempt_number"]), (1, 2))
         self.assertEqual(record["retry_of"], held["attempt"])
         self.assertEqual(record["provenance"]["status"]["method"], "owner_attestation")
+
+    def test_a_repeated_answer_does_not_cover_a_second_request(self):
+        hub = assigned()
+        for minute in (0, 20, 40):
+            hub.clock = datetime(2030, 1, 1, 12, minute, 5, tzinfo=UTC)
+            ask = request(body="@codex review", created_at=f"2030-01-01T12:{minute:02}:00Z")
+            attempt = start(hub, ask)
+            if minute == 0:
+                hub.comments += [clean_receipt(n, at=f"2030-01-01T12:16:0{n}Z") for n in (1, 2)]
+            if minute < 40:
+                hub.clock += timedelta(minutes=16)
+                finish(hub, "codex", attempt)
+        hub.comments.append(clean_receipt(73, at="2030-01-01T12:41:00Z"))
+        self.assertEqual(finish(hub, "codex", attempt)["status"], "ambiguous")
+
+    def test_accepting_a_review_that_cannot_be_read_ends_the_attempt(self):
+        hub, attempt = self.ask()
+        receipt = finding_receipt("P1")
+        receipt["comments"][0]["body"] = "no badge"
+        hub.reviews.append(receipt)
+        self.assertEqual(finish(hub, "codex", attempt)["status"], "ambiguous")
+        accept = start(hub, request(body="/accept-review codex pull_request_review/81"))
+        self.assertEqual(finish(hub, "codex", accept)["status"], "failed")
+        self.assertIn("can't be read", check(hub, "Codex")["output"]["summary"])
 
     def test_the_owner_cannot_accept_a_receipt_of_another_revision(self):
         hub = assigned()

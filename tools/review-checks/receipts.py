@@ -7,6 +7,7 @@ that doesn't count is left out with a reason. README.md has the rules.
 
 import json
 import re
+from itertools import pairwise
 
 from attempts import LIMIT, ROUTE, deadline, elapsed, record_of
 
@@ -110,8 +111,10 @@ def _unanswered(github, run: dict, receipts: list[dict], started: str) -> bool:
         and route_of(other) == "codex_github"
         and record["execution_ref"].startswith("workflow_run/")
     ]
-    answered = [r for r in receipts if asked and min(asked) <= r["at"] < started]
-    return len(asked) > len(answered)
+    return not all(
+        any(since <= receipt["at"] < until for receipt in receipts)
+        for since, until in pairwise([*sorted(asked), started])
+    )
 
 
 def route_of(run: dict) -> str:
@@ -195,7 +198,10 @@ def collect(github, number: int, run: dict, valid) -> dict | None:
     kept, held = [], []
     for item in found:
         if item["given"]["findings"] is None:
-            held.append(item)
+            if route_of(run).startswith("accepted"):
+                left_out.append((item["reference"], "its findings can't be read"))
+            else:
+                held.append(item)
         elif not valid(item["given"]):
             left_out.append((item["reference"], "it is not in the agreed form"))
         elif any(item["given"] == other["given"] for other in kept):

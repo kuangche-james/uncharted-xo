@@ -7,7 +7,7 @@ import unittest
 from assign import assign
 from attempts import stamp
 from fake_github import FakeGitHub
-from publisher import Refused, release, seal, start
+from publisher import Refused, mark_sealed, release, seal, start
 
 HEAD, PUSHED = "a" * 40, "c" * 40
 UUID4 = r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
@@ -191,6 +191,12 @@ def result(*priorities, **changes):
     return json.dumps({"findings": findings})
 
 
+def keep(hub, reviewer, attempt, sealed):
+    """The workflow uploads the result, then shows that it is in."""
+    hub.artifacts.append({"name": sealed.artifact, "text": sealed.text})
+    mark_sealed(hub, 300, reviewer, attempt, sealed.text)
+
+
 def submit(hub, reviewer="claude", text=None, before_seal=lambda: None):
     """One whole attempt: the owner starts it, the result is sealed and kept."""
     event = request(body=f"@{reviewer} review this PR", created_at=stamp(hub.clock))
@@ -198,7 +204,7 @@ def submit(hub, reviewer="claude", text=None, before_seal=lambda: None):
     before_seal()
     sealed = seal(hub, 300, reviewer, attempt, result() if text is None else text)
     if sealed:
-        hub.artifacts.append({"name": sealed.artifact, "text": sealed.text})
+        keep(hub, reviewer, attempt, sealed)
         release(hub, 300, attempt["head_sha"])
     return sealed
 
@@ -350,7 +356,7 @@ class StaleOrForgedSubmission(unittest.TestCase):
         submit(hub, "claude", result("P1"))
         attempt = start(hub, request(body="@codex review"))
         sealed = seal(hub, 300, "codex", attempt, result())
-        hub.artifacts.append({"name": sealed.artifact, "text": sealed.text})
+        keep(hub, "codex", attempt, sealed)
         hub.pull["head"]["sha"] = PUSHED
         with self.assertRaises(Refused):
             release(hub, 300, HEAD)
@@ -375,6 +381,16 @@ class StaleOrForgedSubmission(unittest.TestCase):
             with self.subTest(name), self.assertRaises(Refused):
                 seal(hub, 300, reviewer, forged, result())
         self.assertEqual(hub.writes, [])
+
+    def test_a_failed_upload_leaves_the_attempt_open(self):
+        """The workflow shows a result as sealed only after it is kept."""
+        hub = assigned()
+        attempt = start(hub, request())
+        self.assertIsNotNone(seal(hub, 300, "claude", attempt, result("P1")))
+        again = seal(hub, 300, "claude", attempt, result("P1"))
+        keep(hub, "claude", attempt, again)
+        submit(hub, "codex", result())
+        self.assertEqual(check(hub, "Claude")["output"]["title"], "Major findings")
 
     def test_a_replaced_artifact_is_not_published(self):
         hub = assigned()

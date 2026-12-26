@@ -27,13 +27,13 @@ class Files(NamedTuple):
     problems: list[str]
 
 
-def _heads(github, number: int) -> list[str]:
-    """Every commit that was reviewed, a force-pushed one included."""
+def _heads(github, number: int) -> tuple[list[str], list[str]]:
+    """The PR's commits, and other ones that were reviewed before a force push."""
     commits = [commit["sha"] for commit in github.pull_request_commits(number)]
     # Any workflow can upload an artifact, so its name can be anything.
     form = re.compile(REVIEWED.format(number=number))
     names = map(form.fullmatch, github.artifact_names("review-"))
-    return list(dict.fromkeys([*commits, *(name[1] for name in names if name)]))
+    return commits, sorted({name[1] for name in names if name} - set(commits))
 
 
 def _started(github, record: dict) -> dict | None:
@@ -86,8 +86,12 @@ def archive(github, number: int) -> Files:
         if comment["user"]["login"] == "github-actions[bot]"
     }
     events, submissions, problems = {}, [], []
-    for head_sha in _heads(github, number):
-        for run in checks_of(github, number, head_sha):
+    commits, replaced = _heads(github, number)
+    for head_sha in [*commits, *replaced]:
+        runs = checks_of(github, number, head_sha)
+        if head_sha in replaced and not runs:
+            problems.append(f"An artifact names commit {head_sha}, which has no checks.")
+        for run in runs:
             record = record_of(run)
             if not record:
                 continue

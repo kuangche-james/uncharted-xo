@@ -84,8 +84,8 @@ Each check has the `external_id` `review-checks/v1/<PR number>/<codex, claude, a
 
 Each start is one attempt with its own ID, revision and check, so a retry leaves the earlier outcome in place. The check's text holds the attempt's [version 1 record](../evidence/README.md#review-attempt-records), which says for each claim whether GitHub, the provider's receipt or the owner vouches for it. Unknown values stay `null`.
 
-- **One completion:** a completed review can't be started again on the same commit.
-- **Deadline:** 15 minutes from the owner's comment. A later result doesn't count, but the owner can still settle on a late Codex receipt with `/accept-review`. A comment that says a review is running doesn't extend it. If the job that watches an attempt died, the owner can start again 25 minutes after the first request, and the old attempt is closed as timed out.
+- **One completion:** a completed review can't be started again on the same commit. Correcting the primary author makes a new assignment, and a finished review by an agent that is no longer assigned keeps its record.
+- **Deadline:** 15 minutes from the owner's comment. A result that ended or was posted later doesn't count, but the owner can still settle on a late Codex receipt with `/accept-review`. A comment that says a review is running doesn't extend it. If the job that watches an attempt died, the owner can start again 25 minutes after the first request, and the old attempt is closed as timed out.
 - **Failure:** the check gives the cause. Nothing tries again by itself, not after a failure, a push or a quota reset, and re-running a workflow calls no provider.
 - **Push:** the unfinished checks of the old head are cancelled first, along with their workflow runs, and the new head gets two waiting checks. Finished reviews stay on the old commit. A late result is refused, and the head is read again right before each publication.
 
@@ -94,7 +94,7 @@ Each start is one attempt with its own ID, revision and check, so a retry leaves
 A review and its publication are separate ([#237](https://github.com/kuangche-james/uncharted-xo/issues/237)). The reviewer can write nothing. `publisher.py` treats a result as untrusted text and is the only part that publishes one.
 
 1. **Start** opens the attempt if the PR is open and ready, the reviewer is assigned to its head and authorship is still clear.
-2. **Seal** checks that the attempt is open, that its commit is still the head and that the result has the agreed form. The check then shows only that a result is in, with its SHA-256. The result is kept as the artifact `review-<PR>-<head SHA>-<reviewer>`.
+2. **Seal** checks that the attempt is open, that its commit is still the head and that the result has the agreed form. The result is kept as the artifact `review-<PR>-<head SHA>-<reviewer>`. Then the check shows only that a result is in, with its SHA-256. If one of these steps fails, the attempt stays open, and re-running the publish job tries again.
 3. **Release** waits until both assigned reviewers are sealed. Then it posts each review that isn't on the PR yet as a comment, and completes both checks. Running it again posts nothing twice.
 
 A result is one JSON object with `findings`. Each finding has exactly `priority` (`P0` to `P3`), `path`, `line` (or null), `title` and `body`. It can also have `model`, `session_id`, `environment`, `subscription_basis`, `input_tokens`, `cached_tokens` and `output_tokens`, in the form the record allows. Anything else ends the attempt as `failure`, never as clean. The reviewer's words are posted inside a code block with mentions broken, so they can't call a provider or another person.
@@ -103,7 +103,7 @@ A result is one JSON object with `findings`. Each finding has exactly `priority`
 
 Codex answers with a comment or a review that carries its receipt mark and a short SHA, but no attempt ID. A receipt counts when Codex's own account posted it after the request, it names this head, and no other request on this head could be the one it answers. An exact repeat counts once. The check lists what was left out and why.
 
-The check is held (`failure`, status `ambiguous`) when two receipts disagree, when a review's findings can't be read, or when an earlier request on the same head never got an answer. The owner settles it with `/accept-review`.
+The check is held (`failure`, status `ambiguous`) when two receipts disagree, when a review's findings can't be read, or when an earlier request on the same head never got an answer. The owner settles it with `/accept-review`. That can't settle a review whose findings can't be read: start another one.
 
 ### Signed-in sessions
 
@@ -166,4 +166,4 @@ It writes `pr-<n>.attempts.jsonl`, with every attempt and its original IDs and t
 - An attempt's deadline compares GitHub's clock with the runner's.
 - An archive misses a review that was stopped before it started, on a commit that was then force-pushed away.
 - GitHub runs comment workflows from `main`, so `claude.yml` and `review-checks.yml` can only be tried for real after they are merged. Until then the tests read the files and run the file-layout step.
-- The tests use a fake GitHub. `client.py`, the real one, has no test of its own.
+- The tests use a fake GitHub, and a local server for `client.py`.
