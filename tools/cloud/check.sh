@@ -47,9 +47,9 @@ need() {
 
 apt() { printf 'sudo apt-get update && sudo apt-get install -y %s' "$1"; }
 need_apt() { need "$1" "$(apt "${2:-$1}")"; }
-need_uv() { need uv "pipx install uv"; }
+need_uv() { need "${1:-uv}" "$(apt pipx) && pipx install uv, then put ~/.local/bin on PATH"; }
 # The lint commands get their pinned shellcheck through uvx.
-need_uvx() { need uvx "pipx install uv"; }
+need_uvx() { need_uv uvx; }
 
 # Every area that runs tests: Linux, and git, which their suites call.
 need_base() {
