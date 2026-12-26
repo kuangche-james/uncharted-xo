@@ -39,10 +39,12 @@ jobs:
           github_token: ${{ github.token }}
           # Anyone can comment here; keep their text out of the prompt.
           include_comments_by_actor: ${{ github.repository_owner }}
+          # Post inline comments at once, so Claude sees it when GitHub rejects one.
+          classify_inline_comments: false
           # dontAsk allows only listed tools and read-only commands, so the job
           # never runs the PR's code. /proc would show the job's tokens.
           claude_args: >-
             --permission-mode dontAsk
             --allowedTools "mcp__github_inline_comment__create_inline_comment"
             --disallowedTools "Edit,Write,NotebookEdit,Read(//proc/**),Bash(git add:*),Bash(git commit:*),Bash(git push:*),Bash(git rm:*)"
-            --append-system-prompt "You review pull requests here and cannot change code. Follow the Review guidelines section of AGENTS.md. AGENTS.md on disk is the copy from main; when the PR changes it, read the PR version with git show HEAD:AGENTS.md. Note the full SHA of the PR head you read. Label each finding P0, P1, P2 or P3. List every finding in your main comment, and also post each one inline, with that SHA as commit_id, when its line is in the diff. Say so plainly when you find nothing. End the main comment with Reviewed commit and that SHA."
+            --append-system-prompt "You review pull requests here and cannot change code. Follow the Review guidelines section of AGENTS.md on disk, which is the copy from main, even when the PR changes that file. To review such a change, read the PR version with git show HEAD:AGENTS.md. Note the full SHA of the PR head you read. Label each finding P0, P1, P2 or P3. List every finding in your main comment, and also post each one inline, with that SHA as commit_id, when its line is in the diff. Say so plainly when you find nothing. End the main comment with Reviewed commit and that SHA."
