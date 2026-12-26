@@ -1,0 +1,48 @@
+"""An in-memory GitHub for the offline tests. It has the methods of client.GitHub that
+the tests need, and holds what GitHub's REST API returns.
+
+`writes` lists every write in order as (method, details). A call this class doesn't
+define raises AttributeError, so a test fails when code reaches for anything else.
+"""
+
+import copy
+
+
+class FakeGitHub:
+    def __init__(self, pull_request: dict, files: list[dict], commits: list[dict]):
+        self.pull = pull_request
+        self.files = files
+        self.commits = commits
+        self.runs: list[dict] = []
+        self.writes: list[tuple[str, dict]] = []
+
+    def _pull(self, number: int) -> dict:
+        if number != self.pull["number"]:
+            raise LookupError(f"no pull request {number}")
+        return self.pull
+
+    def pull_request(self, number: int) -> dict:
+        return copy.deepcopy(self._pull(number))
+
+    def pull_request_files(self, number: int) -> list[dict]:
+        self._pull(number)
+        return copy.deepcopy(self.files)
+
+    def pull_request_commits(self, number: int) -> list[dict]:
+        self._pull(number)
+        return copy.deepcopy(self.commits)
+
+    def check_runs(self, head_sha: str) -> list[dict]:
+        return copy.deepcopy([run for run in self.runs if run["head_sha"] == head_sha])
+
+    def create_check_run(self, **fields) -> dict:
+        self.writes.append(("create_check_run", copy.deepcopy(fields)))
+        run = {"id": len(self.runs) + 1, "conclusion": None, **copy.deepcopy(fields)}
+        self.runs.append(run)
+        return copy.deepcopy(run)
+
+    def update_check_run(self, check_run_id: int, **fields) -> dict:
+        run = next(run for run in self.runs if run["id"] == check_run_id)
+        self.writes.append(("update_check_run", {"id": check_run_id, **copy.deepcopy(fields)}))
+        run.update(copy.deepcopy(fields))
+        return copy.deepcopy(run)

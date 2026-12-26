@@ -1,0 +1,35 @@
+name: Review checks
+
+# Selects a PR's two reviewers and shows them as waiting checks (tools/review-checks/).
+# It never starts a review, whatever the event: it has no provider secret and can't comment.
+on:
+  # Runs this file and the code from `main`, so a PR can't change what checks it.
+  pull_request_target:
+    types: [opened, reopened, ready_for_review, synchronize, edited]
+
+permissions:
+  contents: read
+  pull-requests: read
+  checks: write
+
+# One run per PR at a time, or two could each create the same check.
+concurrency:
+  group: review-checks-${{ github.event.pull_request.number }}
+
+jobs:
+  assign:
+    name: Assign reviewers
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out main, never the PR
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Select the reviewers
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: python3 tools/review-checks/assign.py "$NUMBER"
