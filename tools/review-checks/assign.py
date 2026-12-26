@@ -117,7 +117,8 @@ def assign(github, number: int) -> None:
     ours = {
         run["name"]: run
         for run in sorted(github.check_runs(head_sha), key=lambda run: run["id"])
-        if (run["external_id"] or "").startswith(MARK) and run["conclusion"] != "cancelled"
+        if (run["external_id"] or "").startswith(MARK)
+        and run["conclusion"] not in ("cancelled", "stale")
     }
 
     def create(name: str, kind: str, **fields) -> None:
@@ -191,7 +192,7 @@ def assign(github, number: int) -> None:
                 "summary": "The disclosed authorship changed, so another agent reviews this.",
             },
         )
-    if settled and settled["conclusion"] != "success":
+    if settled:
         github.update_check_run(
             settled["id"],
             status="completed",

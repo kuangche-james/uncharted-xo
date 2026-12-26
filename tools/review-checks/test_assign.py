@@ -231,7 +231,8 @@ class RunAgainOnTheSameCommit(unittest.TestCase):
         assign(hub, 300)
         first = hub.check_runs(SHA)
         self.assertEqual(len({run["external_id"] for run in first}), 2)
-        hub.update_check_run(1, status="completed", conclusion="success")
+        result = {"title": "Clean", "summary": "No findings"}
+        hub.update_check_run(1, status="completed", conclusion="success", output=result)
         before, hub.writes = hub.check_runs(SHA), []
 
         assign(hub, 300)
@@ -294,6 +295,13 @@ class RunAgainOnTheSameCommit(unittest.TestCase):
         assign(hub, 300)
         self.assertEqual(len(hub.runs), 2)
         self.assertIn("Claude also contributed", hub.runs[0]["output"]["summary"])
+
+    def test_a_check_that_github_marked_stale_is_replaced(self):
+        hub = github()
+        assign(hub, 300)
+        hub.runs[0].update(status="completed", conclusion="stale")
+        assign(hub, 300)
+        self.assertEqual(rows(hub), {"Review: Claude": WAITING, "Review: Antigravity": WAITING})
 
     def test_a_check_of_another_app_with_the_same_name_does_not_count(self):
         hub = github()

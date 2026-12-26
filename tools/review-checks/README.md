@@ -58,5 +58,6 @@ Each check has the `external_id` `review-checks/v1/<codex, claude, antigravity o
 - Commit addresses can be forged, and the owner's address also signs Codex's commits. So Codex, Antigravity and a human are usually **declared only**.
 - Agents work through the owner's GitHub login, so GitHub can't show whether the owner or an agent corrected a description.
 - Holding a PR leaves checks that are already on that commit in place. Whatever publishes a result has to check authorship again.
-- GitHub marks a check that waits more than 14 days as stale.
+- GitHub marks a check that waits more than 14 days as `stale`. The next event on the PR, such as an edit, replaces it.
+- A Dependabot PR has no AI Disclosure, so it is held. The owner reviews it as before (`docs/agents/sdlc.md` § Dependabot PRs).
 - The tests use a fake GitHub. `client.py`, the real one, has no test of its own.
