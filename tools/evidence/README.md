@@ -1,11 +1,12 @@
 # Review evidence · M5
 
-Two offline parts, both Python 3.12 and the standard library:
+Three offline parts, all Python 3.12 and the standard library:
 
 - [Review-attempt records](#review-attempt-records) (#235): the JSONL contract for one review of one PR revision.
+- [Production sample](#production-sample) (#241): the rules for which merges count when the reviewers are judged.
 - [First capture](#first-capture) (#234): a demonstration of what may leave an agent.
 
-Run the tests of both from the repository root:
+Run the tests of all three from the repository root:
 
 ```sh
 python3 -B -m unittest discover -s tools/evidence -v
@@ -79,6 +80,45 @@ Within one file, an `event_id` appears once, records of one assignment agree on 
 - A receipt that fits no known attempt keeps its null number. Record the owner's ruling as a new attempt that cites the same `execution_ref`.
 - A repeated `event_id` is refused, not merged. Drop exact repeats before writing.
 - To change a field or its values, use a new `schema_version` and keep reading version 1, so old records are imported unchanged.
+
+## Production sample
+
+[Issue #241](https://github.com/kuangche-james/uncharted-xo/issues/241) fixes which merges count before any production review exists, so no result can change the choice. M5 and M6 share this one sample. It never restarts. [Merges recorded so far](../../docs/evidence/m5/production-sample.md)
+
+[production_sample.py](production_sample.py) has one function, `select_sample(merges, bootstrap)`. Each merge is a PR merged to `main`, with three fields: `pull_request`, `merged_at` as GitHub writes it, and `files`, every path the PR changed, with both names of a renamed file. `bootstrap` is the number of the PR that closed [#150](https://github.com/kuangche-james/uncharted-xo/issues/150), or `None` until it merges.
+
+It returns `sample` (the first five eligible PRs), `later` (the eligible ones after them) and `excluded` (each other PR with its reason). PRs are in merge order, never in PR number order. Only two merges in the same second go by number.
+
+### Which merges count
+
+The first reason that fits is the one recorded.
+
+| Reason | The merge |
+| --- | --- |
+| `bootstrap` | Is the bootstrap PR. |
+| `setup` | Merged before the bootstrap PR, whatever it changed. |
+| `docs_only` | Changes only `*.md` files and files under `docs/`. |
+| `dependency_only` | Changes only dependency files, with or without docs. Those are `*.lock`, `*.pin`, `requirements.txt`, a `pyproject.toml` whose `uv.lock` changed too, and the vendored folders `.agents/skills/` and `omarchy/vendor/`. |
+
+Every other merge is eligible: application, infrastructure, CI, tests and mixed work. That includes review tooling and leftover setup work merged after the bootstrap PR. #225 excludes setup work without naming a time. Here only the merge time decides, so nobody picks by hand.
+
+### How the sample is used
+
+1. **Two assignments per merge.** Five merges make ten expected review assignments. A review counts as completed only with valid evidence on the commit that was merged, and it can report defects. A failed, timed-out, quota-stopped or missing review stays in the ten. A retry is kept as its own attempt and adds no assignment. No merge is swapped out.
+2. **Planned, not reserved.** The first fixes are planned as #183, #192 and #193. The actual merge order decides, and the report flags any difference.
+3. **Publish at five**, whatever the coverage. The target is all ten.
+4. **Extend only for short coverage.** Coverage is enough with at least 8 of 10 reviews completed, both reviews on at least four PRs including the first two fixes, at least two completed reviews per agent, all three primary authors, and all three planned fixes. If any of these is missing, take the next PRs from `later` in order, up to ten in all. Never extend for a better score. The evaluation decision also asks that every known missed Major is investigated. That is owed at once, and more merges can't supply it.
+5. **Keep the first five.** Publish an extension separately, over every expected assignment. At least 80% of them must be completed.
+6. **List PRs closed without a merge separately.** They are never in the sample.
+
+The rules come from the owner's [evaluation decision](https://github.com/kuangche-james/uncharted-xo/issues/211#issuecomment-8026965929) and [#225](https://github.com/kuangche-james/uncharted-xo/issues/225). The code covers only which merges count. [#260](https://github.com/kuangche-james/uncharted-xo/issues/260) publishes the five and [#261](https://github.com/kuangche-james/uncharted-xo/issues/261) decides on an extension.
+
+### Limits
+
+- It judges paths, not content. A comment-only change to a script is eligible, and so is a workflow that only moves an action's version. So is `omarchy/packages`, which names packages without versions, so a change there adds or removes one. Code kept under `docs/` counts as docs, and a tool setting changed in `pyproject.toml` together with its `uv.lock` counts as a dependency change.
+- It trusts the caller for a complete list. A missing merge shifts the sample, a `bootstrap` left at `None` after #150 merges gives an empty one, and a file list cut at the first page can make a mixed PR look docs-only.
+- A review result can't be passed in. Any field beyond the three is refused, and so is an unmerged PR, a repeated PR or a bootstrap PR that isn't in the list.
+- Changing a rule after the bootstrap PR merges needs an owner decision recorded on #241, with the results under the old rule kept.
 
 ## First capture
 
