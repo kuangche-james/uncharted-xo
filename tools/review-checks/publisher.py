@@ -13,10 +13,9 @@ import uuid
 from pathlib import Path
 from typing import NamedTuple
 
-from assign import ASSIGNMENT, MARK
+from assign import ASSIGNMENT, MARK, fork_authorization
 from client import GitHub
 
-AUTHORIZE = "/authorize-review"
 SEALED = re.compile(r"^- Sealed: `sha256:([0-9a-f]{64})`$", re.MULTILINE)
 ATTEMPT = re.compile(r"^- Attempt: `([0-9a-f-]{36})`$", re.MULTILINE)
 # What one finding may hold. A result with anything else is not used at all.
@@ -54,17 +53,14 @@ def _allowed(github, number: int) -> dict:
     pull = github.pull_request(number)
     if pull["state"] != "open" or pull["draft"]:
         raise Refused("The PR is not open and ready.")
-    head = pull["head"]
-    # A deleted fork has no repository.
-    if (head["repo"] or {}).get("id") != pull["base"]["repo"]["id"]:
-        words = f"{AUTHORIZE} {head['sha']}"
-        if not any(
-            comment["body"].strip() == words
-            and _from_owner(comment)
-            and comment["created_at"] == comment["updated_at"]
-            for comment in github.issue_comments(number)
-        ):
-            raise Refused(f"This head is from a fork. The owner has to comment: {words}")
+    words = fork_authorization(pull)
+    if words and not any(
+        comment["body"].strip() == words
+        and _from_owner(comment)
+        and comment["created_at"] == comment["updated_at"]
+        for comment in github.issue_comments(number)
+    ):
+        raise Refused(f"This head is from a fork. The owner has to comment: {words}")
     return pull
 
 

@@ -36,7 +36,8 @@ def github(number=300, body=None, commits=None, files=None, **pull):
             "state": "open",
             "draft": False,
             "body": disclosure() if body is None else body,
-            "head": {"sha": SHA},
+            "head": {"sha": SHA, "repo": {"id": 1}},
+            "base": {"repo": {"id": 1}},
             "changed_files": len(files),
             "commits": len(commits),
             **pull,
@@ -204,6 +205,16 @@ class WhatTheOwnerReads(unittest.TestCase):
                 self.assertIn("Only the owner", text)
                 self.assertIn("paid", text)
                 self.assertIn(SHA, text)
+
+    def test_every_check_of_a_fork_shows_the_words_that_allow_its_head(self):
+        words = f"`/authorize-review {SHA}`"
+        # A deleted fork has no repository.
+        for name, repo in {"fork": {"id": 2}, "deleted fork": None}.items():
+            with self.subTest(name):
+                for text in self.summaries(head={"sha": SHA, "repo": repo}).values():
+                    self.assertIn(words, text)
+        for text in self.summaries().values():
+            self.assertNotIn("/authorize-review", text)
 
     def test_the_reason_tells_a_verified_author_from_a_declared_one(self):
         verified = self.summaries(body=disclosure("claude"), commits=[commit(CLAUDE)])

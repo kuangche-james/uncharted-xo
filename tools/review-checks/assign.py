@@ -15,8 +15,7 @@ AUTHORS = (*REVIEWERS, "human")
 AGENT_EMAILS = {"noreply@anthropic.com": "claude", "noreply@openai.com": "codex"}
 START = {
     "codex": "comment `@codex review this PR`, or use a signed-in Codex session",
-    "claude": "comment `@claude review this PR` (not on a PR from a fork), "
-    "or use a signed-in Claude Code session",
+    "claude": "comment `@claude review this PR`, or use a signed-in Claude Code session",
     "antigravity": "use a signed-in Antigravity session",
 }
 CONFIRM = (
@@ -99,6 +98,15 @@ def _roles(label: str, authors: set[str], verified: set[str]) -> list[str]:
     ]
 
 
+def fork_authorization(pull: dict) -> str | None:
+    """What the owner has to comment before this head is reviewed, if it is from a fork."""
+    head = pull["head"]
+    # A deleted fork has no repository.
+    if (head["repo"] or {}).get("id") == pull["base"]["repo"]["id"]:
+        return None
+    return f"/authorize-review {head['sha']}"
+
+
 def _only_review_records(pull: dict, files: list[dict]) -> bool:
     paths = [f["filename"] for f in files]
     paths += [f["previous_filename"] for f in files if "previous_filename" in f]
@@ -162,11 +170,13 @@ def assign(github, number: int) -> None:
     roles = _roles("Primary author", {author}, verified) + _roles(
         "Contributor", contributors, verified
     )
+    words = fork_authorization(pull)
     for reviewer in reviewers:
         name = reviewer.capitalize()
         lines = [
             f"**Awaiting the owner.** To start this review, {START[reviewer]}.",
             CONFIRM,
+            *([f"This PR is from a fork, so first comment `{words}`."] if words else []),
             f"- Revision: `{head_sha}`",
             f"- Why {name}: {why}",
             *roles,
