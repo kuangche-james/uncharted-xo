@@ -42,6 +42,12 @@ A repair is lost with the session. To keep it, add it to the environment's setup
 
 [The recorded run](../../docs/evidence/m5/session-repair.md) shows a missing tool, its repair and the recheck, with the tested revision.
 
+## Hand off an issue
+
+When agents change, leave a short note on the issue or PR. See the [browser handoff for #233](../../docs/evidence/m5/handoff.md). Keep the original author, contributors, branch, full head SHA, checks with tested SHAs and run links, open findings, quota limits and who does what next. Use sanitized metadata only. Omit prompts, logs, credentials and private session links.
+
+Before continuing, compare the latest commit on the PR's **Commits** tab with the note and each check's tested SHA. Mark mismatches **STALE** and refresh the note after a push. Keep pending or unrun checks explicit. Count a delegated pass only on the matching head ([SDLC step 3](../../docs/agents/sdlc.md#per-issue-steps)).
+
 ## Where the Arch checks run
 
 | Area | In the session | In CI |
@@ -71,7 +77,7 @@ docker run --rm --network host \
 | --- | --- | --- | --- |
 | Finds the skills | Doesn't discover `.agents/skills/`: read `.agents/skills/<name>/SKILL.md` by path, or use the `mattpocock-skills` plugin where installed | Discovers `.agents/skills/` | Discovers `.agents/skills/` |
 | Repair that lasts | The cloud environment's setup script | The environment's setup script | Unknown |
-| `check.sh` run there | 2026-12-26, a fresh session: all but the two Arch areas OK. After their repairs: all OK | Not yet | No full result recorded yet |
+| `check.sh` run there | 2026-12-26, a fresh session: all but the two Arch areas OK. After their repairs: all OK | 2026-12-26 at [92cdddf](https://github.com/kuangche-james/uncharted-xo/commit/92cdddfc8cdea3cbd048b28d6b6ed4b74f31e50f), after putting the bundled Bats and QEMU tools and libraries on the search paths, all OK except `arch-exact` (no `sudo`) | No full result recorded yet |
 | Known gaps | At the start, Docker's daemon isn't running and `zstd` is missing; both can be repaired. Docker Hub may refuse a download for a while (rate limit). Hosts outside the environment's allowlist are blocked. | OpenAI's public [base image](https://github.com/openai/codex-universal/blob/main/Dockerfile) (read 2026-12-26) installs `git`, `jq` and `uv`, but doesn't name `gh`, `bats`, `qemu-utils`, Docker or `zstd`. The owner's setup may add them. | `python3` is a `pyenv` shim, so apt's `python3-yaml` doesn't reach it: use `python3 -m pip install pyyaml` (reported by an Antigravity session, 2026-12-26). The rest is unknown. |
 
 "Unknown" means nobody has checked. The first session on a platform to run `check.sh` updates its column.
