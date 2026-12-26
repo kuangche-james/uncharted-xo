@@ -82,6 +82,71 @@ arch-exact git curl tar zstd
 TOOLS
 }
 
+# repair_and_recheck TOOL AREA: in one shell, as a contributor would, runs the
+# repair check.sh prints for the missing TOOL, exactly as printed, then checks
+# AREA again.
+repair_and_recheck() {
+  local line
+  check "$2"
+  [ "$status" -eq 1 ]
+  line="$(grep "$1 is not installed. Repair: " <<< "$output")"
+  # shellcheck disable=SC2016 # expanded by the inner shell
+  run env PATH="$BIN" HOME="$BATS_TEST_TMPDIR/home" bash -c 'eval "$1" && "$2" "$3"' _ \
+    "${line#*Repair: }" "$REPO/tools/cloud/check.sh" "$2"
+  echo "$2 without $1, after the repair: exit $status, $output"
+}
+
+# A fake apt-get that, once updated, puts back from $AWAY what each Ubuntu
+# package holds, and a fake sudo that runs what it is given (check.sh adds -n when
+# it isn't root).
+fake_apt() {
+  AWAY="$BATS_TEST_TMPDIR/away"
+  mkdir -p "$AWAY"
+  fake sudo '[ "$1" != -n ] || shift; exec "$@"'
+  fake apt-get "
+    if [ \"\$1\" = update ]; then : > '$AWAY/updated'; exit; fi
+    [ \"\$1 \$2\" = 'install -y' ] && [ -e '$AWAY/updated' ] || exit 100
+    case \"\$3\" in
+      qemu-utils) tool=qemu-img ;;
+      gnupg) tool=gpg ;;
+      docker.io) tool=docker ;;
+      git | bats | jq | curl | tar | zstd | python3 | gpg-agent | pipx) tool=\$3 ;;
+      *) echo \"E: Unable to locate package \$3\" >&2; exit 100 ;;
+    esac
+    exec $(command -v mv) \"$AWAY/\$tool\" '$BIN/'"
+}
+
+@test "running the repair printed for a missing apt tool makes its area OK" {
+  local area tools tool
+  fake_apt
+  while read -r area tools; do
+    for tool in $tools; do
+      rm -f "$AWAY/updated"
+      mv "$BIN/$tool" "$AWAY/"
+      repair_and_recheck "$tool" "$area"
+      [ "$status" -eq 0 ]
+      [[ "$output" == "OK    $area" ]]
+    done
+  done << 'TOOLS'
+infra git bats qemu-img gpg gpg-agent python3
+omarchy jq curl
+arch-setup docker
+arch-exact tar zstd
+TOOLS
+}
+
+@test "running the repair printed for a missing uv makes its area OK in the same shell" {
+  fake_apt
+  fake pipx "[ \"\$*\" = 'install uv' ] || exit 2
+    $(command -v mkdir) -p \"\$HOME/.local/bin\"
+    exec $(command -v mv) '$AWAY/uv' '$AWAY/uvx' \"\$HOME/.local/bin/\""
+  mv "$BIN/pipx" "$AWAY/"
+  mv "$BIN/uv" "$BIN/uvx" "$AWAY/"
+  repair_and_recheck uv analytics
+  [ "$status" -eq 0 ]
+  [[ "$output" == "OK    analytics" ]]
+}
+
 @test "a missing tool leaves the areas that don't use it runnable" {
   rm "$BIN/qemu-img"
   check
