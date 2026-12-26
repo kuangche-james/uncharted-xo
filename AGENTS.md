@@ -7,6 +7,7 @@
 - **Plan & milestones** (`docs/poc-plan.md`): Read before starting, scoping, or signing off any milestone.
 - **PoC report & reference baseline** (`docs/poc-report.md`, evidence in `docs/evidence/m4/`): Read before comparing a change with M4's versions, timings, memory or costs, or planning M5 and later.
 - **SDLC** (`docs/agents/sdlc.md`): Read before picking up an issue, opening or updating a PR, or closing a milestone. Edits outside `*.md` or `docs/reviews/**` run in a remote Linux/cloud session (docs-only edits, PR replies, and review records may run locally on Windows).
+- **Cloud session check** (`tools/cloud/README.md`): Read in a fresh or repaired session, before an issue's baseline, or when a tool or skill is missing.
 - **Domain glossary & ADRs** (`CONTEXT.md`, `docs/adr/`): Read before naming domain types, metrics, fields, or changing architecture.
 - **Analytics module design** (`docs/architecture/analytics-design.md`): Read before implementing or reviewing any `analytics/` module or seam.
 - **GCP cost & Arch VM** (`docs/research/gcp-runtime.md`): Read when working on `infra/gcp/` Spot VM sizing, IAP tunnels, or the monthly cost estimate.
@@ -30,6 +31,7 @@
 - **Test (offline):** `omarchy/test/run.sh` (bats; needs the Python Setup above) — runs the vendored theme engine in a throwaway `$HOME`, and `omarchy/setup.sh` against a throwaway root with fake system commands; rules, SHA bumps and the networked Arch container check (`omarchy/test/container.sh`): `omarchy/README.md`.
 
 - **Lint and Test, standards** (`omarchy/`, `infra/gcp/`, `exact-app/scripts/`): `tools/shell/shell-lint` (python3, no arguments) checks every covered script against `CODING_STANDARDS.md`; its own tests, and those of the `cleanup_on_exit` helper, are `tools/shell/test/run.sh` (bats), and its lint is `shellcheck tools/shell/cleanup.sh tools/shell/test/run.sh`.
+- **Lint and Test, session check** (`tools/cloud/`): `shellcheck tools/cloud/check.sh tools/cloud/test/run.sh`, `tools/shell/shell-lint tools/cloud/check.sh` and `tools/cloud/test/run.sh` (bats and git, offline).
 
 ## Exact HUD (`exact-app/`)
 

@@ -1,0 +1,167 @@
+#!/usr/bin/env bats
+# tools/cloud/check.sh as a contributor runs it, in a throwaway repo whose PATH
+# holds only fake tools and the few real commands the script itself uses.
+
+setup() {
+  REPO="$BATS_TEST_TMPDIR/repo"
+  BIN="$BATS_TEST_TMPDIR/bin"
+  mkdir -p "$REPO/tools/cloud" "$BIN"
+  cp "$BATS_TEST_DIRNAME/../check.sh" "$REPO/tools/cloud/"
+  for skill in tdd code-review; do
+    mkdir -p "$REPO/.agents/skills/$skill"
+    echo "name: $skill" > "$REPO/.agents/skills/$skill/SKILL.md"
+  done
+  git -C "$REPO" init -q
+  git -C "$REPO" add .
+  commit
+  for real in bash env dirname timeout git grep true; do
+    ln -s "$(command -v "$real")" "$BIN/$real"
+  done
+  for tool in gh uv uvx bats jq qemu-img python3 docker curl tar zstd gpg unshare sudo; do
+    fake "$tool" 'exit 0'
+  done
+  fake uname 'echo Linux'
+}
+
+commit() { git -C "$REPO" -c user.name=t -c user.email=t@example.invalid commit -qm test; }
+
+# A fake TOOL that runs BODY.
+fake() {
+  rm -f "$BIN/$1"
+  printf '#!/bin/sh\n%s\n' "$2" > "$BIN/$1"
+  chmod +x "$BIN/$1"
+}
+
+check() {
+  run env PATH="$BIN" "$REPO/tools/cloud/check.sh" "$@"
+}
+
+@test "with every tool and skill there, every area can run and the exit is 0" {
+  check
+  [ "$status" -eq 0 ]
+  for area in skills workflow analytics shell-standards infra omarchy exact-app arch-setup arch-exact; do
+    [[ "$output" == *"OK    $area"* ]]
+  done
+  [[ "$output" == *"2 skills"* ]]
+  [[ "$output" != *MISSING* ]]
+}
+
+@test "a missing tool fails its area, and names the repair and the CI check that covers it" {
+  rm "$BIN/qemu-img"
+  check infra
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"MISSING infra"* ]]
+  [[ "$output" == *"qemu-img is not installed"* ]]
+  [[ "$output" == *"apt-get install -y qemu-utils"* ]]
+  [[ "$output" == *'`infra` check'* ]]
+}
+
+@test "taking away any one tool an area's checks use fails that area, and only for that tool" {
+  local area tools tool
+  while read -r area tools; do
+    for tool in $tools; do
+      mv "$BIN/$tool" "$BATS_TEST_TMPDIR/away"
+      check "$area"
+      mv "$BATS_TEST_TMPDIR/away" "$BIN/$tool"
+      echo "$area without $tool: exit $status, $output"
+      [ "$status" -eq 1 ]
+      [[ "$output" == *"$tool is not installed. Repair: "* ]]
+      [ "$(grep -c 'is not installed' <<< "$output")" -eq 1 ]
+    done
+  done << 'TOOLS'
+workflow git gh
+analytics git uv
+shell-standards git bats python3 uvx
+infra git bats qemu-img gpg python3 uvx
+omarchy git bats jq curl python3 uv uvx
+exact-app git bats uvx
+arch-setup git docker
+arch-exact git curl tar zstd
+TOOLS
+}
+
+@test "a missing tool leaves the areas that don't use it runnable" {
+  rm "$BIN/qemu-img"
+  check
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"OK    analytics"* ]]
+  [[ "$output" == *"OK    omarchy"* ]]
+}
+
+@test "only the areas asked for decide the exit status" {
+  rm "$BIN/docker"
+  check analytics infra
+  [ "$status" -eq 0 ]
+  [[ "$output" != *arch-setup* ]]
+}
+
+@test "a tool that is there but doesn't run fails its area" {
+  fake uv 'exit 127'
+  check analytics
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"uv is installed, but"*"exits 127"* ]]
+}
+
+@test "a missing Python module that the infra tests import fails infra" {
+  fake python3 'case "$*" in *yaml*) exit 1 ;; esac'
+  check infra
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"python3-yaml"* ]]
+}
+
+@test "docker without a running daemon fails arch-setup" {
+  fake docker 'case "$1" in info) exit 1 ;; esac'
+  check arch-setup
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"daemon"* ]]
+  [[ "$output" == *'`setup-container` check'* ]]
+}
+
+@test "arch-exact fails where the session may not mount, even with every tool there" {
+  fake unshare 'exit 1'
+  fake sudo 'exit 1'
+  check arch-exact
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"unshare --mount true"* ]]
+  [[ "$output" == *'`exact-app` check'* ]]
+}
+
+@test "a skill the checkout lost is named, with the command that brings it back" {
+  rm "$REPO/.agents/skills/tdd/SKILL.md"
+  check skills
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"git checkout HEAD -- .agents/skills/tdd/SKILL.md"* ]]
+  (cd "$REPO" && git checkout -q HEAD -- .agents/skills/tdd/SKILL.md)
+  check skills
+  [ "$status" -eq 0 ]
+}
+
+@test "a checkout git can't read, or with no skills, never counts as all skills there" {
+  git -C "$REPO" rm -rqf --cached .agents
+  commit
+  check skills
+  [ "$status" -eq 1 ]
+  rm -rf "$REPO/.git"
+  check skills
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"git ls-tree"* ]]
+}
+
+@test "outside Linux no area that runs tests is runnable, whatever is installed" {
+  fake uname 'echo MINGW64_NT'
+  check skills analytics
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"OK    skills"* ]]
+  [[ "$output" == *"MISSING analytics"* ]]
+  [[ "$output" == *"remote Linux"* ]]
+}
+
+@test "an area that doesn't exist exits 2 and lists the areas" {
+  check analytcs
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"analytcs"* ]]
+  [[ "$output" == *"shell-standards"* ]]
+  # Two names in one argument are not an area either.
+  check "arch-setup arch-exact"
+  [ "$status" -eq 2 ]
+}
