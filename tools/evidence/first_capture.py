@@ -73,7 +73,11 @@ def capture(
     """
     if type(now) is not datetime or now.utcoffset() is None:
         return False
-    if type(records) is not list or not records:
+    if type(records) is not list:
+        return False
+    # Hold batch membership fixed even if the caller reuses its list.
+    records = records.copy()
+    if not records:
         return False
     batch = []
     for record in records:

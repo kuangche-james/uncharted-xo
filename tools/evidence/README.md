@@ -21,6 +21,6 @@ The rejection tests inspect the destination, standard output, standard error and
 
 ## Limits and handoff
 
-This exercise assumes a trusted producer of identifiers, timestamps and counts. Format validation cannot establish identity or detect arbitrary data disguised as legitimate metadata. Only plain in-memory records are supported. Reject unsupported containers outright. No decoder, approval service, durable storage, telemetry or production hooks run here.
+Keep the source dictionaries stable during capture. The example snapshots the list membership and copies each record before checking it. It assumes a trusted producer of identifiers, timestamps and counts. Format validation cannot establish identity or detect arbitrary data disguised as legitimate metadata. Only plain in-memory records are supported. Reject unsupported containers outright. No decoder, approval service, durable storage, telemetry or production hooks run here.
 
 Keep live wiring in [#150](https://github.com/kuangche-james/uncharted-xo/issues/150). [#235](https://github.com/kuangche-james/uncharted-xo/issues/235) defines the shared JSONL contract. [#224](https://github.com/kuangche-james/uncharted-xo/issues/224) covers broader submission, consent, retention and recovery checks. A local pass gives no assurance about those systems or other providers.
