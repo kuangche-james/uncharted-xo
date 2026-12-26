@@ -1,5 +1,6 @@
 """Run with the pinned tools on PATH. No network or GitHub account needed."""
 
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -35,10 +36,21 @@ class Summary(unittest.TestCase):
 
     def summary(self, env=None):
         return subprocess.check_output(
-            [sys.executable, HERE / "summary.py", self.target, self.git("rev-parse", "HEAD"),
-             self.report],
-            cwd=self.root, text=True, env=env,
+            [
+                sys.executable,
+                HERE / "summary.py",
+                self.target,
+                self.git("rev-parse", "HEAD"),
+                self.report,
+            ],
+            cwd=self.root,
+            text=True,
+            env=env,
         )
+
+    def measure_example(self):
+        subprocess.run(["coverage", "run", "--source=.", "example.py"], cwd=self.source, check=True)
+        subprocess.run(["coverage", "xml", "-o", self.report], cwd=self.source, check=True)
 
     def test_docs_only_uses_merge_base_without_requiring_coverage(self):
         head = self.commit("README.md", "Original\nMore docs\n")
@@ -50,11 +62,8 @@ class Summary(unittest.TestCase):
         self.assertIn("No applicable", summary)
 
     def test_partial_coverage_and_missing_tests(self):
-        self.commit("analytics/src/analytics/example.py",
-                    "a = 1\nb = 2\nif a > b:\n    print(a)\n")
-        subprocess.run(["coverage", "run", "--source=.", "example.py"],
-                       cwd=self.source, check=True)
-        subprocess.run(["coverage", "xml", "-o", self.report], cwd=self.source, check=True)
+        self.commit("analytics/src/analytics/example.py", "a = 1\nb = 2\nif a > b:\n    print(a)\n")
+        self.measure_example()
         # Neither staged nor unstaged lines are part of the tested commit.
         (self.source / "example.py").write_text("changed = True\n")
         summary = self.summary()
@@ -83,10 +92,7 @@ class Summary(unittest.TestCase):
 
     def test_unavailable_groma_keeps_coverage(self):
         self.commit("analytics/src/analytics/example.py", "value = 1\n")
-        subprocess.run(["coverage", "run", "--source=.", "example.py"],
-                       cwd=self.source, check=True)
-        subprocess.run(["coverage", "xml", "-o", self.report], cwd=self.source, check=True)
-        import shutil
+        self.measure_example()
         for name in ("git", "diff-cover"):
             (self.root / name).symlink_to(shutil.which(name))
         summary = self.summary(env={"PATH": str(self.root)})
@@ -95,9 +101,7 @@ class Summary(unittest.TestCase):
 
     def test_comment_only_is_not_perfect_coverage(self):
         self.commit("analytics/src/analytics/example.py", "# descriptive comment\n")
-        subprocess.run(["coverage", "run", "--source=.", "example.py"],
-                       cwd=self.source, check=True)
-        subprocess.run(["coverage", "xml", "-o", self.report], cwd=self.source, check=True)
+        self.measure_example()
         summary = self.summary()
         self.assertIn("No measurable changed lines", summary)
         self.assertNotIn("100%", summary)

@@ -33,8 +33,10 @@ def main(target, head, report):
         show(output.partition("[Planned Comment Action]")[0])
     except (OSError, subprocess.SubprocessError, ValueError):
         print("Groma error. Check the installation, version and tool logs.\n")
-    print("Classification uses paths and syntax. Bats and Exact contracts can be misclassified. "
-          "Test churn does not establish coverage.\n")
+    print(
+        "Classification uses paths and syntax. Bats and Exact contracts can be misclassified. "
+        "Test churn does not establish coverage.\n"
+    )
     print("### diff-cover\n")
     try:
         coverage(base, head, report)
@@ -43,8 +45,17 @@ def main(target, head, report):
 
 
 def coverage(base, head, report):
-    diff = run("git", "diff", "--no-color", "--no-ext-diff", "-U0", base, head,
-               "--", "analytics/src/analytics/*.py")
+    diff = run(
+        "git",
+        "diff",
+        "--no-color",
+        "--no-ext-diff",
+        "-U0",
+        base,
+        head,
+        "--",
+        "analytics/src/analytics/*.py",
+    )
     if not diff:
         print("No applicable analytics source changes.")
         return
@@ -55,13 +66,25 @@ def coverage(base, head, report):
         stats = Path(tmp) / "diff.json"
         patch = Path(tmp) / "changes.diff"
         patch.write_text(diff)
-        output = run("diff-cover", Path(report).resolve(), "--compare-branch", base,
-                     "--diff-file", patch, "--ignore-staged", "--ignore-unstaged", "--format", f"json:{stats}",
-                     cwd="analytics/src/analytics")
+        output = run(
+            "diff-cover",
+            Path(report).resolve(),
+            "--compare-branch",
+            base,
+            "--diff-file",
+            patch,
+            "--ignore-staged",
+            "--ignore-unstaged",
+            "--format",
+            f"json:{stats}",
+            cwd="analytics/src/analytics",
+        )
         counts = json.loads(stats.read_text())
         total = counts["total_num_lines"]
         if total:
-            print(f'{total - counts["total_num_violations"]} of {total} measurable changed lines covered.\n')
+            print(
+                f"{total - counts['total_num_violations']} of {total} measurable changed lines covered.\n"
+            )
         else:
             print("No measurable changed lines.\n")
         show(output)

@@ -49,35 +49,28 @@ jobs:
         run: |
           changed=$(git diff --name-only HEAD^1 HEAD -- 'src/analytics/*.py')
           if [[ -z "$changed" ]]; then exit 0; fi
-          uv pip install --no-deps --only-binary :all: coverage==7.18.0
+          uv pip install --target "$RUNNER_TEMP/instrument" --only-binary :all: --no-deps \
+            -r ../tools/pr-analysis/coverage.lock
           echo 'collect=true' >> "$GITHUB_OUTPUT"
 
       - name: Run offline unit tests
         env:
           COLLECT: ${{ steps.prepare.outputs.collect }}
-          COVERAGE_FILE: ${{ runner.temp }}/.coverage
         run: |
           if [[ "$COLLECT" == true ]]; then
-            uv run coverage run --source=src/analytics -m pytest
-          else
-            uv run pytest
+            export PYTHONPATH="$RUNNER_TEMP/instrument:$GITHUB_WORKSPACE/tools/pr-analysis"
+            export PYTEST_ADDOPTS="-p pr_coverage"
           fi
-
-      - name: Export coverage XML
-        if: steps.prepare.outputs.collect == 'true'
-        id: xml
-        continue-on-error: true
-        env:
-          COVERAGE_FILE: ${{ runner.temp }}/.coverage
-        run: uv run coverage xml -o "$RUNNER_TEMP/coverage.xml"
+          uv run pytest
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.xml.outcome == 'success'
+        if: steps.prepare.outputs.collect == 'true'
         id: upload
         continue-on-error: true
         with:
           name: coverage-${{ github.sha }}
           path: ${{ runner.temp }}/coverage.xml
+          if-no-files-found: error
           retention-days: 1
           overwrite: true
 

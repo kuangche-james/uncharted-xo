@@ -17,7 +17,7 @@ Paths and syntax are heuristics, especially for Bats, Exact contracts
 and generated files. A test change alone says nothing about assertions.
 
 Changes under `analytics/src/analytics/` ending in `.py` enable coverage.py
-for the single pytest invocation. Failed preparation falls back to ordinary
+via an optional plugin for the single pytest invocation. Failed preparation falls back to ordinary
 pytest. A test failure stays red. Successful XML is shared for one day.
 Diff-cover reads only the committed Python patch and the XML for this
 run. No source changes, no measurable lines, unavailable XML, missing Git
@@ -38,9 +38,9 @@ actionlint .github/workflows/analytics-ci.yml
 ```
 
 A local replay of the workflow commands on a one-test merge fixture
-measured 0.08 s for preparation, 1.71 s for instrumented pytest versus
-1.46 s plain, 0.35 s for XML, 1.29 s for Groma setup, 4.10 s for diff-cover
-setup and 1.35 s for both reports. That adds about 7.4 s with cached Python
+measured 0.29 s for preparation, 1.73 s for pytest with XML versus
+1.48 s plain, 1.29 s for Groma setup, 4.10 s for diff-cover setup and
+0.95 s for both reports. That adds about 6.9 s with cached Python
 wheels. Hosted runner startup, checkout, artifact transfer and full-suite
 overhead are outside this estimate. Check the step durations in Actions
 for actual CI time. The fixture produced +4 production and +3 test lines,
