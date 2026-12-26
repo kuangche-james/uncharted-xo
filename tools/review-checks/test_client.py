@@ -33,7 +33,7 @@ class Handler(BaseHTTPRequestHandler):
             self.answer({"artifacts": [artifact(1), artifact(2)]})
         elif url.path.endswith("/zip"):
             self.send_response(302)
-            self.send_header("Location", "/storage" + url.path.split("/")[-2])
+            self.send_header("Location", "/storage1" if "/1/" in url.path else "/storage2")
             self.end_headers()
         elif url.path == "/storage1":
             self.answer(packed("kept"))
