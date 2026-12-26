@@ -7,6 +7,7 @@
 - **Plan & milestones** (`docs/poc-plan.md`): Read before starting, scoping, or signing off any milestone.
 - **PoC report & reference baseline** (`docs/poc-report.md`, evidence in `docs/evidence/m4/`): Read before comparing a change with M4's versions, timings, memory or costs, or planning M5 and later.
 - **SDLC** (`docs/agents/sdlc.md`): Read before picking up an issue, opening or updating a PR, or closing a milestone. Edits outside `*.md` or `docs/reviews/**` run in a remote Linux/cloud session (docs-only edits, PR replies, and review records may run locally on Windows).
+- **Cloud session check** (`tools/cloud/README.md`): Read in a fresh or repaired session, before an issue's baseline, or when a tool or skill is missing.
 - **Domain glossary & ADRs** (`CONTEXT.md`, `docs/adr/`): Read before naming domain types, metrics, fields, or changing architecture.
 - **Analytics module design** (`docs/architecture/analytics-design.md`): Read before implementing or reviewing any `analytics/` module or seam.
 - **GCP cost & Arch VM** (`docs/research/gcp-runtime.md`): Read when working on `infra/gcp/` Spot VM sizing, IAP tunnels, or the monthly cost estimate.
@@ -33,7 +34,8 @@ For changes to `tools/pr-analysis/` or `.github/workflows/analytics-ci.yml`, fol
 - **Test (offline):** `infra/gcp/test/run.sh` (bats; needs `qemu-utils` and `python3-yaml`) — tests run against the fake `gcloud` in `infra/gcp/test/bin/` or the fake `curl` in `infra/gcp/test/curl-bin/`, never the network; how to use them: `infra/gcp/README.md`.
 - **Test (offline):** `omarchy/test/run.sh` (bats; needs the Python Setup above) — runs the vendored theme engine in a throwaway `$HOME`, and `omarchy/setup.sh` against a throwaway root with fake system commands; rules, SHA bumps and the networked Arch container check (`omarchy/test/container.sh`): `omarchy/README.md`.
 
-- **Lint and Test, standards** (`omarchy/`, `infra/gcp/`, `exact-app/scripts/`): `tools/shell/shell-lint` (python3, no arguments) checks every covered script against `CODING_STANDARDS.md`; its own tests, and those of the `cleanup_on_exit` helper, are `tools/shell/test/run.sh` (bats), and its lint is `shellcheck tools/shell/cleanup.sh tools/shell/test/run.sh`.
+- **Lint and Test, standards** (`omarchy/`, `infra/gcp/`, `exact-app/scripts/`, `tools/cloud/`): `tools/shell/shell-lint` (python3, no arguments) checks every covered script against `CODING_STANDARDS.md`; its own tests, and those of the `cleanup_on_exit` helper, are `tools/shell/test/run.sh` (bats), and its lint is `shellcheck tools/shell/cleanup.sh tools/shell/test/run.sh`.
+- **Lint and Test, session check** (`tools/cloud/`): `shellcheck tools/cloud/check.sh tools/cloud/test/run.sh` and `tools/cloud/test/run.sh` (bats and git, offline).
 
 ## Exact HUD (`exact-app/`)
 
@@ -58,7 +60,7 @@ Invoke as `mattpocock-skills:<name>` when the plugin is installed, or read the v
 
 ## Review guidelines
 
-Codex follows this section when it reviews a PR on GitHub (`docs/agents/sdlc.md` step 6); the step-4 self-reviews follow `docs/agents/sdlc.md` instead.
+Codex (`docs/agents/sdlc.md` step 6) and Claude (`.github/workflows/claude.yml`) follow this section when they review a PR on GitHub; the step-4 self-reviews follow `docs/agents/sdlc.md` instead.
 
 - **Skip** `docs/reviews/**`, `docs/evidence/**`, `.agents/skills/**`, `analytics/uv.lock`, `analytics/fixtures/**` and `omarchy/vendor/**`: the owner reviews those diffs.
 - **Failure paths:** for each write, append, publish, rename or fsync in the diff, ask what a later reader concludes if that step fails, if the process dies right after it, or if two runs interleave.

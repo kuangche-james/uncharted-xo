@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 # The folders CODING_STANDARDS.md § Shell scripts covers, and what it leaves out.
-COVERED = ["omarchy", "infra/gcp", "exact-app/scripts"]
+COVERED = ["omarchy", "infra/gcp", "exact-app/scripts", "tools/cloud"]
 NOT_COVERED = re.compile(r"^omarchy/vendor/|/test/")
 SHEBANG = re.compile(rb"#!.*\b(?:ba)?sh\b")
 
