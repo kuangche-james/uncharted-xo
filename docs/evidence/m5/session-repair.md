@@ -16,7 +16,7 @@ Run on 2026-12-26 in one Claude Code Cloud session (Ubuntu 24.04, 4 vCPU, root),
 | `tools/cloud/check.sh` again, in the same shell | `uv`'s areas and `arch-exact` OK. Only `arch-setup` still missing: Docker's daemon wasn't running. |
 | `sudo dockerd` in the background, then `tools/cloud/check.sh` | Exit 0, all nine areas OK. |
 | `uv sync --locked` and `uv run ruff check .` in `analytics/` | Both pass. `uv` kept the existing environment and downloaded nothing. |
-| `tools/cloud/test/run.sh` | 18 of 18 tests pass. |
+| `tools/cloud/test/run.sh` | 18 of 18 tests pass, as root. As another user, one failed at this revision because its fake `sudo` didn't accept `-n`; a later commit in the same pull request fixes the test. |
 
 The first version of the `uv` repair failed when run as printed, because it ended in prose. The tested revision fixes it.
 

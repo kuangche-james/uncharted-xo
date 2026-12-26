@@ -97,11 +97,12 @@ repair_and_recheck() {
 }
 
 # A fake apt-get that, once updated, puts back from $AWAY what each Ubuntu
-# package holds, and a fake sudo that runs it.
+# package holds, and a fake sudo that runs what it is given (check.sh adds -n when
+# it isn't root).
 fake_apt() {
   AWAY="$BATS_TEST_TMPDIR/away"
   mkdir -p "$AWAY"
-  fake sudo 'exec "$@"'
+  fake sudo '[ "$1" != -n ] || shift; exec "$@"'
   fake apt-get "
     if [ \"\$1\" = update ]; then : > '$AWAY/updated'; exit; fi
     [ \"\$1 \$2\" = 'install -y' ] && [ -e '$AWAY/updated' ] || exit 100
