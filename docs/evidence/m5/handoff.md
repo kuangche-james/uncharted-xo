@@ -2,7 +2,7 @@
 
 [Issue #233](https://github.com/kuangche-james/uncharted-xo/issues/233) · [Spec #221](https://github.com/kuangche-james/uncharted-xo/issues/221) · [Handoff guide](../../../tools/cloud/README.md#hand-off-an-issue)
 
-**Pending owner verification for #233.** In the browser, open [PR #297’s commits](https://github.com/kuangche-james/uncharted-xo/pull/297/commits) and compare the last SHA with the checks below. Record acceptance or the remaining blocker on [#233](https://github.com/kuangche-james/uncharted-xo/issues/233). This drill is advisory.
+**#233 stays open until the owner verifies the handoff.** In the browser, open [PR #297’s commits](https://github.com/kuangche-james/uncharted-xo/pull/297/commits) and compare the last SHA with the checks below. Record acceptance or the remaining blocker on [#233](https://github.com/kuangche-james/uncharted-xo/issues/233). Merging this advisory record does not record owner acceptance.
 
 ## Replay point · 2026-12-26 at 06:40:26 UTC
 
@@ -30,6 +30,6 @@ The last Omarchy pass belongs to the **older** commit. Match the SHA even when t
 
 Codex ran `tools/cloud/test/run.sh` as a non-root user on clean exports of `tools/cloud/` from both commits. Test 4 failed on `2b12fce` (17/18 passed). All 18 passed on `3cec786`.
 
-A second Codex agent recovered the branch, issue, author, head, open finding and next action from the record. It verified the final head and the analytics and shell-standards jobs against GitHub and identified the stale local pass. Both agents used Codex Cloud.
+A second Codex agent recovered the branch, issue, author, head, open finding and next action from the record. It identified the stale local pass. On [the expanded record at `ad2fd45`](https://github.com/kuangche-james/uncharted-xo/blob/ad2fd45cb5a2b48cf3a4b62e5c70348a867e51f1/docs/evidence/m5/handoff.md), it verified all ten job links, revisions and outcomes against GitHub, including the pending Omarchy run that finished 75 seconds after the final head’s run. Both agents used Codex Cloud.
 
 In Chrome, Codex checked that the locally rendered record identifies the owner's next action and flags both sets of stale results. The owner's own browser check remains pending.
