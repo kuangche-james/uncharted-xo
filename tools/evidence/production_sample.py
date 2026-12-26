@@ -32,6 +32,8 @@ FIELDS = {
 
 
 def _check(merges: list[dict], bootstrap: int | None) -> None:
+    if bootstrap is not None and not FIELDS["pull_request"](bootstrap):
+        raise InvalidMerge("invalid bootstrap")
     seen = set()
     for place, merge in enumerate(merges, 1):
         if type(merge) is not dict:
@@ -54,15 +56,13 @@ def _is_doc(path: str) -> bool:
 
 
 def _is_dependency(path: str, files: list[str]) -> bool:
+    if path.startswith(VENDORED):
+        return True
     name = path.rpartition("/")[2]
     if name == "pyproject.toml":
         # It also holds tool settings. A dependency change moves its lock too.
         return path.removesuffix(name) + "uv.lock" in files
-    return (
-        name.endswith((".lock", ".pin"))
-        or name == "requirements.txt"
-        or path.startswith(VENDORED)
-    )
+    return name.endswith((".lock", ".pin")) or name == "requirements.txt"
 
 
 def _exclusion_reason(files: list[str]) -> str | None:
@@ -83,6 +83,7 @@ def select_sample(merges: list[dict], bootstrap: int | None) -> dict:
 
     bootstrap is the number of the PR that closed #150, or None until it merges.
     """
+    merges = list(merges)  # read twice below, which would empty a generator
     _check(merges, bootstrap)
     eligible, excluded = [], {}
     bootstrapped = False

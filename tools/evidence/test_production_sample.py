@@ -24,6 +24,13 @@ class Selection(unittest.TestCase):
         self.assertEqual(result["later"], [17, 11])
         self.assertEqual(result["excluded"], {10: "bootstrap"})
 
+    def test_merges_can_come_from_a_generator(self):
+        merges = [merged(10, 1), merged(11, 2)]
+
+        result = select_sample((merge for merge in merges), 10)
+
+        self.assertEqual(result, select_sample(merges, 10))
+
     def test_merges_in_the_same_second_go_by_number(self):
         result = select_sample([merged(12, 2), merged(11, 2), merged(10, 1)], 10)
 
@@ -70,6 +77,7 @@ class Selection(unittest.TestCase):
             ["tools/pr-analysis/requirements.txt", "tools/pr-analysis/coverage.lock"],
             [".agents/skills/correct/SOURCE", ".agents/skills/correct/run.sh"],
             ["omarchy/vendor/SOURCE", "omarchy/vendor/bin/omarchy-theme-set"],
+            [".agents/skills/correct/pyproject.toml"],
         ):
             self.assert_reason("dependency_only", *files, records)
 
@@ -88,6 +96,10 @@ class Rejection(unittest.TestCase):
 
     def test_an_unknown_bootstrap_is_refused(self):
         self.assert_refused("bootstrap #99 is not among the merges", bootstrap=99)
+
+    def test_a_bootstrap_that_is_not_a_number_is_refused(self):
+        for value in (True, 10.0, "10", [10], 0):
+            self.assert_refused("invalid bootstrap", bootstrap=value)
 
     def test_a_review_result_cannot_reach_the_rule(self):
         self.assert_refused(
