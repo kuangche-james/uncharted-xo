@@ -3,6 +3,8 @@
 # holds only fake tools and the few real commands the script itself uses.
 
 setup() {
+  # Set by a git hook, these would point the fixtures' git at another repo.
+  unset "${!GIT_@}"
   REPO="$BATS_TEST_TMPDIR/repo"
   BIN="$BATS_TEST_TMPDIR/bin"
   mkdir -p "$REPO/tools/cloud" "$BIN"
@@ -14,7 +16,7 @@ setup() {
   git -C "$REPO" init -q
   git -C "$REPO" add .
   commit
-  for real in bash env dirname timeout git grep true; do
+  for real in bash env dirname timeout git grep true sleep; do
     ln -s "$(command -v "$real")" "$BIN/$real"
   done
   for tool in gh uv uvx bats jq qemu-img python3 docker curl tar zstd gpg unshare sudo; do
@@ -23,7 +25,7 @@ setup() {
   fake uname 'echo Linux'
 }
 
-commit() { git -C "$REPO" -c user.name=t -c user.email=t@example.invalid commit -qm test; }
+commit() { git -C "$REPO" -c commit.gpgsign=false -c user.name=t -c user.email=t@example.invalid commit -qm test; }
 
 # A fake TOOL that runs BODY.
 fake() {
@@ -102,6 +104,13 @@ TOOLS
   [[ "$output" == *"uv is installed, but"*"exits 127"* ]]
 }
 
+@test "a tool that hangs, even one that ignores TERM, fails its area in bounded time" {
+  fake uv "trap '' TERM; while :; do sleep 1; done"
+  PROBE_SECONDS=1 check analytics
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"uv is installed, but"*"didn't finish in 1 seconds"* ]]
+}
+
 @test "a missing Python module that the infra tests import fails infra" {
   fake python3 'case "$*" in *yaml*) exit 1 ;; esac'
   check infra
@@ -110,10 +119,11 @@ TOOLS
 }
 
 @test "docker without a running daemon fails arch-setup" {
-  fake docker 'case "$1" in info) exit 1 ;; esac'
+  fake docker 'case "$1" in info) echo "permission denied on docker.sock" >&2; exit 1 ;; esac'
   check arch-setup
   [ "$status" -eq 1 ]
   [[ "$output" == *"daemon"* ]]
+  [[ "$output" == *"permission denied on docker.sock"* ]]
   [[ "$output" == *'`setup-container` check'* ]]
 }
 
@@ -134,6 +144,16 @@ TOOLS
   (cd "$REPO" && git checkout -q HEAD -- .agents/skills/tdd/SKILL.md)
   check skills
   [ "$status" -eq 0 ]
+}
+
+@test "a skill whose other files are gone is not all there" {
+  echo more > "$REPO/.agents/skills/tdd/tests.md"
+  git -C "$REPO" add .
+  commit
+  rm "$REPO/.agents/skills/tdd/tests.md"
+  check skills
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"git checkout HEAD -- .agents/skills/tdd/tests.md"* ]]
 }
 
 @test "a checkout git can't read, or with no skills, never counts as all skills there" {

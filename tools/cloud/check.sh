@@ -23,21 +23,29 @@ ci=""
 
 fault() { faults+=("$1"); }
 
-# answers COMMAND...: whether it exits 0 within 20 seconds.
-answers() { timeout 20 "$@" >/dev/null 2>&1; }
+# How long one probe may take. The tests shorten it.
+PROBE_SECONDS="${PROBE_SECONDS:-20}"
+
+# answers COMMAND...: whether it exits 0 in time. Prints its errors.
+answers() { { timeout -k 2 "$PROBE_SECONDS" "$@" >/dev/null; } 2>&1; }
 
 # need TOOL REPAIR: the tool is on PATH and really runs.
 need() {
-  local status=0
+  local status=0 problem
   if ! command -v "$1" >/dev/null; then
     fault "$1 is not installed. Repair: $2"
     return
   fi
-  answers "$1" --version || status=$?
-  [[ $status -eq 0 ]] || fault "$1 is installed, but \`$1 --version\` exits $status. Repair: $2"
+  answers "$1" --version >/dev/null || status=$?
+  case "$status" in
+    0) return ;;
+    124 | 137) problem="didn't finish in $PROBE_SECONDS seconds" ;;
+    *) problem="exits $status" ;;
+  esac
+  fault "$1 is installed, but \`$1 --version\` $problem. If running it again fails too, repair: $2"
 }
 
-apt() { printf 'sudo apt-get install -y %s' "$1"; }
+apt() { printf 'sudo apt-get update && sudo apt-get install -y %s' "$1"; }
 need_apt() { need "$1" "$(apt "${2:-$1}")"; }
 need_uv() { need uv "pipx install uv"; }
 # The lint commands get their pinned shellcheck through uvx.
@@ -53,13 +61,13 @@ need_base() {
 
 need_skills() {
   local listed path count=0
-  if ! listed="$(git -C "$REPO" ls-tree -r --name-only HEAD .agents/skills 2>&1)"; then
+  if ! listed="$(git -C "$REPO" -c core.quotePath=false ls-tree -r --name-only HEAD .agents/skills 2>&1)"; then
     fault "\`git ls-tree\` can't list the skills: $listed"
     return
   fi
   while IFS= read -r path; do
-    [[ $path =~ ^\.agents/skills/[^/]+/SKILL\.md$ ]] || continue
-    count=$((count + 1))
+    [[ $path == .agents/skills/* ]] || continue
+    [[ ! $path =~ ^\.agents/skills/[^/]+/SKILL\.md$ ]] || count=$((count + 1))
     [[ -s "$REPO/$path" ]] || fault "$path is missing or empty. Repair, from the repo root: git checkout HEAD -- $path"
   done <<< "$listed"
   [[ $count -gt 0 ]] || fault "this commit has no skills in .agents/skills. Repair: check out a branch made from main"
@@ -69,7 +77,7 @@ need_skills() {
 # check_area AREA: fills in faults, and ci, the GitHub check that runs the same
 # thing on a pull request. What each area's checks are: AGENTS.md.
 check_area() {
-  local as_root=()
+  local as_root=() error
   case "$1" in
     skills) need_skills ;;
     workflow)
@@ -87,7 +95,7 @@ check_area() {
     infra)
       ci=infra
       need_base; need_apt bats; need_apt qemu-img qemu-utils; need_apt gpg; need_apt python3; need_uvx
-      answers python3 -c 'import yaml' || fault "python3 can't import yaml. Repair: $(apt python3-yaml)"
+      answers python3 -c 'import yaml' >/dev/null || fault "python3 can't import yaml. Repair: $(apt python3-yaml)"
       ;;
     omarchy)
       ci=omarchy
@@ -100,13 +108,13 @@ check_area() {
     arch-setup) # omarchy/test/container.sh
       ci=setup-container
       need_base; need_apt docker docker.io
-      answers docker info || fault "docker's daemon doesn't answer \`docker info\`. Repair: run \`sudo dockerd\` in the background, if this platform allows it"
+      error="$(answers docker info)" || fault "docker can't reach its daemon: ${error:-no answer}. Repair: if it isn't running, run \`sudo dockerd\` in the background, if this platform allows it"
       ;;
     arch-exact) # exact-app/scripts/check.sh in sandbox-root.sh's Arch root
       ci=exact-app
       need_base; need_apt curl; need_apt tar; need_apt zstd
       [[ $EUID -eq 0 ]] || as_root=(sudo -n)
-      answers "${as_root[@]}" unshare --mount true || fault "sandbox-root.sh mounts folders as root, and this session can't (\`${as_root[*]:+${as_root[*]} }unshare --mount true\` fails). No repair if the platform forbids it"
+      answers "${as_root[@]}" unshare --mount true >/dev/null || fault "sandbox-root.sh mounts folders as root, and this session can't (\`${as_root[*]:+${as_root[*]} }unshare --mount true\` fails). No repair if the platform forbids it"
       ;;
     *) fault "check.sh lists this area but has no checks for it" ;;
   esac

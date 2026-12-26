@@ -30,8 +30,8 @@
 - **Test (offline):** `infra/gcp/test/run.sh` (bats; needs `qemu-utils` and `python3-yaml`) — tests run against the fake `gcloud` in `infra/gcp/test/bin/` or the fake `curl` in `infra/gcp/test/curl-bin/`, never the network; how to use them: `infra/gcp/README.md`.
 - **Test (offline):** `omarchy/test/run.sh` (bats; needs the Python Setup above) — runs the vendored theme engine in a throwaway `$HOME`, and `omarchy/setup.sh` against a throwaway root with fake system commands; rules, SHA bumps and the networked Arch container check (`omarchy/test/container.sh`): `omarchy/README.md`.
 
-- **Lint and Test, standards** (`omarchy/`, `infra/gcp/`, `exact-app/scripts/`): `tools/shell/shell-lint` (python3, no arguments) checks every covered script against `CODING_STANDARDS.md`; its own tests, and those of the `cleanup_on_exit` helper, are `tools/shell/test/run.sh` (bats), and its lint is `shellcheck tools/shell/cleanup.sh tools/shell/test/run.sh`.
-- **Lint and Test, session check** (`tools/cloud/`): `shellcheck tools/cloud/check.sh tools/cloud/test/run.sh`, `tools/shell/shell-lint tools/cloud/check.sh` and `tools/cloud/test/run.sh` (bats and git, offline).
+- **Lint and Test, standards** (`omarchy/`, `infra/gcp/`, `exact-app/scripts/`, `tools/cloud/`): `tools/shell/shell-lint` (python3, no arguments) checks every covered script against `CODING_STANDARDS.md`; its own tests, and those of the `cleanup_on_exit` helper, are `tools/shell/test/run.sh` (bats), and its lint is `shellcheck tools/shell/cleanup.sh tools/shell/test/run.sh`.
+- **Lint and Test, session check** (`tools/cloud/`): `shellcheck tools/cloud/check.sh tools/cloud/test/run.sh` and `tools/cloud/test/run.sh` (bats and git, offline).
 
 ## Exact HUD (`exact-app/`)
 
