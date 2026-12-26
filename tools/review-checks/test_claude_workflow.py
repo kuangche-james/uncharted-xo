@@ -95,8 +95,7 @@ class NothingStartsByItself(unittest.TestCase):
         issue = "review-checks-${{ github.event.issue.number }}"
         self.assertEqual(PUSH["concurrency"], {"group": pull, "queue": "max"})
         self.assertEqual(JOBS["start"]["concurrency"], {"group": issue, "queue": "max"})
-        self.assertEqual(JOBS["publish"]["concurrency"]["queue"], "max")
-        self.assertIn("needs.start.outputs.head_sha", JOBS["publish"]["concurrency"]["group"])
+        self.assertEqual(JOBS["publish"]["concurrency"], JOBS["start"]["concurrency"])
 
 
 class Push(unittest.TestCase):

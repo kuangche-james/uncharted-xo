@@ -127,12 +127,18 @@ class GitHub:
         for item in self._pages(f"/actions/artifacts?name={name}", "artifacts"):
             if item["expired"] or item["size_in_bytes"] > MAX_ARTIFACT:
                 continue
-            packed = self._fetch("GET", f"/actions/artifacts/{item['id']}/zip")
+            try:
+                packed = self._fetch("GET", f"/actions/artifacts/{item['id']}/zip")
+            except urllib.error.HTTPError as error:
+                if error.code in (404, 410):  # deleted or expired since the list was read
+                    continue
+                raise
             try:
                 with zipfile.ZipFile(io.BytesIO(packed)) as archive:
                     [member] = archive.infolist()
                     if member.file_size <= MAX_ARTIFACT:
-                        texts.append(archive.read(member).decode())
+                        # With a limit, because the header can give a false size.
+                        texts.append(archive.open(member).read(MAX_ARTIFACT).decode())
             except BROKEN:
                 continue
         return texts

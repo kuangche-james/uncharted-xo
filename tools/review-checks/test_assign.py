@@ -7,8 +7,8 @@ from datetime import timedelta
 from assign import assign
 from attempts import record_of
 from fake_github import FakeGitHub
-from publisher import seal, start
-from test_publisher import assigned, check, comment, request, result, submit
+from publisher import Refused, release, seal, start
+from test_publisher import assigned, check, comment, keep, request, result, submit
 from test_receipts import clean_receipt, finish, session_result
 
 SHA = "a" * 40
@@ -372,6 +372,25 @@ class ChangedAuthor(unittest.TestCase):
         attempt = start(hub, again)
         hub.comments.append(clean_receipt())
         self.assertEqual(finish(hub, "codex", attempt)["status"], "ambiguous")
+
+    def test_a_correction_during_the_release_stops_it(self):
+        for body in ("no disclosure", disclosure("claude")):
+            with self.subTest(body):
+                hub = assigned()
+                submit(hub, "claude", result("P1"))
+                attempt = start(hub, request(body="@codex review"))
+                keep(hub, "codex", attempt, seal(hub, 300, "codex", attempt, result()))
+                read = hub.artifact_texts
+
+                def corrected_meanwhile(name, hub=hub, read=read, body=body):
+                    hub.pull["body"] = body
+                    assign(hub, 300)
+                    return read(name)
+
+                hub.artifact_texts = corrected_meanwhile
+                with self.assertRaises(Refused):
+                    release(hub, 300, SHA)
+                self.assertEqual(hub.comments, [])
 
     def test_no_earlier_attempt_of_the_excluded_reviewer_counts_again(self):
         hub = assigned()

@@ -6,6 +6,7 @@ sets, so nothing here reads the model's words, apart from passing its findings o
 
 import json
 import sys
+from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -17,6 +18,18 @@ OUTAGES = ("overloaded", "server_error")
 
 def _dict(value) -> dict:
     return value if type(value) is dict else {}
+
+
+def _with_real_lines(findings):
+    """The findings, with null for a line such as 0, which means the whole file."""
+    if type(findings) is not list:
+        return findings
+    return [
+        {**item, "line": None}
+        if type(item) is dict and type(item.get("line")) is int and item["line"] < 1
+        else item
+        for item in findings
+    ]
 
 
 def result_of(text: str) -> dict:
@@ -33,23 +46,26 @@ def result_of(text: str) -> dict:
     basis = {"subscription_basis": "not_included"} if paid else {}
     if last.get("is_error") is not False or "findings" not in found:
         return _failure(messages, limits) | basis
-    result = {"findings": found["findings"], **basis}
+    result = {"findings": _with_real_lines(found["findings"]), **basis}
     init = next((m for m in messages if m.get("subtype") == "init"), {})
     # A name the record doesn't know is no reason to lose the review.
     if init.get("model") and FIELDS["model"](init["model"]):
         result["model"] = init["model"]
-    if usage := _dict(last.get("usage")):
-        fresh, cached, written = (
-            usage.get(name) or 0
-            for name in (
-                "input_tokens",
-                "cache_read_input_tokens",
-                "cache_creation_input_tokens",
-            )
+    usage = _dict(last.get("usage"))
+    fresh, cached, written, given = (
+        usage.get(name) or 0
+        for name in (
+            "input_tokens",
+            "cache_read_input_tokens",
+            "cache_creation_input_tokens",
+            "output_tokens",
         )
+    )
+    # Nor is a count that makes no sense.
+    if usage and all(FIELDS["input_tokens"](n) for n in (fresh, cached, written, given)):
         result["input_tokens"] = fresh + cached + written
         result["cached_tokens"] = cached
-        result["output_tokens"] = usage.get("output_tokens")
+        result["output_tokens"] = given
     return result
 
 
@@ -60,7 +76,8 @@ def _failure(messages: list[dict], limits: list[dict]) -> dict:
         failure = {"error": "quota_exhausted"}
         reset = rejected[-1].get("resetsAt") if rejected else None
         if type(reset) in (int, float):
-            failure["resets_at"] = stamp(datetime.fromtimestamp(reset, UTC))
+            with suppress(ValueError, OverflowError, OSError):  # no real time
+                failure["resets_at"] = stamp(datetime.fromtimestamp(reset, UTC))
         return failure
     return {"error": "unavailable" if errors[-1:] and errors[-1] in OUTAGES else "failed"}
 

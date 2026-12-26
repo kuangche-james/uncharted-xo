@@ -47,6 +47,7 @@ class CommandLine(unittest.TestCase):
         self.hub.artifacts.append({"name": name, "text": text})
         self.run_command(job, "mark", "sealed")
         self.run_command(job, "release")
+        return job
 
     def test_two_reviews_go_from_the_owners_comment_to_the_checks(self):
         self.review("@claude review this PR", result("P2"))
@@ -54,6 +55,12 @@ class CommandLine(unittest.TestCase):
         self.review("@codex review this PR")
         self.assertEqual(check(self.hub, "Claude")["conclusion"], "neutral")
         self.assertEqual(check(self.hub, "Codex")["conclusion"], "success")
+
+    def test_a_publish_job_that_runs_again_has_nothing_to_seal(self):
+        job = self.review("@claude review this PR", result("P2"))
+        self.hub.writes.clear()
+        self.assertEqual(self.run_command(job, "seal", "gone", "sealed"), {})
+        self.assertEqual(self.hub.writes, [])
 
 
 if __name__ == "__main__":

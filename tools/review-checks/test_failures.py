@@ -83,7 +83,9 @@ class Deadline(unittest.TestCase):
                 if sealed := seal(hub, 300, "claude", attempt, late):
                     self.assertEqual(json.loads(sealed.text)["ended_at"], "2030-01-01T12:05:00Z")
                 else:
-                    self.assertEqual(record_of(check(hub, "Claude"))["status"], status)
+                    record = record_of(check(hub, "Claude"))
+                    self.assertEqual(record["status"], status)
+                    self.assertEqual(record["ended_at"], "2030-01-01T12:05:00Z")
 
     def test_a_result_that_is_there_at_the_deadline_still_counts(self):
         hub, attempt = ask_codex()
@@ -111,6 +113,15 @@ class Deadline(unittest.TestCase):
         self.assertEqual((old["attempt_id"], old["status"]), (dead["attempt"], "timed_out"))
         self.assertEqual((current["attempt_id"], current["status"]), (new["attempt"], "pending"))
         self.assertEqual(current["retry_of"], dead["attempt"])
+
+    def test_a_dead_attempt_stays_as_it_is_when_the_new_one_is_refused(self):
+        hub, _ = ask_codex()
+        hub.clock += timedelta(minutes=30)
+        hub.pull["body"] = "no disclosure"
+        hub.writes.clear()
+        with self.assertRaises(Refused):
+            start(hub, request(body="@codex review"))
+        self.assertEqual(hub.writes, [])
 
     def test_a_sealed_review_does_not_expire(self):
         hub = assigned()
@@ -291,6 +302,32 @@ class ClaudeTranscript(unittest.TestCase):
             ended(structured_output={"findings": []}),
         )
         self.assertEqual((record["status"], run["conclusion"]), ("failed", "failure"))
+        self.assertEqual(record["subscription_basis"], "not_included")
+
+    def test_odd_telemetry_does_not_lose_the_review(self):
+        for usage in ({**USAGE, "output_tokens": -1}, {**USAGE, "input_tokens": "many"}):
+            found = result_of(
+                json.dumps([INIT, ended(usage=usage, structured_output={"findings": []})])
+            )
+            self.assertEqual(found["findings"], [])
+            self.assertNotIn("output_tokens", found)
+        _, record = self.publish(limit(resetsAt=1e300))
+        self.assertEqual((record["status"], record["quota_resets_at"]), ("quota_exhausted", None))
+
+    def test_a_finding_about_a_whole_file_does_not_lose_the_review(self):
+        given = json.loads(result("P2", line=0))
+        run, _ = self.publish(INIT, ended(structured_output=given))
+        self.assertIsNotNone(run)
+        self.assertIsNone(
+            result_of(json.dumps([ended(structured_output=given)]))["findings"][0]["line"]
+        )
+
+    def test_paid_overage_is_reported_when_the_result_has_a_wrong_form_too(self):
+        run, record = self.publish(
+            limit("allowed", isUsingOverage=True),
+            ended(structured_output={"findings": [{"priority": "P1"}]}),
+        )
+        self.assertEqual(run["output"]["title"], "Paid use is not allowed")
         self.assertEqual(record["subscription_basis"], "not_included")
 
     def test_paid_overage_is_reported_when_the_run_fails_too(self):

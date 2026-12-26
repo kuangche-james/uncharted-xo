@@ -34,11 +34,11 @@ from attempts import (
     deadline,
     declared,
     elapsed,
+    ended_now,
     notes_of,
     opened,
     output,
     record_of,
-    stamp,
     supersede,
     verified,
 )
@@ -179,12 +179,14 @@ def start(github, event: dict) -> dict:
     if stopping:
         _stop(github, pull, run, reviewer, comment, *stopping.groups()[1:])
         return {}
-    if run["status"] == "in_progress":
-        if _sealed(run) or elapsed(github, record_of(run)) < LIMIT + GRACE:
-            raise Refused("This review has already started.")
-        _fail(github, run, {"error": "timed_out"})
-        run = {**run, "status": "completed"}
+    dead = record_of(run) if run["status"] == "in_progress" else None
+    if dead and (_sealed(run) or elapsed(github, dead) < LIMIT + GRACE):
+        raise Refused("This review has already started.")
     record = _new_record(github, pull, run, reviewer, comment)
+    if dead:
+        _fail(github, run, {"error": "timed_out"})
+        cancel_run_of(github, dead)
+        run = {**run, "status": "completed"}
     if route == "claude_action":
         # The workflow signs in with the owner's subscription token and has no API key.
         record.update(environment="github_actions", subscription_basis="included")
@@ -299,11 +301,11 @@ def _result(text: str | None, trusted: bool) -> dict:
     found = found if type(found) is dict else {}
     ended = found.get("ended_at")
     failure = {"error": "failed", "ended_at": ended if FIELDS["ended_at"](ended) else None}
+    if found.get("subscription_basis") == "not_included":
+        failure["subscription_basis"] = "not_included"
     if type(found.get("error")) is str and found["error"] in FAILURES:
         reset = found.get("resets_at")
         kept = found if trusted else {**failure, "error": found["error"]}
-        if found.get("subscription_basis") == "not_included":
-            kept["subscription_basis"] = "not_included"
         return {**kept, "resets_at": reset if FIELDS["quota_resets_at"](reset) else None}
     return failure
 
@@ -357,7 +359,7 @@ def _finish(
     )
 
 
-def _fail(github, run: dict, result: dict, evidence: dict | None = None) -> None:
+def _fail(github, run: dict, result: dict, evidence: dict | None = None, **changes) -> None:
     """End the attempt without a review, for the reason the result gives."""
     error, reset = result["error"], result.get("resets_at")
     conclusion, title, why = FAILURES[error]
@@ -365,11 +367,32 @@ def _fail(github, run: dict, result: dict, evidence: dict | None = None) -> None
         why += f" It resets at {reset}." if reset else " The reset time is not known."
     if error == "ambiguous" and route_of(run) == "session":
         why = "The submissions disagree. The owner starts another attempt to settle it."
-    _finish(github, run, error, conclusion, title, why, result, evidence, quota_resets_at=reset)
+    _finish(
+        github,
+        run,
+        error,
+        conclusion,
+        title,
+        why,
+        result,
+        evidence,
+        quota_resets_at=reset,
+        **changes,
+    )
 
 
 def _left_out(result: dict) -> list[str]:
     return [f"- Left out: `{ref}`: {reason}" for ref, reason in result.get("left_out", [])]
+
+
+def has_ended(github, number: int, attempt: dict) -> bool:
+    """Whether this attempt is sealed or over, so that a repeated job has nothing to seal."""
+    return any(
+        run["id"] == attempt["check_run"]
+        and (record_of(run) or {}).get("attempt_id") == attempt["attempt"]
+        and (run["status"] == "completed" or _sealed(run))
+        for run in checks_of(github, number, attempt["head_sha"])
+    )
 
 
 def _open_check(github, number: int, reviewer: str, attempt: dict) -> dict:
@@ -405,17 +428,21 @@ def seal(github, number: int, reviewer: str, attempt: dict, text: str | None) ->
         return None
     on_the_pr = route_of(run) != "claude_action"
     result = _result(text, trusted=on_the_pr)
+    # When the review ended, which can be long before this runs. It can't be in the future.
+    now = ended_now(github, record_of(run))
+    ended = min(max(result.pop("ended_at", None) or now, record_of(run)["started_at"]), now)
     if result.get("subscription_basis") == "not_included":
         why = "It was not covered by a subscription, so it doesn't count."
-        _finish(github, run, "failed", "failure", "Paid use is not allowed", why, result)
+        _finish(
+            github, run, "failed", "failure", "Paid use is not allowed", why, result, ended_at=ended
+        )
         return None
     # collect() has compared the deadline with the time of a result that is on the PR.
-    ended = result.pop("ended_at", None) or stamp(github.now())
     late = not on_the_pr and ended >= deadline(record_of(run))
     if late and result.get("error", "failed") == "failed":
         result = {"error": "timed_out"}
     if "error" in result:
-        _fail(github, run, result)
+        _fail(github, run, result, ended_at=ended)
         return None
     sealed = json.dumps(
         {
@@ -424,7 +451,7 @@ def seal(github, number: int, reviewer: str, attempt: dict, text: str | None) ->
             "base_sha": pull["base"]["sha"],
             "reviewer": reviewer,
             "attempt": attempt["attempt"],
-            "ended_at": max(ended, record_of(run)["started_at"]),
+            "ended_at": ended,
             "result": result,
         }
     )
@@ -465,15 +492,19 @@ def release(github, number: int, head_sha: str) -> None:
     }
     if len(seals) != 2 or not all(seals.values()):
         return
+    assigned = {reviewer: run["id"] for reviewer, run in runs.items()}
     waiting = []
     for reviewer, run in runs.items():
         if run["status"] != "completed":
             texts = github.artifact_texts(sealed_name(number, head_sha, reviewer))
             waiting.append((reviewer, run, matching(texts, seals[reviewer][1])))
     for reviewer, run, submission in waiting:
-        # Again for each, because a push can arrive between the two.
+        # Again for each, because a push or a correction can arrive between the two.
         if _allowed(github, number)["head"]["sha"] != head_sha:
             raise Refused("The PR has a newer commit.")
+        now = _assigned(github, number, head_sha)
+        if {name: check["id"] for name, check in now.items()} != assigned:
+            raise Refused("The assignment changed.")
         if submission is None:
             why = "No kept result matches the sealed one."
             _finish(github, run, "failed", "failure", "The sealed result is missing", why)
@@ -589,6 +620,9 @@ def _main(command: str, *args: str) -> None:
             Path(result).write_text(_wait(github, number, reviewer, attempt))
         elif command == "seal":
             result, kept = args
+            if has_ended(github, number, attempt):
+                print("This attempt has its result already.")
+                return
             try:
                 text = Path(result).read_text()
             except (OSError, UnicodeDecodeError):

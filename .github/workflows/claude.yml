@@ -154,7 +154,7 @@ jobs:
           name: untrusted-result
           path: ${{ runner.temp }}/result.json
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 30 # as long as the publish job can be run again
 
   # Codex and signed-in sessions leave their result on the PR. This job only looks for it.
   receipt:
@@ -188,15 +188,16 @@ jobs:
           name: untrusted-result
           path: ${{ runner.temp }}/result.json
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 30 # as long as the publish job can be run again
 
   publish:
     needs: [start, review, receipt]
     # Also after a failed or cancelled review, so its check never stays open.
     if: always() && needs.start.outputs.attempt != ''
-    # Two at once could each post the same review.
+    # Two at once could each post the same review. The group is also that of every other
+    # job that writes these checks, so none of them overwrites another's.
     concurrency:
-      group: review-publish-${{ github.event.issue.number }}-${{ needs.start.outputs.head_sha }}
+      group: review-checks-${{ github.event.issue.number }}
       queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -246,7 +247,7 @@ jobs:
         if: steps.seal.outputs.artifact != ''
         run: python3 tools/review-checks/publisher.py mark "$RUNNER_TEMP/sealed.json"
 
-      # Always, so running this job again finishes a release that failed.
+      # Also after a failed step, so running this job again finishes a release that failed.
       - name: Release the reviews once both are sealed
-        if: always()
+        if: "!cancelled()"
         run: python3 tools/review-checks/publisher.py release

@@ -30,7 +30,9 @@ class Handler(BaseHTTPRequestHandler):
             page = int(parse_qs(url.query)["page"][0])
             self.answer([{"id": n} for n in range(100 if page == 1 else 3)])
         elif url.path == "/repos/o/r/actions/artifacts":
-            self.answer({"artifacts": [artifact(1), artifact(2)]})
+            self.answer({"artifacts": [artifact(3), artifact(1), artifact(2)]})
+        elif url.path.endswith("/3/zip"):
+            self.send_error(410)
         elif url.path.endswith("/zip"):
             self.send_response(302)
             self.send_header("Location", "/storage1" if "/1/" in url.path else "/storage2")
