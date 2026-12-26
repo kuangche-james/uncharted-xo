@@ -51,7 +51,7 @@ need() {
 
 apt() { printf 'sudo apt-get update && sudo apt-get install -y %s' "$1"; }
 need_apt() { need "$1" "$(apt "${2:-$1}")"; }
-need_uv() { need "${1:-uv}" "$(apt pipx) && pipx install uv, then put ~/.local/bin on PATH"; }
+need_uv() { need "${1:-uv}" "$(apt pipx) && pipx install uv && export PATH=\"\$HOME/.local/bin:\$PATH\""; }
 # The lint commands get their pinned shellcheck through uvx.
 need_uvx() { need_uv uvx; }
 
