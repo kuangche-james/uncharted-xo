@@ -4,7 +4,7 @@
 
 ## Check a session
 
-From the repo root, name the areas your issue touches. With no area it checks them all. The two Arch areas need more than a usual sandbox has, so expect them to be missing.
+From the repo root, name the areas your issue touches. With no area it checks them all. In a fresh session the two Arch areas are usually missing; [Repair a session](#repair-a-session) says how to get them.
 
 ```bash
 tools/cloud/check.sh skills workflow analytics
@@ -23,10 +23,45 @@ tools/cloud/check.sh skills workflow analytics
 | `arch-exact` | `exact-app/scripts/check.sh`, in the Arch root `sandbox-root.sh` makes | `exact-app` |
 
 - **`OK`** (exit 0 when every area asked for is OK): the tools are there and run. Start the issue with the baseline in `docs/agents/sdlc.md` step 1.
-- **`MISSING`** (exit 1): the lines under it name the tool, its repair on Debian or Ubuntu, and the CI check. Repair it if you can, then run `check.sh` again. If the platform doesn't allow the repair, leave the area to that CI check, as `docs/agents/sdlc.md` step 3 says.
+- **`MISSING`** (exit 1): the lines under it name the tool, its repair on Debian or Ubuntu, and the CI check. Follow [Repair a session](#repair-a-session).
 - **Exit 2**: the area name is wrong.
 
-`skills` and `workflow` have no CI check. If they can't be repaired, use another session.
+## Repair a session
+
+1. **Repair only what your issue needs.** Run the repair `check.sh` prints, for the areas you named. For a missing tool it is a command to run as printed, except for `gh`; the other lines say in words what to do. A repair adds one tool, so there is no need to rebuild the environment or reinstall what works.
+2. **Run `check.sh` again** with the same areas, then the area's own command from `AGENTS.md`. Only that command shows that the check passes.
+3. **If the repair fails or the platform forbids it,** leave the area to the CI check `check.sh` names (`docs/agents/sdlc.md` step 3). `skills` and `workflow` have no CI check: use another session.
+4. **If a host is blocked,** ask the owner to allow it in the environment's network settings, and use the CI check meanwhile.
+
+Two repairs need care:
+
+- **`uv`:** the `export PATH` in its repair lasts for one shell. If your agent starts a new shell for each command, put the `export` in front of each one.
+- **Docker:** `sudo dockerd` doesn't return, so start it in the background and give it a few seconds: `sudo dockerd > /tmp/dockerd.log 2>&1 &`. If `check.sh` still can't reach it, read that log. The Docker commands need root or membership of the `docker` group; without either, use the CI check. When you're done, stop only a daemon you started: `sudo kill "$(cat /var/run/docker.pid)"`.
+
+A repair is lost with the session. To keep it, add it to the environment's setup script (the owner does this).
+
+[The recorded run](../../docs/evidence/m5/session-repair.md) shows a missing tool, its repair and the recheck, with the tested revision.
+
+## Where the Arch checks run
+
+| Area | In the session | In CI |
+| --- | --- | --- |
+| `arch-setup` | Docker's daemon, then the `docker run` command in [`omarchy/README.md`](../../omarchy/README.md) (about 1 minute) | `setup-container` |
+| `arch-exact` | `zstd` and the right to mount, then `sudo exact-app/scripts/sandbox-root.sh exact-app/scripts/check.sh` (about 15 minutes the first time); before you delete the Arch root, [unmount it](../../exact-app/README.md) | `exact-app` |
+
+On a PR, each CI check starts only if certain folders change ([the list](../../docs/agents/sdlc.md#systems-and-their-roles)). For any other PR, run its workflow by hand on the branch: Actions, then **Omarchy CI** or **Exact app CI**, then **Run workflow**.
+
+### Behind a proxy
+
+Claude Code Cloud's proxy re-signs TLS. `sandbox-root.sh` handles that itself. The Docker check needs the proxy settings and its certificate:
+
+```bash
+docker run --rm --network host \
+  -e HTTPS_PROXY -e https_proxy -e NO_PROXY -e no_proxy -e UV_SYSTEM_CERTS=1 \
+  -v ~/.ccr/ca-bundle.crt:/etc/ca-certificates/trust-source/anchors/sandbox-ca.crt:ro \
+  -v "$PWD:/src:ro" archlinux:latest \
+  sh -c 'update-ca-trust && exec bash /src/omarchy/test/container.sh'
+```
 
 ## Each platform
 
@@ -36,8 +71,8 @@ tools/cloud/check.sh skills workflow analytics
 | --- | --- | --- | --- |
 | Finds the skills | Doesn't discover `.agents/skills/`: read `.agents/skills/<name>/SKILL.md` by path, or use the `mattpocock-skills` plugin where installed | Discovers `.agents/skills/` | Discovers `.agents/skills/` |
 | Repair that lasts | The cloud environment's setup script | The environment's setup script | Unknown |
-| `check.sh` run there | 2026-12-26, a fresh session: all but the two Arch areas OK | Not yet | No full result recorded yet |
-| Known gaps | Docker is installed, but its daemon isn't running. `zstd` is missing. Hosts outside the environment's allowlist are blocked. | OpenAI's public [base image](https://github.com/openai/codex-universal/blob/main/Dockerfile) (read 2026-12-26) installs `git`, `jq` and `uv`, but doesn't name `gh`, `bats`, `qemu-utils`, Docker or `zstd`. The owner's setup may add them. | `python3` is a `pyenv` shim, so apt's `python3-yaml` doesn't reach it: use `python3 -m pip install pyyaml` (reported by an Antigravity session, 2026-12-26). The rest is unknown. |
+| `check.sh` run there | 2026-12-26, a fresh session: all but the two Arch areas OK. After their repairs: all OK | Not yet | No full result recorded yet |
+| Known gaps | At the start, Docker's daemon isn't running and `zstd` is missing; both can be repaired. Docker Hub may refuse a download for a while (rate limit). Hosts outside the environment's allowlist are blocked. | OpenAI's public [base image](https://github.com/openai/codex-universal/blob/main/Dockerfile) (read 2026-12-26) installs `git`, `jq` and `uv`, but doesn't name `gh`, `bats`, `qemu-utils`, Docker or `zstd`. The owner's setup may add them. | `python3` is a `pyenv` shim, so apt's `python3-yaml` doesn't reach it: use `python3 -m pip install pyyaml` (reported by an Antigravity session, 2026-12-26). The rest is unknown. |
 
 "Unknown" means nobody has checked. The first session on a platform to run `check.sh` updates its column.
 
@@ -49,4 +84,4 @@ tools/cloud/check.sh skills workflow analytics
 
 ## Test
 
-`tools/cloud/test/run.sh` (bats and git) runs `check.sh` with fake tools and takes away each tool an area needs, one at a time. A new area, or a new tool in a suite, needs a line in that test's table. The `shell-standards` CI job runs it.
+`tools/cloud/test/run.sh` (bats and git) runs `check.sh` with fake tools and takes away each tool an area needs, one at a time. It also runs the printed repairs for apt tools and `uv` against a fake `apt-get` and `pipx`, and checks the area again. A new area, or a new tool in a suite, needs a line in those tests' tables, and a new apt package one in `fake_apt`. The `shell-standards` CI job runs it.
