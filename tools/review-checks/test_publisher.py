@@ -17,9 +17,9 @@ def pull_request(fork=False, author="antigravity"):
     return {
         "number": 300,
         "state": "open",
+        "merged": False,
         "draft": False,
-        "body": "## AI Disclosure\n\n"
-        f"- **Primary author:** {author}\n- **Contributors:** none\n",
+        "body": f"## AI Disclosure\n\n- **Primary author:** {author}\n- **Contributors:** none\n",
         "head": {"sha": HEAD, "repo": {"id": 2 if fork else 1}},
         "base": {"sha": "b" * 40, "repo": {"id": 1}},
         "changed_files": 1,

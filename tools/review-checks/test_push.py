@@ -13,6 +13,7 @@ WAITING = ("queued", None)
 def push(hub, sha=PUSHED):
     before = hub.pull["head"]["sha"]
     hub.pull["head"]["sha"] = sha
+    hub.run_id = 6001  # a push has its own workflow run
     assign(hub, 300, before)
 
 
@@ -29,12 +30,8 @@ class Push(unittest.TestCase):
         hub = assigned()
         push(hub)
         cancelled = ("completed", "cancelled")
-        self.assertEqual(
-            rows(hub, HEAD), {"Review: Codex": cancelled, "Review: Claude": cancelled}
-        )
-        self.assertEqual(
-            rows(hub, PUSHED), {"Review: Codex": WAITING, "Review: Claude": WAITING}
-        )
+        self.assertEqual(rows(hub, HEAD), {"Review: Codex": cancelled, "Review: Claude": cancelled})
+        self.assertEqual(rows(hub, PUSHED), {"Review: Codex": WAITING, "Review: Claude": WAITING})
         # The old checks go first, so a run that dies leaves nothing that looks current.
         self.assertEqual(
             [name for name, _ in hub.writes],
@@ -46,7 +43,7 @@ class Push(unittest.TestCase):
         attempt = start(hub, request())
         before = record_of(check(hub, "Claude"))
         push(hub)
-        self.assertEqual(hub.cancelled, [hub.run_id])
+        self.assertEqual(hub.cancelled, [5001])
         [old] = [run for run in hub.runs if run["id"] == attempt["check_run"]]
         record = record_of(old)
         self.assertEqual(record["status"], "superseded")
@@ -61,9 +58,7 @@ class Push(unittest.TestCase):
         before = hub.check_runs(HEAD)
         push(hub)
         self.assertEqual(hub.check_runs(HEAD), before)
-        self.assertEqual(
-            rows(hub, PUSHED), {"Review: Codex": WAITING, "Review: Claude": WAITING}
-        )
+        self.assertEqual(rows(hub, PUSHED), {"Review: Codex": WAITING, "Review: Claude": WAITING})
 
     def test_a_sealed_review_keeps_the_way_to_its_result(self):
         hub = assigned()

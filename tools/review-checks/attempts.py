@@ -144,6 +144,11 @@ def record_of(run: dict) -> dict | None:
     return record
 
 
+def attempt_name(record: dict) -> str:
+    """The artifact that keeps the first event of this attempt."""
+    return f"review-attempt-{record['pull_request']}-{record['head_sha']}-{record['attempt_id']}"
+
+
 def output(title: str, words: str, record: dict, *notes: str) -> dict:
     """What the check shows: the words, then what identifies the attempt."""
     lines = [
@@ -168,9 +173,13 @@ def supersede(github, run: dict, title: str, why: str) -> None:
     fields = {"title": title, "summary": why}
     if record:
         fields = output(title, why, closed(github, record, "superseded"), *notes_of(run))
-    github.update_check_run(
-        run["id"], status="completed", conclusion="cancelled", output=fields
-    )
-    # After the check, which matters more: the run may have ended by itself.
+    github.update_check_run(run["id"], status="completed", conclusion="cancelled", output=fields)
     if record:
-        github.cancel_workflow_run(int(record["execution_ref"].removeprefix("workflow_run/")))
+        cancel_run_of(github, record)
+
+
+def cancel_run_of(github, record: dict) -> None:
+    """Stop the workflow run of an attempt that has ended, unless this is that run."""
+    kind, _, run_id = record["execution_ref"].partition("/")
+    if kind == "workflow_run" and run_id != str(github.run_id):
+        github.cancel_workflow_run(int(run_id))

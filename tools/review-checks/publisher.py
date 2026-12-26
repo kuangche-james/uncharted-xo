@@ -11,15 +11,31 @@ import re
 import sys
 import time
 from collections import Counter
+from datetime import timedelta
 from pathlib import Path
 from typing import NamedTuple
 
 from assign import ASSIGNMENT, MARK, Held, authorship, fork_authorization, select
-from attempts import SEALED, closed, declared, ended_now, notes_of, opened, output, record_of, supersede, verified
+from attempts import (
+    LIMIT,
+    SEALED,
+    attempt_name,
+    cancel_run_of,
+    closed,
+    declared,
+    elapsed,
+    ended_now,
+    notes_of,
+    opened,
+    output,
+    record_of,
+    supersede,
+    verified,
+)
 from client import GitHub
 from receipts import collect as find_result
 from receipts import from_owner, route_of, unique_keys
-from review_attempts import FIELDS
+from review_attempts import FIELDS, write_jsonl
 
 # What one finding may hold. A result with anything else is not used at all.
 FINDING = {
@@ -37,6 +53,15 @@ COMMANDS = {
         r"/accept-review (codex) ((?:issue_comment|pull_request_review)/[1-9][0-9]{0,18})\s*\Z"
     ),
 }
+STOP = re.compile(
+    r"/stop-review (codex|claude|antigravity) (quota|outage|error|unclear)"
+    r"(?: (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ))?\s*\Z"
+)
+STOPS = {"quota": "quota_exhausted", "outage": "unavailable", "error": "failed"}
+# The publish job may need this long after the deadline, before an attempt counts as dead.
+GRACE = timedelta(minutes=10)
+# Seconds between two looks at the PR.
+POLL = 30
 # Whose word a route's result is.
 METHODS = {
     "claude_action": "github_api",
@@ -59,6 +84,12 @@ FOUND = {"reference", "link", "left_out"}
 # How an attempt without a usable result ends: conclusion, title and explanation.
 FAILURES = {
     "timed_out": ("failure", "Timed out", "No result came within 15 minutes."),
+    "quota_exhausted": (
+        "neutral",
+        "Quota exhausted: review incomplete",
+        "The included quota is used up. Only the owner starts another attempt.",
+    ),
+    "unavailable": ("failure", "Provider outage", "The provider could not run the review."),
     "failed": (
         "failure",
         "No usable result",
@@ -67,8 +98,7 @@ FAILURES = {
     "ambiguous": (
         "failure",
         "Held for the owner: unclear evidence",
-        "It is not clear which result answers this attempt. To settle it, the owner comments "
-        "`/accept-review codex <reference>` with a Codex receipt named below, or starts again.",
+        "The owner accepts one Codex receipt below with `/accept-review codex <reference>`.",
     ),
 }
 MAX_RESULT = 1_000_000  # characters
@@ -114,53 +144,50 @@ def _assigned(github, head_sha: str) -> dict[str, dict]:
 
 
 def start(github, event: dict) -> dict:
-    """Open one attempt for the owner's request, or raise Refused and write nothing."""
+    """Open one attempt for the owner's request, or raise Refused and write nothing.
+
+    Return what the workflow needs next: nothing when the owner only stopped a review.
+    """
     comment = event["comment"]
     route, command = next(
         ((name, m) for name, form in COMMANDS.items() if (m := form.match(comment["body"]))),
         (None, None),
     )
+    stopping = STOP.match(comment["body"])
     if (
         event["action"] != "created"
         or "pull_request" not in event["issue"]
         or not from_owner(comment)
-        or not command
+        or not (command or stopping)
     ):
-        raise Refused("Only the owner's own new comment on a PR starts a review.")
-    reviewer = command[1]
+        raise Refused("Only the owner's own new comment on a PR starts or stops a review.")
+    reviewer = (command or stopping)[1]
     number = event["issue"]["number"]
     pull = _allowed(github, number)
     head_sha = pull["head"]["sha"]
     run = _assigned(github, head_sha).get(reviewer)
     if run is None:
         raise Refused(f"{reviewer.capitalize()} is not assigned to this head.")
+    if stopping:
+        _stop(github, pull, run, reviewer, comment, *stopping.groups()[1:])
+        return {}
     if run["status"] == "in_progress":
-        raise Refused("This review has already started.")
-    try:
-        roles = authorship(pull, github.pull_request_commits(number))
-    except Held as reason:
-        raise Refused(f"Authorship is unclear: {reason}") from None
-    if reviewer not in select(roles[0], number):
-        raise Refused(f"{reviewer.capitalize()} can't review this author's PR.")
-    earlier = [
-        record
-        for other in github.check_runs(head_sha)
-        if other["external_id"] == run["external_id"] and (record := record_of(other))
-    ]
-    record = opened(github, pull, run, reviewer, roles, earlier)
-    record["started_at"] = comment["created_at"]
+        if _sealed(run) or elapsed(github, record_of(run)) < LIMIT + GRACE:
+            raise Refused("This review has already started.")
+        _fail(github, run, {"error": "timed_out"})
+        run = {**run, "status": "completed"}
+    record = _new_record(github, pull, run, reviewer, comment)
     if route == "claude_action":
         # The workflow signs in with the owner's subscription token and has no API key.
         record.update(environment="github_actions", subscription_basis="included")
         record["provenance"]["subscription_basis"] = declared("included")
-    route = " ".join([route, *command.groups()[1:]])
     fields = {
         "status": "in_progress",
         "output": output(
             "Review in progress",
             "The owner started this review.",
             record,
-            f"- Route: `{route}`",
+            f"- Route: `{' '.join([route, *command.groups()[1:]])}`",
         ),
     }
     if run["status"] == "completed":  # a retry, so keep the earlier outcome
@@ -175,12 +202,61 @@ def start(github, event: dict) -> dict:
         raise Refused("The PR has a newer commit.")
     return {
         "reviewer": reviewer,
-        "route": route.split()[0],
+        "route": route,
         "attempt": record["attempt_id"],
         "check_run": run["id"],
         "head_sha": head_sha,
         "base_sha": pull["base"]["sha"],
+        "record_name": attempt_name(record),
+        "record": write_jsonl([record]),
     }
+
+
+def _new_record(github, pull: dict, run: dict, reviewer: str, comment: dict) -> dict:
+    number, head_sha = pull["number"], pull["head"]["sha"]
+    try:
+        roles = authorship(pull, github.pull_request_commits(number))
+    except Held as reason:
+        raise Refused(f"Authorship is unclear: {reason}") from None
+    if reviewer not in select(roles[0], number):
+        raise Refused(f"{reviewer.capitalize()} can't review this author's PR.")
+    earlier = [
+        record
+        for other in github.check_runs(head_sha)
+        if other["external_id"] == run["external_id"] and (record := record_of(other))
+    ]
+    return {
+        **opened(github, pull, run, reviewer, roles, earlier),
+        "started_at": comment["created_at"],
+    }
+
+
+def _stop(github, pull, run, reviewer, comment, cause: str, reset: str | None) -> None:
+    """End a waiting or running review on the owner's word, without a result."""
+    if run["status"] == "completed" or _sealed(run):
+        raise Refused("This review already has its result.")
+    if reset and not FIELDS["quota_resets_at"](reset):
+        raise Refused("The reset time is not a real time.")
+    running = record_of(run)
+    if not running:
+        record = _new_record(github, pull, run, reviewer, comment)
+        run = {**run, "output": output("", "", record, "- Route: `session`")}
+    said = f"issue_comment/{comment['id']}"
+    evidence = verified(github, "owner_attestation", said)
+    if cause == "unclear":
+        title = "Blocked: subscription cover is unclear"
+        why = "The owner stopped it, because included quota or protection from paid use is unclear."
+        _finish(github, run, "failed", "failure", title, why, evidence=evidence)
+    else:
+        # Codex gives no answer when quota is out, so a later receipt isn't for this request.
+        answered = {"reference": said} if cause == "quota" else {}
+        _fail(github, run, {"error": STOPS[cause], "resets_at": reset, **answered}, evidence)
+    if running:
+        cancel_run_of(github, running)
+
+
+def _sealed(run: dict) -> bool:
+    return bool(SEALED.search((run["output"] or {}).get("summary") or ""))
 
 
 def _valid(result, trusted: bool = False) -> bool:
@@ -209,11 +285,13 @@ def _result(text: str | None, trusted: bool) -> dict:
     except (ValueError, RecursionError):
         found = None
     if type(found) is dict and type(found.get("error")) is str and found["error"] in FAILURES:
-        return found if trusted else {"error": found["error"]}
+        reset = found.get("resets_at")
+        kept = found if trusted else {"error": found["error"]}
+        return {**kept, "resets_at": reset if FIELDS["quota_resets_at"](reset) else None}
     return found if _valid(found, trusted) else {"error": "failed"}
 
 
-def _artifact(number: int, head_sha: str, reviewer: str) -> str:
+def sealed_name(number: int, head_sha: str, reviewer: str) -> str:
     return f"review-{number}-{head_sha}-{reviewer}"
 
 
@@ -225,6 +303,7 @@ def _finish(
     title: str,
     why: str,
     result: dict | None = None,
+    evidence: dict | None = None,
     **changes,
 ) -> None:
     """End the attempt of this check, and record how and on what evidence."""
@@ -232,7 +311,8 @@ def _finish(
     record = record_of(run)
     route = route_of(run).split()[0]
     reference = result.get("reference", record["execution_ref"])
-    evidence = verified(github, METHODS[route], reference) if status == "completed" else None
+    if status == "completed":
+        evidence = verified(github, METHODS[route], reference)
     for field in ABOUT:
         if field in result:
             changes[field] = result[field]
@@ -240,7 +320,7 @@ def _finish(
     for field in ("model", "subscription_basis"):
         if field in result:
             record["provenance"][field] = declared(result[field])
-    if evidence and route != "claude_action":
+    if status == "completed" and route != "claude_action":
         # Codex names the revision itself. The owner vouches for a session's.
         method = "owner_attestation" if route == "session" else "provider_receipt"
         record["provenance"] |= dict.fromkeys(
@@ -260,6 +340,15 @@ def _finish(
     )
 
 
+def _fail(github, run: dict, result: dict, evidence: dict | None = None) -> None:
+    """End the attempt without a review, for the reason the result gives."""
+    error, reset = result["error"], result.get("resets_at")
+    conclusion, title, why = FAILURES[error]
+    if error == "quota_exhausted":
+        why += f" It resets at {reset}." if reset else " The reset time is not known."
+    _finish(github, run, error, conclusion, title, why, result, evidence, quota_resets_at=reset)
+
+
 def _left_out(result: dict) -> list[str]:
     return [f"- Left out: `{ref}`: {reason}" for ref, reason in result.get("left_out", [])]
 
@@ -273,7 +362,7 @@ def _open_check(github, reviewer: str, attempt: dict) -> dict:
         or run["status"] != "in_progress"
         or not (run["external_id"] or "").startswith(f"{MARK}{reviewer}/")
         or (record_of(run) or {}).get("attempt_id") != attempt["attempt"]
-        or SEALED.search(run["output"]["summary"])
+        or _sealed(run)
     ):
         raise Refused("This attempt is not open.")
     return run
@@ -296,8 +385,11 @@ def seal(github, number: int, reviewer: str, attempt: dict, text: str | None) ->
         _finish(github, run, "failed", "failure", "Not published", str(reason))
         return None
     result = _result(text, trusted=route_of(run) != "claude_action")
-    if error := result.get("error"):
-        _finish(github, run, error, *FAILURES[error], result)
+    if "error" in result:
+        # A job that GitHub stopped at its time limit leaves nothing that says so.
+        if result["error"] == "failed" and elapsed(github, record_of(run)) >= LIMIT:
+            result["error"] = "timed_out"
+        _fail(github, run, result)
         return None
     if result.get("subscription_basis") == "not_included":
         why = "It was not covered by a subscription, so it doesn't count."
@@ -327,7 +419,7 @@ def seal(github, number: int, reviewer: str, attempt: dict, text: str | None) ->
             f"- Sealed: `sha256:{digest}`",
         ),
     )
-    return Sealed(_artifact(number, head_sha, reviewer), sealed)
+    return Sealed(sealed_name(number, head_sha, reviewer), sealed)
 
 
 def collect(github, number: int, reviewer: str, attempt: dict) -> str | None:
@@ -349,8 +441,8 @@ def release(github, number: int, head_sha: str) -> None:
     waiting = []
     for reviewer, run in runs.items():
         if run["status"] != "completed":
-            texts = github.artifact_texts(_artifact(number, head_sha, reviewer))
-            waiting.append((reviewer, run, _matching(texts, seals[reviewer][1])))
+            texts = github.artifact_texts(sealed_name(number, head_sha, reviewer))
+            waiting.append((reviewer, run, matching(texts, seals[reviewer][1])))
     for reviewer, run, submission in waiting:
         # Again for each, because a push can arrive between the two.
         if _allowed(github, number)["head"]["sha"] != head_sha:
@@ -391,7 +483,7 @@ def release(github, number: int, head_sha: str) -> None:
         )
 
 
-def _matching(texts: list[str], digest: str) -> dict | None:
+def matching(texts: list[str], digest: str) -> dict | None:
     """The kept submission with this digest. Anything else by that name is ignored."""
     for text in texts:
         if hashlib.sha256(text.encode()).hexdigest() == digest:
@@ -411,14 +503,14 @@ def _comment_once(github, number: int, attempt: str, text: str) -> None:
 
 def _render(reviewer: str, submission: dict, findings: list[dict]) -> str:
     """The review as Markdown, with the reviewer's own words as inert text."""
-    parts = [
+    heading = (
         f"### {reviewer.capitalize()} review\n\n- Revision: `{submission['head_sha']}`\n"
         f"- Attempt: `{submission['attempt']}`\n- Findings: {len(findings)}\n"
-    ]
-    size = len(parts[0])
+    )
+    parts, size = [heading], len(heading)
     for shown, finding in enumerate(findings):
         where = finding["path"] + (f":{finding['line']}" if finding["line"] else "")
-        words = _inert(f"{where}\n{finding['title']}\n\n{finding['body']}")
+        words = inert(f"{where}\n{finding['title']}\n\n{finding['body']}")
         # A fence longer than any run of backticks inside can't be closed from inside.
         fence = "`" * max(3, 1 + max(map(len, re.findall("`+", words)), default=0))
         part = f"\n**{finding['priority']}**\n\n{fence}text\n{words}\n{fence}\n"
@@ -432,10 +524,24 @@ def _render(reviewer: str, submission: dict, findings: list[dict]) -> str:
     return "".join(parts)
 
 
-def _inert(text: str) -> str:
+def inert(text: str) -> str:
     """Drop control and formatting characters, and break mentions: a bot reads raw text."""
     kept = "".join(char for char in text if char == "\n" or char.isprintable())
     return kept.replace("@", "@\N{ZERO WIDTH SPACE}")
+
+
+def _wait(github, number: int, reviewer: str, attempt: dict) -> str:
+    """Look for the result until it is there. collect() ends this at the attempt's deadline."""
+    give_up = time.monotonic() + (LIMIT + timedelta(minutes=2)).total_seconds()
+    while True:
+        try:
+            if text := collect(github, number, reviewer, attempt):
+                return text
+        except OSError as error:  # GitHub didn't answer, which says nothing about the review
+            print(f"::warning::{error}")
+        if time.monotonic() > give_up:
+            sys.exit("::error::GitHub gave no usable answer before the deadline.")
+        time.sleep(POLL)
 
 
 def _main(command: str, *args: str) -> None:
@@ -444,25 +550,32 @@ def _main(command: str, *args: str) -> None:
     number = event["issue"]["number"]
     outputs = {}
     if command == "start":
+        [kept] = args
         outputs = start(github, event)
-    elif command == "seal":
-        reviewer, result, kept = args
+        Path(kept).write_text(outputs.pop("record", ""))
+    elif command == "release":
+        release(github, number, os.environ["HEAD_SHA"])
+    else:
+        reviewer = os.environ["REVIEWER"]
         attempt = {
             "attempt": os.environ["ATTEMPT"],
             "check_run": int(os.environ["CHECK_RUN"]),
             "head_sha": os.environ["HEAD_SHA"],
         }
-        try:
-            text = Path(result).read_text()
-        except (OSError, UnicodeDecodeError):
-            text = None
-        if sealed := seal(github, number, reviewer, attempt, text):
-            Path(kept).write_text(sealed.text)
-            outputs = {"artifact": sealed.artifact}
-    elif command == "release":
-        release(github, number, os.environ["HEAD_SHA"])
-    else:
-        sys.exit(f"unknown command: {command}")
+        if command == "wait":
+            [result] = args
+            Path(result).write_text(_wait(github, number, reviewer, attempt))
+        elif command == "seal":
+            result, kept = args
+            try:
+                text = Path(result).read_text()
+            except (OSError, UnicodeDecodeError):
+                text = None
+            if sealed := seal(github, number, reviewer, attempt, text):
+                Path(kept).write_text(sealed.text)
+                outputs = {"artifact": sealed.artifact}
+        else:
+            sys.exit(f"unknown command: {command}")
     with open(os.environ["GITHUB_OUTPUT"], "a") as file:
         file.writelines(f"{name}={value}\n" for name, value in outputs.items())
 

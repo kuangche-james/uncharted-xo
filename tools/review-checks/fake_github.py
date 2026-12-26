@@ -83,7 +83,12 @@ class FakeGitHub:
 
     def create_check_run(self, **fields) -> dict:
         self.writes.append(("create_check_run", copy.deepcopy(fields)))
-        run = {"id": len(self.runs) + 1, "conclusion": None, "output": None, **copy.deepcopy(fields)}
+        run = {
+            "id": len(self.runs) + 1,
+            "conclusion": None,
+            "output": None,
+            **copy.deepcopy(fields),
+        }
         self.runs.append(run)
         return copy.deepcopy(run)
 

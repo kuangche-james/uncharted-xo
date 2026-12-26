@@ -197,7 +197,7 @@ class WhatTheOwnerReads(unittest.TestCase):
         for number, name, start in (
             (302, "Review: Codex", "`@codex review this PR`"),
             (301, "Review: Claude", "`@claude review this PR`"),
-            (301, "Review: Antigravity", "signed-in Antigravity session"),
+            (301, "Review: Antigravity", "`/start-review antigravity`"),
         ):
             with self.subTest(name):
                 text = self.summaries(number=number, body=disclosure("human"))[name]

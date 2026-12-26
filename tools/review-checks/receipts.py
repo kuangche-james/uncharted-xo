@@ -16,6 +16,11 @@ CLEAN = "Codex Review: Didn't find any major issues."
 REVISION = re.compile(r"\*\*Reviewed commit:\*\* `([0-9a-f]{7,40})`")
 FINDING = re.compile(r"!\[(P[0-3]) Badge\]\([^)]*\)(?:</sub>)*\s*(.*?)\*\*\s*(.*)", re.DOTALL)
 SUBMISSION = re.compile(r"/submit-review ([0-9a-f-]{36})\s*```json\s*\n(.*?)\n```\s*", re.DOTALL)
+# What Codex posts instead of a review.
+PROBLEMS = {
+    "quota_exhausted": re.compile(r"reached your Codex usage limits", re.IGNORECASE),
+    "unavailable": re.compile(r"^Codex Review: Something went wrong", re.IGNORECASE),
+}
 MAX_LEFT_OUT = 20
 
 
@@ -136,6 +141,15 @@ def _from_codex(github, number: int, run: dict, record: dict, left_out: list) ->
     return current
 
 
+def _problem(github, number: int, started: str) -> dict | None:
+    for item in github.issue_comments(number):
+        if item["user"]["login"] == CODEX and item["created_at"] >= started:
+            for error, words in PROBLEMS.items():
+                if words.search(item["body"]):
+                    return {"error": error, "reference": f"issue_comment/{item['id']}"}
+    return None
+
+
 def _from_session(github, number: int, record: dict, left_out: list) -> list[dict]:
     found = []
     for item in github.issue_comments(number):
@@ -191,6 +205,10 @@ def collect(github, number: int, run: dict, valid) -> dict | None:
         answer = {**item["given"], "reference": item["reference"], "link": item["link"]}
     elif route_of(run).startswith("accepted"):
         answer = {"error": "failed"}
+    elif route_of(run) == "codex_github" and (
+        problem := _problem(github, number, record["started_at"])
+    ):
+        answer = problem
     elif elapsed(github, record) >= LIMIT:
         answer = {"error": "timed_out"}
     else:

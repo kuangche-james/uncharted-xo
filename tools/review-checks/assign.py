@@ -15,9 +15,9 @@ AUTHORS = (*REVIEWERS, "human")
 # How an agent signs its commits. Antigravity has no known address.
 AGENT_EMAILS = {"noreply@anthropic.com": "claude", "noreply@openai.com": "codex"}
 START = {
-    "codex": "comment `@codex review this PR`, or use a signed-in Codex session",
-    "claude": "comment `@claude review this PR`, or use a signed-in Claude Code session",
-    "antigravity": "use a signed-in Antigravity session",
+    "codex": "comment `@codex review this PR`, or `/start-review codex` for a signed-in session",
+    "claude": "comment `@claude review this PR`, or `/start-review claude` for a signed-in session",
+    "antigravity": "comment `/start-review antigravity`, then use a signed-in session",
 }
 CONFIRM = (
     "Only the owner starts or retries a review. First confirm that the included "
@@ -171,9 +171,7 @@ def assign(github, number: int, before: str | None = None) -> None:
         )
         return
     try:
-        author, contributors, verified = authorship(
-            pull, github.pull_request_commits(number)
-        )
+        author, contributors, verified = authorship(pull, github.pull_request_commits(number))
     except Held as reason:
         report("failure", "Held for the owner: authorship is unclear", str(reason))
         return

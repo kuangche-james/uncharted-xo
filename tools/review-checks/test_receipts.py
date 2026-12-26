@@ -281,9 +281,9 @@ class ClaudeWorkflow(unittest.TestCase):
         self.assertIsNone(record["requests"])
 
     def test_its_result_cannot_claim_what_only_the_publisher_knows(self):
-        for claim in ({"reference": "issue_comment/1"}, {"excluded": []}, {"status": "completed"}):
+        for claim in ({"reference": "issue_comment/1"}, {"left_out": []}, {"status": "completed"}):
             with self.subTest(claim):
-                hub, record = self.finished(**claim)
+                _, record = self.finished(**claim)
                 self.assertEqual(record["status"], "failed")
 
 

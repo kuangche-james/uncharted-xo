@@ -23,11 +23,7 @@ def step(job, text):
 
 def claude_args():
     args = shlex.split(step("review", "Claude")["with"]["claude_args"])
-    return {
-        name: args[at + 1]
-        for at, name in enumerate(args[:-1])
-        if name.startswith("--")
-    }
+    return {name: args[at + 1] for at, name in enumerate(args[:-1]) if name.startswith("--")}
 
 
 class ReviewerCannotPublish(unittest.TestCase):
@@ -45,24 +41,48 @@ class ReviewerCannotPublish(unittest.TestCase):
         self.assertEqual(secrets, ["CLAUDE_CODE_OAUTH_TOKEN"])
 
     def test_the_trusted_jobs_never_see_the_provider_token(self):
-        for job in ("start", "publish"):
+        for job in ("start", "receipt", "publish"):
             self.assertNotIn("secrets.", str(JOBS[job]))
 
 
 class Sequence(unittest.TestCase):
     def test_no_review_runs_without_an_authorized_attempt(self):
         self.assertEqual(JOBS["review"]["needs"], "start")
-        self.assertEqual(JOBS["review"]["if"], "needs.start.outputs.attempt != ''")
+        self.assertEqual(JOBS["review"]["if"], "needs.start.outputs.route == 'claude_action'")
 
     def test_a_failed_review_still_closes_its_check(self):
-        self.assertEqual(JOBS["publish"]["needs"], ["start", "review"])
-        self.assertEqual(
-            JOBS["publish"]["if"], "always() && needs.start.outputs.attempt != ''"
-        )
+        self.assertEqual(JOBS["publish"]["needs"], ["start", "review", "receipt"])
+        self.assertEqual(JOBS["publish"]["if"], "always() && needs.start.outputs.attempt != ''")
 
     def test_the_result_never_goes_through_a_logged_output(self):
         self.assertNotIn("outputs", JOBS["review"])
         self.assertNotIn("structured_output }}", WORKFLOW.read_text())
+
+
+class NothingStartsByItself(unittest.TestCase):
+    """#238 and #240: only the owner's new comment starts a run, and only one."""
+
+    def test_the_only_trigger_is_a_new_comment_from_the_owner(self):
+        self.assertEqual(CI["on"], {"issue_comment": {"types": ["created"]}})
+        self.assertIn("author_association == 'OWNER'", JOBS["start"]["if"])
+        for name in ("review", "receipt", "publish"):
+            self.assertIn("start", JOBS[name]["needs"])
+
+    def test_nothing_is_retried(self):
+        self.assertNotIn("strategy", str(CI))
+        self.assertNotIn("retry", str(CI).lower())
+
+    def test_the_waiting_job_cannot_write(self):
+        self.assertEqual(set(JOBS["receipt"]["permissions"].values()), {"read"})
+
+    def test_a_push_neither_starts_nor_comments(self):
+        path = WORKFLOW.with_name("review-checks.yml")
+        push = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
+        self.assertNotIn("secrets.", path.read_text())
+        self.assertEqual(
+            {name for name, access in push["permissions"].items() if access == "write"},
+            {"checks", "actions"},
+        )
 
 
 class ReviewerOnlyReads(unittest.TestCase):
@@ -137,9 +157,7 @@ class PullRequestAsFiles(unittest.TestCase):
         result = subprocess.run(
             ["bash", "-eo", "pipefail", "-c", step("review", "Lay out")["run"]],
             cwd=clone,
-            env=dict(
-                os.environ, RUNNER_TEMP=str(self.runner), BASE_SHA=base, HEAD_SHA=head
-            ),
+            env=dict(os.environ, RUNNER_TEMP=str(self.runner), BASE_SHA=base, HEAD_SHA=head),
             check=False,
             capture_output=True,
             text=True,
