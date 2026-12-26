@@ -102,11 +102,13 @@ def _about(receipt: dict, head_sha: str) -> str | None:
 
 def _unanswered(github, run: dict, receipts: list[dict], started: str) -> bool:
     """Whether an earlier request to Codex could still be the one that gets answered now."""
+    # The same PR and reviewer. A corrected author line makes a new assignment ID.
+    ours = run["external_id"].rsplit("/", 1)[0]
     asked = [
         record["started_at"]
         for other in github.check_runs(run["head_sha"])
         if other["id"] != run["id"]
-        and other["external_id"] == run["external_id"]
+        and (other["external_id"] or "").rsplit("/", 1)[0] == ours
         and (record := record_of(other))
         and route_of(other) == "codex_github"
         and record["execution_ref"].startswith("workflow_run/")

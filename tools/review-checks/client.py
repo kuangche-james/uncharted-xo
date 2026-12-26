@@ -3,6 +3,7 @@
 import http.client
 import io
 import json
+import lzma
 import os
 import urllib.error
 import urllib.request
@@ -10,6 +11,16 @@ import zipfile
 import zlib
 from datetime import UTC, datetime
 
+# What reading a damaged or hand-made zip can raise.
+BROKEN = (
+    zipfile.BadZipFile,
+    zlib.error,
+    lzma.LZMAError,
+    EOFError,
+    OSError,
+    RuntimeError,
+    ValueError,
+)
 MAX_ARTIFACT = 8_000_000  # bytes, above any result the publisher accepts
 
 
@@ -122,7 +133,7 @@ class GitHub:
                     [member] = archive.infolist()
                     if member.file_size <= MAX_ARTIFACT:
                         texts.append(archive.read(member).decode())
-            except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError, ValueError):
+            except BROKEN:
                 continue
         return texts
 

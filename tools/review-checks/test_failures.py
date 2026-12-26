@@ -73,6 +73,18 @@ class Deadline(unittest.TestCase):
                 sealed = seal(hub, 300, "claude", attempt, json.dumps(given))
                 self.assertEqual(sealed is not None, counts)
 
+    def test_publishing_an_hour_later_changes_neither_the_time_nor_the_cause(self):
+        for given, status in ((result(), "completed"), ('{"error": "failed"}', "failed")):
+            with self.subTest(status):
+                hub = assigned()
+                attempt = start(hub, request())
+                hub.clock += timedelta(hours=1)
+                late = json.dumps({**json.loads(given), "ended_at": "2030-01-01T12:05:00Z"})
+                if sealed := seal(hub, 300, "claude", attempt, late):
+                    self.assertEqual(json.loads(sealed.text)["ended_at"], "2030-01-01T12:05:00Z")
+                else:
+                    self.assertEqual(record_of(check(hub, "Claude"))["status"], status)
+
     def test_a_result_that_is_there_at_the_deadline_still_counts(self):
         hub, attempt = ask_codex()
         hub.comments.append(clean_receipt(at="2030-01-01T12:14:00Z"))

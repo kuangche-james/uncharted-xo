@@ -34,7 +34,6 @@ from attempts import (
     deadline,
     declared,
     elapsed,
-    ended_now,
     notes_of,
     opened,
     output,
@@ -274,7 +273,7 @@ def _valid(result, trusted: bool = False) -> bool:
     """Whether an untrusted result has the agreed form."""
     if type(result) is not dict or type(result.get("findings")) is not list:
         return False
-    extra = result.keys() - {"findings"} - (FOUND if trusted else {"ended_at"})
+    extra = result.keys() - {"findings"} - (FOUND if trusted else set())
     return (
         extra <= {*ABOUT, "ended_at"}
         and all(FIELDS[field](result[field]) for field in extra)
@@ -295,13 +294,18 @@ def _result(text: str | None, trusted: bool) -> dict:
         found = json.loads(text, object_pairs_hook=unique_keys)
     except (ValueError, RecursionError):
         found = None
-    if type(found) is dict and type(found.get("error")) is str and found["error"] in FAILURES:
+    if _valid(found, trusted):
+        return found
+    found = found if type(found) is dict else {}
+    ended = found.get("ended_at")
+    failure = {"error": "failed", "ended_at": ended if FIELDS["ended_at"](ended) else None}
+    if type(found.get("error")) is str and found["error"] in FAILURES:
         reset = found.get("resets_at")
-        kept = found if trusted else {"error": found["error"]}
+        kept = found if trusted else {**failure, "error": found["error"]}
         if found.get("subscription_basis") == "not_included":
             kept["subscription_basis"] = "not_included"
         return {**kept, "resets_at": reset if FIELDS["quota_resets_at"](reset) else None}
-    return found if _valid(found, trusted) else {"error": "failed"}
+    return failure
 
 
 def sealed_name(number: int, head_sha: str, reviewer: str) -> str:
@@ -420,7 +424,7 @@ def seal(github, number: int, reviewer: str, attempt: dict, text: str | None) ->
             "base_sha": pull["base"]["sha"],
             "reviewer": reviewer,
             "attempt": attempt["attempt"],
-            "ended_at": ended_now(github, record_of(run)),
+            "ended_at": max(ended, record_of(run)["started_at"]),
             "result": result,
         }
     )

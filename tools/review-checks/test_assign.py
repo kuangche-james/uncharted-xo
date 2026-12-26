@@ -9,7 +9,7 @@ from attempts import record_of
 from fake_github import FakeGitHub
 from publisher import seal, start
 from test_publisher import assigned, check, comment, request, result, submit
-from test_receipts import finish, session_result
+from test_receipts import clean_receipt, finish, session_result
 
 SHA = "a" * 40
 OWNER = "2222119+kuangche-james@users.noreply.github.com"
@@ -362,6 +362,16 @@ class ChangedAuthor(unittest.TestCase):
         self.correct(hub, "claude")
         self.assertEqual(check(hub, "Claude")["conclusion"], "cancelled")
         self.assertEqual(record_of(check(hub, "Claude")), before)
+
+    def test_an_unanswered_request_still_counts_after_two_corrections(self):
+        hub = assigned()
+        start(hub, request(body="@codex review"))
+        self.correct(hub, "codex")
+        self.correct(hub, "claude")
+        again = request(body="@codex review", created_at="2030-01-01T12:02:00Z")
+        attempt = start(hub, again)
+        hub.comments.append(clean_receipt())
+        self.assertEqual(finish(hub, "codex", attempt)["status"], "ambiguous")
 
     def test_no_earlier_attempt_of_the_excluded_reviewer_counts_again(self):
         hub = assigned()
