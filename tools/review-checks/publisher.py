@@ -73,7 +73,7 @@ def _assigned(github, head_sha: str) -> dict[str, dict]:
     newest = {}
     for run in sorted(github.check_runs(head_sha), key=lambda run: run["id"]):
         external_id = run["external_id"] or ""
-        if external_id.startswith(MARK) and run["conclusion"] != "cancelled":
+        if external_id.startswith(MARK) and run["conclusion"] not in ("cancelled", "stale"):
             newest[run["name"]] = run
     held = newest.pop(ASSIGNMENT, None)
     if held and held["conclusion"] == "failure":

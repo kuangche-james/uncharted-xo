@@ -112,6 +112,12 @@ class Start(unittest.TestCase):
             hub.writes.clear()
             self.refuse(hub)
 
+    def test_a_check_that_github_marked_stale_is_not_an_assignment(self):
+        hub = assigned()
+        hub.update_check_run(check(hub, "Claude")["id"], status="completed", conclusion="stale")
+        hub.writes.clear()
+        self.refuse(hub)
+
     def test_a_running_attempt_is_not_started_twice(self):
         hub = assigned()
         start(hub, request(), "claude")

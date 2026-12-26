@@ -1,6 +1,6 @@
 # Review checks
 
-Selects the two agents that review a pull request and shows each one as an advisory check that waits for the owner ([#236](https://github.com/kuangche-james/uncharted-xo/issues/236), part of [#150](https://github.com/kuangche-james/uncharted-xo/issues/150)). It never starts a review and never contacts a provider. Python 3.12 and the standard library.
+Selects the two agents that review a pull request and shows each one as an advisory check that waits for the owner ([#236](https://github.com/kuangche-james/uncharted-xo/issues/236), part of [#150](https://github.com/kuangche-james/uncharted-xo/issues/150)). Selecting never starts a review and never contacts a provider. A separate trusted publisher then shows each owner-started review ([#237](https://github.com/kuangche-james/uncharted-xo/issues/237)). Python 3.12 and the standard library.
 
 Run the tests from the repository root (offline):
 
@@ -88,7 +88,8 @@ Self-review findings stay off the PR, its description and its branch until both 
 - Commit addresses can be forged, and the owner's address also signs Codex's commits. So Codex, Antigravity and a human are usually **declared only**.
 - Agents work through the owner's GitHub login, so GitHub can't show whether the owner or an agent corrected a description.
 - Holding a PR leaves checks that are already on that commit in place. Whatever publishes a result has to check authorship again.
-- GitHub marks a check that waits more than 14 days as stale.
+- GitHub marks a check that waits more than 14 days as `stale`. The next event on the PR, such as an edit, replaces it.
+- A Dependabot PR has no AI Disclosure, so it is held. The owner reviews it as before (`docs/agents/sdlc.md` § Dependabot PRs).
 - The repository is public, so someone signed in to GitHub can download a sealed result before its release. Sealing keeps it from the reviewers, not from the public.
 - The Claude action needs the owner's subscription token and a read-only GitHub token in its own process. Claude has no tool that runs a command or uses the network, and can't read `/proc`.
 - If one review never finishes, the other stays sealed. The owner can start the missing one again.
