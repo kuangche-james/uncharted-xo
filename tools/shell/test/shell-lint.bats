@@ -270,9 +270,10 @@ SH
 
 @test "with no arguments it checks the repo's own scripts, new ones too" {
   local repo="$BATS_TEST_TMPDIR/repo" bad='curl http://example.test' file
-  mkdir -p "$repo"/{infra/gcp/test,omarchy/{bin,vendor/bin,test},exact-app/scripts,docs}
+  mkdir -p "$repo"/{infra/gcp/test,omarchy/{bin,vendor/bin,test},exact-app/scripts,tools/cloud/test,docs}
   for file in infra/gcp/up.sh infra/gcp/test/run.sh omarchy/setup.sh omarchy/bin/no-extension \
-    omarchy/vendor/bin/theirs omarchy/test/run.sh exact-app/scripts/check.sh docs/spike.sh; do
+    omarchy/vendor/bin/theirs omarchy/test/run.sh exact-app/scripts/check.sh \
+    tools/cloud/check.sh tools/cloud/test/run.sh docs/spike.sh; do
     printf '#!/usr/bin/env bash\n%s\n' "$bad" > "$repo/$file"
   done
   printf 'text about: curl\n%s\n' "$bad" > "$repo/omarchy/README.md"
@@ -283,7 +284,7 @@ SH
   run --separate-stderr "$LINT"
   [ "$status" -eq 1 ]
   [ "$(cut -d: -f1 <<< "$output" | sort)" = "$(printf '%s\n' exact-app/scripts/check.sh infra/gcp/up.sh \
-    omarchy/bin/no-extension omarchy/bin/untracked omarchy/setup.sh)" ]
+    omarchy/bin/no-extension omarchy/bin/untracked omarchy/setup.sh tools/cloud/check.sh)" ]
 }
 
 @test "with no arguments and nothing to check it fails, rather than passing unread" {

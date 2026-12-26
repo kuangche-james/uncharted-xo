@@ -123,6 +123,7 @@ uncharted-xo/
 │   ├── capture-evidence.sh            # Packs M4's evidence on the VM for docs/evidence/m4/ (#138)
 │   ├── config/                        # hyprland.lua, shared env file and profile.sh, sshd drop-in
 │   └── test/                          # Offline bats tests + the Arch container check
+├── tools/cloud/                       # check.sh: which checks a cloud session can run, with bats tests (#231)
 ├── tools/shell/                       # shell-lint (CODING_STANDARDS.md's checks) and cleanup.sh, with bats tests (#113)
 └── exact-app/                         # Milestone 3 (README.md, exact.pin, app.json, exact.mjs + package.json, app.contract, empty Rust data crate, app.test.contract, scripts/check.sh + sandbox-root.sh, test/ bats)
 ```

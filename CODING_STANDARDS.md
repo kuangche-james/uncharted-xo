@@ -14,7 +14,7 @@ Read when writing a script, or any code that saves a result or measures time (`d
 
 A line that is right as it stands ends in `# shell-lint: allowed, REASON`; without a reason it still fails.
 
-## Shell scripts (`omarchy/`, `infra/gcp/` and `exact-app/scripts/`, but not `omarchy/vendor/` or `test/` folders)
+## Shell scripts (`omarchy/`, `infra/gcp/`, `exact-app/scripts/` and `tools/cloud/`, but not `omarchy/vendor/` or `test/` folders)
 
 ### A failed probe is a failure
 
