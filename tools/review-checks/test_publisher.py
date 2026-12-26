@@ -67,7 +67,7 @@ def check(hub, reviewer):
 class Start(unittest.TestCase):
     def test_the_owners_request_opens_an_attempt_on_the_current_head(self):
         hub = assigned()
-        attempt = start(hub, request(), "claude")
+        attempt = start(hub, request())
         self.assertRegex(attempt["attempt"], f"^{UUID4}$")
         self.assertEqual((attempt["head_sha"], attempt["base_sha"]), (HEAD, "b" * 40))
         run = check(hub, "Claude")
@@ -76,9 +76,9 @@ class Start(unittest.TestCase):
         self.assertIn(attempt["attempt"], run["output"]["summary"])
         self.assertEqual(check(hub, "Codex")["status"], "queued")
 
-    def refuse(self, hub, event=None, reviewer="claude"):
+    def refuse(self, hub, event=None):
         with self.assertRaises(Refused):
-            start(hub, event or request(), reviewer)
+            start(hub, event or request())
         self.assertEqual(hub.writes, [])
 
     def test_a_forged_request_starts_nothing(self):
@@ -88,7 +88,7 @@ class Start(unittest.TestCase):
             "an app posting as the owner": {"performed_via_github_app": {"id": 1}},
             "a bot": {"user": {"login": "x[bot]", "type": "Bot"}},
             "a quoted command": {"body": "> @claude review this PR"},
-            "another command": {"body": "@codex review this PR"},
+            "another command": {"body": "@claude help me"},
         }.items():
             with self.subTest(name):
                 self.refuse(assigned(), request(**changes))
@@ -120,15 +120,15 @@ class Start(unittest.TestCase):
 
     def test_a_running_attempt_is_not_started_twice(self):
         hub = assigned()
-        start(hub, request(), "claude")
+        start(hub, request())
         hub.writes.clear()
         self.refuse(hub)
 
     def test_a_retry_keeps_the_failed_check_and_the_assignment(self):
         hub = assigned()
-        first = start(hub, request(), "claude")
-        hub.update_check_run(first["check_run"], status="completed", conclusion="failure")
-        second = start(hub, request(), "claude")
+        first = start(hub, request())
+        seal(hub, 300, "claude", first, "not JSON")
+        second = start(hub, request())
         old, new = [r for r in hub.runs if r["name"] == "Review: Claude"]
         self.assertEqual((old["conclusion"], new["status"]), ("failure", "in_progress"))
         self.assertEqual(old["external_id"], new["external_id"])
@@ -142,14 +142,14 @@ class Fork(unittest.TestCase):
 
     def refuse(self, hub):
         with self.assertRaises(Refused):
-            start(hub, request(), "claude")
+            start(hub, request())
         self.assertEqual(hub.writes, [])
 
     def test_a_fork_needs_the_owners_word_for_its_exact_head(self):
         self.refuse(assigned(fork=True))
         hub = assigned(fork=True)
         self.allow(hub)
-        self.assertEqual(start(hub, request(), "claude")["head_sha"], HEAD)
+        self.assertEqual(start(hub, request())["head_sha"], HEAD)
 
     def test_a_push_ends_the_authorization(self):
         hub = assigned(fork=True)
@@ -159,7 +159,7 @@ class Fork(unittest.TestCase):
         hub.writes.clear()
         self.refuse(hub)
         self.allow(hub, PUSHED)
-        self.assertEqual(start(hub, request(), "claude")["head_sha"], PUSHED)
+        self.assertEqual(start(hub, request())["head_sha"], PUSHED)
 
     def test_a_weak_authorization_does_not_count(self):
         for name, args in {
@@ -191,7 +191,7 @@ def result(*priorities, **changes):
 def submit(hub, reviewer="claude", text=None, before_seal=lambda: None):
     """One whole attempt: the owner starts it, the result is sealed and kept."""
     event = request(body=f"@{reviewer} review this PR")
-    attempt = start(hub, event, reviewer)
+    attempt = start(hub, event)
     before_seal()
     sealed = seal(hub, 300, reviewer, attempt, result() if text is None else text)
     if sealed:
@@ -306,7 +306,7 @@ class UntrustedResult(unittest.TestCase):
         }.items():
             with self.subTest(name):
                 hub = assigned()
-                attempt = start(hub, request(), "claude")
+                attempt = start(hub, request())
                 self.assertIsNone(seal(hub, 300, "claude", attempt, text))
                 self.assertEqual(check(hub, "Claude")["conclusion"], "failure")
                 self.assertNotIn("approve", str(hub.writes))
@@ -345,7 +345,7 @@ class StaleOrForgedSubmission(unittest.TestCase):
     def test_a_push_between_seal_and_release_publishes_nothing(self):
         hub = assigned()
         submit(hub, "claude", result("P1"))
-        attempt = start(hub, request(body="@codex review"), "codex")
+        attempt = start(hub, request(body="@codex review"))
         sealed = seal(hub, 300, "codex", attempt, result())
         hub.artifacts.append({"name": sealed.artifact, "text": sealed.text})
         hub.pull["head"]["sha"] = PUSHED
@@ -362,7 +362,7 @@ class StaleOrForgedSubmission(unittest.TestCase):
 
     def test_only_the_open_attempt_can_be_sealed(self):
         hub = assigned()
-        attempt = start(hub, request(), "claude")
+        attempt = start(hub, request())
         hub.writes.clear()
         for name, reviewer, forged in (
             ("another attempt", "claude", {**attempt, "attempt": "0" * 36}),

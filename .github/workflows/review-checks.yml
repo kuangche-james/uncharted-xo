@@ -1,7 +1,7 @@
 name: Review checks
 
 # Selects a PR's two reviewers and shows them as waiting checks (tools/review-checks/).
-# It never starts a review, whatever the event: it has no provider secret and can't comment.
+# A push first ends the unfinished checks and reviews of the commit it replaced. It never starts a review, whatever the event: it has no provider secret and can't comment.
 on:
   # Runs this file and the code from `main`, so a PR can't change what checks it.
   pull_request_target:
@@ -11,10 +11,13 @@ permissions:
   contents: read
   pull-requests: read
   checks: write
+  actions: write # to cancel the review of a commit that a push replaced
 
-# One run per PR at a time, or two could each create the same check.
+# One run per PR at a time, or two could each create the same check. Every push gets
+# its run, because each one names the commit that has to be retired.
 concurrency:
   group: review-checks-${{ github.event.pull_request.number }}
+  queue: max
 
 jobs:
   assign:
@@ -23,13 +26,14 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Check out main, never the PR
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
 
-      - name: Select the reviewers
+      - name: Retire the replaced commit and select the reviewers
         env:
           GITHUB_TOKEN: ${{ github.token }}
           NUMBER: ${{ github.event.pull_request.number }}
-        run: python3 tools/review-checks/assign.py "$NUMBER"
+          BEFORE: ${{ github.event.before }}
+        run: python3 tools/review-checks/assign.py "$NUMBER" "$BEFORE"

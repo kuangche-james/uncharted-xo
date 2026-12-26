@@ -3,8 +3,10 @@
 import io
 import json
 import os
+import urllib.error
 import urllib.request
 import zipfile
+from datetime import UTC, datetime
 
 MAX_ARTIFACT = 8_000_000  # bytes, above any result the publisher accepts
 
@@ -13,6 +15,10 @@ class GitHub:
     def __init__(self, repository: str, token: str, api: str = "https://api.github.com"):
         self._root = f"{api}/repos/{repository}"
         self._token = token
+        self.run_id = os.environ.get("GITHUB_RUN_ID")
+
+    def now(self) -> datetime:
+        return datetime.now(UTC)
 
     @classmethod
     def from_env(cls) -> "GitHub":
@@ -68,6 +74,27 @@ class GitHub:
 
     def create_comment(self, number: int, body: str) -> None:
         self._call("POST", f"/issues/{number}/comments", {"body": body})
+
+    def pull_request_reviews(self, number: int) -> list[dict]:
+        return self._pages(f"/pulls/{number}/reviews")
+
+    def review_comments(self, number: int, review_id: int) -> list[dict]:
+        return self._pages(f"/pulls/{number}/reviews/{review_id}/comments")
+
+    def cancel_workflow_run(self, run_id: int) -> None:
+        try:
+            self._fetch("POST", f"/actions/runs/{run_id}/cancel")
+        except urllib.error.HTTPError as error:
+            if error.code != 409:  # it has already ended
+                raise
+
+    def artifact_names(self, prefix: str) -> list[str]:
+        """The names of all unexpired artifacts that start like this."""
+        return [
+            item["name"]
+            for item in self._pages("/actions/artifacts", "artifacts")
+            if item["name"].startswith(prefix) and not item["expired"]
+        ]
 
     def artifact_texts(self, name: str) -> list[str]:
         """The one file inside every unexpired artifact with this name.

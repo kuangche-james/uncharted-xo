@@ -6,6 +6,7 @@ define raises AttributeError, so a test fails when code reaches for anything els
 """
 
 import copy
+from datetime import UTC, datetime
 
 
 class FakeGitHub:
@@ -16,12 +17,19 @@ class FakeGitHub:
         self.runs: list[dict] = []
         self.comments: list[dict] = []
         self.artifacts: list[dict] = []
+        self.reviews: list[dict] = []
+        self.cancelled: list[int] = []
+        self.clock = datetime(2030, 1, 1, 12, 0, 5, tzinfo=UTC)
+        self.run_id = 5001
         self.writes: list[tuple[str, dict]] = []
 
     def _pull(self, number: int) -> dict:
         if number != self.pull["number"]:
             raise LookupError(f"no pull request {number}")
         return self.pull
+
+    def now(self) -> datetime:
+        return self.clock
 
     def pull_request(self, number: int) -> dict:
         return copy.deepcopy(self._pull(number))
@@ -43,11 +51,29 @@ class FakeGitHub:
         self.writes.append(("create_comment", {"body": body}))
         self.comments.append(
             {
+                "id": 900 + len(self.comments),
+                "html_url": f"https://example.invalid/{900 + len(self.comments)}",
                 "body": body,
                 "author_association": "NONE",
                 "user": {"login": "github-actions[bot]", "type": "Bot"},
             }
         )
+
+    def pull_request_reviews(self, number: int) -> list[dict]:
+        """Each review here also holds its own inline `comments`."""
+        self._pull(number)
+        return copy.deepcopy(self.reviews)
+
+    def review_comments(self, number: int, review_id: int) -> list[dict]:
+        self._pull(number)
+        [review] = [review for review in self.reviews if review["id"] == review_id]
+        return copy.deepcopy(review["comments"])
+
+    def artifact_names(self, prefix: str) -> list[str]:
+        return [item["name"] for item in self.artifacts if item["name"].startswith(prefix)]
+
+    def cancel_workflow_run(self, run_id: int) -> None:
+        self.cancelled.append(run_id)
 
     def artifact_texts(self, name: str) -> list[str]:
         return [item["text"] for item in self.artifacts if item["name"] == name]
@@ -57,7 +83,7 @@ class FakeGitHub:
 
     def create_check_run(self, **fields) -> dict:
         self.writes.append(("create_check_run", copy.deepcopy(fields)))
-        run = {"id": len(self.runs) + 1, "conclusion": None, **copy.deepcopy(fields)}
+        run = {"id": len(self.runs) + 1, "conclusion": None, "output": None, **copy.deepcopy(fields)}
         self.runs.append(run)
         return copy.deepcopy(run)
 

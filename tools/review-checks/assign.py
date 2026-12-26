@@ -7,6 +7,7 @@ import re
 import sys
 import uuid
 
+from attempts import supersede
 from client import GitHub
 
 REVIEWERS = ("codex", "claude", "antigravity")
@@ -68,7 +69,7 @@ def _signed_by(commits: list[dict]) -> tuple[set[str], set[str]]:
     return agents - {None}, authors
 
 
-def _check_authorship(pull: dict, commits: list[dict]) -> tuple[str, set[str], set[str]]:
+def authorship(pull: dict, commits: list[dict]) -> tuple[str, set[str], set[str]]:
     """The primary author, the contributors, and which agents the commits confirm."""
     primary, contributors = _disclosure(pull["body"])
     # GitHub lists at most 250 commits of a PR.
@@ -116,8 +117,25 @@ def _only_review_records(pull: dict, files: list[dict]) -> bool:
     )
 
 
-def assign(github, number: int) -> None:
+def select(author: str, number: int) -> list[str]:
+    """The two reviewers of this PR. It depends on nothing else, so a retry keeps them."""
+    if author == "human":
+        return [REVIEWERS[number % 3], REVIEWERS[(number + 1) % 3]]
+    return [reviewer for reviewer in REVIEWERS if reviewer != author]
+
+
+def _retire(github, head_sha: str) -> None:
+    """End the unfinished checks of a commit that is no longer the head."""
+    for run in github.check_runs(head_sha):
+        if (run["external_id"] or "").startswith(MARK) and run["status"] != "completed":
+            supersede(github, run, "Superseded", "The PR has a newer commit.")
+
+
+def assign(github, number: int, before: str | None = None) -> None:
+    """Bring the checks of the PR's head up to date. `before` is the head a push replaced."""
     pull = github.pull_request(number)
+    if before and before != pull["head"]["sha"]:
+        _retire(github, before)
     if pull["state"] != "open" or pull["draft"]:
         return
     head_sha = pull["head"]["sha"]
@@ -153,20 +171,17 @@ def assign(github, number: int) -> None:
         )
         return
     try:
-        author, contributors, verified = _check_authorship(
+        author, contributors, verified = authorship(
             pull, github.pull_request_commits(number)
         )
     except Held as reason:
         report("failure", "Held for the owner: authorship is unclear", str(reason))
         return
 
+    reviewers = select(author, number)
+    why = "did not write this PR as its primary author"
     if author == "human":
-        turn = number % 3
-        reviewers = [REVIEWERS[turn], REVIEWERS[(turn + 1) % 3]]
-        why = f"a human is the primary author, and {number} modulo 3 is {turn}"
-    else:
-        reviewers = [reviewer for reviewer in REVIEWERS if reviewer != author]
-        why = "did not write this PR as its primary author"
+        why = f"a human is the primary author, and {number} modulo 3 is {number % 3}"
     roles = _roles("Primary author", {author}, verified) + _roles(
         "Contributor", contributors, verified
     )
@@ -193,14 +208,11 @@ def assign(github, number: int) -> None:
     # Last, so a run that dies before this is still held or still shows the old check.
     settled = ours.pop(ASSIGNMENT, None)
     for run in ours.values():
-        github.update_check_run(
-            run["id"],
-            status="completed",
-            conclusion="cancelled",
-            output={
-                "title": "No longer assigned",
-                "summary": "The disclosed authorship changed, so another agent reviews this.",
-            },
+        supersede(
+            github,
+            run,
+            "No longer assigned",
+            "The disclosed authorship changed, so another agent reviews this.",
         )
     if settled:
         github.update_check_run(
@@ -209,7 +221,10 @@ def assign(github, number: int) -> None:
             conclusion="success",
             output={"title": "Two reviewers assigned", "summary": "\n".join(roles)},
         )
+    # A push after this line has its own event, which retires what was made here.
+    if github.pull_request(number)["head"]["sha"] != head_sha:
+        _retire(github, head_sha)
 
 
 if __name__ == "__main__":
-    assign(GitHub.from_env(), int(sys.argv[1]))
+    assign(GitHub.from_env(), int(sys.argv[1]), *sys.argv[2:])

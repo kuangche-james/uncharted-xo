@@ -9,15 +9,14 @@ import json
 import os
 import re
 import sys
-import uuid
+from collections import Counter
 from pathlib import Path
 from typing import NamedTuple
 
-from assign import ASSIGNMENT, MARK, fork_authorization
+from assign import ASSIGNMENT, MARK, Held, authorship, fork_authorization, select
+from attempts import SEALED, closed, notes_of, opened, output, record_of, stamp, supersede
 from client import GitHub
 
-SEALED = re.compile(r"^- Sealed: `sha256:([0-9a-f]{64})`$", re.MULTILINE)
-ATTEMPT = re.compile(r"^- Attempt: `([0-9a-f-]{36})`$", re.MULTILINE)
 # What one finding may hold. A result with anything else is not used at all.
 FINDING = {
     "priority": lambda value: value in ("P0", "P1", "P2", "P3"),
@@ -26,6 +25,8 @@ FINDING = {
     "title": lambda value: type(value) is str,
     "body": lambda value: type(value) is str,
 }
+COMMAND = re.compile(r"@(?P<reviewer>claude|codex) review\b")
+ROUTES = {"claude": "claude_action", "codex": "codex_github"}
 MAX_RESULT = 1_000_000  # characters
 MAX_COMMENT = 60_000  # GitHub allows 65,536
 
@@ -77,39 +78,60 @@ def _assigned(github, head_sha: str) -> dict[str, dict]:
     return {run["external_id"].removeprefix(MARK).split("/")[0]: run for run in newest.values()}
 
 
-def start(github, event: dict, reviewer: str) -> dict:
+def start(github, event: dict) -> dict:
     """Open one attempt for the owner's request, or raise Refused and write nothing."""
     comment = event["comment"]
+    command = COMMAND.match(comment["body"])
     if (
         event["action"] != "created"
         or "pull_request" not in event["issue"]
         or not _from_owner(comment)
-        or not re.match(rf"@{reviewer} review\b", comment["body"])
+        or not command
     ):
         raise Refused("Only the owner's own new comment on a PR starts a review.")
-    pull = _allowed(github, event["issue"]["number"])
+    reviewer = command["reviewer"]
+    number = event["issue"]["number"]
+    pull = _allowed(github, number)
     head_sha = pull["head"]["sha"]
     run = _assigned(github, head_sha).get(reviewer)
     if run is None:
         raise Refused(f"{reviewer.capitalize()} is not assigned to this head.")
     if run["status"] == "in_progress":
         raise Refused("This review has already started.")
-    attempt = str(uuid.uuid4())
+    try:
+        roles = authorship(pull, github.pull_request_commits(number))
+    except Held as reason:
+        raise Refused(f"Authorship is unclear: {reason}") from None
+    if reviewer not in select(roles[0], number):
+        raise Refused(f"{reviewer.capitalize()} can't review this author's PR.")
+    earlier = [
+        record
+        for other in github.check_runs(head_sha)
+        if other["external_id"] == run["external_id"] and (record := record_of(other))
+    ]
+    record = opened(github, pull, run, reviewer, roles, earlier)
+    record["started_at"] = comment["created_at"]
     fields = {
         "status": "in_progress",
-        "output": {
-            "title": "Review in progress",
-            "summary": f"The owner started this review.\n{_identity(head_sha, attempt)}",
-        },
+        "output": output(
+            "Review in progress",
+            "The owner started this review.",
+            record,
+            f"- Route: `{ROUTES[reviewer]}`",
+        ),
     }
     if run["status"] == "completed":  # a retry, so keep the earlier outcome
         run = github.create_check_run(
             name=run["name"], head_sha=head_sha, external_id=run["external_id"], **fields
         )
     else:
-        github.update_check_run(run["id"], **fields)
+        run = github.update_check_run(run["id"], **fields)
+    # A push before this line may have retired the check before it was written here.
+    if github.pull_request(number)["head"]["sha"] != head_sha:
+        supersede(github, run, "Superseded", "The PR has a newer commit.")
+        raise Refused("The PR has a newer commit.")
     return {
-        "attempt": attempt,
+        "attempt": record["attempt_id"],
         "check_run": run["id"],
         "head_sha": head_sha,
         "base_sha": pull["base"]["sha"],
@@ -148,13 +170,30 @@ def _artifact(number: int, head_sha: str, reviewer: str) -> str:
     return f"review-{number}-{head_sha}-{reviewer}"
 
 
-def _complete(github, run: dict, conclusion: str, title: str, summary: str) -> None:
+def _finish(github, run: dict, status: str, conclusion: str, title: str, why: str, **changes):
+    """End the attempt of this check, and record how."""
+    record = closed(github, record_of(run), status, **changes)
     github.update_check_run(
         run["id"],
         status="completed",
         conclusion=conclusion,
-        output={"title": title, "summary": summary},
+        output=output(title, why, record, *notes_of(run)),
     )
+
+
+def _open_check(github, reviewer: str, attempt: dict) -> dict:
+    """The check of this attempt, or raise Refused if it no longer waits for a result."""
+    runs = github.check_runs(attempt["head_sha"])
+    run = next((run for run in runs if run["id"] == attempt["check_run"]), None)
+    if (
+        run is None
+        or run["status"] != "in_progress"
+        or not (run["external_id"] or "").startswith(f"{MARK}{reviewer}/")
+        or (record_of(run) or {}).get("attempt_id") != attempt["attempt"]
+        or SEALED.search(run["output"]["summary"])
+    ):
+        raise Refused("This attempt is not open.")
+    return run
 
 
 def seal(github, number: int, reviewer: str, attempt: dict, text: str | None) -> Sealed | None:
@@ -164,53 +203,42 @@ def seal(github, number: int, reviewer: str, attempt: dict, text: str | None) ->
     attempt ended without a usable result. Raise Refused if this attempt isn't open.
     """
     head_sha = attempt["head_sha"]
-    run = next((r for r in github.check_runs(head_sha) if r["id"] == attempt["check_run"]), None)
-    if (
-        run is None
-        or run["status"] != "in_progress"
-        or not (run["external_id"] or "").startswith(f"{MARK}{reviewer}/")
-        or ATTEMPT.findall(run["output"]["summary"] or "") != [attempt["attempt"]]
-        or SEALED.search(run["output"]["summary"])
-    ):
-        raise Refused("This attempt is not open.")
-    identity = _identity(head_sha, attempt["attempt"])
+    run = _open_check(github, reviewer, attempt)
     if github.pull_request(number)["head"]["sha"] != head_sha:
-        _complete(
-            github, run, "cancelled", "Superseded", f"The PR has a newer commit.\n{identity}"
-        )
+        supersede(github, run, "Superseded", "The PR has a newer commit.")
         return None
     try:
-        _allowed(github, number)
+        pull = _allowed(github, number)
     except Refused as reason:
-        _complete(github, run, "failure", "Not published", f"{reason}\n{identity}")
+        _finish(github, run, "failed", "failure", "Not published", str(reason))
         return None
     findings = _findings(text)
     if findings is None:
-        _complete(
-            github,
-            run,
-            "failure",
-            "No usable result",
-            f"The review ended without a result in the agreed form.\n{identity}",
-        )
+        why = "The review ended without a result in the agreed form."
+        _finish(github, run, "failed", "failure", "No usable result", why)
         return None
     sealed = json.dumps(
         {
             "pull_request": number,
             "head_sha": head_sha,
+            "base_sha": pull["base"]["sha"],
             "reviewer": reviewer,
             "attempt": attempt["attempt"],
+            "ended_at": stamp(github.now()),
             "findings": findings,
         }
     )
     digest = hashlib.sha256(sealed.encode()).hexdigest()
     github.update_check_run(
         run["id"],
-        output={
-            "title": "Sealed until the other review is in",
-            "summary": "The result is in. It stays hidden until both reviews are sealed, so "
-            f"neither reviewer can see the other's.\n{identity}\n- Sealed: `sha256:{digest}`",
-        },
+        output=output(
+            "Sealed until the other review is in",
+            "The result is in. It stays hidden until both reviews are sealed, so "
+            "neither reviewer can see the other's.",
+            record_of(run),
+            *notes_of(run),
+            f"- Sealed: `sha256:{digest}`",
+        ),
     )
     return Sealed(_artifact(number, head_sha, reviewer), sealed)
 
@@ -219,7 +247,8 @@ def release(github, number: int, head_sha: str) -> None:
     """Publish the sealed reviews of this head, if both assigned reviewers have one."""
     runs = _assigned(github, head_sha)
     seals = {
-        reviewer: SEALED.search(run["output"]["summary"] or "") for reviewer, run in runs.items()
+        reviewer: SEALED.search((run["output"] or {}).get("summary") or "")
+        for reviewer, run in runs.items()
     }
     if len(seals) != 2 or not all(seals.values()):
         return
@@ -232,33 +261,35 @@ def release(github, number: int, head_sha: str) -> None:
         # Again for each, because a push can arrive between the two.
         if _allowed(github, number)["head"]["sha"] != head_sha:
             raise Refused("The PR has a newer commit.")
-        attempt = ATTEMPT.search(run["output"]["summary"])[1]
-        identity = _identity(head_sha, attempt)
         if submission is None:
-            _complete(
-                github,
-                run,
-                "failure",
-                "The sealed result is missing",
-                f"No kept result matches the sealed one.\n{identity}",
-            )
+            why = "No kept result matches the sealed one."
+            _finish(github, run, "failed", "failure", "The sealed result is missing", why)
             continue
         findings = submission["findings"]
-        _comment_once(github, number, attempt, _render(reviewer, identity, findings))
-        priorities = {finding["priority"] for finding in findings}
-        if priorities & {"P0", "P1"}:
+        _comment_once(
+            github, number, submission["attempt"], _render(reviewer, submission, findings)
+        )
+        priorities = Counter(finding["priority"] for finding in findings)
+        major, minor, trivial = (
+            sum(priorities[p] for p in level) for level in (("P0", "P1"), ("P2",), ("P3",))
+        )
+        if major:
             conclusion, title = "failure", "Major findings"
-        elif priorities:
+        elif findings:
             conclusion, title = "neutral", "Minor or Trivial findings only"
         else:
             conclusion, title = "success", "No findings"
-        _complete(
+        _finish(
             github,
             run,
+            "completed",
             conclusion,
             title,
-            f"{len(findings)} findings, in a comment on the PR.\n{identity}\n"
-            f"- Sealed: `sha256:{seals[reviewer][1]}`",
+            f"{len(findings)} findings, in a comment on the PR.",
+            ended_at=submission["ended_at"],
+            major_findings=major,
+            minor_findings=minor,
+            trivial_findings=trivial,
         )
 
 
@@ -280,9 +311,12 @@ def _comment_once(github, number: int, attempt: str, text: str) -> None:
         github.create_comment(number, f"{marker}\n{text}")
 
 
-def _render(reviewer: str, identity: str, findings: list[dict]) -> str:
+def _render(reviewer: str, submission: dict, findings: list[dict]) -> str:
     """The review as Markdown, with the reviewer's own words as inert text."""
-    parts = [f"### {reviewer.capitalize()} review\n\n{identity}\n- Findings: {len(findings)}\n"]
+    parts = [
+        f"### {reviewer.capitalize()} review\n\n- Revision: `{submission['head_sha']}`\n"
+        f"- Attempt: `{submission['attempt']}`\n- Findings: {len(findings)}\n"
+    ]
     size = len(parts[0])
     for shown, finding in enumerate(findings):
         where = finding["path"] + (f":{finding['line']}" if finding["line"] else "")
@@ -306,18 +340,13 @@ def _inert(text: str) -> str:
     return kept.replace("@", "@\N{ZERO WIDTH SPACE}")
 
 
-def _identity(head_sha: str, attempt: str) -> str:
-    return f"- Revision: `{head_sha}`\n- Attempt: `{attempt}`"
-
-
 def _main(command: str, *args: str) -> None:
     github = GitHub.from_env()
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     number = event["issue"]["number"]
     outputs = {}
     if command == "start":
-        [reviewer] = args
-        outputs = start(github, event, reviewer)
+        outputs = start(github, event)
     elif command == "seal":
         reviewer, result, kept = args
         attempt = {
