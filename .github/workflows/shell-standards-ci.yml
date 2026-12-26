@@ -1,8 +1,9 @@
 name: Shell standards CI
 
 # The checks behind CODING_STANDARDS.md's shell rules (#113), on every script
-# the rules cover: omarchy/, infra/gcp/ and exact-app/scripts/. One job rather
-# than a step in each folder's workflow, so a rule lives in one place.
+# the rules cover: omarchy/, infra/gcp/, exact-app/scripts/ and tools/cloud/.
+# One job rather than a step in each folder's workflow, so a rule lives in one
+# place. It also runs the tests of tools/cloud/, the session check (#231).
 on:
   push:
     branches: [main]
@@ -11,6 +12,7 @@ on:
       - "infra/**"
       - "exact-app/scripts/**"
       - "tools/shell/**"
+      - "tools/cloud/**"
       - ".github/workflows/shell-standards-ci.yml"
   pull_request:
     paths:
@@ -18,6 +20,7 @@ on:
       - "infra/**"
       - "exact-app/scripts/**"
       - "tools/shell/**"
+      - "tools/cloud/**"
       - ".github/workflows/shell-standards-ci.yml"
   workflow_dispatch:
 
@@ -44,6 +47,11 @@ jobs:
 
       - name: Run the lint's and the helper's offline tests
         run: tools/shell/test/run.sh
+
+      - name: Lint and test the session check
+        run: |
+          shellcheck tools/cloud/check.sh tools/cloud/test/run.sh
+          tools/cloud/test/run.sh
 
       - name: Check every covered script against CODING_STANDARDS.md
         run: tools/shell/shell-lint

@@ -13,7 +13,7 @@ How one unit of work moves from a GitHub issue to `main`. Agents do the work and
 | **Infra CI** (`infra` check) | Runs the `AGENTS.md` Shell Lint and Test commands for `infra/gcp/` on PRs that change `infra/**` or `tools/shell/**`, then `infra/gcp/check-pin.sh`, which only warns. Also runs weekly (Mondays) to warn when the arch-boxes pin ages out. | No |
 | **Omarchy CI** (`omarchy` and `setup-container` checks) | Runs the `AGENTS.md` Shell Lint and Test commands for `omarchy/` and, as a separate job, `omarchy/setup.sh` twice in an `archlinux:latest` container, on PRs that change `omarchy/**`, `tools/shell/**` or `analytics/**`. | No |
 | **Exact app CI** (`exact-app` check, [#91](https://github.com/kuangche-james/uncharted-xo/issues/91)) | Runs the `AGENTS.md` Exact HUD Lint and Test commands, then its check in an `archlinux:latest` container, and uploads the smoke test's screenshots (one per Layer), on PRs and pushes to `main` that change `exact-app/**`, `analytics/**` or its workflow, and on Mondays to catch Arch drift. | No |
-| **Shell standards CI** (`shell-standards` check, [#113](https://github.com/kuangche-james/uncharted-xo/issues/113)) | Runs the `AGENTS.md` § Shell "Lint and Test, standards" commands on PRs that change `omarchy/**`, `infra/**`, `exact-app/scripts/**` or `tools/shell/**`. | No |
+| **Shell standards CI** (`shell-standards` check, [#113](https://github.com/kuangche-james/uncharted-xo/issues/113)) | Runs the `AGENTS.md` § Shell "Lint and Test, standards" and "session check" commands on PRs that change `omarchy/**`, `infra/**`, `exact-app/scripts/**`, `tools/shell/**` or `tools/cloud/**`. | No |
 | **Codex** (ChatGPT Codex connector) | PR review when the owner asks (`@codex review this PR`), from a different model family than the agents that write most PRs. Follows `AGENTS.md` § Review guidelines. Added mid-M4 ([#149](https://github.com/kuangche-james/uncharted-xo/issues/149)). | No |
 | **CodeQL** (default setup) | Static analysis of Python and Actions on PRs, pushes to `main`, and weekly. | No |
 | **Secret scanning + push protection** | Rejects pushes containing recognised secrets. | At push |
@@ -28,6 +28,7 @@ These steps are for issue-driven repo work, which always has a GitHub issue. Lin
 
 1. **Pick up**
    - **Session check:** Pre-PR work (steps 1–4) runs in a **remote Linux agent / cloud session** for every issue touching anything outside Markdown (`*.md`) or `docs/reviews/**` — so `pytest` (`fcntl`), `shellcheck`, `bats`, `qemu-utils`, and `exact-app/scripts/sandbox-root.sh` all run natively instead of deferring to CI. In a local Windows session, stop before claiming or editing a non-docs issue and ask the owner to run it in a remote Linux/cloud session. **Docs-only Windows exception:** issues touching only `*.md` or `docs/reviews/**` may run locally on Windows (run `cd analytics && uv run --offline --no-sync ruff check .` when `analytics/.venv` is present; `analytics` CI runs Linux `pytest`).
+   - In a fresh or repaired cloud session, run `tools/cloud/check.sh` with the areas the issue touches, and repair what it reports (`tools/cloud/README.md`).
    - Run the `AGENTS.md` Setup, Lint and Test commands on fresh `main`, each from the repo root; all green (or the docs-only check above).
    - Re-read the live issue and its comments. Assign it in GitHub.
    - File its Linear issue (`docs/agents/issue-tracker.md` § Linear mirror).
@@ -37,7 +38,7 @@ These steps are for issue-driven repo work, which always has a GitHub issue. Lin
    - Follow `CODING_STANDARDS.md` for shell scripts and for any code that saves a result or measures time, `docs/architecture/analytics-design.md` for names and signatures, the issue for scope, and `CONTEXT.md` for domain terms.
    - Use only the locked dependencies.
    - Test every time budget in an acceptance criterion or exit gate at live-like scale (about 20× the fixture rows) as well as at fixture scale.
-3. **Verify locally:** Setup, Lint (zero errors) and Test all green (or the docs-only check in step 1).
+3. **Verify locally:** Setup, Lint (zero errors) and Test all green (or the docs-only check in step 1). Where the platform can't run a check, even after the repair `tools/cloud/check.sh` names, leave it to the CI check it names. Say so in the PR description, and count it only once it passes on the PR's latest commit.
 4. **Self-review before the PR** (the agent runs it without waiting for the owner)
    - Run `git fetch origin +main:refs/remotes/origin/main` first and give every review the range `origin/main...HEAD`. A fresh clone has no local `main`, its `origin/main` can be stale, and a single-branch clone's plain `git fetch origin main` updates only `FETCH_HEAD`; any of these makes a review read merged code instead of this branch.
    - Run these reviews in this order:
