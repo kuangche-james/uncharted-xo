@@ -1,7 +1,18 @@
-# Advisory job only. Keep the analytics environment independent of diff-cover.
-diff-cover==12.0.0
-chardet==7.8.0
-jinja2==3.1.6
-markupsafe==3.0.4
-pluggy==1.7.0
-pygments==2.21.1
+# PyPI wheels for Linux x86-64, CPython 3.12–3.14 and universal wheels.
+diff-cover==12.0.0 \
+    --hash=sha256:c42473c76db8d8e78477e8562988aab1dcfa4da9637dda7e09df746e2383ad55
+chardet==7.8.0 \
+    --hash=sha256:3966fc59d8407d8a6174ea0b0bf947d41ac4703122f2aa486306a81dd85efe76 \
+    --hash=sha256:c0dd665e0c3143aa9679587913d44acd3836d372342a2d966e1dd549ee304421 \
+    --hash=sha256:7ad0725ab97cf9dd1acdc65f7d0442ad138250dcfc4e6c0394e954ec09107bae \
+    --hash=sha256:e3cb7e2dd1522269dc1ac66be97f7c15275d302d08038e43d1cf605fbc63bd11
+jinja2==3.1.6 \
+    --hash=sha256:85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67
+markupsafe==3.0.4 \
+    --hash=sha256:8e124f974786f831d6043728e38296969d3579db8896fe004682f5758e613581 \
+    --hash=sha256:434139499bb20b502ed3baa1f169e618f924a97e7a777fea1a49446d80106cf6 \
+    --hash=sha256:a8e9f292fcda89b324f2f5c91d13f1424a153e40fc2756f38ee23b15835ff300
+pluggy==1.7.0 \
+    --hash=sha256:7dd7b0d8832ba3cb632c306926ded123429211b83641b35dc5c41ad2d34f9bec
+pygments==2.21.1 \
+    --hash=sha256:25abec17e464ad42ce80606a0f2f9d9097c59868e168ec41f28620c1d74f15e6

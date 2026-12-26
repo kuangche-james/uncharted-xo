@@ -43,6 +43,39 @@ class Workflow(unittest.TestCase):
         self.assertNotIn("secrets.", WORKFLOW.read_text())
         self.assertNotIn("pytest", str(job))
 
+    def test_failed_checkout_only_reports_missing_history(self):
+        steps = CI["jobs"]["pr-analysis"]["steps"]
+        fallback = next(s for s in steps if "PR history unavailable" in s.get("run", ""))
+        groma = next(s for s in steps if "groma.tar.gz" in s.get("run", ""))
+        download = next(s for s in steps if s.get("id") == "download")
+        install = next(s for s in steps if "pip install" in s.get("run", ""))
+        summary = next(s for s in steps if "summary.py" in s.get("run", ""))
+
+        self.assertEqual(fallback["if"], "steps.checkout.outcome == 'failure'")
+        checked_out = "steps.checkout.outcome == 'success'"
+        # Groma and the final summary still run without a coverage artifact.
+        self.assertEqual(groma.get("if"), checked_out)
+        self.assertEqual(summary["if"], checked_out)
+        self.assertEqual(
+            download["if"],
+            checked_out + " && needs.analytics.outputs.coverage == 'success'",
+        )
+        self.assertEqual(install["if"], "steps.download.outcome == 'success'")
+
+    def test_diff_cover_install_only_uses_pinned_wheels(self):
+        steps = CI["jobs"]["pr-analysis"]["steps"]
+        install = next(s["run"] for s in steps if "pip install" in s.get("run", ""))
+        self.assertIn("--only-binary=:all:", install.split())
+        self.assertIn("--no-deps", install.split())
+        self.assertIn("-r tools/pr-analysis/requirements.txt", install)
+
+    def test_advisory_python_installs_require_hashes(self):
+        for job, lock in (("analytics", "coverage.lock"), ("pr-analysis", "requirements.txt")):
+            with self.subTest(job=job):
+                steps = CI["jobs"][job]["steps"]
+                install = next(s["run"] for s in steps if lock in s.get("run", ""))
+                self.assertIn("--require-hashes", install.split())
+
     def test_pytest_failure_is_preserved_with_and_without_coverage(self):
         job = CI["jobs"]["analytics"]
         self.assertNotIn("continue-on-error", job)

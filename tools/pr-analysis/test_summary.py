@@ -34,8 +34,11 @@ class Summary(unittest.TestCase):
         self.git("commit", "-qm", "change")
         return self.git("rev-parse", "HEAD")
 
-    def summary(self, env=None):
-        return subprocess.check_output(
+    def summary(self):
+        return self.run_summary().stdout
+
+    def run_summary(self, env=None):
+        return subprocess.run(
             [
                 sys.executable,
                 HERE / "summary.py",
@@ -46,6 +49,8 @@ class Summary(unittest.TestCase):
             cwd=self.root,
             text=True,
             env=env,
+            check=True,
+            capture_output=True,
         )
 
     def measure_example(self):
@@ -81,23 +86,43 @@ class Summary(unittest.TestCase):
 
     def test_missing_history(self):
         self.target = "0" * 40
-        self.assertIn("history unavailable", self.summary())
+        result = self.run_summary()
+        self.assertIn("history unavailable", result.stdout)
+        self.assertIn("PR history: git exited with status", result.stderr)
 
     def test_broken_xml_keeps_churn(self):
         self.commit("analytics/src/analytics/example.py", "value = 1\n")
         self.report.write_text("<coverage>")
-        summary = self.summary()
-        self.assertIn("+1 / -0 prod", summary)
-        self.assertIn("diff-cover error", summary)
+        result = self.run_summary()
+        self.assertIn("+1 / -0 prod", result.stdout)
+        self.assertIn("diff-cover error", result.stdout)
+        self.assertIn("diff-cover: ParseError at line 1, column 10", result.stderr)
+        self.assertNotIn("ParseError", result.stdout)
 
     def test_unavailable_groma_keeps_coverage(self):
         self.commit("analytics/src/analytics/example.py", "value = 1\n")
         self.measure_example()
         for name in ("git", "diff-cover"):
             (self.root / name).symlink_to(shutil.which(name))
-        summary = self.summary(env={"PATH": str(self.root)})
-        self.assertIn("Groma error", summary)
-        self.assertIn("1 of 1", summary)
+        result = self.run_summary(env={"PATH": str(self.root)})
+        self.assertIn("Groma error", result.stdout)
+        self.assertIn("1 of 1", result.stdout)
+        self.assertIn("Groma: FileNotFoundError", result.stderr)
+        self.assertNotIn("FileNotFoundError", result.stdout)
+
+    def test_tool_failure_logs_status_without_replaying_untrusted_output(self):
+        (self.root / "git").symlink_to(shutil.which("git"))
+        groma = self.root / "groma"
+        for script, expected in (
+            ("echo '::warning::private input' >&2; exit 7", "groma exited with status 7"),
+            ("echo '::warning::private version'", "expected groma 0.8.0"),
+        ):
+            with self.subTest(script=script):
+                groma.write_text(f"#!/bin/sh\n{script}\n")
+                groma.chmod(0o755)
+                result = self.run_summary(env={"PATH": str(self.root)})
+                self.assertEqual(result.stderr, f"Groma: {expected}\n")
+                self.assertIn("No applicable", result.stdout)
 
     def test_comment_only_is_not_perfect_coverage(self):
         self.commit("analytics/src/analytics/example.py", "# descriptive comment\n")

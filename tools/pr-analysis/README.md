@@ -22,17 +22,26 @@ falls back to ordinary pytest. A test failure stays red. Successful XML is share
 Diff-cover reads only the committed Python patch and the XML for this
 run. No source changes, no measurable lines, unavailable XML, missing Git
 history and tool errors have separate messages. There is no coverage gate.
+If checkout fails, only the fallback summary runs. For tool failures, open
+**Summarize the tested revision** for the error type, exit status or XML
+location. Raw tool stderr can contain untrusted input and is suppressed.
 
 ## Local verification on Linux x86-64
 
 From the repository root with uv, Git and actionlint installed, put the
 checksum-verified Groma binary from the workflow's install step on PATH.
-Run the tests outside the analytics environment.
+Run the tests outside the analytics environment. CI installs only the listed
+wheels. When updating a pin, verify the SHA-256 hashes against PyPI for
+Linux x86-64 CPython 3.12–3.14 and universal wheels. Run `uv pip check`
+before adding the test dependencies so a missing transitive pin is visible.
 
 ```bash
 uv venv --python 3.12 /tmp/pr-analysis
 source /tmp/pr-analysis/bin/activate
-uv pip install -r tools/pr-analysis/requirements.txt -r tools/pr-analysis/coverage.lock pytest==9.2.0 PyYAML==6.0.3
+uv pip install --no-deps --require-hashes --only-binary :all: \
+  -r tools/pr-analysis/requirements.txt -r tools/pr-analysis/coverage.lock
+uv pip check
+uv pip install pytest==9.2.0 PyYAML==6.0.3
 python -m unittest discover tools/pr-analysis
 actionlint .github/workflows/analytics-ci.yml
 ```
