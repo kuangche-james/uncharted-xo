@@ -100,7 +100,7 @@ The first reason that fits is the one recorded.
 | `docs_only` | Changes only `*.md` files and files under `docs/`. |
 | `dependency_only` | Changes only dependency files, with or without docs. Those are `*.lock`, `*.pin`, `requirements.txt`, a `pyproject.toml` whose `uv.lock` changed too, and the vendored folders `.agents/skills/` and `omarchy/vendor/`. |
 
-Every other merge is eligible: application, infrastructure, CI, tests and mixed work. That includes review tooling and leftover setup work merged after the bootstrap PR. #225 excludes setup work without naming a time. Here only the merge time decides, so nobody picks by hand.
+Every other merge is eligible: application, infrastructure, CI, tests and mixed work. That includes review tooling and leftover setup work merged after the bootstrap PR. #225 excludes setup work without naming a time. Here only the merge time decides (owner, 2026-12-26), so nobody picks by hand.
 
 ### How the sample is used
 
