@@ -1,0 +1,160 @@
+"""Copy a merged pull request's reviews into two JSONL files (#239).
+
+It only reads GitHub. The owner's archive PR commits the files, so nothing is ever pushed
+to the reviewed branch.
+"""
+
+import json
+import os
+import re
+import sys
+from pathlib import Path
+from typing import NamedTuple
+
+from assign import MARK, checks_of
+from attempts import SEALED, attempt_name, record_of
+from client import GitHub
+from publisher import SEVERITY, Refused, inert, matching, sealed_name
+from review_attempts import InvalidRecord, read_jsonl, write_jsonl
+
+REVIEWED = r"review-(?:attempt-)?{number}-([0-9a-f]{{40}})-.*"
+FIXED = ("assignment_id", "attempt_number", "reviewer", "head_sha", "started_at")
+
+
+class Files(NamedTuple):
+    attempts: str
+    findings: str
+    problems: list[str]
+
+
+def _heads(github, number: int) -> tuple[list[str], list[str]]:
+    """The PR's commits, and other ones that were reviewed before a force push."""
+    commits = [commit["sha"] for commit in github.pull_request_commits(number)]
+    # Any workflow can upload an artifact, so its name can be anything.
+    form = re.compile(REVIEWED.format(number=number))
+    names = map(form.fullmatch, github.artifact_names("review-"))
+    return commits, sorted({name[1] for name in names if name} - set(commits))
+
+
+def _started(github, record: dict) -> dict | None:
+    """The first event of this attempt. Any workflow can upload, so it has to match."""
+    for text in github.artifact_texts(attempt_name(record)):
+        try:
+            [first] = read_jsonl(text)
+        except (InvalidRecord, ValueError):
+            continue
+        if first["attempt_id"] == record["attempt_id"] and all(
+            first[field] == record[field] for field in FIXED
+        ):
+            return first
+    return None
+
+
+def _rows(number: int, submission: dict, link: str | None, turn: int) -> list[dict]:
+    """One review finding record (docs/reviews/README.md) per finding, still to be judged."""
+    return [
+        {
+            "base_sha": submission["base_sha"][:7],
+            "reviewed_sha": submission["head_sha"][:7],
+            "reviewer": submission["reviewer"],
+            "stage": "post-pr",
+            "round": turn,
+            "location": " ".join(inert(finding["path"]).split())
+            + (f":{finding['line']}" if finding["line"] else ""),
+            "summary": " ".join(inert(finding["title"]).split()),
+            "link": link,
+            "severity_raw": finding["priority"],
+            "severity": SEVERITY[finding["priority"]],
+            "verdict": None,
+            "verdict_by": "agent",
+            "resolution": "open",
+            "same_as": None,
+            "introduced": "unknown",
+            "fixed_in": None,
+        }
+        for finding in submission["result"]["findings"]
+    ]
+
+
+def archive(github, number: int) -> Files:
+    """Every attempt and every finding of this PR, and what could not be found."""
+    if not github.pull_request(number)["merged"]:
+        raise Refused("The PR is not merged yet.")
+    links = {
+        comment["body"].split(" -->")[0]: comment["html_url"]
+        for comment in github.issue_comments(number)
+        if comment["user"]["login"] == "github-actions[bot]"
+    }
+    events, submissions, problems = {}, [], []
+    commits, replaced = _heads(github, number)
+    for head_sha in [*commits, *replaced]:
+        runs = checks_of(github, number, head_sha)
+        if head_sha in replaced and not runs:
+            problems.append(f"An artifact names commit {head_sha}, which has no checks.")
+        for run in runs:
+            record = record_of(run)
+            if not record:
+                continue
+            for event in (_started(github, record), record):
+                if event:
+                    events[event["event_id"]] = event
+            sealed = SEALED.search(run["output"]["summary"] or "")
+            if sealed:
+                name = sealed_name(number, head_sha, record["reviewer"])
+                submission = matching(github.artifact_texts(name), sealed[1])
+                if submission:
+                    submissions.append(submission)
+                else:
+                    problems.append(f"The findings of attempt {record['attempt_id']} are gone.")
+    rows, turns = [], {}
+    for submission in sorted(submissions, key=lambda item: item["ended_at"]):
+        reviewer = submission["reviewer"]
+        turns[reviewer] = turns.get(reviewer, 0) + 1
+        link = submission["result"].get("link")
+        link = link or links.get(f"<!-- {MARK}{submission['attempt']}")
+        rows += _rows(number, submission, link, turns[reviewer])
+    ordered = sorted(events.values(), key=lambda event: (event["captured_at"], event["event_id"]))
+    return Files(
+        write_jsonl(ordered) if ordered else "",
+        "".join(
+            json.dumps({"id": f"pr{number}-{place}", **row}, separators=(",", ":")) + "\n"
+            for place, row in enumerate(rows, 1)
+        ),
+        problems,
+    )
+
+
+def save(target: Path, text: str) -> None:
+    """Write a file that is either whole or not there, also after a power cut."""
+    partial = target.with_name(target.name + ".partial")
+    with partial.open("w") as file:
+        file.write(text)
+        file.flush()
+        os.fsync(file.fileno())
+    partial.rename(target)
+    folder = os.open(target.parent, os.O_RDONLY)
+    try:
+        os.fsync(folder)
+    finally:
+        os.close(folder)
+
+
+def main(github, number: int, folder: Path) -> None:
+    targets = [folder / f"pr-{number}.{suffix}" for suffix in ("attempts.jsonl", "jsonl")]
+    try:
+        files = archive(github, number)
+    except Refused as reason:
+        sys.exit(str(reason))
+    texts = dict(zip(targets, (files.attempts, files.findings), strict=True))
+    # An archive already there can hold verdicts, so it is never replaced. One that a run
+    # left half done is completed.
+    if any(target.exists() and target.read_text() != text for target, text in texts.items()):
+        sys.exit(f"PR {number} already has an archive in {folder}.")
+    for target, text in texts.items():
+        save(target, text)
+    if files.problems:
+        sys.exit("\n".join(files.problems))
+
+
+if __name__ == "__main__":
+    main(GitHub.from_env(), int(sys.argv[1]), Path(sys.argv[2]))

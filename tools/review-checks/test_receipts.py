@@ -1,0 +1,350 @@
+"""Match each route's evidence to one owner-started attempt, on a fake GitHub (#239)."""
+
+import json
+import time
+import unittest
+from datetime import UTC, datetime, timedelta
+
+from attempts import record_of
+from publisher import Refused, collect, release, seal, start
+from receipts import SUBMISSION
+from test_publisher import (
+    HEAD,
+    PUSHED,
+    assigned,
+    check,
+    comment,
+    keep,
+    posted,
+    request,
+    result,
+    submit,
+)
+
+CODEX = {"login": "chatgpt-codex-connector[bot]", "type": "Bot"}
+AFTER = "2030-01-01T12:05:00Z"  # requests are made at 12:00:00
+MARKER = "<!-- codex-review-receipt:v1 -->\n\n"
+
+
+def clean_receipt(number=71, sha=HEAD, at=AFTER, **changes):
+    """What Codex posts when it finds nothing, as on PR 303."""
+    return {
+        "id": number,
+        "html_url": f"https://example.invalid/c{number}",
+        "body": f"{MARKER}Codex Review: Didn't find any major issues. :rocket:\n\n"
+        f"**Reviewed commit:** `{sha[:10]}`\n",
+        "user": CODEX,
+        "author_association": "NONE",
+        "created_at": at,
+        "updated_at": at,
+        **changes,
+    }
+
+
+def finding_receipt(*priorities, number=81, sha=HEAD, at=AFTER, **changes):
+    """A Codex review with inline comments, as on PR 178."""
+    comments = [
+        {
+            "path": "analytics/gate.py",
+            "line": 7,
+            "original_line": 7,
+            "body": f"**<sub><sub>![{p} Badge](https://img.shields.io/badge/{p}-yellow?style=flat)"
+            f"</sub></sub>  Close the file**\n\nIt stays open.",
+        }
+        for p in priorities
+    ]
+    return {
+        "id": number,
+        "html_url": f"https://example.invalid/r{number}",
+        "body": f"{MARKER}### Codex Review\n\n**Reviewed commit:** `{sha[:10]}`\n",
+        "user": CODEX,
+        "commit_id": sha,
+        "submitted_at": at,
+        "comments": comments,
+        **changes,
+    }
+
+
+def session_result(attempt, *priorities, sha=HEAD, **extra):
+    given = {"head_sha": sha, **json.loads(result(*priorities)), **extra}
+    return f"/submit-review {attempt['attempt']}\n```json\n{json.dumps(given)}\n```"
+
+
+def finish(hub, reviewer, attempt):
+    """What the workflow does once collect() has an answer."""
+    text = collect(hub, 300, reviewer, attempt)
+    sealed = seal(hub, 300, reviewer, attempt, text)
+    if sealed:
+        keep(hub, reviewer, attempt, sealed)
+        release(hub, 300, attempt["head_sha"])
+    return record_of(check(hub, reviewer.capitalize()))
+
+
+class Codex(unittest.TestCase):
+    def ask(self, hub=None):
+        """Claude's review is in, and the owner has asked Codex."""
+        hub = hub or assigned()
+        submit(hub, "claude", result())
+        return hub, start(hub, request(body="@codex review this PR"))
+
+    def test_a_clean_receipt_completes_the_attempt(self):
+        hub, attempt = self.ask()
+        self.assertIsNone(collect(hub, 300, "codex", attempt))
+        hub.comments.append(clean_receipt())
+        record = finish(hub, "codex", attempt)
+        self.assertEqual(check(hub, "Codex")["conclusion"], "success")
+        self.assertEqual(record["attempt_id"], attempt["attempt"])
+        self.assertEqual((record["status"], record["major_findings"]), ("completed", 0))
+        self.assertEqual(record["execution_ref"], "issue_comment/71")
+        self.assertEqual(record["provenance"]["status"]["method"], "provider_receipt")
+
+    def test_a_review_with_findings_is_counted_by_priority(self):
+        hub, attempt = self.ask()
+        hub.reviews.append(finding_receipt("P1", "P2", "P3", "P3"))
+        record = finish(hub, "codex", attempt)
+        counts = [record[f"{level}_findings"] for level in ("major", "minor", "trivial")]
+        self.assertEqual(counts, [1, 1, 2])
+        self.assertEqual(record["execution_ref"], "pull_request_review/81")
+        self.assertEqual(check(hub, "Codex")["conclusion"], "failure")
+        # Codex already posted it, so only Claude's review becomes a comment.
+        self.assertEqual(len(posted(hub)), 1)
+        self.assertIn("https://example.invalid/r81", check(hub, "Codex")["output"]["summary"])
+
+    def test_what_is_not_this_attempts_receipt_is_left_out_with_a_reason(self):
+        working = {**clean_receipt(), "body": "Codex is working on it."}
+        for name, receipt, reason in (
+            ("another revision", clean_receipt(sha=PUSHED), "another revision"),
+            ("an old receipt", clean_receipt(at="2030-01-01T11:59:59Z"), "before this attempt"),
+            ("a forged author", clean_receipt(user={"login": "x", "type": "User"}), None),
+            ("no revision", {**clean_receipt(), "body": MARKER + "All good"}, "no revision"),
+            ("a working comment", working, None),
+        ):
+            with self.subTest(name):
+                hub, attempt = self.ask()
+                hub.comments.append(receipt)
+                self.assertIsNone(collect(hub, 300, "codex", attempt))
+                hub.comments.append(clean_receipt(72))
+                self.assertEqual(finish(hub, "codex", attempt)["status"], "completed")
+                summary = check(hub, "Codex")["output"]["summary"]
+                self.assertEqual("- Left out: `issue_comment/71`" in summary, bool(reason))
+                self.assertIn(reason or "", summary)
+
+    def test_a_review_whose_findings_cannot_be_read_is_never_clean(self):
+        for name, receipt in {
+            "no inline comments": finding_receipt(),
+            "no priority": finding_receipt("P1"),
+        }.items():
+            with self.subTest(name):
+                for each in receipt["comments"]:
+                    each["body"] = "Something is off."
+                hub, attempt = self.ask()
+                hub.reviews.append(receipt)
+                record = finish(hub, "codex", attempt)
+                self.assertEqual(record["status"], "ambiguous")
+                self.assertIsNone(record["major_findings"])
+                self.assertEqual(check(hub, "Codex")["conclusion"], "failure")
+
+    def test_an_exact_repeat_counts_once(self):
+        hub, attempt = self.ask()
+        hub.comments += [clean_receipt(71), clean_receipt(72)]
+        self.assertEqual(finish(hub, "codex", attempt)["execution_ref"], "issue_comment/71")
+        self.assertIn("`issue_comment/72`: a repeat", check(hub, "Codex")["output"]["summary"])
+        hub.writes.clear()
+        with self.assertRaises(Refused):
+            finish(hub, "codex", attempt)
+        release(hub, 300, HEAD)
+        self.assertEqual(hub.writes, [])
+
+    def test_conflicting_receipts_are_held_for_the_owner(self):
+        hub, attempt = self.ask()
+        hub.comments.append(clean_receipt())
+        hub.reviews.append(finding_receipt("P1"))
+        self.assertEqual(finish(hub, "codex", attempt)["status"], "ambiguous")
+        run = check(hub, "Codex")
+        self.assertEqual(run["conclusion"], "failure")
+        for part in ("issue_comment/71", "pull_request_review/81", "/accept-review codex"):
+            self.assertIn(part, run["output"]["summary"])
+
+    def unanswered_then_retried(self):
+        hub, first = self.ask()
+        hub.clock += timedelta(minutes=16)
+        self.assertEqual(finish(hub, "codex", first)["status"], "timed_out")
+        later = "2030-01-01T12:20:00Z"
+        again = request(body="@codex review", created_at=later, updated_at=later)
+        return hub, start(hub, again)
+
+    def test_a_receipt_that_could_answer_either_request_is_held(self):
+        hub, attempt = self.unanswered_then_retried()
+        hub.comments.append(clean_receipt(at="2030-01-01T12:21:00Z"))
+        self.assertEqual(finish(hub, "codex", attempt)["status"], "ambiguous")
+
+    def test_a_late_answer_to_the_first_request_frees_the_retry(self):
+        hub, attempt = self.unanswered_then_retried()
+        hub.comments.append(clean_receipt(71, at="2030-01-01T12:17:00Z"))
+        hub.comments.append(clean_receipt(72, at="2030-01-01T12:21:00Z"))
+        self.assertEqual(finish(hub, "codex", attempt)["execution_ref"], "issue_comment/72")
+
+    def test_the_owner_can_settle_a_held_receipt(self):
+        hub, held = self.ask()
+        hub.comments.append(clean_receipt())
+        hub.reviews.append(finding_receipt("P2"))
+        finish(hub, "codex", held)
+        ruling = request(body="/accept-review codex pull_request_review/81")
+        attempt = start(hub, ruling)
+        record = finish(hub, "codex", attempt)
+        self.assertEqual(record["execution_ref"], "pull_request_review/81")
+        self.assertEqual((record["minor_findings"], record["attempt_number"]), (1, 2))
+        self.assertEqual(record["retry_of"], held["attempt"])
+        self.assertEqual(record["provenance"]["status"]["method"], "owner_attestation")
+
+    def test_a_repeated_answer_does_not_cover_a_second_request(self):
+        hub = assigned()
+        for minute in (0, 20, 40):
+            hub.clock = datetime(2030, 1, 1, 12, minute, 5, tzinfo=UTC)
+            ask = request(body="@codex review", created_at=f"2030-01-01T12:{minute:02}:00Z")
+            attempt = start(hub, ask)
+            if minute == 0:
+                hub.comments += [clean_receipt(n, at=f"2030-01-01T12:16:0{n}Z") for n in (1, 2)]
+            if minute < 40:
+                hub.clock += timedelta(minutes=16)
+                finish(hub, "codex", attempt)
+        hub.comments.append(clean_receipt(73, at="2030-01-01T12:41:00Z"))
+        self.assertEqual(finish(hub, "codex", attempt)["status"], "ambiguous")
+
+    def test_accepting_a_review_that_cannot_be_read_ends_the_attempt(self):
+        hub, attempt = self.ask()
+        receipt = finding_receipt("P1")
+        receipt["comments"][0]["body"] = "no badge"
+        hub.reviews.append(receipt)
+        self.assertEqual(finish(hub, "codex", attempt)["status"], "ambiguous")
+        accept = start(hub, request(body="/accept-review codex pull_request_review/81"))
+        self.assertEqual(finish(hub, "codex", accept)["status"], "failed")
+        self.assertIn("can't be read", check(hub, "Codex")["output"]["summary"])
+
+    def test_the_owner_cannot_accept_a_receipt_of_another_revision(self):
+        hub = assigned()
+        hub.comments.append(clean_receipt(sha=PUSHED))
+        attempt = start(hub, request(body="/accept-review codex issue_comment/71"))
+        self.assertEqual(finish(hub, "codex", attempt)["status"], "failed")
+
+
+class Session(unittest.TestCase):
+    def ask(self, author="claude", reviewer="antigravity"):
+        hub = assigned(author=author)
+        return hub, start(hub, request(body=f"/start-review {reviewer}"))
+
+    def test_the_owner_attests_a_session_result(self):
+        hub, attempt = self.ask()
+        self.assertIsNone(collect(hub, 300, "antigravity", attempt))
+        extra = {"model": "gemini-3-pro", "environment": "local"}
+        hub.comments.append(comment(session_result(attempt, "P2", **extra), id=61))
+        finish(hub, "antigravity", attempt)
+        codex = start(hub, request(body="@codex review"))
+        hub.comments.append(clean_receipt())
+        finish(hub, "codex", codex)
+        record = record_of(check(hub, "Antigravity"))
+        self.assertEqual((record["status"], record["minor_findings"]), ("completed", 1))
+        self.assertEqual((record["model"], record["environment"]), ("gemini-3-pro", "local"))
+        self.assertEqual(record["execution_ref"], "issue_comment/61")
+        self.assertEqual(record["provenance"]["status"]["method"], "owner_attestation")
+        self.assertEqual(record["provenance"]["model"]["assurance"], "declared")
+        self.assertIsNone(record["subscription_basis"])
+
+    def test_a_session_needs_the_owners_start(self):
+        hub = assigned(author="claude")
+        with self.assertRaises(Refused):
+            start(hub, request(body="/submit-review " + "0" * 36))
+
+    def test_what_does_not_match_the_attempt_is_left_out_with_a_reason(self):
+        for name, change, reason in (
+            ("an agent as the owner", {"performed_via_github_app": {"id": 1}}, "not typed by"),
+            ("someone else", {"author_association": "NONE"}, "not typed by"),
+            ("edited", {"updated_at": "2030-01-01T12:01:00Z"}, "edited"),
+            ("another revision", {"sha": PUSHED}, "another revision"),
+            ("missing fields", {"findings": None}, "agreed form"),
+            ("an extra field", {"approved": True}, "agreed form"),
+            ("a bad model", {"model": "My Secret Model"}, "agreed form"),
+        ):
+            with self.subTest(name):
+                hub, attempt = self.ask()
+                mine = {k: v for k, v in change.items() if k in comment()}
+                rest = {k: v for k, v in change.items() if k not in comment()}
+                if name in ("an agent as the owner", "someone else", "edited"):
+                    mine, rest = change, {}
+                hub.comments.append(comment(session_result(attempt, **rest), id=61, **mine))
+                self.assertIsNone(collect(hub, 300, "antigravity", attempt))
+                hub.comments.append(comment(session_result(attempt), id=62))
+                self.assertIsNotNone(collect(hub, 300, "antigravity", attempt))
+                finish(hub, "antigravity", attempt)
+                summary = check(hub, "Antigravity")["output"]["summary"]
+                self.assertRegex(summary, f"`issue_comment/61`: .*{reason}")
+
+    def test_two_different_results_are_held(self):
+        hub, attempt = self.ask()
+        hub.comments += [
+            comment(session_result(attempt), id=61),
+            comment(session_result(attempt, "P1"), id=62),
+        ]
+        self.assertEqual(finish(hub, "antigravity", attempt)["status"], "ambiguous")
+
+    def test_paid_use_never_counts(self):
+        hub, attempt = self.ask()
+        text = session_result(attempt, subscription_basis="not_included")
+        hub.comments.append(comment(text, id=61))
+        record = finish(hub, "antigravity", attempt)
+        self.assertEqual((record["status"], record["major_findings"]), ("failed", None))
+        self.assertEqual(record["subscription_basis"], "not_included")
+        self.assertEqual(check(hub, "Antigravity")["conclusion"], "failure")
+
+
+class ClaudeWorkflow(unittest.TestCase):
+    def finished(self, **extra):
+        hub = assigned()
+        submit(hub, "claude", json.dumps({**json.loads(result("P3")), **extra}))
+        submit(hub, "codex", result())
+        return hub, record_of(check(hub, "Claude"))
+
+    def test_its_record_has_the_run_and_the_usage(self):
+        hub, record = self.finished(
+            model="claude-opus-5-6", input_tokens=10, cached_tokens=0, output_tokens=5
+        )
+        self.assertEqual((record["status"], record["trivial_findings"]), ("completed", 1))
+        self.assertEqual(record["execution_ref"], f"workflow_run/{hub.run_id}")
+        self.assertEqual(record["provenance"]["status"]["method"], "github_api")
+        self.assertEqual(record["environment"], "github_actions")
+        self.assertEqual(record["subscription_basis"], "included")
+        self.assertEqual((record["input_tokens"], record["cached_tokens"]), (10, 0))
+        self.assertIsNone(record["requests"])
+
+    def test_its_result_cannot_claim_what_only_the_publisher_knows(self):
+        for claim in ({"reference": "issue_comment/1"}, {"left_out": []}, {"status": "completed"}):
+            with self.subTest(claim):
+                _, record = self.finished(**claim)
+                self.assertEqual(record["status"], "failed")
+
+
+class OneCompletionPerAssignment(unittest.TestCase):
+    def test_a_completed_review_is_not_started_again_on_the_same_commit(self):
+        hub = assigned()
+        submit(hub, "claude", result())
+        codex = start(hub, request(body="@codex review"))
+        hub.comments.append(clean_receipt())
+        finish(hub, "codex", codex)
+        hub.writes.clear()
+        for body in ("@claude review", "/accept-review codex issue_comment/71"):
+            with self.subTest(body), self.assertRaises(Refused):
+                start(hub, request(body=body))
+        self.assertEqual(hub.writes, [])
+
+
+class LongComment(unittest.TestCase):
+    def test_a_strangers_crafted_comment_cannot_stall_the_search(self):
+        """The pattern once took minutes on this, and anyone can comment."""
+        words = f"/submit-review {'0' * 36} ```json" + "\n" * 60_000 + "x"
+        started = time.monotonic()
+        self.assertIsNone(SUBMISSION.fullmatch(words))
+        self.assertLess(time.monotonic() - started, 5)
+
+
+if __name__ == "__main__":
+    unittest.main()

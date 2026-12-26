@@ -1,0 +1,166 @@
+"""Archive a merged pull request's reviews from a fake GitHub (#239)."""
+
+import json
+import tempfile
+import unittest
+from datetime import timedelta
+from pathlib import Path
+
+from archive import archive, main
+from attempts import record_of
+from publisher import Refused, seal, start
+from review_attempts import read_jsonl
+from test_publisher import HEAD, PUSHED, SECRET, assigned, check, request, result, submit
+from test_push import push
+from test_receipts import clean_receipt, finding_receipt, finish
+
+
+def begin(hub, body):
+    """Start a review and keep its first record as the workflow does."""
+    attempt = start(hub, request(body=body))
+    hub.artifacts.append({"name": attempt["record_name"], "text": attempt["record"]})
+    return attempt
+
+
+def reviewed():
+    """Claude timed out, then found two things. Codex was clean. A push, then all again."""
+    hub = assigned()
+    late = begin(hub, "@claude review")
+    hub.clock += timedelta(minutes=15)
+    seal(hub, 300, "claude", late, None)
+    submit(hub, "claude", result("P1", "P3"))
+    codex = begin(hub, "@codex review")
+    hub.comments.append(clean_receipt())
+    finish(hub, "codex", codex)
+    return hub
+
+
+def merged(hub):
+    hub.pull.update(state="closed", merged=True)
+    hub.writes.clear()
+    return archive(hub, 300)
+
+
+class Archive(unittest.TestCase):
+    def test_every_attempt_keeps_its_ids_and_times(self):
+        hub = reviewed()
+        on_github = [record_of(run) for run in hub.runs]
+        files = merged(hub)
+        records = read_jsonl(files.attempts)
+        for record in on_github:
+            self.assertIn(record, records)
+        self.assertEqual({r["status"] for r in records}, {"pending", "timed_out", "completed"})
+        self.assertEqual(files.problems, [])
+
+    def test_a_clean_attempt_has_a_record_and_no_finding_row(self):
+        files = merged(reviewed())
+        rows = [json.loads(line) for line in files.findings.splitlines()]
+        self.assertEqual({row["reviewer"] for row in rows}, {"claude"})
+        clean = [
+            r
+            for r in read_jsonl(files.attempts)
+            if r["reviewer"] == "codex" and r["status"] == "completed"
+        ]
+        self.assertEqual([r["major_findings"] for r in clean], [0])
+
+    def test_a_finding_row_has_the_fields_of_the_review_records(self):
+        rows = [json.loads(line) for line in merged(reviewed()).findings.splitlines()]
+        self.assertEqual(
+            rows[0],
+            {
+                "id": "pr300-1",
+                "base_sha": "b" * 7,
+                "reviewed_sha": HEAD[:7],
+                "reviewer": "claude",
+                "stage": "post-pr",
+                "round": 1,
+                "location": "analytics/gate.py:3",
+                "summary": "Bug",
+                "link": "https://example.invalid/901",
+                "severity_raw": "P1",
+                "severity": "major",
+                "verdict": None,
+                "verdict_by": "agent",
+                "resolution": "open",
+                "same_as": None,
+                "introduced": "unknown",
+                "fixed_in": None,
+            },
+        )
+        self.assertEqual((rows[1]["id"], rows[1]["severity"]), ("pr300-2", "trivial"))
+        self.assertNotIn(SECRET, str(rows))
+
+    def test_a_native_review_links_to_codexs_own(self):
+        hub = assigned()
+        submit(hub, "claude", result())
+        codex = begin(hub, "@codex review")
+        hub.reviews.append(finding_receipt("P2"))
+        finish(hub, "codex", codex)
+        [row] = [json.loads(line) for line in merged(hub).findings.splitlines()]
+        self.assertEqual(row["link"], "https://example.invalid/r81")
+
+    def test_an_earlier_head_that_was_force_pushed_away_is_still_archived(self):
+        hub = assigned()
+        old = begin(hub, "@claude review")
+        push(hub)
+        hub.commits = [{**hub.commits[0], "sha": PUSHED}]
+        submit(hub, "claude", result("P2"))
+        submit(hub, "codex", result())
+        files = merged(hub)
+        records = [r for r in read_jsonl(files.attempts) if r["attempt_id"] == old["attempt"]]
+        self.assertEqual({r["head_sha"] for r in records}, {HEAD})
+        self.assertEqual({r["status"] for r in records}, {"pending", "superseded"})
+        self.assertEqual(json.loads(files.findings)["reviewed_sha"], PUSHED[:7])
+
+    def test_findings_of_a_sealed_then_superseded_review_are_kept(self):
+        hub = assigned()
+        submit(hub, "claude", result("P1"))
+        push(hub)
+        files = merged(hub)
+        self.assertEqual(json.loads(files.findings)["reviewed_sha"], HEAD[:7])
+
+    def test_a_lost_result_is_reported_not_skipped(self):
+        hub = reviewed()
+        hub.artifacts = [a for a in hub.artifacts if "claude" not in a["name"]]
+        lost = record_of(check(hub, "Claude"))["attempt_id"]
+        [problem] = merged(hub).problems
+        self.assertIn(lost, problem)
+
+    def test_a_strangers_artifact_name_is_no_commit(self):
+        hub = reviewed()
+        hub.check_runs = lambda sha, real=hub.check_runs: real(sha) if len(sha) == 40 else 1 / 0
+        hub.artifacts += [{"name": f"review-300-{x}", "text": ""} for x in ("", "x-y", "../a-b")]
+        self.assertEqual(merged(hub).problems, [])
+
+    def test_an_unknown_commit_is_reported_and_the_rest_archived(self):
+        hub = reviewed()
+        hub.artifacts.append({"name": f"review-300-{'d' * 40}-claude", "text": ""})
+        files = merged(hub)
+        self.assertIn("d" * 40, files.problems[0])
+        self.assertTrue(files.findings)
+
+    def test_a_half_saved_archive_is_completed_and_a_judged_one_kept(self):
+        hub = reviewed()
+        files = merged(hub)
+        with tempfile.TemporaryDirectory() as folder:
+            attempts, findings = (Path(folder, f"pr-300.{s}") for s in ("attempts.jsonl", "jsonl"))
+            attempts.write_text(files.attempts)
+            main(hub, 300, Path(folder))
+            self.assertEqual(findings.read_text(), files.findings)
+            self.assertEqual(len(list(Path(folder).iterdir())), 2)
+            findings.write_text("judged\n")
+            with self.assertRaises(SystemExit):
+                main(hub, 300, Path(folder))
+            self.assertEqual(findings.read_text(), "judged\n")
+
+    def test_it_writes_nothing_to_github_and_waits_for_the_merge(self):
+        hub = reviewed()
+        hub.writes.clear()
+        with self.assertRaises(Refused):
+            archive(hub, 300)
+        merged(hub)
+        self.assertEqual(hub.writes, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
