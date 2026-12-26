@@ -13,15 +13,25 @@ On 2026-12-26, Codex ran the standard-library suite on Linux with Python 3.12.14
 
 ## Repeat on the tested commit
 
-Run from the repository root in Bash. The commands create a new temporary directory for each run and leave the checkout unchanged.
+Run from the repository root in Bash on Linux. A shallow clone or a squash merge can leave the tested commit out of local history. In that case the commands use `HEAD`. Each run checks both Python files against the tested versions before running them in a new temporary directory. If a checksum differs, stop and retrieve the tested revision.
 
 ```bash
 set -euo pipefail
 revision=d7218c40ff8759a330f2d3c965a067568f8cd6dd
+if ! git cat-file -e "$revision^{commit}" 2>/dev/null; then
+  revision=HEAD
+fi
 for run in 1 2; do
   snapshot=$(mktemp -d)
-  git archive "$revision" tools/evidence | tar -x -C "$snapshot"
-  (cd "$snapshot" && python3 -B -m unittest discover -s tools/evidence -v)
+  git archive "$revision" tools/evidence/{first_capture,test_first_capture}.py | tar -x -C "$snapshot"
+  (
+    cd "$snapshot"
+    sha256sum --check <<'SUMS'
+df2dfe5d5a7e712e440ac207d8c1e6a162530904a962a3c51e8cc4ccd5c22ba8  tools/evidence/first_capture.py
+daf9d8eab685dee189778f241927c81fb95976ea738a41ca79ddf1c53fd5e0e4  tools/evidence/test_first_capture.py
+SUMS
+    python3 -B -m unittest discover -s tools/evidence -v
+  )
 done
 ```
 
