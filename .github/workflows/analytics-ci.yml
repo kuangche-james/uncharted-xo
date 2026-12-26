@@ -16,6 +16,8 @@ permissions:
 
 jobs:
   analytics:
+    outputs:
+      coverage: ${{ steps.upload.outcome }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -23,6 +25,9 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
 
       - name: Set up uv
         uses: astral-sh/setup-uv@v5
@@ -36,5 +41,93 @@ jobs:
       - name: Lint with ruff
         run: uv run ruff check .
 
+      - name: Prepare optional coverage for changed analytics sources
+        id: prepare
+        if: github.event_name == 'pull_request' && vars.DISABLE_PR_ANALYSIS != 'true'
+        continue-on-error: true
+        timeout-minutes: 1
+        run: |
+          changed=$(git diff --name-only HEAD^1 HEAD -- 'src/analytics/*.py')
+          if [[ -z "$changed" ]]; then exit 0; fi
+          uv pip install --no-deps --only-binary :all: coverage==7.18.0
+          echo 'collect=true' >> "$GITHUB_OUTPUT"
+
       - name: Run offline unit tests
-        run: uv run pytest
+        env:
+          COLLECT: ${{ steps.prepare.outputs.collect }}
+          COVERAGE_FILE: ${{ runner.temp }}/.coverage
+        run: |
+          if [[ "$COLLECT" == true ]]; then
+            uv run coverage run --source=src/analytics -m pytest
+          else
+            uv run pytest
+          fi
+
+      - name: Export coverage XML
+        if: steps.prepare.outputs.collect == 'true'
+        id: xml
+        continue-on-error: true
+        env:
+          COVERAGE_FILE: ${{ runner.temp }}/.coverage
+        run: uv run coverage xml -o "$RUNNER_TEMP/coverage.xml"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.xml.outcome == 'success'
+        id: upload
+        continue-on-error: true
+        with:
+          name: coverage-${{ github.sha }}
+          path: ${{ runner.temp }}/coverage.xml
+          retention-days: 1
+          overwrite: true
+
+  pr-analysis:
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && vars.DISABLE_PR_ANALYSIS != 'true' }}
+    needs: analytics
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        continue-on-error: true
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - if: steps.checkout.outcome == 'failure'
+        run: echo 'PR history unavailable. Both reports skipped.' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Install Groma 0.8.0
+        continue-on-error: true
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --max-time 45 -o groma.tar.gz https://github.com/CramBL/groma/releases/download/v0.8.0/groma-x86_64-unknown-linux-gnu.tar.gz
+          echo '65ec8eb770a8d509c4938cfe942498976f8704f353468ead49bfb54ab6dbbce8  groma.tar.gz' | sha256sum -c -
+          tar -xzf groma.tar.gz groma
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.analytics.outputs.coverage == 'success'
+        id: download
+        continue-on-error: true
+        with:
+          name: coverage-${{ github.sha }}
+          path: ${{ runner.temp }}/report
+
+      - name: Install diff-cover
+        if: steps.download.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 1
+        run: |
+          python3 -m pip install --only-binary=:all: --no-compile --target "$RUNNER_TEMP/diff" \
+            -r tools/pr-analysis/requirements.txt
+
+      - name: Summarize the tested revision
+        if: steps.checkout.outcome == 'success'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          export PYTHONPATH="$RUNNER_TEMP/diff"
+          export PATH="$RUNNER_TEMP:$RUNNER_TEMP/diff/bin:$PATH"
+          python3 tools/pr-analysis/summary.py "$BASE" "$GITHUB_SHA" "$RUNNER_TEMP/report/coverage.xml" >> "$GITHUB_STEP_SUMMARY"

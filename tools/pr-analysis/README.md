@@ -1,0 +1,48 @@
+# Advisory PR analysis (#292)
+
+Open **Analytics CI → Summary** on a new, reopened or updated PR. The
+`pr-analysis` job is optional. It can still show Groma when `analytics`
+fails. It makes no review, label or comment requests. Set the Actions
+repository variable `DISABLE_PR_ANALYSIS` to `true` to skip the job and
+coverage collection on subsequent runs. Delete the variable to resume.
+
+The required job still tests GitHub's PR merge commit (`github.sha`).
+Both reports compare its merge base with the event's base SHA to that
+exact tested commit. The base tip is the merge commit's first parent.
+This excludes unrelated changes that landed on the base branch and keeps
+line numbers aligned with the tested tree. Groma 0.8.0 accepts both
+commit IDs in `dry-run --base … --head …`. Its label plans are previews.
+Any production churn without classified test changes triggers a warning.
+Paths and syntax are heuristics, especially for Bats, Exact contracts
+and generated files. A test change alone says nothing about assertions.
+
+Changes under `analytics/src/analytics/` ending in `.py` enable coverage.py
+for the single pytest invocation. Failed preparation falls back to ordinary
+pytest. A test failure stays red. Successful XML is shared for one day.
+Diff-cover reads only the committed Python patch and the XML for this
+run. No source changes, no measurable lines, unavailable XML, missing Git
+history and tool errors have separate messages. There is no coverage gate.
+
+## Local verification on Linux x86-64
+
+From the repository root with uv, Git and actionlint installed, put the
+checksum-verified Groma binary from the workflow's install step on PATH.
+Run the tests outside the analytics environment.
+
+```bash
+uv venv --python 3.12 /tmp/pr-analysis
+source /tmp/pr-analysis/bin/activate
+uv pip install -r tools/pr-analysis/requirements.txt coverage==7.18.0 pytest==9.2.0 PyYAML==6.0.3
+python -m unittest discover tools/pr-analysis
+actionlint .github/workflows/analytics-ci.yml
+```
+
+A local replay of the workflow commands on a one-test merge fixture
+measured 0.08 s for preparation, 1.71 s for instrumented pytest versus
+1.46 s plain, 0.35 s for XML, 1.29 s for Groma setup, 4.10 s for diff-cover
+setup and 1.35 s for both reports. That adds about 7.4 s with cached Python
+wheels. Hosted runner startup, checkout, artifact transfer and full-suite
+overhead are outside this estimate. Check the step durations in Actions
+for actual CI time. The fixture produced +4 production and +3 test lines,
+75% coverage (3 of 4) and a miss on line 4. A docs-only run skips both
+coverage and diff-cover installation.

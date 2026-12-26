@@ -1,0 +1,74 @@
+"""Exercise the PR workflow contract without a hosted runner."""
+
+import unittest
+from pathlib import Path
+
+import yaml
+
+WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/analytics-ci.yml"
+CI = yaml.load(WORKFLOW.read_text(), Loader=yaml.BaseLoader)
+
+
+class Workflow(unittest.TestCase):
+    def test_read_only_pr_job_runs_even_when_required_job_fails(self):
+        self.assertEqual(CI["permissions"], {"contents": "read"})
+        self.assertNotIn("pull_request_target", CI["on"])
+        self.assertEqual(CI["on"]["pull_request"], "")  # opened, synchronize, reopened
+        job = CI["jobs"]["pr-analysis"]
+        self.assertEqual(job["needs"], "analytics")
+        self.assertEqual(job["continue-on-error"], "true")
+        self.assertIn("github.event_name == 'pull_request'", job["if"])
+        self.assertIn("!cancelled()", job["if"])
+        self.assertNotIn("secrets.", WORKFLOW.read_text())
+        self.assertNotIn("pytest", str(job))
+
+    def test_pytest_failure_is_preserved_with_and_without_coverage(self):
+        import os
+        import subprocess
+        import tempfile
+
+        job = CI["jobs"]["analytics"]
+        self.assertNotIn("continue-on-error", job)
+        step = next(s for s in job["steps"] if "pytest" in s.get("run", ""))
+        self.assertNotIn("continue-on-error", step)
+        self.assertIn("coverage run", step["run"])
+        for collect in ("true", "false"):
+            with self.subTest(collect=collect), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "src/analytics").mkdir(parents=True)
+                (root / "test_pr.py").write_text(
+                    'def test_failure():\n    with open("runs", "a") as f:\n'
+                    '        f.write("ran")\n    assert False\n'
+                )
+                result = subprocess.run(
+                    ["bash", "-e", "-c", step["run"]], check=False, cwd=root,
+                    env=dict(os.environ, COLLECT=collect, RUNNER_TEMP=tmp),
+                    text=True, capture_output=True,
+                )
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertEqual((root / "runs").read_text(), "ran")
+
+    def test_docs_and_missing_history_do_not_install_coverage(self):
+        import os
+        import subprocess
+        import tempfile
+
+        steps = CI["jobs"]["analytics"]["steps"]
+        prepare = next(s for s in steps if s.get("id") == "prepare")
+        self.assertEqual(prepare["continue-on-error"], "true")
+        with tempfile.TemporaryDirectory() as tmp:
+            def run(*args):
+                subprocess.run(args, cwd=tmp, check=True, capture_output=True)
+
+            run("git", "init", "-q")
+            script = prepare["run"]
+            output = Path(tmp) / "output"
+            for expected in (1, 0):
+                run("git", "-c", "user.name=CI", "-c", "user.email=ci@example.org",
+                    "commit", "--allow-empty", "-qm", "docs only")
+                result = subprocess.run(
+                    ["bash", "-e", "-c", script], check=False, cwd=tmp, capture_output=True,
+                    env=dict(os.environ, GITHUB_OUTPUT=str(output), UV_OFFLINE="1"),
+                )
+                self.assertEqual(bool(result.returncode), bool(expected))
+                self.assertFalse(output.exists())
