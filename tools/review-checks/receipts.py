@@ -1,0 +1,198 @@
+"""Find the evidence that answers one owner-started attempt (#239).
+
+Two routes leave their evidence on the PR: Codex posts a receipt, and the owner posts the
+result of a signed-in session. Anyone can comment, so each candidate is checked, and one
+that doesn't count is left out with a reason. README.md has the rules.
+"""
+
+import json
+import re
+
+from attempts import LIMIT, ROUTE, elapsed, record_of
+
+CODEX = "chatgpt-codex-connector[bot]"
+MARKER = "<!-- codex-review-receipt:v1 -->"
+CLEAN = "Codex Review: Didn't find any major issues."
+REVISION = re.compile(r"\*\*Reviewed commit:\*\* `([0-9a-f]{7,40})`")
+FINDING = re.compile(r"!\[(P[0-3]) Badge\]\([^)]*\)(?:</sub>)*\s*(.*?)\*\*\s*(.*)", re.DOTALL)
+SUBMISSION = re.compile(r"/submit-review ([0-9a-f-]{36})\s*```json\s*\n(.*?)\n```\s*", re.DOTALL)
+MAX_LEFT_OUT = 20
+
+
+def from_owner(comment: dict) -> bool:
+    """Whether the owner typed this. An agent can post in the owner's name through an app."""
+    return (
+        comment["author_association"] == "OWNER"
+        and comment["user"]["type"] == "User"
+        and not comment.get("performed_via_github_app")
+    )
+
+
+def unique_keys(pairs: list[tuple]) -> dict:
+    found = dict(pairs)
+    if len(found) != len(pairs):
+        raise ValueError("repeated key")
+    return found
+
+
+def _codex_findings(comments: list[dict]) -> list[dict] | None:
+    """The inline findings, or None when any of them can't be read."""
+    found = []
+    for comment in comments:
+        match = FINDING.search(comment["body"])
+        if not match:
+            return None
+        priority, title, body = match.groups()
+        found.append(
+            {
+                "priority": priority,
+                "path": comment["path"],
+                "line": comment.get("line") or comment.get("original_line"),
+                "title": title.strip(),
+                "body": body.split("\nUseful? React with")[0].strip(),
+            }
+        )
+    return found or None
+
+
+def _codex_receipts(github, number: int) -> list[dict]:
+    """Everything Codex posted as a receipt, for any revision and any request."""
+    receipts = [
+        {
+            "reference": f"issue_comment/{item['id']}",
+            "link": item["html_url"],
+            "at": item["created_at"],
+            "body": item["body"],
+            "commit": None,
+            "read": lambda item=item: [] if CLEAN in item["body"] else None,
+        }
+        for item in github.issue_comments(number)
+        if item["user"]["login"] == CODEX
+    ] + [
+        {
+            "reference": f"pull_request_review/{item['id']}",
+            "link": item["html_url"],
+            "at": item["submitted_at"],
+            "body": item["body"],
+            "commit": item["commit_id"],
+            "read": lambda item=item: _codex_findings(github.review_comments(number, item["id"])),
+        }
+        for item in github.pull_request_reviews(number)
+        if item["user"]["login"] == CODEX
+    ]
+    return sorted((r for r in receipts if MARKER in r["body"]), key=lambda receipt: receipt["at"])
+
+
+def _about(receipt: dict, head_sha: str) -> str | None:
+    """Why this receipt isn't about the head, or None if it is."""
+    revision = REVISION.search(receipt["body"])
+    if not revision:
+        return "it names no revision"
+    if not head_sha.startswith(revision[1]) or receipt["commit"] not in (None, head_sha):
+        return "it is for another revision"
+    return None
+
+
+def _unanswered(github, run: dict, receipts: list[dict], started: str) -> bool:
+    """Whether an earlier request to Codex could still be the one that gets answered now."""
+    asked = [
+        record["started_at"]
+        for other in github.check_runs(run["head_sha"])
+        if other["id"] != run["id"]
+        and other["external_id"] == run["external_id"]
+        and (record := record_of(other))
+        and route_of(other) == "codex_github"
+        and record["execution_ref"].startswith("workflow_run/")
+    ]
+    answered = [r for r in receipts if asked and min(asked) <= r["at"] < started]
+    return len(asked) > len(answered)
+
+
+def route_of(run: dict) -> str:
+    return ROUTE.search(run["output"]["summary"])[1]
+
+
+def _from_codex(github, number: int, run: dict, record: dict, left_out: list) -> list[dict]:
+    head_sha, started = record["head_sha"], record["started_at"]
+    receipts = []
+    for receipt in _codex_receipts(github, number):
+        if why := _about(receipt, head_sha):
+            if receipt["at"] >= started:
+                left_out.append((receipt["reference"], why))
+        else:
+            receipts.append(receipt)
+    accepted = route_of(run).partition(" ")[2]
+    if accepted:
+        return [receipt for receipt in receipts if receipt["reference"] == accepted]
+    current = []
+    for receipt in receipts:
+        if receipt["at"] < started:
+            left_out.append((receipt["reference"], "it came before this attempt"))
+        else:
+            current.append(receipt)
+    if current and _unanswered(github, run, receipts, started):
+        # Unreadable on purpose: it may answer the earlier request.
+        return [{**receipt, "read": lambda: None} for receipt in current]
+    return current
+
+
+def _from_session(github, number: int, record: dict, left_out: list) -> list[dict]:
+    found = []
+    for item in github.issue_comments(number):
+        match = SUBMISSION.fullmatch(item["body"].strip())
+        if not match or match[1] != record["attempt_id"]:
+            continue
+        reference = f"issue_comment/{item['id']}"
+        try:
+            given = json.loads(match[2], object_pairs_hook=unique_keys)
+        except (ValueError, RecursionError):
+            given = None
+        if not from_owner(item):
+            left_out.append((reference, "it was not typed by the owner"))
+        elif item["created_at"] != item["updated_at"]:
+            left_out.append((reference, "it was edited"))
+        elif type(given) is not dict or type(given.get("findings")) is not list:
+            left_out.append((reference, "it is not in the agreed form"))
+        elif given.pop("head_sha", None) != record["head_sha"]:
+            left_out.append((reference, "it is for another revision"))
+        else:
+            found.append({"reference": reference, "link": item["html_url"], "given": given})
+    return found
+
+
+def collect(github, number: int, run: dict, valid) -> dict | None:
+    """The result of this attempt so far, or None while there is still time for one.
+
+    `valid` says whether a result has the agreed form.
+    """
+    record = record_of(run)
+    left_out: list[tuple[str, str]] = []
+    if route_of(run) == "session":
+        found = _from_session(github, number, record, left_out)
+    else:
+        found = _from_codex(github, number, run, record, left_out)
+        for receipt in found:
+            receipt["given"] = {"findings": receipt["read"]()}
+    kept, held = [], []
+    for item in found:
+        if item["given"]["findings"] is None:
+            held.append(item)
+        elif not valid(item["given"]):
+            left_out.append((item["reference"], "it is not in the agreed form"))
+        elif any(item["given"] == other["given"] for other in kept):
+            left_out.append((item["reference"], "a repeat"))
+        else:
+            kept.append(item)
+    if held or len(kept) > 1:
+        answer = {"error": "ambiguous"}
+        left_out += [(item["reference"], "held for the owner") for item in kept + held]
+    elif kept:
+        [item] = kept
+        answer = {**item["given"], "reference": item["reference"], "link": item["link"]}
+    elif route_of(run).startswith("accepted"):
+        answer = {"error": "failed"}
+    elif elapsed(github, record) >= LIMIT:
+        answer = {"error": "timed_out"}
+    else:
+        return None
+    return {**answer, "left_out": [list(item) for item in left_out[:MAX_LEFT_OUT]]}

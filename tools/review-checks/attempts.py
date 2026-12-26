@@ -20,7 +20,7 @@ MILESTONE = 5
 # How long a started attempt may take.
 LIMIT = timedelta(minutes=15)
 SEALED = re.compile(r"^- Sealed: `sha256:([0-9a-f]{64})`$", re.MULTILINE)
-ROUTE = re.compile(r"^- Route: `([a-z_]+)`$", re.MULTILINE)
+ROUTE = re.compile(r"^- Route: `([a-z_]+(?: [a-z_]+/[0-9]+)?)`$", re.MULTILINE)
 UNKNOWN = dict.fromkeys(("declared", "method", "reference", "verified_at"))
 
 
@@ -114,15 +114,18 @@ def opened(github, pull: dict, run: dict, reviewer: str, roles: tuple, earlier: 
     }
 
 
+def ended_now(github, record: dict) -> str:
+    # The start came from GitHub's clock, which can be ahead of this machine's.
+    return stamp(max(github.now(), datetime.fromisoformat(record["started_at"])))
+
+
 def closed(github, record: dict, status: str, evidence: dict | None = None, **changes) -> dict:
     """The event that ends an attempt. Its IDs and start time stay as they were."""
-    # The start came from GitHub's clock, which can be ahead of this machine's.
-    ended = max(github.now(), datetime.fromisoformat(record["started_at"]))
     record = {
         **record,
         "event_id": str(uuid.uuid4()),
         "captured_at": stamp(github.now()),
-        "ended_at": stamp(ended),
+        "ended_at": ended_now(github, record),
         "status": status,
         **changes,
     }

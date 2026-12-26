@@ -42,6 +42,8 @@ def assigned(**kwargs):
 
 def comment(body="@claude review this PR", **changes):
     return {
+        "id": 60,
+        "html_url": "https://example.invalid/c60",
         "body": body,
         "author_association": "OWNER",
         "user": {"login": "kuangche-james", "type": "User"},

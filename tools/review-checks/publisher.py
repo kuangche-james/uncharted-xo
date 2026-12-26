@@ -9,13 +9,17 @@ import json
 import os
 import re
 import sys
+import time
 from collections import Counter
 from pathlib import Path
 from typing import NamedTuple
 
 from assign import ASSIGNMENT, MARK, Held, authorship, fork_authorization, select
-from attempts import SEALED, closed, notes_of, opened, output, record_of, stamp, supersede
+from attempts import SEALED, closed, declared, ended_now, notes_of, opened, output, record_of, supersede, verified
 from client import GitHub
+from receipts import collect as find_result
+from receipts import from_owner, route_of, unique_keys
+from review_attempts import FIELDS
 
 # What one finding may hold. A result with anything else is not used at all.
 FINDING = {
@@ -25,8 +29,48 @@ FINDING = {
     "title": lambda value: type(value) is str,
     "body": lambda value: type(value) is str,
 }
-COMMAND = re.compile(r"@(?P<reviewer>claude|codex) review\b")
-ROUTES = {"claude": "claude_action", "codex": "codex_github"}
+COMMANDS = {
+    "claude_action": re.compile(r"@(claude) review\b"),
+    "codex_github": re.compile(r"@(codex) review\b"),
+    "session": re.compile(r"/start-review (codex|claude|antigravity)\s*\Z"),
+    "accepted": re.compile(
+        r"/accept-review (codex) ((?:issue_comment|pull_request_review)/[1-9][0-9]{0,18})\s*\Z"
+    ),
+}
+# Whose word a route's result is.
+METHODS = {
+    "claude_action": "github_api",
+    "codex_github": "provider_receipt",
+    "session": "owner_attestation",
+    "accepted": "owner_attestation",
+}
+# What a result can say about its session. Each value has the form of the #235 record.
+ABOUT = (
+    "model",
+    "session_id",
+    "environment",
+    "subscription_basis",
+    "input_tokens",
+    "cached_tokens",
+    "output_tokens",
+)
+# What only receipts.py may add.
+FOUND = {"reference", "link", "left_out"}
+# How an attempt without a usable result ends: conclusion, title and explanation.
+FAILURES = {
+    "timed_out": ("failure", "Timed out", "No result came within 15 minutes."),
+    "failed": (
+        "failure",
+        "No usable result",
+        "The review ended without a result in the agreed form.",
+    ),
+    "ambiguous": (
+        "failure",
+        "Held for the owner: unclear evidence",
+        "It is not clear which result answers this attempt. To settle it, the owner comments "
+        "`/accept-review codex <reference>` with a Codex receipt named below, or starts again.",
+    ),
+}
 MAX_RESULT = 1_000_000  # characters
 MAX_COMMENT = 60_000  # GitHub allows 65,536
 
@@ -40,15 +84,6 @@ class Sealed(NamedTuple):
     text: str
 
 
-def _from_owner(comment: dict) -> bool:
-    """Whether the owner typed this. An agent can post in the owner's name through an app."""
-    return (
-        comment["author_association"] == "OWNER"
-        and comment["user"]["type"] == "User"
-        and not comment.get("performed_via_github_app")
-    )
-
-
 def _allowed(github, number: int) -> dict:
     """The PR, if its current head may be reviewed and published."""
     pull = github.pull_request(number)
@@ -57,7 +92,7 @@ def _allowed(github, number: int) -> dict:
     words = fork_authorization(pull)
     if words and not any(
         comment["body"].strip() == words
-        and _from_owner(comment)
+        and from_owner(comment)
         and comment["created_at"] == comment["updated_at"]
         for comment in github.issue_comments(number)
     ):
@@ -81,15 +116,18 @@ def _assigned(github, head_sha: str) -> dict[str, dict]:
 def start(github, event: dict) -> dict:
     """Open one attempt for the owner's request, or raise Refused and write nothing."""
     comment = event["comment"]
-    command = COMMAND.match(comment["body"])
+    route, command = next(
+        ((name, m) for name, form in COMMANDS.items() if (m := form.match(comment["body"]))),
+        (None, None),
+    )
     if (
         event["action"] != "created"
         or "pull_request" not in event["issue"]
-        or not _from_owner(comment)
+        or not from_owner(comment)
         or not command
     ):
         raise Refused("Only the owner's own new comment on a PR starts a review.")
-    reviewer = command["reviewer"]
+    reviewer = command[1]
     number = event["issue"]["number"]
     pull = _allowed(github, number)
     head_sha = pull["head"]["sha"]
@@ -111,13 +149,18 @@ def start(github, event: dict) -> dict:
     ]
     record = opened(github, pull, run, reviewer, roles, earlier)
     record["started_at"] = comment["created_at"]
+    if route == "claude_action":
+        # The workflow signs in with the owner's subscription token and has no API key.
+        record.update(environment="github_actions", subscription_basis="included")
+        record["provenance"]["subscription_basis"] = declared("included")
+    route = " ".join([route, *command.groups()[1:]])
     fields = {
         "status": "in_progress",
         "output": output(
             "Review in progress",
             "The owner started this review.",
             record,
-            f"- Route: `{ROUTES[reviewer]}`",
+            f"- Route: `{route}`",
         ),
     }
     if run["status"] == "completed":  # a retry, so keep the earlier outcome
@@ -131,6 +174,8 @@ def start(github, event: dict) -> dict:
         supersede(github, run, "Superseded", "The PR has a newer commit.")
         raise Refused("The PR has a newer commit.")
     return {
+        "reviewer": reviewer,
+        "route": route.split()[0],
         "attempt": record["attempt_id"],
         "check_run": run["id"],
         "head_sha": head_sha,
@@ -138,47 +183,85 @@ def start(github, event: dict) -> dict:
     }
 
 
-def _unique_keys(pairs: list[tuple]) -> dict:
-    found = dict(pairs)
-    if len(found) != len(pairs):
-        raise ValueError("repeated key")
-    return found
+def _valid(result, trusted: bool = False) -> bool:
+    """Whether an untrusted result has the agreed form."""
+    if type(result) is not dict or type(result.get("findings")) is not list:
+        return False
+    extra = result.keys() - {"findings"} - (FOUND if trusted else set())
+    return (
+        extra <= set(ABOUT)
+        and all(FIELDS[field](result[field]) for field in extra)
+        and all(
+            type(item) is dict
+            and item.keys() == FINDING.keys()
+            and all(valid(item[field]) for field, valid in FINDING.items())
+            for item in result["findings"]
+        )
+    )
 
 
-def _findings(text: str | None) -> list[dict] | None:
-    """The findings of an untrusted result, or None if it breaks the contract."""
-    if text is None or len(text) > MAX_RESULT:
-        return None
+def _result(text: str | None, trusted: bool) -> dict:
+    """The untrusted result, or why there is none."""
     try:
-        found = json.loads(text, object_pairs_hook=_unique_keys)
+        if text is None or len(text) > MAX_RESULT:
+            raise ValueError
+        found = json.loads(text, object_pairs_hook=unique_keys)
     except (ValueError, RecursionError):
-        return None
-    if type(found) is not dict or found.keys() != {"findings"}:
-        return None
-    findings = found["findings"]
-    if type(findings) is not list or not all(
-        type(item) is dict
-        and item.keys() == FINDING.keys()
-        and all(valid(item[field]) for field, valid in FINDING.items())
-        for item in findings
-    ):
-        return None
-    return findings
+        found = None
+    if type(found) is dict and type(found.get("error")) is str and found["error"] in FAILURES:
+        return found if trusted else {"error": found["error"]}
+    return found if _valid(found, trusted) else {"error": "failed"}
 
 
 def _artifact(number: int, head_sha: str, reviewer: str) -> str:
     return f"review-{number}-{head_sha}-{reviewer}"
 
 
-def _finish(github, run: dict, status: str, conclusion: str, title: str, why: str, **changes):
-    """End the attempt of this check, and record how."""
-    record = closed(github, record_of(run), status, **changes)
+def _finish(
+    github,
+    run: dict,
+    status: str,
+    conclusion: str,
+    title: str,
+    why: str,
+    result: dict | None = None,
+    **changes,
+) -> None:
+    """End the attempt of this check, and record how and on what evidence."""
+    result = result or {}
+    record = record_of(run)
+    route = route_of(run).split()[0]
+    reference = result.get("reference", record["execution_ref"])
+    evidence = verified(github, METHODS[route], reference) if status == "completed" else None
+    for field in ABOUT:
+        if field in result:
+            changes[field] = result[field]
+    record = closed(github, record, status, evidence, execution_ref=reference, **changes)
+    for field in ("model", "subscription_basis"):
+        if field in result:
+            record["provenance"][field] = declared(result[field])
+    if evidence and route != "claude_action":
+        # Codex names the revision itself. The owner vouches for a session's.
+        method = "owner_attestation" if route == "session" else "provider_receipt"
+        record["provenance"] |= dict.fromkeys(
+            ("head_sha", "reviewer"), verified(github, method, reference)
+        )
     github.update_check_run(
         run["id"],
         status="completed",
         conclusion=conclusion,
-        output=output(title, why, record, *notes_of(run)),
+        output=output(
+            title,
+            why,
+            record,
+            *notes_of(run),
+            *_left_out(result),
+        ),
     )
+
+
+def _left_out(result: dict) -> list[str]:
+    return [f"- Left out: `{ref}`: {reason}" for ref, reason in result.get("left_out", [])]
 
 
 def _open_check(github, reviewer: str, attempt: dict) -> dict:
@@ -212,10 +295,13 @@ def seal(github, number: int, reviewer: str, attempt: dict, text: str | None) ->
     except Refused as reason:
         _finish(github, run, "failed", "failure", "Not published", str(reason))
         return None
-    findings = _findings(text)
-    if findings is None:
-        why = "The review ended without a result in the agreed form."
-        _finish(github, run, "failed", "failure", "No usable result", why)
+    result = _result(text, trusted=route_of(run) != "claude_action")
+    if error := result.get("error"):
+        _finish(github, run, error, *FAILURES[error], result)
+        return None
+    if result.get("subscription_basis") == "not_included":
+        why = "It was not covered by a subscription, so it doesn't count."
+        _finish(github, run, "failed", "failure", "Paid use is not allowed", why, result)
         return None
     sealed = json.dumps(
         {
@@ -224,8 +310,8 @@ def seal(github, number: int, reviewer: str, attempt: dict, text: str | None) ->
             "base_sha": pull["base"]["sha"],
             "reviewer": reviewer,
             "attempt": attempt["attempt"],
-            "ended_at": stamp(github.now()),
-            "findings": findings,
+            "ended_at": ended_now(github, record_of(run)),
+            "result": result,
         }
     )
     digest = hashlib.sha256(sealed.encode()).hexdigest()
@@ -237,10 +323,18 @@ def seal(github, number: int, reviewer: str, attempt: dict, text: str | None) ->
             "neither reviewer can see the other's.",
             record_of(run),
             *notes_of(run),
+            *_left_out(result),
             f"- Sealed: `sha256:{digest}`",
         ),
     )
     return Sealed(_artifact(number, head_sha, reviewer), sealed)
+
+
+def collect(github, number: int, reviewer: str, attempt: dict) -> str | None:
+    """The result that the PR holds for this attempt, or None while it may still come."""
+    run = _open_check(github, reviewer, attempt)
+    found = find_result(github, number, run, _valid)
+    return None if found is None else json.dumps(found)
 
 
 def release(github, number: int, head_sha: str) -> None:
@@ -265,10 +359,13 @@ def release(github, number: int, head_sha: str) -> None:
             why = "No kept result matches the sealed one."
             _finish(github, run, "failed", "failure", "The sealed result is missing", why)
             continue
-        findings = submission["findings"]
-        _comment_once(
-            github, number, submission["attempt"], _render(reviewer, submission, findings)
-        )
+        result = submission["result"]
+        findings = result["findings"]
+        where = f"on the PR already: {result.get('link')}"
+        if "reference" not in result:
+            where = "in a comment on the PR."
+            words = _render(reviewer, submission, findings)
+            _comment_once(github, number, submission["attempt"], words)
         priorities = Counter(finding["priority"] for finding in findings)
         major, minor, trivial = (
             sum(priorities[p] for p in level) for level in (("P0", "P1"), ("P2",), ("P3",))
@@ -285,7 +382,8 @@ def release(github, number: int, head_sha: str) -> None:
             "completed",
             conclusion,
             title,
-            f"{len(findings)} findings, in a comment on the PR.",
+            f"{len(findings)} findings, {where}",
+            result,
             ended_at=submission["ended_at"],
             major_findings=major,
             minor_findings=minor,
