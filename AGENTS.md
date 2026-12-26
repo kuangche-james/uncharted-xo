@@ -8,6 +8,7 @@
 - **PoC report & reference baseline** (`docs/poc-report.md`, evidence in `docs/evidence/m4/`): Read before comparing a change with M4's versions, timings, memory or costs, or planning M5 and later.
 - **SDLC** (`docs/agents/sdlc.md`): Read before picking up an issue, opening or updating a PR, or closing a milestone. Edits outside `*.md` or `docs/reviews/**` run in a remote Linux/cloud session (docs-only edits, PR replies, and review records may run locally on Windows).
 - **Cloud session check** (`tools/cloud/README.md`): Read in a fresh or repaired session, before an issue's baseline, or when a tool or skill is missing.
+- **Agent reviews on PRs** (`tools/review-checks/README.md`): Read when a `Review:` or `Review assignment` check needs explaining, or when changing `tools/review-checks/`, `claude.yml` or `review-checks.yml`.
 - **Domain glossary & ADRs** (`CONTEXT.md`, `docs/adr/`): Read before naming domain types, metrics, fields, or changing architecture.
 - **Analytics module design** (`docs/architecture/analytics-design.md`): Read before implementing or reviewing any `analytics/` module or seam.
 - **GCP cost & Arch VM** (`docs/research/gcp-runtime.md`): Read when working on `infra/gcp/` Spot VM sizing, IAP tunnels, or the monthly cost estimate.
@@ -31,6 +32,10 @@ For changes to `tools/pr-analysis/` or `.github/workflows/analytics-ci.yml`, fol
 ## Review checks (`tools/review-checks/`, `.github/workflows/claude.yml`)
 
 - **Test (offline):** `python3 -B -m unittest discover -s tools/review-checks` (needs PyYAML) and `actionlint` on the workflow; rules: `tools/review-checks/README.md`.
+
+## Review checks and evidence
+
+For changes to `tools/review-checks/`, `tools/evidence/` or the review workflows, run these from the repo root (offline, with PyYAML): `python3 -B -m unittest discover -s tools/review-checks`, `python3 -B -m unittest discover -s tools/evidence` and `actionlint -ignore 'unexpected key "queue"' .github/workflows/claude.yml .github/workflows/review-checks*.yml` (actionlint 1.7.12 doesn't know GitHub's `queue` key).
 
 ## Shell (`infra/gcp/`, `omarchy/`)
 
@@ -79,7 +84,7 @@ Codex (`docs/agents/sdlc.md` step 6) and Claude (`.github/workflows/claude.yml`)
 - **Exact pin & seam ([ADR-0005](docs/adr/0005-declared-source-seam-with-rust-fallback.md)):** Hold `expo/exact` at the SHA in `exact-app/exact.pin` (`e525fdb`) through M5. Bump it only for a blocker fixed upstream, through its own `diagnosing-bugs` issue that edits `exact.pin`, records the reason there, and passes `check.sh` and the `exact-app` CI check. Call the Writer on `127.0.0.1:8787` only through Contract declared sources, so the app has no `app.ts` and no `grants` line, and the Rust data crate the Linux build requires stays empty. A call that fails as a source moves into that crate; Hermes comes back only for what sources can't do (streams, retries, an `env`-driven origin). Draw Zone 2 in Contract: bar rows and an SVG `polyline` trend.
 - **Polars, state sync & Taipei hygiene:** Query `data/taipei_pulse.parquet` (24h rolling retention) with `pl.scan_parquet()` + `collect(engine="streaming")`; publish Parquet snapshots and `data/surface_state.json` via atomic write-and-rename so `mo.watch.file()` fires cleanly; from M4, only the Writer appends `data/surface_log.jsonl`, the Surface Log, which is never trimmed ([ADR-0006](docs/adr/0006-acknowledgements-through-the-writer-into-one-surface-log.md)); compute immediate cross-district spatial z-scores on snapshot 1 (synthetic history only via `--backfill-demo`); isolate all 3 feeds with fixture fallback; filter `-9` parking sentinels and validate WGS84 bounds (`24.95–25.22°N, 121.45–121.67°E`).
 - **Live theme sync:** Load `~/.local/state/omarchy/current/theme/colors.toml` (Tokyo Night fallback) in `analytics/src/analytics/theme.py`, serve `/theme`, and reload via `POST /theme/reload` from `~/.config/omarchy/hooks/theme-set`; run `omarchy-theme-set` in its normal mode and never set `OMARCHY_THEME_HEADLESS=1`, which skips that hook.
-- **PR AI disclosure:** Include an `## AI Disclosure` section in every pull request description (following `.github/PULL_REQUEST_TEMPLATE.md`) naming contributing AI agents and verification steps.
+- **PR AI disclosure:** Include an `## AI Disclosure` section in every pull request description (following `.github/PULL_REQUEST_TEMPLATE.md`) naming the primary author, contributing AI agents and verification steps.
 
 ## Agent skills
 

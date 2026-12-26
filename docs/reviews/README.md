@@ -6,13 +6,23 @@ Other M4 PRs opened before [#128](https://github.com/kuangche-james/uncharted-xo
 
 ## Files
 
-- **Per PR:** `docs/reviews/m<milestone>/pr-<n>.jsonl` (where `<n>` is the GitHub PR number; for M4: `docs/reviews/m4/pr-<n>.jsonl`), committed in that PR. One JSON object per line, one line per finding. If a PR has zero findings across all reviews, commit an empty file. A Dependabot PR needs no file, since Dependabot can't commit one; the owner reviews it (`docs/agents/sdlc.md` § Dependabot PRs).
+- **Per PR:** `docs/reviews/m<milestone>/pr-<n>.jsonl` (where `<n>` is the GitHub PR number; for M4: `docs/reviews/m4/pr-<n>.jsonl`), committed in that PR up to M5's [#150](https://github.com/kuangche-james/uncharted-xo/issues/150), and in an archive PR after the merge from then on (§ Archive PRs). One JSON object per line, one line per finding. If a PR has zero findings across all reviews, commit an empty file. A Dependabot PR needs no file, since Dependabot can't commit one; the owner reviews it (`docs/agents/sdlc.md` § Dependabot PRs).
+- **Review attempts:** `docs/reviews/m<milestone>/pr-<n>.attempts.jsonl`, one line per event of a Codex, Claude or Antigravity attempt, clean and failed ones included. It has [its own format](../../tools/evidence/README.md#review-attempt-records), so read it separately and leave it out of finding tallies.
 - **Milestone sign-off:** `docs/reviews/m<milestone>/signoff.jsonl` (for M4: `docs/reviews/m4/signoff.jsonl`), written by the sign-off `mattpocock-skills:code-review` (`docs/agents/sdlc.md` § Milestone close) in the same format.
 - **Milestone-close audit:** `docs/reviews/m<milestone>/audit.jsonl` (for M4: `docs/reviews/m4/audit.jsonl`), written by `ponytail-audit` in the same format.
 
 ## Scope
 
 Record every finding from every review that ran: the step-4 self-reviews (`thermo-nuclear-review`, `mattpocock-skills:code-review`, `code-review-and-quality`, `security-and-hardening`, `failure-path-check`, `ponytail-review`), the post-PR reviews the owner requests (`codex`, `claude` and `antigravity`), and anything the `owner` or `ci` finds. CodeRabbit (`coderabbit`) was a second post-PR review until M4 closed ([#140](https://github.com/kuangche-james/uncharted-xo/issues/140)); its name and severity mapping stay for those records. Include nits, design notes, accepted risks, speculative findings, and hallucinated findings so reviewer precision can be measured.
+
+## Archive PRs
+
+A push to a reviewed branch makes both agent reviews stale, so records reach the repository after the merge:
+
+1. Hold the self-review findings outside the branch until both agent reviews are released. Then post them on the PR as one comment: a line `Self-review findings`, then the rows in a `jsonl` code block. Never earlier, or a reviewer could read them.
+2. After the merge, within 90 days, run `tools/review-checks/archive.py` ([how](../../tools/review-checks/README.md#archive)). It writes both files.
+3. Put the self-review rows first in `pr-<n>.jsonl`, renumber the `id`s, and set `verdict`, `resolution`, `same_as`, `introduced` and `fixed_in` on the agent rows. The script leaves `verdict` as `null`; no row is archived that way.
+4. Open a PR that changes only `docs/reviews/**`. One PR can cover several merged PRs. The owner reviews it, and it gets no agent reviews and no record of its own.
 
 ## Schema
 

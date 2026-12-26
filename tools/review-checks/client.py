@@ -79,7 +79,12 @@ class GitHub:
         return self._pages(f"/pulls/{number}/reviews")
 
     def review_comments(self, number: int, review_id: int) -> list[dict]:
-        return self._pages(f"/pulls/{number}/reviews/{review_id}/comments")
+        """The inline comments of one review. Only the PR's own list gives their lines."""
+        return [
+            comment
+            for comment in self._pages(f"/pulls/{number}/comments")
+            if comment["pull_request_review_id"] == review_id
+        ]
 
     def cancel_workflow_run(self, run_id: int) -> None:
         try:
