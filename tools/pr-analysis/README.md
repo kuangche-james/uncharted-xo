@@ -7,8 +7,8 @@ repository variable `DISABLE_PR_ANALYSIS` to `true` to skip the job and
 coverage collection on subsequent runs. Delete the variable to resume.
 
 The required job still tests GitHub's PR merge commit (`github.sha`).
-Both reports compare its merge base with the event's base SHA to that
-exact tested commit. The base tip is the merge commit's first parent.
+Both tools use the range from `git merge-base <base-sha> <github.sha>`
+to `github.sha`. The base tip is the merge commit's first parent.
 This excludes unrelated changes that landed on the base branch and keeps
 line numbers aligned with the tested tree. Groma 0.8.0 accepts both
 commit IDs in `dry-run --base … --head …`. Its label plans are previews.
@@ -17,8 +17,8 @@ Paths and syntax are heuristics, especially for Bats, Exact contracts
 and generated files. A test change alone says nothing about assertions.
 
 Changes under `analytics/src/analytics/` ending in `.py` enable coverage.py
-via an optional plugin for the single pytest invocation. Failed preparation falls back to ordinary
-pytest. A test failure stays red. Successful XML is shared for one day.
+via an optional plugin for the single pytest invocation. Failed preparation
+falls back to ordinary pytest. A test failure stays red. Successful XML is shared for one day.
 Diff-cover reads only the committed Python patch and the XML for this
 run. No source changes, no measurable lines, unavailable XML, missing Git
 history and tool errors have separate messages. There is no coverage gate.
@@ -32,7 +32,7 @@ Run the tests outside the analytics environment.
 ```bash
 uv venv --python 3.12 /tmp/pr-analysis
 source /tmp/pr-analysis/bin/activate
-uv pip install -r tools/pr-analysis/requirements.txt coverage==7.18.0 pytest==9.2.0 PyYAML==6.0.3
+uv pip install -r tools/pr-analysis/requirements.txt -r tools/pr-analysis/coverage.lock pytest==9.2.0 PyYAML==6.0.3
 python -m unittest discover tools/pr-analysis
 actionlint .github/workflows/analytics-ci.yml
 ```

@@ -5,6 +5,7 @@ import json
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 
@@ -40,7 +41,7 @@ def main(target, head, report):
     print("### diff-cover\n")
     try:
         coverage(base, head, report)
-    except (OSError, subprocess.SubprocessError, ValueError, KeyError):
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, ET.ParseError):
         print("diff-cover error. Check the report and tool logs.")
 
 
@@ -61,6 +62,10 @@ def coverage(base, head, report):
         return
     if not Path(report).is_file():
         print("Coverage XML unavailable.")
+        return
+    document = ET.parse(report)
+    if document.find("packages/package/classes/class/lines") is None:
+        print("Coverage XML unavailable (empty or unexpected format).")
         return
     with tempfile.TemporaryDirectory() as tmp:
         stats = Path(tmp) / "diff.json"

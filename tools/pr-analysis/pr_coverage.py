@@ -4,11 +4,12 @@ import os
 from pathlib import Path
 
 
-def pytest_sessionstart(session):
+def pytest_load_initial_conftests(early_config):
     try:
         from coverage import Coverage
 
         collector = Coverage(source=["src/analytics"], data_file=None, config_file=False)
+        collector.set_option("report:include_namespace_packages", True)
         collector.start()
     except Exception as error:  # noqa: BLE001 - only the optional collector can fail here
         print(f"Coverage unavailable: {error}")
@@ -21,4 +22,4 @@ def pytest_sessionstart(session):
         except Exception as error:  # noqa: BLE001 - only the optional collector can fail here
             print(f"Coverage XML unavailable: {error}")
 
-    session.config.add_cleanup(finish)
+    early_config.add_cleanup(finish)

@@ -59,7 +59,9 @@ jobs:
         run: |
           if [[ "$COLLECT" == true ]]; then
             export PYTHONPATH="$RUNNER_TEMP/instrument:$GITHUB_WORKSPACE/tools/pr-analysis"
-            export PYTEST_ADDOPTS="-p pr_coverage"
+            if uv run python -c "import pr_coverage"; then
+              export PYTEST_ADDOPTS="-p pr_coverage"
+            fi
           fi
           uv run pytest
 

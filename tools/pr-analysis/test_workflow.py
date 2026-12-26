@@ -26,7 +26,7 @@ class Workflow(unittest.TestCase):
                 os.environ,
                 COLLECT=collect,
                 RUNNER_TEMP=str(root),
-                GITHUB_WORKSPACE=str(WORKFLOW.parents[2]),
+                GITHUB_WORKSPACE=extra.pop("workspace", str(WORKFLOW.parents[2])),
                 **extra,
             ),
         )
@@ -111,9 +111,22 @@ class Workflow(unittest.TestCase):
             package = root / "src/analytics"
             package.mkdir(parents=True)
             (package / "example.py").write_text("a = 1\n")
-            (root / "test_pr.py").write_text(
-                "from src.analytics import example\ndef test_ok(): assert example.a == 1"
-            )
+            (package / "nested").mkdir()
+            (package / "nested/untested.py").write_text("b = 2\n")
+            (root / "conftest.py").write_text("from src.analytics import example")
+            (root / "test_pr.py").write_text("def test_ok(): pass")
             result = self.run_tests(root, "true")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn('filename="example.py"', (root / "coverage.xml").read_text())
+            xml = (root / "coverage.xml").read_text()
+            self.assertIn('filename="example.py"', xml)
+            self.assertIn('hits="1"', xml)
+            self.assertIn('filename="nested/untested.py"', xml)
+            self.assertIn('hits="0"', xml)
+
+    def test_missing_optional_plugin_still_runs_pytest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "test_pr.py").write_text("def test_ok(): pass")
+            result = self.run_tests(root, "true", workspace=tmp)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("1 passed", result.stdout)

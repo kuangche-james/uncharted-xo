@@ -105,3 +105,8 @@ class Summary(unittest.TestCase):
         summary = self.summary()
         self.assertIn("No measurable changed lines", summary)
         self.assertNotIn("100%", summary)
+
+    def test_empty_coverage_document_is_not_a_zero_line_diff(self):
+        self.commit("analytics/src/analytics/example.py", "value = 1\n")
+        self.report.write_text("<coverage/>")
+        self.assertIn("Coverage XML unavailable", self.summary())
