@@ -1,0 +1,4 @@
+# Checked byte for byte by tools/evidence/frozen.py, so Git must not convert line ends.
+docs/evidence/m6/** -text
+docs/reviews/m4/** -text
+docs/reviews/m5/** -text

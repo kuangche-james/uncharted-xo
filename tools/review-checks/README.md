@@ -187,7 +187,7 @@ After the merge, and before the artifacts expire after 90 days, copy the reviews
 
 ```sh
 GITHUB_REPOSITORY=kuangche-james/uncharted-xo GITHUB_TOKEN=... \
-  python3 tools/review-checks/archive.py <PR number> docs/reviews/m5
+  python3 tools/review-checks/archive.py <PR number> docs/reviews/m6
 ```
 
 It writes `pr-<n>.attempts.jsonl`, with every attempt and its original IDs and times, and `pr-<n>.jsonl`, with one row per finding. It replaces no file, and exits with an error that names any attempt whose findings are gone. `docs/reviews/README.md` says how to complete the rows.

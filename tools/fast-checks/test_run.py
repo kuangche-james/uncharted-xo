@@ -134,6 +134,15 @@ wait
         self.assertEqual(self.calls.read_text(), "")
         self.assertRegex(self.out, r"skipped +omarchy +no change outside docs under .*analytics/")
 
+    def test_a_change_to_the_frozen_evidence_runs_the_suite_that_checks_it(self):
+        for path in ("docs/reviews/m4/pr-147.jsonl", "docs/evidence/m6/inventory.md"):
+            with self.subTest(path):
+                self.write(path, "text\n")
+
+                self.assertEqual(self.run_checks(), 0, self.out)
+                self.assertEqual(self.suites("passed"), {"review-checks"})
+                (self.repo / path).unlink()
+
     def test_a_path_no_suite_claims_runs_everything(self):
         self.write("somewhere/new.sh", "true\n")
         self.commit()

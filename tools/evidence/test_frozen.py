@@ -1,0 +1,276 @@
+"""The frozen M1-M5 evidence, checked through its one command (#256)."""
+
+import hashlib
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+
+
+def check(root=REPO):
+    return subprocess.run(
+        [sys.executable, "-B", HERE / "frozen.py", root], capture_output=True, text=True, timeout=60
+    )
+
+
+class Copy(unittest.TestCase):
+    """Each test breaks one thing in a copy of the evidence."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        for path in ("docs/evidence/m6", "docs/reviews/m4", "docs/reviews/m5"):
+            shutil.copytree(REPO / path, self.root / path)
+
+    def refreeze(self, path, text):
+        """Change a file and its manifest entry, as if it had been frozen this way."""
+        content = text.encode()
+        (self.root / path).write_bytes(content)
+        manifest = self.root / "docs/evidence/m6/manifest.json"
+        frozen = json.loads(manifest.read_text())
+        entry = next(entry for entry in frozen["files"] if entry["path"] == path)
+        entry |= {"size": len(content), "sha256": hashlib.sha256(content).hexdigest()}
+        manifest.write_text(json.dumps(frozen))
+
+    def refused(self, *words):
+        done = check(self.root)
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertEqual(done.stdout, "")
+        for word in words:
+            self.assertIn(word, done.stderr)
+
+
+class Files(Copy):
+    def test_the_committed_evidence_is_intact(self):
+        done = check()
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+
+    def test_a_changed_record_is_named(self):
+        record = self.root / "docs/reviews/m4/pr-147.jsonl"
+        text = record.read_text()
+        record.write_text(text.replace("real code bug", "real test gap", 1))
+        self.refused("docs/reviews/m4/pr-147.jsonl: changed")
+        record.write_text(text)
+        self.assertEqual(check(self.root).returncode, 0)
+
+    def test_a_missing_and_an_unlisted_record_are_both_named(self):
+        (self.root / "docs/reviews/m5/pr-313.jsonl").unlink()
+        (self.root / "docs/reviews/m4/pr-999.jsonl").write_text("")
+        self.refused("docs/reviews/m5/pr-313.jsonl: missing", "docs/reviews/m4/pr-999.jsonl: not in")
+
+    def test_the_pr_data_must_be_listed_too(self):
+        manifest = self.root / "docs/evidence/m6/manifest.json"
+        frozen = json.loads(manifest.read_text())
+        frozen["files"] = [file for file in frozen["files"] if "pulls" not in file["path"]]
+        manifest.write_text(json.dumps(frozen))
+        self.refused("docs/evidence/m6/pulls.jsonl: not in the manifest")
+
+    def test_a_file_listed_twice_is_refused(self):
+        manifest = self.root / "docs/evidence/m6/manifest.json"
+        frozen = json.loads(manifest.read_text())
+        frozen["files"].append(frozen["files"][-1])
+        manifest.write_text(json.dumps(frozen))
+        self.refused("docs/reviews/m5/signoff.jsonl: listed twice")
+
+
+class M4(Copy):
+    """The numbers of docs/retros/m4.md and of the owner's metrics decision on #210."""
+
+    def test_the_published_numbers_come_out_again(self):
+        report = check().stdout
+        for row in (
+            "| Record files | 27 | 27 |",
+            "| Rows | 687 | 687 |",
+            "| Distinct findings (groups) | 598 | 598 |",
+            "| Judged real | 330 | 330 |",
+            "| Real code bugs | 159 | 159 |",
+            "| Real doc errors | 136 | 136 |",
+            "| Real test gaps | 35 | 35 |",
+            "| Code PRs | 17 | 17 |",
+            "| Median minutes from opening to merge | 100 | 100 |",
+        ):
+            self.assertIn(row, report)
+
+    def test_the_owners_judgments_stay_apart_from_the_agents(self):
+        self.assertIn("397 rows are marked real: 396 by an agent, 1 by the owner.", check().stdout)
+
+    def test_groups_whose_verdicts_disagree_are_named(self):
+        self.assertIn(
+            "6 groups have verdicts that disagree: "
+            "pr147-7, pr147-37, pr157-21, pr166-6, pr174-1, pr177-34.",
+            check().stdout,
+        )
+
+    def test_a_number_that_no_longer_comes_out_is_refused(self):
+        path = "docs/reviews/m4/pr-147.jsonl"
+        rows = (self.root / path).read_text().splitlines(keepends=True)
+        self.refreeze(path, "".join(rows[:-1]))
+        self.refused("M4: Rows is 686, published 687")
+
+    def test_the_27_files_are_named(self):
+        named = check().stdout.split("The 27 files:")[1].splitlines()[0]
+        self.assertEqual(named.count("pr-"), 27)
+        self.assertIn("pr-141.jsonl", named)
+        self.assertNotIn("pr-200.jsonl", named)
+
+
+class BadRecords(Copy):
+    def test_a_record_that_cannot_be_read_is_named(self):
+        path = "docs/reviews/m4/pr-147.jsonl"
+        good = (self.root / path).read_text()
+        place = len(good.splitlines()) + 1
+        twice = good.splitlines()[0].replace("{", '{"verdict": "nit", ', 1)
+        for bad in ("{cut off", "5", '{"id": "pr147-99"}', twice):
+            with self.subTest(bad):
+                self.refreeze(path, good + bad + "\n")
+                self.refused(f"{path}:{place}:")
+
+    def test_a_last_row_without_a_line_end_still_counts(self):
+        path = "docs/reviews/m4/pr-147.jsonl"
+        self.refreeze(path, (self.root / path).read_text().rstrip("\n"))
+        self.assertIn("| Rows | 687 | 687 |", check(self.root).stdout)
+
+
+class Attribution(Copy):
+    PULLS = "docs/evidence/m6/pulls.jsonl"
+
+    def edit(self, number, **fields):
+        pulls = [json.loads(line) for line in (self.root / self.PULLS).read_text().splitlines()]
+        next(pull for pull in pulls if pull["pull_request"] == number).update(fields)
+        self.refreeze(self.PULLS, "".join(json.dumps(pull) + "\n" for pull in pulls))
+
+    def row(self, number, root=REPO):
+        rows = check(root).stdout.splitlines()
+        return next(row for row in rows if row.startswith(f"| [#{number}]"))
+
+    def test_every_merge_counts_once_under_its_milestone(self):
+        # Counted by hand from GitHub and the retros.
+        report = check().stdout
+        self.assertIn("112 of 112 PRs merged to `main` have a milestone.", report)
+        for milestone, merged in {"M1": 10, "M2": 20, "M3": 13, "M4": 31, "M5": 38}.items():
+            self.assertIn(f"| {milestone} | {merged} |", report)
+
+    def test_each_rule_names_its_evidence(self):
+        for number, *expected in (
+            (20, "M1", "PR milestone"),
+            (147, "M4", "Linked issue", "closes #130"),
+            (54, "M2", "Linked issue", "part of #16"),
+            (7, "M1", "Committed record", "docs/retros/m1.md"),
+            (146, "M4", "Committed record", "docs/reviews/m4/pr-146.jsonl"),
+            (312, "M5", "Committed record", "only changes docs/reviews/m5/"),
+            (302, "M5", "Linked issue", "refers to #233", "medium"),
+            (26, "M2", "Date window", "low"),
+        ):
+            with self.subTest(number):
+                row = self.row(number)
+                for part in expected:
+                    self.assertIn(part, row)
+
+    def test_work_that_began_in_an_earlier_milestone_is_carried_over(self):
+        self.assertIn("| M5 | M4 |", self.row(307))  # #183 moved from M4 to M5
+        self.assertIn("| M2 | M1 |", self.row(51))  # the M1 retro carried #18 forward
+        self.assertIn("| M5 | M4 |", self.row(202))
+        self.assertIn("| M2 | M1 |", self.row(70))  # the second PR of #16
+
+    def test_a_milestone_set_after_the_merge_does_not_count(self):
+        late = {"at": "2026-12-27T00:00:00Z", "milestone": 5}
+        self.edit(26, milestones=[late])
+        self.assertIn("| M2 | M2 | Date window |", self.row(26, self.root))
+
+    def test_a_milestone_taken_off_before_the_merge_does_not_count(self):
+        taken_off = [
+            {"at": "2026-12-07T11:40:00Z", "milestone": 3},
+            {"at": "2026-12-07T11:41:00Z", "milestone": None},
+        ]
+        self.edit(26, milestones=taken_off)
+        self.assertIn("| M2 | M2 | Date window |", self.row(26, self.root))
+
+    def test_an_issue_moved_after_the_merge_changes_no_origin(self):
+        moved = [
+            {"at": "2026-12-23T14:09:00Z", "milestone": 5},
+            {"at": "2026-12-28T00:00:00Z", "milestone": 4},
+        ]
+        issue = {"number": 192, "relation": "closes", "milestones": moved}
+        self.edit(308, issues=[issue])
+        self.assertIn("| M5 | M5 |", self.row(308, self.root))
+
+    def test_an_agents_choice_is_not_shown_as_the_owners(self):
+        self.assertIn("Decided by an agent", self.row(202))
+
+    def test_sources_that_disagree_are_named(self):
+        conflicts = check().stdout.split("### Conflicts")[1].split("###")[0]
+        self.assertEqual(
+            [line.split("**")[1] for line in conflicts.splitlines() if line.startswith("- ")],
+            ["#20", "#202", "#352"],
+        )
+
+    def test_a_merge_without_evidence_stays_in_the_denominator(self):
+        self.edit(303, milestones=[], issues=[], merged_at="2026-12-28T00:00:00Z")
+        (self.root / "docs/reviews/m5/pr-303.jsonl").unlink()
+        manifest = self.root / "docs/evidence/m6/manifest.json"
+        frozen = json.loads(manifest.read_text())
+        frozen["files"] = [file for file in frozen["files"] if "pr-303." not in file["path"]]
+        manifest.write_text(json.dumps(frozen))
+        report = check(self.root).stdout
+        self.assertIn("111 of 112 PRs merged to `main` have a milestone. Unresolved: #303.", report)
+
+    def test_a_pr_that_did_not_reach_main_is_excluded(self):
+        excluded = check().stdout.split("### Excluded")[1].split("##")[0]
+        for number in (22, 23, 24, 148):
+            self.assertIn(f"#{number}", excluded)
+
+    def test_a_pr_listed_twice_is_refused(self):
+        self.edit(7, pull_request=8)
+        self.refused("PR 8 is listed twice")
+
+    def test_a_pr_without_files_is_refused(self):
+        for files in ([], "README.md"):
+            with self.subTest(files):
+                self.edit(72, files=files)
+                self.refused("docs/evidence/m6/pulls.jsonl:34: no list of files")
+
+    def test_a_milestone_that_is_not_frozen_is_refused(self):
+        self.edit(303, milestones=[{"at": "2026-12-26T08:00:00Z", "milestone": 6}])
+        self.refused("PR 303: M6 is not in the manifest")
+
+    def test_nothing_is_printed_when_a_pr_lacks_a_field(self):
+        pulls = (self.root / self.PULLS).read_text()
+        self.refreeze(self.PULLS, pulls.replace('"title": ', '"name": ', 1))
+        self.refused("title")
+
+
+class Gaps(Copy):
+    def test_prs_without_the_record_they_should_have_are_named(self):
+        report = check().stdout
+        self.assertIn("No finding record: #334, #337.", report)
+        self.assertIn("No attempt record: #350.", report)
+
+    def test_empty_fields_are_counted_per_kind_of_record(self):
+        report = check().stdout
+        # Counted with a separate script on the same files.
+        self.assertIn("| M4 findings | 31 | 727 | `base_sha` 7, `fixed_in` 208, `link` 564,", report)
+        self.assertIn("| M5 attempts | 12 | 66 | `cached_tokens` 62,", report)
+
+    def test_a_field_that_a_row_lacks_is_counted_as_absent(self):
+        path = "docs/reviews/m5/pr-313.jsonl"
+        rows = [json.loads(line) for line in (self.root / path).read_text().splitlines()]
+        del rows[0]["introduced"]
+        self.refreeze(path, "".join(json.dumps(row) + "\n" for row in rows))
+        self.assertIn("`introduced` absent 1", check(self.root).stdout)
+
+
+class Published(unittest.TestCase):
+    def test_the_committed_inventory_is_what_the_check_prints(self):
+        committed = (REPO / "docs/evidence/m6/inventory.md").read_text()
+        self.assertEqual(check().stdout, committed)
+
+
+if __name__ == "__main__":
+    unittest.main()

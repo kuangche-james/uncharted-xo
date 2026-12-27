@@ -1,19 +1,26 @@
 name: Review checks CI
 
 # The offline tests of tools/review-checks/, which also read claude.yml, and of the
-# record format in tools/evidence/ that they build on.
+# record format in tools/evidence/ that they build on. Those also check the frozen files
+# under docs/ (tools/evidence/frozen.py).
 on:
   push:
     branches: [main]
     paths:
       - "tools/review-checks/**"
       - "tools/evidence/**"
+      - "docs/evidence/m6/**"
+      - "docs/reviews/m4/**"
+      - "docs/reviews/m5/**"
       - ".github/workflows/claude.yml"
       - ".github/workflows/review-checks*.yml"
   pull_request:
     paths:
       - "tools/review-checks/**"
       - "tools/evidence/**"
+      - "docs/evidence/m6/**"
+      - "docs/reviews/m4/**"
+      - "docs/reviews/m5/**"
       - ".github/workflows/claude.yml"
       - ".github/workflows/review-checks*.yml"
   workflow_dispatch:

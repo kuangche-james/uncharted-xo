@@ -32,6 +32,8 @@ SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
 # No suite reads these either, though a change to them is not docs-only.
 UNREAD = ("docs/*", ".agents/*")
+# Except these docs, which tools/evidence/frozen.py checks (#256).
+FROZEN = ("docs/evidence/m6/*", "docs/reviews/m4/*", "docs/reviews/m5/*")
 
 # Each suite: the paths it depends on, and its commands. `*` crosses folders. A path that no
 # suite names, such as this file, runs them all. Quick suites come first.
@@ -49,7 +51,7 @@ SUITES = {
         ["python3 -B -m unittest discover -s tools/fast-checks"],
     ),
     "review-checks": (
-        ["tools/review-checks/*", "tools/evidence/*", ".github/workflows/claude.yml",
+        ["tools/review-checks/*", "tools/evidence/*", *FROZEN, ".github/workflows/claude.yml",
          ".github/workflows/review-checks*.yml"],
         ["python3 -B -m unittest discover -s tools/evidence",
          "python3 -B -m unittest discover -s tools/review-checks"],
@@ -120,7 +122,10 @@ def select(base):
     except (OSError, subprocess.CalledProcessError) as error:
         detail = os.fsdecode(getattr(error, "stderr", None) or b"").strip() or error
         return dict.fromkeys(SUITES, f"can't tell what changed since {base}: {detail}"), False
-    code = [path for path in paths if not (is_doc(path) or matches(path, UNREAD))]
+    code = [
+        path for path in paths
+        if matches(path, FROZEN) or not (is_doc(path) or matches(path, UNREAD))
+    ]
     selected = {}
     for path in code:
         users = [name for name, (patterns, _) in SUITES.items() if matches(path, patterns)]
