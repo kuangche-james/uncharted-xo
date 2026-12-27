@@ -429,6 +429,18 @@ def seal(github, number: int, reviewer: str, attempt: dict, text: str | None) ->
         return None
     on_the_pr = route_of(run) != "claude_action"
     result = _result(text, trusted=on_the_pr)
+    if result.get("via_antigravity"):
+        # The receipt job and this job run separately. Recheck the original app comment
+        # before sealing. A repeat may change the exclusion notes, never the result.
+        current = find_result(github, number, run, _valid) or {}
+        if current.get("error") == "ambiguous":
+            result = current
+        elif current != {**result, "left_out": current.get("left_out")}:
+            why = "The original Antigravity submission changed or is no longer available."
+            _finish(github, run, "failed", "failure", "Receipt changed", why)
+            return None
+        else:
+            result = current
     # When the review ended, which can be long before this runs. It can't be in the future.
     now = ended_now(github, record_of(run))
     ended = min(max(result.pop("ended_at", None) or now, record_of(run)["started_at"]), now)

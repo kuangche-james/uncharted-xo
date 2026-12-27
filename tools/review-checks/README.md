@@ -150,7 +150,7 @@ Do not start or retry reviews, approve, request changes or merge. Return the
 comment link.
 ````
 
-The publisher checks the owner's account and GitHub's `performed_via_github_app.id` (`5080568`, observed on [PR #308](https://github.com/kuangche-james/uncharted-xo/pull/308#issuecomment-8110322782)). It records a provider receipt and links the comment when both results are sealed. A prose verdict alone can't complete a check. If the app can't submit, the owner can still paste the structured result above before the deadline.
+The publisher checks the owner's account and GitHub's `performed_via_github_app.id` (`5080568`, observed on [PR #308](https://github.com/kuangche-james/uncharted-xo/pull/308#issuecomment-8110322782)). It rechecks the comment before sealing. Later edits cannot change the sealed result. It records a provider receipt and links the comment when both results are sealed. A prose verdict alone can't complete a check. If the app can't submit, the owner can still paste the structured result above before the deadline.
 
 ### Forks
 

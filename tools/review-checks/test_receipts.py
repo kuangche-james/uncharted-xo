@@ -240,18 +240,48 @@ class Session(unittest.TestCase):
         codex = start(hub, request(body="@codex review"))
         hub.comments.append(clean_receipt())
         finish(hub, "codex", codex)
+        url = "https://example.invalid/c61"
         hub.comments.append(
-            comment(session_result(attempt, "P2"), id=61, performed_via_github_app=ANTIGRAVITY)
+            comment(
+                session_result(attempt, "P2"),
+                id=61,
+                html_url=url,
+                performed_via_github_app=ANTIGRAVITY,
+            )
         )
         self.assertIsNotNone(collect(hub, 300, "antigravity", attempt))
         record = finish(hub, "antigravity", attempt)
         self.assertEqual(check(hub, "Antigravity")["conclusion"], "neutral")
+        self.assertIn(url, check(hub, "Antigravity")["output"]["summary"])
         self.assertEqual(check(hub, "Codex")["conclusion"], "success")
         self.assertEqual(record["minor_findings"], 1)
         self.assertEqual(record["execution_ref"], "issue_comment/61")
         for claim in ("status", "reviewer", "head_sha"):
             self.assertEqual(record["provenance"][claim]["method"], "provider_receipt")
         self.assertEqual(posted(hub), [])
+
+    def test_the_app_receipt_must_still_match_when_sealed(self):
+        for change in ("edited", "deleted", "conflict", "repeat"):
+            with self.subTest(change):
+                hub, attempt = self.ask()
+                receipt = comment(session_result(attempt), performed_via_github_app=ANTIGRAVITY)
+                hub.comments.append(receipt)
+                text = collect(hub, 300, "antigravity", attempt)
+                if change == "edited":
+                    receipt.update(body=session_result(attempt, "P1"), updated_at=AFTER)
+                elif change == "deleted":
+                    hub.comments.clear()
+                elif change == "conflict":
+                    hub.comments.append(comment(session_result(attempt, "P1"), id=62))
+                else:
+                    hub.comments.append({**receipt, "id": 62})
+                sealed = seal(hub, 300, "antigravity", attempt, text)
+                if change == "repeat":
+                    self.assertIsNotNone(sealed)
+                else:
+                    self.assertIsNone(sealed)
+                    expected = "ambiguous" if change == "conflict" else "failed"
+                    self.assertEqual(record_of(check(hub, "Antigravity"))["status"], expected)
 
     def test_the_owner_attests_a_session_result(self):
         hub, attempt = self.ask()
@@ -282,6 +312,7 @@ class Session(unittest.TestCase):
             "edited": {"updated_at": AFTER},
             "different app": {"performed_via_github_app": {**ANTIGRAVITY, "id": 1}},
             "missing app identity": {"performed_via_github_app": "antigravity-for-github"},
+            "empty app": {"performed_via_github_app": {}},
             "different user": {"author_association": "NONE"},
             "bot": {"user": {"login": "other[bot]", "type": "Bot"}},
             "other attempt": {"body": text.replace(attempt["attempt"], "0" * 36)},
