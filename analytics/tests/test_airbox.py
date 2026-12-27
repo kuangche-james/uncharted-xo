@@ -32,7 +32,7 @@ def test_gzipped_fixture_keeps_only_taipei_sensors() -> None:
 
 
 def sensor(
-    device_id: str, lat: float, lon: float, *, pm25: float = 12.0, area: str | None = "taipei"
+    device_id: str | int, lat: float, lon: float, *, pm25: float = 12.0, area: str | None = "taipei"
 ) -> dict[str, object]:
     return {
         "device_id": device_id,
@@ -47,7 +47,7 @@ def sensor(
     }
 
 
-def airbox_payload(*sensors: dict[str, object]) -> bytes:
+def airbox_payload(*sensors: object) -> bytes:
     return json.dumps({"source": "last-all-airbox by IIS-NRL", "feeds": list(sensors)}).encode("utf-8")
 
 
@@ -94,6 +94,108 @@ def test_a_sensor_the_feed_does_not_place_in_taipei_is_dropped(area: str | None)
     )
 
     assert frame["entity_id"].to_list() == ["ok"]
+
+
+def without_device_id() -> dict[str, object]:
+    record = sensor("x", 25.03, 121.54)
+    del record["device_id"]
+    return record
+
+
+@pytest.mark.parametrize(
+    "malformed",
+    [
+        without_device_id(),
+        {**sensor("x", 25.03, 121.54), "device_id": None},
+        {**sensor("x", 25.03, 121.54), "device_id": ""},
+        {**sensor("x", 25.03, 121.54), "device_id": ["x"]},
+        {**sensor("x", 25.03, 121.54), "device_id": "\ud800"},  # half a surrogate pair
+        "not a record",
+        None,
+    ],
+)
+def test_a_record_that_names_no_sensor_costs_only_itself(malformed: object) -> None:
+    frame = parse_airbox(airbox_payload(malformed, sensor("ok", 25.03, 121.54)), T0)
+
+    assert frame["entity_id"].to_list() == ["ok"]
+
+
+UNUSABLE_NUMBERS = [
+    "N/A",
+    "12.5",
+    True,
+    [12.5],
+    float("nan"),
+    float("inf"),
+    float("-inf"),
+    1e200,  # finite, but its square is not
+    pytest.param(10**400, id="huge-int"),
+]
+
+
+def test_a_numeric_device_id_still_names_its_sensor() -> None:
+    frame = parse_airbox(airbox_payload(sensor(123, 25.03, 121.54)), T0)
+
+    assert frame["entity_id"].to_list() == ["123"]
+
+
+@pytest.mark.parametrize("value", UNUSABLE_NUMBERS)
+def test_an_unusable_reading_is_null_and_keeps_the_sensors_other_readings(value: object) -> None:
+    bad = {**sensor("bad", 25.03, 121.54), "s_d0": value}
+
+    frame = parse_airbox(airbox_payload(bad, sensor("ok", 25.03, 121.54)), T0)
+
+    assert frame.select("entity_id", "pm25", "temp_c", "humidity_pct").rows() == [
+        ("bad", None, 21.5, 70.0),
+        ("ok", 12.0, 21.5, 70.0),
+    ]
+
+
+def test_a_feed_whose_every_pm25_is_unusable_is_rejected() -> None:
+    # Such as a Feed that starts quoting its numbers: its Layer must fall back, not go blank.
+    feeds = [{**sensor(str(i), 25.03, 121.54), "s_d0": "12.5"} for i in range(2)]
+
+    with pytest.raises(ValueError, match="PM2.5"):
+        parse_airbox(airbox_payload(*feeds), T0)
+
+
+def test_a_feed_that_reports_no_pm25_keeps_its_sensors() -> None:
+    silent = {**sensor("a", 25.03, 121.54), "s_d0": None}
+    outside = sensor("far", 24.211, 120.609)  # reports PM2.5, but not from Taipei
+    broken_outside = {**outside, "s_d0": "N/A"}
+
+    frame = parse_airbox(airbox_payload(silent, outside, broken_outside), T0)
+
+    assert frame.select("entity_id", "pm25").rows() == [("a", None)]
+
+
+@pytest.mark.parametrize(("key", "column"), [("s_t0", "temp_c"), ("s_h0", "humidity_pct")])
+@pytest.mark.parametrize("value", ["N/A", float("nan")])
+def test_an_unusable_temperature_or_humidity_is_null_and_keeps_the_pm25(
+    key: str, column: str, value: object
+) -> None:
+    frame = parse_airbox(airbox_payload({**sensor("bad", 25.03, 121.54), key: value}), T0)
+
+    assert frame.select("pm25", column).rows() == [(12.0, None)]
+
+
+@pytest.mark.parametrize("key", ["gps_lat", "gps_lon"])
+@pytest.mark.parametrize("value", UNUSABLE_NUMBERS)
+def test_a_sensor_with_an_unusable_coordinate_is_dropped_alone(key: str, value: object) -> None:
+    bad = {**sensor("bad", 25.03, 121.54), key: value}
+
+    frame = parse_airbox(airbox_payload(bad, sensor("ok", 25.03, 121.54)), T0)
+
+    assert frame["entity_id"].to_list() == ["ok"]
+
+
+@pytest.mark.parametrize("name", [True, ["x"], "\ud800"])
+def test_an_unusable_site_name_is_null_and_keeps_the_sensor(name: object) -> None:
+    bad = {**sensor("bad", 25.03, 121.54), "SiteName": name}
+
+    frame = parse_airbox(airbox_payload(bad), T0)
+
+    assert frame.select("entity_id", "name", "pm25").rows() == [("bad", None, 12.0)]
 
 
 def test_an_empty_feed_yields_no_rows() -> None:

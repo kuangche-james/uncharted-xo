@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+from datetime import timedelta
 from pathlib import Path
 
+import polars as pl
 import pytest
 
-from analytics.engine import PulseEngine, dispatch_http, serve_http
-from conftest import FIXTURES_DIR, T0
+from analytics.engine import PulseConfig, PulseEngine, dispatch_http, publish_pulse, serve_http
+from conftest import FIXTURES_DIR, T0, FlakySource
 
 
 @pytest.fixture
@@ -41,6 +43,68 @@ def test_get_kpi_reports_the_live_count_and_each_layers_origin(engine: PulseEngi
     assert body["live_snapshot_count"] == 1
     assert body["layer_origins"] == {"YouBike": "fixture", "Parking": "fixture", "AirBox": "fixture"}
     assert body["degraded_layers"] == []
+
+
+def test_get_kpi_stays_valid_json_when_live_airbox_records_are_malformed(tmp_path: Path) -> None:
+    def record(device_id: str, lat: float, lon: float, pm25: object) -> dict[str, object]:
+        return {
+            "device_id": device_id, "area": "taipei", "gps_lat": lat, "gps_lon": lon, "s_d0": pm25
+        }  # fmt: skip
+
+    source = FlakySource()
+    source.payloads["AirBox"] = json.dumps(
+        {
+            "version": "2026-12-06T07:59:00Z",
+            "feeds": [
+                record("a", 25.0267, 121.5436, 10.0),  # 大安區
+                record("b", 25.1324, 121.5014, 20.0),  # 北投區
+                record("nan", 25.0267, 121.5436, float("nan")),
+                record("inf", 25.0267, 121.5436, float("inf")),
+                record("huge", 25.0267, 121.5436, 1e200),
+                record("text", 25.0267, 121.5436, "N/A"),
+                {"area": "taipei", "gps_lat": 25.0267, "gps_lon": 121.5436, "s_d0": 99.0},
+            ],
+        }
+    ).encode()
+    engine = PulseEngine.open(
+        config=PulseConfig(data_dir=tmp_path / "data", fixtures_dir=FIXTURES_DIR),
+        source=source,
+        clock=lambda: T0,
+    )
+    engine.capture_snapshot()
+    engine.set_state(layer="AirBox")
+
+    body = dispatch_http(engine, "GET", "/kpi").body
+
+    json.dumps(body, allow_nan=False)  # raises on NaN or an infinity
+    assert body["layer_origins"]["AirBox"] == "live"
+    assert "AirBox" not in body["degraded_layers"]
+    assert body["citywide_avg_pm25"] == 15.0
+
+
+@pytest.mark.parametrize("stored", [float("nan"), float("inf"), 1e200])
+def test_get_kpi_ignores_an_unusable_reading_stored_by_an_older_writer(
+    tmp_path: Path, stored: float
+) -> None:
+    engine = PulseEngine.from_fixtures(tmp_path / "data", fixtures_dir=FIXTURES_DIR, clock=lambda: T0)
+    for minute in range(3):
+        engine.capture_snapshot(now=T0 + timedelta(minutes=minute))
+    pulse_path, _ = engine.watch_paths
+    one_sensor = pl.col("entity_id") == "74DA38F7C616"
+    publish_pulse(
+        pl.read_parquet(pulse_path).with_columns(
+            pl.when(one_sensor).then(stored).otherwise("pm25").alias("pm25")
+        ),
+        pulse_path,
+    )
+    engine.set_state(layer="AirBox")
+
+    body = dispatch_http(engine, "GET", "/kpi").body
+
+    json.dumps(body, allow_nan=False)  # raises on NaN or an infinity
+    # The other 25 sensors' readings, which sum to 51 (this one read 0.0).
+    assert body["citywide_avg_pm25"] == pytest.approx(51 / 25)
+    assert body["sparkline"] == pytest.approx([51 / 25] * 3)
 
 
 def filter_body(**fields: object) -> bytes:

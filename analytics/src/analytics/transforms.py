@@ -215,10 +215,37 @@ def _airbox_time(value: object) -> datetime | None:
         return None
 
 
+# No PM2.5, temperature, humidity or coordinate comes near this; far larger numbers overflow the
+# averages and the Spatial Anomaly's variance to infinity, which JSON can't carry.
+AIRBOX_NUMBER_LIMIT = 1e6
+
+
+def _airbox_number(value: object) -> float | None:
+    """`value` as a float if it is a usable JSON number; NaN, infinities and text are not."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return float(value) if abs(value) < AIRBOX_NUMBER_LIMIT else None
+
+
+def _airbox_text(value: object) -> str | None:
+    """`value` as text, if it is a whole number or text that can be stored as UTF-8 (JSON allows
+    half a surrogate pair)."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        return str(value)
+    if not isinstance(value, str):
+        return None
+    try:
+        value.encode()
+    except UnicodeEncodeError:
+        return None
+    return value
+
+
 def parse_airbox(raw: bytes, captured_at: datetime, *, is_fallback: bool = False) -> pl.DataFrame:
     """AirBox payload (plain or gzipped JSON) -> one Pulse Snapshot row per Air Sensor in Taipei."""
     payload = json.loads(gzip.decompress(raw) if raw[:2] == GZIP_MAGIC else raw)
-    feeds = payload["feeds"]
+    # A malformed record costs only itself: without a readable device_id it names no Air Sensor.
+    feeds = [f for f in payload["feeds"] if isinstance(f, dict) and _airbox_text(f.get("device_id"))]
     feed_at = _airbox_time(payload.get("version"))
     if feed_at is None:
         times = (_airbox_time(f.get("timestamp")) for f in feeds)
@@ -227,13 +254,14 @@ def parse_airbox(raw: bytes, captured_at: datetime, *, is_fallback: bool = False
     feeds = [f for f in feeds if f.get("area") == "taipei"]
     sensors = pl.DataFrame(
         {
-            "entity_id": [str(f["device_id"]) for f in feeds],
-            "name": [f.get("SiteName") for f in feeds],
-            "lat": [f.get("gps_lat") for f in feeds],
-            "lon": [f.get("gps_lon") for f in feeds],
-            "pm25": [f.get("s_d0") for f in feeds],
-            "temp_c": [f.get("s_t0") for f in feeds],
-            "humidity_pct": [f.get("s_h0") for f in feeds],
+            "entity_id": [_airbox_text(f["device_id"]) for f in feeds],
+            "name": [_airbox_text(f.get("SiteName")) for f in feeds],
+            "lat": [_airbox_number(f.get("gps_lat")) for f in feeds],
+            "lon": [_airbox_number(f.get("gps_lon")) for f in feeds],
+            "pm25": [_airbox_number(f.get("s_d0")) for f in feeds],
+            "temp_c": [_airbox_number(f.get("s_t0")) for f in feeds],
+            "humidity_pct": [_airbox_number(f.get("s_h0")) for f in feeds],
+            "reported_pm25": [f.get("s_d0") is not None for f in feeds],
         },
         schema={
             "entity_id": pl.String,
@@ -243,10 +271,14 @@ def parse_airbox(raw: bytes, captured_at: datetime, *, is_fallback: bool = False
             "pm25": pl.Float64,
             "temp_c": pl.Float64,
             "humidity_pct": pl.Float64,
+            "reported_pm25": pl.Boolean,
         },
     ).filter(_in_taipei("lat", "lon"))
     if sensors.is_empty():
         return pl.DataFrame(schema=PULSE_SCHEMA)
+    # When Air Sensors report PM2.5 but no value is usable, the Feed itself is broken: fall back.
+    if sensors["pm25"].is_null().all() and sensors["reported_pm25"].any():
+        raise ValueError("AirBox Feed has no usable PM2.5 reading")
     return sensors.with_columns(_nearest_district()).select(
         pl.lit(captured_at).cast(PULSE_SCHEMA["captured_at"]).alias("captured_at"),
         pl.lit("AirBox").cast(PULSE_SCHEMA["layer"]).alias("layer"),
