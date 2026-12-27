@@ -9,7 +9,7 @@
 
 The two are independent: either can go without the other. This page suggests; the owner decides in #244.
 
-**Still open:** nobody has compared the summary shown on GitHub's page with this one, because GitHub shows it only to signed-in users. [How to check it](#live-runs) takes a minute. Follow-up owner: Kuang-Che Cheng (`kuangche-james`), at #244.
+**Confirmed live.** The owner opened GitHub's own report for PR 307 on 2026-12-27. Its diff-cover section is the same as the one here ([Live runs](#live-runs)).
 
 **One bug found and fixed here.** If the coverage file lacked a changed source file, the summary left that file out, and could say 100% for the rest. It now says `Coverage XML has no data for:` and names the file. None of the 8 runs was affected.
 
@@ -108,9 +108,9 @@ These are the four runs the issue names. Each coverage file was downloaded befor
 
 PR 307 changed the HUD and its Contract test, so 13 added and 8 deleted lines of `app.test.contract` are wrongly in its production count.
 
-The numbers come from running the summary command here on GitHub's own coverage files. **That is not yet a live confirmation:** the report GitHub printed has not been read. All four jobs passed, but a green job doesn't show what the report said.
+The numbers come from running the summary command here on GitHub's own coverage files.
 
-**To confirm it:** open the runs above while signed in and compare the line under diff-cover, such as `59 of 61 measurable changed lines covered` for PR 307.
+**The live confirmation is PR 307.** GitHub shows a job's report only to signed-in users, so the owner opened it and shared a screenshot of the diff-cover section. It has the same merge base (`8e1182e`), the same `59 of 61 measurable changed lines covered`, 96%, and the same missed lines, `transforms.py` 214–215. The reports of PRs 308, 313 and 310, and the Groma section of all four, were not compared with GitHub's page.
 
 ## CI time
 
