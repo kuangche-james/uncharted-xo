@@ -81,7 +81,7 @@ These steps are for issue-driven repo work, which always has a GitHub issue. Lin
 
 ## Risk-assessment trial (M5)
 
-[#321](https://github.com/kuangche-james/uncharted-xo/issues/321) tests whether three vendored skills can tell which PRs need a second independent reviewer. Use them only on the plans and PRs it covers, until the owner decides the policy in [#244](https://github.com/kuangche-james/uncharted-xo/issues/244). No PR waits for them. **The trial is over:** the owner decided on 2026-12-27 ([ADR-0007](../adr/0007-one-rotating-reviewer-per-code-pr.md)), so don't run them. [#346](https://github.com/kuangche-james/uncharted-xo/issues/346) removes this section.
+[#321](https://github.com/kuangche-james/uncharted-xo/issues/321) tests whether three vendored skills can tell which PRs need a second independent reviewer. Use them only on the plans and PRs it covers, until the owner decides the policy in [#244](https://github.com/kuangche-james/uncharted-xo/issues/244). No PR waits for them. **The trial is over:** the owner decided on 2026-12-27 ([ADR-0007](../adr/0007-one-reviewer-per-code-pr.md)), so don't run them. [#346](https://github.com/kuangche-james/uncharted-xo/issues/346) removes this section.
 
 | Skill | When | What to record |
 | --- | --- | --- |
