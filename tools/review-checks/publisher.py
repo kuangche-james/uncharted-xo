@@ -72,6 +72,9 @@ STOPS = {"quota": "quota_exhausted", "outage": "unavailable", "error": "failed"}
 GRACE = timedelta(minutes=10)
 # Seconds between two looks at the PR.
 POLL = 30
+# GitHub's check list can miss a seal that was just written (#319). How many seconds to keep
+# looking for it, and to wait between two looks.
+SEAL_LIMIT, SEAL_POLL = 60, 5
 # The levels of docs/reviews/README.md.
 SEVERITY = {"P0": "major", "P1": "major", "P2": "minor", "P3": "trivial"}
 # Whose word a route's result is.
@@ -267,8 +270,9 @@ def _stop(github, pull, run, reviewer, comment, cause: str, reset: str | None) -
         cancel_run_of(github, running)
 
 
-def _sealed(run: dict) -> bool:
-    return bool(SEALED.search((run["output"] or {}).get("summary") or ""))
+def _sealed(run: dict) -> re.Match | None:
+    """The seal on this check, with its digest."""
+    return SEALED.search((run["output"] or {}).get("summary") or "")
 
 
 def _valid(result, trusted: bool = False) -> bool:
@@ -496,15 +500,15 @@ def collect(github, number: int, reviewer: str, attempt: dict) -> str | None:
     return None if found is None else json.dumps(found)
 
 
-def release(github, number: int, head_sha: str) -> None:
-    """Publish the sealed reviews of this head, if both assigned reviewers have one."""
+def release(github, number: int, head_sha: str) -> list[dict] | None:
+    """Publish the sealed reviews of this head, if both assigned reviewers have one.
+
+    Otherwise publish nothing, and return the assigned checks as they were seen.
+    """
     runs = _assigned(github, number, head_sha)
-    seals = {
-        reviewer: SEALED.search((run["output"] or {}).get("summary") or "")
-        for reviewer, run in runs.items()
-    }
+    seals = {reviewer: _sealed(run) for reviewer, run in runs.items()}
     if len(seals) != 2 or not all(seals.values()):
-        return
+        return list(runs.values())
     assigned = {reviewer: run["id"] for reviewer, run in runs.items()}
     waiting = []
     for reviewer, run in runs.items():
@@ -547,6 +551,7 @@ def release(github, number: int, head_sha: str) -> None:
             ended_at=submission["ended_at"],
             **{f"{level}_findings": levels[level] for level in ("major", "minor", "trivial")},
         )
+    return None
 
 
 def matching(texts: list[str], digest: str) -> dict | None:
@@ -610,6 +615,35 @@ def _wait(github, number: int, reviewer: str, attempt: dict) -> str:
         time.sleep(POLL)
 
 
+def release_once_visible(github, number: int, head_sha: str, own: int) -> None:
+    """Release the reviews, looking again while this job's own seal is late to show.
+
+    `own` is this job's check. Its seal is the newest, so the other's is not waited for:
+    the other publish job shares this one's lock and has looked for its own.
+    """
+    give_up = time.monotonic() + SEAL_LIMIT
+    while (seen := release(github, number, head_sha)) is not None:
+        unsealed = [run for run in seen if run["status"] != "completed" and not _sealed(run)]
+        mine = [run["name"] for run in unsealed if run["id"] == own]
+        if not mine or time.monotonic() > give_up:
+            break
+        time.sleep(SEAL_POLL)
+    else:
+        return
+    print(f"Not released: {len(seen)} assigned checks are visible.")
+    for run in seen:
+        # The log is public. The seal's digest is on the check already and tells no result.
+        seal = _sealed(run)
+        found = f"sha256:{seal[1]}" if seal else "no seal"
+        print(f"{run['name']} (check {run['id']}, {run['status']}): {found}")
+    if mine:
+        raise Refused(
+            f"GitHub doesn't show the result of {mine[0]} yet, so nothing was released. If the "
+            "steps before this one passed, run this job again once that check says it is sealed. "
+            "It needs no new review."
+        )
+
+
 def _main(command: str, *args: str) -> None:
     github = GitHub.from_env()
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
@@ -620,7 +654,8 @@ def _main(command: str, *args: str) -> None:
         outputs = start(github, event)
         Path(kept).write_text(outputs.pop("record", ""))
     elif command == "release":
-        release(github, number, os.environ["HEAD_SHA"])
+        own = int(os.environ["CHECK_RUN"])
+        release_once_visible(github, number, os.environ["HEAD_SHA"], own)
     else:
         reviewer = os.environ["REVIEWER"]
         attempt = {
