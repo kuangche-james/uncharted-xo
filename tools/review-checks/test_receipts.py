@@ -675,6 +675,34 @@ class SubscriptionCover(unittest.TestCase):
         record = finish(hub, "antigravity", attempt)
         self.assertEqual((record["status"], self.cover(record)[0]), ("failed", "not_included"))
 
+    def test_paid_use_reported_just_before_sealing_is_kept(self):
+        paid = {"subscription_basis": "not_included"}
+        for name in ("a second comment reports it", "the report is deleted"):
+            with self.subTest(name):
+                hub = assigned(author="claude")
+                attempt = start(hub, request(body="/start-review antigravity"))
+                deleted = name == "the report is deleted"
+                first = session_result(attempt, **(paid if deleted else {}))
+                hub.comments.append(comment(first, id=61))
+                text = collect(hub, 300, "antigravity", attempt)
+                if deleted:
+                    hub.comments.pop()
+                else:
+                    unusable = session_result(attempt, assessed=[], **paid)
+                    hub.comments.append(comment(unusable, id=62))
+                self.assertIsNone(seal(hub, 300, "antigravity", attempt, text))
+                shown = check(hub, "Antigravity")
+                self.assertEqual(self.cover(record_of(shown))[0], "not_included")
+                self.assertEqual(shown["output"]["title"], "Paid use is not allowed")
+
+    def test_an_unusable_report_of_paid_use_ends_a_started_attempt_at_once(self):
+        hub = assigned(author="claude")
+        attempt = start(hub, request(body="/start-review antigravity"))
+        text = session_result(attempt, assessed=[], subscription_basis="not_included")
+        hub.comments.append(comment(text, id=61))
+        self.assertIsNotNone(collect(hub, 300, "antigravity", attempt))
+        self.assertEqual(self.cover(finish(hub, "antigravity", attempt))[0], "not_included")
+
     def test_a_result_that_leaves_the_cover_open_does_not_withdraw_it(self):
         hub = assigned(author="codex")
         submit(hub, "claude", json.dumps({**json.loads(result()), "subscription_basis": None}))

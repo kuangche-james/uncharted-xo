@@ -510,7 +510,10 @@ def seal(github, number: int, reviewer: str, attempt: dict, text: str | None) ->
         # The owner and app can both submit between jobs. Recheck either source
         # before sealing. A repeat may change the exclusion notes, never the result.
         current = find_result(github, number, run, _valid) or {}
-        if current.get("error") == "ambiguous":
+        if "not_included" in (r.get("subscription_basis") for r in (result, current)):
+            # Handled below, also when the report came or went since.
+            result = {**result, **current, "subscription_basis": "not_included"}
+        elif current.get("error") == "ambiguous":
             result = current
         elif current != {**result, "left_out": current.get("left_out")}:
             why = "The original Antigravity submission changed or is no longer available."

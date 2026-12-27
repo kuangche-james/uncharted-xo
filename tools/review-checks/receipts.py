@@ -302,6 +302,8 @@ def collect(github, number: int, run: dict, valid) -> dict | None:
         problem := _problem(github, number, record["started_at"])
     ):
         answer = problem
+    elif paid:
+        answer = {"error": "failed"}
     elif elapsed(github, record) >= LIMIT:
         answer = {"error": "timed_out"}
     else:
