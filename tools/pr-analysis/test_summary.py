@@ -1,5 +1,6 @@
 """Run with the pinned tools on PATH. No network or GitHub account needed."""
 
+import os
 import shutil
 import subprocess
 import sys
@@ -8,6 +9,8 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+# A Git hook sets GIT_DIR, which would point these tests at the caller's repository.
+ENV = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
 
 
 class Summary(unittest.TestCase):
@@ -16,8 +19,6 @@ class Summary(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.git("init", "-q")
-        self.git("config", "user.email", "ci@example.org")
-        self.git("config", "user.name", "CI")
         self.source = self.root / "analytics/src/analytics"
         self.source.mkdir(parents=True)
         self.report = self.root / "coverage.xml"
@@ -26,7 +27,9 @@ class Summary(unittest.TestCase):
         self.git("checkout", "-q", self.base)
 
     def git(self, *args):
-        return subprocess.check_output(["git", *args], cwd=self.root, text=True).strip()
+        user = ("-c", "user.name=CI", "-c", "user.email=ci@example.org")
+        command = ["git", *user, "-c", "commit.gpgsign=false", *args]
+        return subprocess.check_output(command, cwd=self.root, env=ENV, text=True).strip()
 
     def commit(self, name, text):
         (self.root / name).write_text(text)
@@ -37,7 +40,7 @@ class Summary(unittest.TestCase):
     def summary(self):
         return self.run_summary().stdout
 
-    def run_summary(self, env=None):
+    def run_summary(self, env=ENV):
         return subprocess.run(
             [
                 sys.executable,
@@ -54,8 +57,8 @@ class Summary(unittest.TestCase):
         )
 
     def measure_example(self):
-        subprocess.run(["coverage", "run", "--source=.", "example.py"], cwd=self.source, check=True)
-        subprocess.run(["coverage", "xml", "-o", self.report], cwd=self.source, check=True)
+        for args in (["run", "--source=.", "example.py"], ["xml", "-o", self.report]):
+            subprocess.run(["coverage", *args], cwd=self.source, env=ENV, check=True)
 
     def test_docs_only_uses_merge_base_without_requiring_coverage(self):
         head = self.commit("README.md", "Original\nMore docs\n")
@@ -149,7 +152,8 @@ class Summary(unittest.TestCase):
         self.measure_example()
         full = self.root
         self.root = full / "shallow"
-        subprocess.run(["git", "clone", "-q", "--depth=1", full.as_uri(), self.root], check=True)
+        self.root.mkdir()
+        self.git("clone", "-q", "--depth=1", full.as_uri(), ".")
         result = self.run_summary()
         self.assertEqual(result.stdout, "PR history unavailable. Report skipped.\n")
         self.assertIn("PR history: git exited with status", result.stderr)

@@ -12,7 +12,7 @@ Read when writing a script, a test that runs Git, or any code that saves a resul
 | [A saved result survives a power cut](#a-saved-result-survives-a-power-cut) | Nothing yet ([#198](https://github.com/kuangche-james/uncharted-xo/issues/198)) | All of it |
 | [Elapsed time comes from a clock that can't be set](#elapsed-time-comes-from-a-clock-that-cant-be-set) | Nothing yet ([#199](https://github.com/kuangche-james/uncharted-xo/issues/199)) | All of it |
 | [A bad record costs only itself](#a-bad-record-costs-only-itself) | Nothing | All of it |
-| [Tests never touch the caller's Git setup](#tests-never-touch-the-callers-git-setup) | Nothing yet ([#363](https://github.com/kuangche-james/uncharted-xo/issues/363)) | All of it |
+| [Tests never touch the caller's Git setup](#tests-never-touch-the-callers-git-setup) | Fast checks: `tools/fast-checks/run.py` runs every suite with `GIT_DIR` and `GIT_INDEX_FILE` set to a throwaway repository, and fails one that changes it | Git's other variables; Git calls that only read; a test that clears the variables and then works in this repository; the Arch checks, which the fast checks leave out; the `git -c` settings |
 
 A line that is right as it stands ends in `# shell-lint: allowed, REASON`; without a reason it still fails.
 

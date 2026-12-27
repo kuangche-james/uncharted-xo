@@ -184,10 +184,16 @@ class ReviewerOnlyReads(unittest.TestCase):
             self.assertRegex(used, r"@[0-9a-f]{40}$")
 
 
+# A Git hook sets GIT_DIR, which would point these tests at the caller's repository.
+ENV = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+
+
 def git(root, *args):
+    config = ("-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false")
     return subprocess.run(
-        ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+        ["git", *config, *args],
         cwd=root,
+        env=ENV,
         check=True,
         capture_output=True,
         text=True,
@@ -227,7 +233,7 @@ class PullRequestAsFiles(unittest.TestCase):
         result = subprocess.run(
             ["bash", "-eo", "pipefail", "-c", step("review", "Lay out")["run"]],
             cwd=clone,
-            env=dict(os.environ, RUNNER_TEMP=str(self.runner), BASE_SHA=base, HEAD_SHA=head),
+            env=dict(ENV, RUNNER_TEMP=str(self.runner), BASE_SHA=base, HEAD_SHA=head),
             check=False,
             capture_output=True,
             text=True,

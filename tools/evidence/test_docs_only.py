@@ -1,5 +1,6 @@
 """One definition of a docs-only change, seen through each tool that asks (#346)."""
 
+import os
 import subprocess
 import sys
 import tempfile
@@ -14,6 +15,8 @@ sys.path.append(str(TOOLS / "review-checks"))
 from assign import assign
 from test_assign import github, rows
 
+# A Git hook sets GIT_DIR, which would point these tests at the caller's repository.
+ENV = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
 # The files of one change, and whether it is docs-only.
 CHANGES = {
     ("README.md", "tools/evidence/README.md"): True,
@@ -61,15 +64,17 @@ class EveryToolAgrees(unittest.TestCase):
                     copy.write_text((TOOLS / path).read_text())
                 user = ("-c", "user.name=t", "-c", "user.email=t@example.invalid")
                 git = ["git", *user, "-c", "commit.gpgsign=false"]
-                subprocess.run([*git, "init", "-q"], cwd=repo, check=True)
-                subprocess.run([*git, "add", "-A"], cwd=repo, check=True)
-                subprocess.run([*git, "commit", "-qm", "old"], cwd=repo, check=True)
+                subprocess.run([*git, "init", "-q"], cwd=repo, env=ENV, check=True)
+                subprocess.run([*git, "add", "-A"], cwd=repo, env=ENV, check=True)
+                subprocess.run([*git, "commit", "-qm", "old"], cwd=repo, env=ENV, check=True)
                 for path in files:
                     file = Path(repo, path)
                     file.parent.mkdir(parents=True, exist_ok=True)
                     file.write_text("new\n")
                 run = [sys.executable, "-B", "tools/fast-checks/run.py", "--base", "HEAD", "--list"]
-                done = subprocess.run(run, cwd=repo, check=True, capture_output=True, text=True)
+                done = subprocess.run(
+                    run, cwd=repo, env=ENV, check=True, capture_output=True, text=True
+                )
             return "This change is docs-only" in done.stdout
 
         self.each(answer)

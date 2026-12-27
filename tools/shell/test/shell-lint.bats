@@ -6,6 +6,11 @@ bats_require_minimum_version 1.5.0
 
 LINT="$BATS_TEST_DIRNAME/../shell-lint"
 
+setup() {
+  # Set by a git hook, these would point git at the caller's repository.
+  unset "${!GIT_@}"
+}
+
 # script NAME: writes stdin to a script the lint can read.
 script() { cat > "$BATS_TEST_TMPDIR/$1"; }
 

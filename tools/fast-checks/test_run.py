@@ -164,6 +164,57 @@ wait
         self.assertEqual(self.suites("passed"), {"analytics", "omarchy"})
         self.assertRegex(self.out, r"FAILED +exact-app .*exact-app/scripts.* exits 7")
 
+    def test_a_suite_that_changes_the_callers_repository_fails(self):
+        # A fixture repository made without clearing GIT_DIR first (#363).
+        self.write("infra/gcp/test/run.sh", """#!/bin/sh
+mkdir "$CALLS.fixture" && cd "$CALLS.fixture" && git init -q && git config user.name fixture
+exit 7
+""")
+
+        self.assertEqual(self.run_checks(), 1, self.out)
+        self.assertEqual(self.suites("FAILED"), {"infra"})
+        self.assertEqual(self.suites("passed"), {"shell-standards"})
+        self.assertRegex(self.out, r"FAILED +infra .*infra/gcp/test/run.sh` exits 7, .*caller's Git")
+
+    def test_clearing_only_git_dir_is_not_enough(self):
+        self.write("infra/gcp/test/run.sh", """#!/bin/sh
+unset GIT_DIR
+mkdir "$CALLS.fixture" && cd "$CALLS.fixture" && git init -q && touch new && git add new
+""")
+
+        self.assertEqual(self.run_checks(), 1, self.out)
+        self.assertRegex(self.out, r"FAILED +infra .*caller's Git")
+
+    def test_from_a_git_hook_no_suite_can_reach_the_real_repository(self):
+        real = {
+            "GIT_DIR": str(self.repo / ".git"),
+            "GIT_INDEX_FILE": str(self.repo / ".git/index"),
+            "GIT_WORK_TREE": str(self.repo),
+        }
+        self.write("infra/gcp/test/run.sh", """#!/bin/sh
+mkdir "$CALLS.fixture" && cd "$CALLS.fixture" && touch fixture && git add fixture
+[ -z "$GIT_WORK_TREE" ]
+""")
+
+        self.assertEqual(self.run_checks(**real), 1, self.out)
+        self.assertRegex(self.out, r"FAILED +infra .*run.sh` passes, but .*caller's Git")
+        self.assertEqual(self.git("diff", "--cached", "--name-only"), "")
+
+    def test_the_lint_reads_the_real_repository(self):
+        self.write("tools/shell/shell-lint", """#!/bin/sh
+git ls-files --error-unmatch analytics/uv.lock
+""")
+
+        self.assertEqual(self.run_checks(), 0, self.out)
+        self.assertIn("shell-standards", self.suites("passed"))
+
+    def test_without_a_working_git_each_suite_fails_and_says_why(self):
+        self.write(self.bin / "git", "#!/bin/sh\necho no space left >&2\nexit 1\n").chmod(0o755)
+
+        self.assertEqual(self.run_checks(), 1)
+        self.assertEqual(self.suites("FAILED"), ALL, self.out)
+        self.assertRegex(self.out, r"FAILED +omarchy .*no space left")
+
     def test_work_not_committed_yet_counts(self):
         for name, change in {
             "edited": lambda: self.write("infra/gcp/test/run.sh", STAND_IN + "\n"),

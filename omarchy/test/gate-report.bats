@@ -7,6 +7,8 @@ bats_require_minimum_version 1.5.0
 load hyprland-helpers
 
 setup() {
+  # Set by a git hook, these would point git at the caller's repository.
+  unset "${!GIT_@}"
   WORK="$(mktemp -d)"
   FAKES="$WORK/fakes"
   mkdir -p "$WORK/bin" "$FAKES/active" "$WORK/home/.local/state/omarchy/current"

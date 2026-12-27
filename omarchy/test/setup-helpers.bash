@@ -24,6 +24,8 @@ REPO_DIR="$(dirname "$OMARCHY_DIR")"
 KERNEL=6.18.1-arch1-1
 
 setup() {
+  # Set by a git hook, these would point git at the caller's repository.
+  unset "${!GIT_@}"
   WORK="$(mktemp -d)"
   ROOT="$WORK/root"
   FAKE_BIN="$WORK/bin"
