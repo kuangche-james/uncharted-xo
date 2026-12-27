@@ -1,0 +1,31 @@
+// The drawn HUD on the recorded Feeds that replay.py serves (#243). How to run it: ../surfaces.md.
+size 960x1080
+
+test "the drawn HUD shows the recorded Feeds' dates, sensors and stations"
+  expect text "title" == "YouBike · All Taipei"
+  expect tree missing "origin-YouBike"
+  expect text "origin-Parking" == "old 2026-10-19"
+  expect text "origin-AirBox" == "old 2026-09-01"
+  expect state k.citywide_bikes == 951
+  expect text "trend-flat" == "flat at 39%"
+  expect text "top8-district-3" == "大安區"
+  expect text "top8-value-3" == "43%"
+  screenshot "surfaces-hud-youbike.png"
+  tap "district-大安區"
+  clock data
+  expect text "title" == "YouBike · 大安區"
+  expect text "trend-flat" == "flat at 43%"
+  tap "district-all"
+  clock data
+  tap "layer-AirBox"
+  clock data
+  expect text "title" == "AirBox · All Taipei"
+  expect text "trend-flat" == "flat at 2 µg/m³"
+  expect text "top8-district-3" == "萬華區"
+  expect text "top8-value-3" == "1 µg/m³"
+  expect text "top8-district-7" == "南港區"
+  expect text "top8-value-7" == "0 µg/m³"
+  screenshot "surfaces-hud-airbox.png"
+  tap "layer-YouBike"
+  clock data
+  expect no failures
