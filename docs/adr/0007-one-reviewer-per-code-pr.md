@@ -11,7 +11,7 @@ From M6 on, Codex and Claude Code write the PRs, and each code PR gets one indep
 | Claude Code | Antigravity |
 | Codex | Claude |
 
-- **A second reviewer,** usually Codex, is added only when the owner decides. No path or label adds one automatically.
+- **A second reviewer,** usually Codex, is added only when the owner decides. No path or label adds one automatically for now, because of the subscriptions' rate limits (owner, 2026-12-27).
 - **Before a milestone closes,** two reviewers go over the whole milestone, split by area. A long milestone gets one more such check halfway.
 - **Docs-only PRs** (only `*.md` or `docs/reviews/**`, as in `docs/agents/sdlc.md` step 1) get no agent review.
 
@@ -35,4 +35,4 @@ This is a provisional operating choice. It doesn't say that one reviewer finds a
 - PRs with one reviewer add nothing to the comparison of reviewer pairs. If the frozen M5 sample needs its extension to ten PRs ([#225](https://github.com/kuangche-james/uncharted-xo/issues/225)), the missing second reviews are recorded as not assigned.
 - **Good reasons to call in a second reviewer:** the assigned one can't finish, the result looks doubtful, or the change touches CI or the review tools.
 - **Go back to two reviewers per code PR** if a confirmed Major reaches `main` past a single reviewer, or if the milestone review finds one that a second reviewer would likely have caught. Going back means reverting the PR for #346.
-- **Look at it again** at the M6 retro, with #268's results.
+- **Look at it again** at the M6 retro, with #268's results, or when the rate limits stop being the constraint.
