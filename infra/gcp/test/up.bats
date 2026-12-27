@@ -47,6 +47,7 @@ GITHUB_URL=https://github.com/kuangche-james/uncharted-xo.git
 given_repo() {
   local origin="$BATS_TEST_TMPDIR/origin.git"
   export HOME="$BATS_TEST_TMPDIR/home"
+  export XDG_CONFIG_HOME="$HOME/.config" # else `git config --global` could write to the caller's
   mkdir -p "$HOME/.ssh"
   printf 'ssh-ed25519 AAAAC3Nza owner@laptop\n' > "$HOME/.ssh/google_compute_engine.pub"
   git config --global "url.$origin.insteadOf" "$GITHUB_URL"
