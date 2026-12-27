@@ -77,7 +77,7 @@ Codex, Claude (`.github/workflows/claude.yml`) and Antigravity (`tools/review-ch
 - **Failure paths:** for each write, append, publish, rename or fsync in the diff, ask what a later reader concludes if that step fails, if the process dies right after it, or if two runs interleave.
 - **Python (`analytics/`):** check it against `docs/architecture/analytics-design.md`. Flag a Pulse Snapshot column that doesn't match `PULSE_SCHEMA`, a third-party import outside `analytics/pyproject.toml`'s dependencies, and a test that touches the network, the real `data/` or `~/.config`. Flag a new write to `surface_state.json` or `taipei_pulse.parquet` that bypasses `PulseEngine`. Eager Parquet reads are fine in tests only.
 - **Docs:** check every function, command, flag and gate check a doc names against the code.
-- **Coding standards:** apply `CODING_STANDARDS.md` to shell scripts (failed probes, cancelled runs, deadlines) and to any code that saves a result or measures time (power cuts, clocks), and cite the rule by its heading.
+- **Coding standards:** apply `CODING_STANDARDS.md` to shell scripts (failed probes, cancelled runs, deadlines), to any code that saves a result, measures time or reads a batch of records (power cuts, clocks, bad records), and to tests that run Git, and cite the rule by its heading.
 
 ## Project Invariants
 
