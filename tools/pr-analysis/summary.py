@@ -8,6 +8,9 @@ import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+SOURCE = "analytics/src/analytics/"
+CHANGED = SOURCE + "*.py"
+
 
 def run(*args, cwd=None):
     return subprocess.check_output(args, cwd=cwd, text=True, timeout=60, stderr=subprocess.DEVNULL)
@@ -71,7 +74,7 @@ def coverage(base, head, report):
         base,
         head,
         "--",
-        "analytics/src/analytics/*.py",
+        CHANGED,
     )
     if not diff:
         print("No applicable analytics source changes.")
@@ -82,6 +85,16 @@ def coverage(base, head, report):
     document = ET.parse(report)
     if document.find("packages/package/classes/class/lines") is None:
         print("Coverage XML unavailable (empty or unexpected format).")
+        return
+    # diff-cover ignores a changed file the report lacks, as if it had no executable lines.
+    # The report lists files by their path below SOURCE, never-imported ones included.
+    # coverage.py skips a few, such as symlinks and names like `a+b.py`: they end up here too.
+    names = run("git", "diff", "--name-only", "--diff-filter=d", "-z", base, head, "--", CHANGED)
+    measured = {entry.get("filename") for entry in document.iter("class")}
+    absent = [n for n in names.split("\0") if n and n.removeprefix(SOURCE) not in measured]
+    if absent:
+        print("Coverage XML has no data for:\n")
+        show("\n".join(absent))
         return
     with tempfile.TemporaryDirectory() as tmp:
         stats = Path(tmp) / "diff.json"
