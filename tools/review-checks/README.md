@@ -20,7 +20,7 @@ python3 -B -m unittest discover -s tools/review-checks -v
 
 ## Commands
 
-The owner types each command as a new PR comment. Only the result of a started [Antigravity](#antigravity) session can also come through an app. Edited comments don't count. Before starting, the owner confirms that included quota covers the review and that no paid use can start.
+The owner types each command as a new PR comment. Only the result of a started [Antigravity](#antigravity) session can also come through an app. Edited comments don't count. Before starting, the owner confirms that included quota covers the review and that no paid use can start. So each comment that starts a review, hands one in or accepts a receipt records its cover as `included`, `declared` by the owner ([#344](https://github.com/kuangche-james/uncharted-xo/issues/344)). A result that says `not_included` still ends the attempt, and `/stop-review … unclear` withdraws the declaration of a review that isn't sealed and hasn't ended.
 
 | Comment | What it does |
 | --- | --- |
@@ -103,7 +103,7 @@ A review and its publication are separate ([#237](https://github.com/kuangche-ja
 2. **Seal** checks that the attempt is open, that its commit is still the head and that the result has the agreed form. The result is kept as the artifact `review-<PR>-<head SHA>-<reviewer>`. Then the check shows only that a result is in, with its SHA-256. If one of these steps fails, the attempt stays open, and re-running the publish job tries again.
 3. **Release** waits until every assigned reviewer is sealed or has ended without a result. With one reviewer that is at once. A reviewer that failed, timed out or was stopped holds nothing back, so an added one can replace it. If it is tried again later, the other review may already be on the PR. Then it posts each review that isn't on the PR yet as a comment, and completes the checks. Running it again posts nothing twice. GitHub's check list can miss a seal that was just written ([#319](https://github.com/kuangche-james/uncharted-xo/issues/319)), so the job looks again for about a minute while its own seal doesn't show. If that seal never shows, the job fails. Once the check says it is sealed, re-run the job; that needs no new review. A job that releases nothing logs the checks it saw and their seals.
 
-A result is one JSON object with `findings`. Each finding has exactly `priority` (`P0` to `P3`), `path`, `line` (or null), `title` and `body`. It can also have `model`, `session_id`, `environment`, `subscription_basis`, `input_tokens`, `cached_tokens` and `output_tokens`, in the form the record allows. Anything else ends the attempt as `failure`, never as clean. The reviewer's words are posted inside a code block with mentions broken, so they can't call a provider or another person.
+A result is one JSON object with `assessed` and `findings`. `assessed` lists the levels the review looked for, such as `["P0", "P1", "P2"]`. It has to include `P0`, `P1` and the level of every finding. A level it leaves out is recorded as `null`, not as 0, and the check's title names it, as in "No findings, P3 not assessed". The posted review names it too. Only the Claude workflow adds the level of a finding that Claude forgot to list. For any other gap the check says what is wrong ([#344](https://github.com/kuangche-james/uncharted-xo/issues/344)). Each finding has exactly `priority` (`P0` to `P3`), `path`, `line` (or null), `title` and `body`. It can also have `model`, `session_id`, `environment`, `subscription_basis`, `input_tokens`, `cached_tokens` and `output_tokens`, in the form the record allows. Anything else ends the attempt as `failure`, never as clean. The reviewer's words are posted inside a code block with mentions broken, so they can't call a provider or another person.
 
 ### Codex receipts
 
@@ -118,7 +118,7 @@ The check is held (`failure`, status `ambiguous`) when two receipts disagree, wh
 ````text
 /submit-review <attempt ID>
 ```json
-{"head_sha": "<40-character SHA>", "findings": [], "model": "gemini-3-pro", "environment": "local"}
+{"head_sha": "<40-character SHA>", "assessed": ["P0", "P1", "P2", "P3"], "findings": [], "model": "gemini-3-pro", "environment": "local"}
 ```
 ````
 
@@ -144,8 +144,12 @@ Answer with exactly this, without prose. Replace the placeholders:
 
 /submit-review antigravity
 ```json
-{"head_sha":"<40-character SHA>","findings":<actual findings array>}
+{"head_sha":"<40-character SHA>","assessed":<actual levels array>,"findings":<actual findings array>}
 ```
+
+In assessed, list the levels you really looked for in the whole diff, out of "P0",
+"P1", "P2" and "P3". Leave out a level you skipped. P0 and P1 are required, and so
+is the level of every finding.
 
 Each finding must have exactly priority (P0–P3), path, line (positive integer
 or null), title and body. Use [] only for a completed review with no findings.
@@ -153,7 +157,7 @@ or null), title and body. Use [] only for a completed review with no findings.
 
 The comment opens the attempt and hands in its result, so the 15 minutes don't apply. Nobody saw the review begin, so its record has no `started_at`, and it can't be used for turnaround times. A result for another commit or in another form ends the attempt at once, with the reason in the check, and a corrected comment opens the next one. A second comment also replaces a result that isn't sealed yet.
 
-`/start-review antigravity` still works and records the time. Then the submission can name the attempt ID or just `antigravity`, within 15 minutes. In such a session the Antigravity GitHub App can also post it ([#311](https://github.com/kuangche-james/uncharted-xo/issues/311)), though it never did in M5. The publisher checks the owner's account and GitHub's `performed_via_github_app.id` (`5080568`, observed on [PR #308](https://github.com/kuangche-james/uncharted-xo/pull/308#issuecomment-8110322782)), and records a provider receipt instead of an owner attestation. The app can't open an attempt.
+`/start-review antigravity` still works and records the time. Then the submission can name the attempt ID or just `antigravity`, within 15 minutes. Start before the review begins, or its duration means nothing. In such a session the Antigravity GitHub App can also post it ([#311](https://github.com/kuangche-james/uncharted-xo/issues/311)), though it never did in M5. The publisher checks the owner's account and GitHub's `performed_via_github_app.id` (`5080568`, observed on [PR #308](https://github.com/kuangche-james/uncharted-xo/pull/308#issuecomment-8110322782)), and records a provider receipt instead of an owner attestation. The app can't open an attempt.
 
 Every comment is checked again before sealing, and later edits can't change the sealed result. A prose verdict alone can't complete a check.
 
@@ -221,7 +225,8 @@ It doesn't report extra or repeated rows, because an archive also holds reviews 
 - The Claude action needs the owner's subscription token and a read-only GitHub token in its own process. Claude has no tool that runs a command or uses the network, and can't read `/proc`.
 - A review that nobody started holds back the sealed ones. The owner starts it, or ends it with `/stop-review` and runs the sealed review's publish job again.
 - A session's result is public as soon as it is submitted, and so is a Codex review on GitHub. Only the order in the table above keeps them from another reviewer.
-- Codex's clean receipt says "no major issues". It counts as no findings, as in [#288](https://github.com/kuangche-james/uncharted-xo/issues/288).
+- Codex's clean receipt says "no major issues". It counts as no findings at P0 to P2, and P3 as not assessed unless Codex reports one (owner, 2026-12-27). [Its docs](https://developers.openai.com/codex/integrations/github) promise only P0 and P1, but it has reported P2 here, so its 0 minor findings can be too low.
+- What Claude or a signed-in session assessed is the reviewer's own word. Nothing can check that it really looked.
 - The words of Codex's quota and outage comments were taken from public reports, since none was ever posted here. If they differ, the attempt times out, and the owner can use `/stop-review`.
 - A review that is tried again just as another one is released can be missing from GitHub's list. Then the other one is released before the retry ends.
 - An attempt's deadline compares GitHub's clock with the runner's.

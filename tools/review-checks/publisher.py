@@ -47,13 +47,21 @@ from attempts import (
     verified,
 )
 from client import GitHub
+from receipts import (
+    MALFORMED,
+    PRIORITIES,
+    from_owner,
+    levels_problem,
+    route_of,
+    unedited_from_owner,
+    unique_keys,
+)
 from receipts import collect as find_result
-from receipts import from_owner, route_of, unedited_from_owner, unique_keys
 from review_attempts import FIELDS, write_jsonl
 
 # What one finding may hold. A result with anything else is not used at all.
 FINDING = {
-    "priority": lambda value: value in ("P0", "P1", "P2", "P3"),
+    "priority": lambda value: value in PRIORITIES,
     "path": lambda value: type(value) is str,
     "line": lambda value: value is None or (type(value) is int and value > 0),
     "title": lambda value: type(value) is str,
@@ -228,10 +236,11 @@ def start(github, event: dict) -> dict:
             _fail(github, run, {"error": "timed_out"})
             cancel_run_of(github, dead)
         run = {**run, "status": "completed"}
+    # The owner confirms the cover before each of these comments (#344).
+    record["subscription_basis"] = "included"
+    record["provenance"]["subscription_basis"] = declared("included")
     if route == "claude_action":
-        # The workflow signs in with the owner's subscription token and has no API key.
-        record.update(environment="github_actions", subscription_basis="included")
-        record["provenance"]["subscription_basis"] = declared("included")
+        record["environment"] = "github_actions"
     fields = {
         "status": "in_progress",
         "output": output(
@@ -315,7 +324,8 @@ def _stop(github, pull, run, reviewer, comment, cause: str, reset: str | None) -
     if cause == "unclear":
         title = "Blocked: subscription cover is unclear"
         why = "The owner stopped it, because included quota or protection from paid use is unclear."
-        _finish(github, run, "failed", "failure", title, why, evidence=evidence)
+        withdrawn = {"subscription_basis": None}
+        _finish(github, run, "failed", "failure", title, why, withdrawn, evidence)
     else:
         # Codex gives no answer when quota is out, so a later receipt isn't for this request.
         answered = {"reference": said} if cause == "quota" else {}
@@ -331,9 +341,9 @@ def _sealed(run: dict) -> re.Match | None:
 
 def _valid(result, trusted: bool = False) -> bool:
     """Whether an untrusted result has the agreed form."""
-    if type(result) is not dict or type(result.get("findings")) is not list:
+    if type(result) is not dict or levels_problem(result):
         return False
-    extra = result.keys() - {"findings"} - (FOUND if trusted else set())
+    extra = result.keys() - {"findings", "assessed"} - (FOUND if trusted else set())
     return (
         extra <= {*ABOUT, "ended_at"}
         and all(FIELDS[field](result[field]) for field in extra)
@@ -365,6 +375,9 @@ def _result(text: str | None, trusted: bool) -> dict:
         reset = found.get("resets_at")
         kept = found if trusted else {**failure, "error": found["error"]}
         return {**kept, "resets_at": reset if FIELDS["quota_resets_at"](reset) else None}
+    problem = levels_problem(found)
+    if problem and problem != MALFORMED:  # which is what the check says anyway
+        failure["why"] = problem
     return failure
 
 
@@ -424,6 +437,8 @@ def _fail(github, run: dict, result: dict, evidence: dict | None = None, **chang
     conclusion, title, why = FAILURES[error]
     if error == "quota_exhausted":
         why += f" It resets at {reset}." if reset else " The reset time is not known."
+    if "why" in result:
+        why += f" Its result can't be used: {result['why']}."
     if error == "ambiguous" and route_of(run) == "session":
         why = "The submissions disagree. The owner starts another attempt to settle it."
     _finish(
@@ -503,6 +518,8 @@ def seal(github, number: int, reviewer: str, attempt: dict, text: str | None) ->
             return None
         else:
             result = current
+    if result.get("subscription_basis") is None:  # it says nothing against the owner's word
+        result.pop("subscription_basis", None)
     # When the review ended, which can be long before this runs. It can't be in the future.
     now = ended_now(github, record_of(run))
     ended = min(max(result.pop("ended_at", None) or now, record_of(run)["started_at"] or ""), now)
@@ -594,19 +611,27 @@ def release(github, number: int, head_sha: str) -> list[dict] | None:
             _finish(github, run, "failed", "failure", "The sealed result is missing", why)
             continue
         result = submission["result"]
+        if "assessed" not in result:  # sealed by the code before #344
+            why = f"The sealed result can't be used: {levels_problem(result)}."
+            _finish(github, run, "failed", "failure", "Levels unknown", why)
+            continue
         findings = result["findings"]
+        skipped = [priority for priority in PRIORITIES if priority not in result["assessed"]]
         where = f"on the PR already: {result.get('link')}"
         if "reference" not in result:
             where = "in a comment on the PR."
-            words = _render(reviewer, submission, findings)
+            words = _render(reviewer, submission, findings, skipped)
             _comment_once(github, number, submission["attempt"], words)
         levels = Counter(SEVERITY[finding["priority"]] for finding in findings)
+        unknown = {SEVERITY[priority] for priority in skipped}
         if levels["major"]:
             conclusion, title = "failure", "Major findings"
         elif findings:
             conclusion, title = "neutral", "Minor or Trivial findings only"
         else:
             conclusion, title = "success", "No findings"
+        if skipped:
+            title += f", {' and '.join(skipped)} not assessed"
         _finish(
             github,
             run,
@@ -616,7 +641,10 @@ def release(github, number: int, head_sha: str) -> list[dict] | None:
             f"{len(findings)} findings, {where}",
             result,
             ended_at=submission["ended_at"],
-            **{f"{level}_findings": levels[level] for level in ("major", "minor", "trivial")},
+            **{
+                f"{level}_findings": None if level in unknown else levels[level]
+                for level in ("major", "minor", "trivial")
+            },
         )
     return None
 
@@ -639,12 +667,14 @@ def _comment_once(github, number: int, attempt: str, text: str) -> None:
         github.create_comment(number, f"{marker}\n{text}")
 
 
-def _render(reviewer: str, submission: dict, findings: list[dict]) -> str:
+def _render(reviewer: str, submission: dict, findings: list[dict], skipped: list[str]) -> str:
     """The review as Markdown, with the reviewer's own words as inert text."""
     heading = (
         f"### {reviewer.capitalize()} review\n\n- Revision: `{submission['head_sha']}`\n"
         f"- Attempt: `{submission['attempt']}`\n- Findings: {len(findings)}\n"
     )
+    if skipped:
+        heading += f"- Not assessed: {' and '.join(skipped)}\n"
     parts, size = [heading], len(heading)
     for shown, finding in enumerate(findings):
         where = finding["path"] + (f":{finding['line']}" if finding["line"] else "")

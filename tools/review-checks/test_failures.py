@@ -269,6 +269,38 @@ class ClaudeTranscript(unittest.TestCase):
             },
         )
 
+    def test_the_record_keeps_only_the_levels_claude_assessed(self):
+        given = {"assessed": ["P0", "P1", "P2"], "findings": []}
+        found = result_of(json.dumps([INIT, ended(structured_output=given)]))
+        hub = assigned(author="codex")
+        submit(hub, "claude", json.dumps(found))
+        record = record_of(check(hub, "Claude"))
+        self.assertEqual((record["minor_findings"], record["trivial_findings"]), (0, None))
+
+    def test_a_missing_result_is_not_called_malformed(self):
+        hub = assigned()
+        seal(hub, 300, "claude", start(hub, request()), None)
+        self.assertNotIn("can't be used", check(hub, "Claude")["output"]["summary"])
+        run, _ = self.publish(INIT, ended(structured_output=json.loads(result("P1", path=None))))
+        self.assertNotIn("can't be used", run["output"]["summary"])
+
+    def test_a_claude_review_without_its_levels_is_refused_with_the_reason(self):
+        for given, reason in (
+            ({"findings": []}, "it doesn't say which levels it assessed"),
+            ({"assessed": ["P0"], "findings": []}, "it has to assess at least P0 and P1"),
+        ):
+            with self.subTest(reason):
+                run, record = self.publish(INIT, ended(structured_output=given))
+                self.assertEqual(record["status"], "failed")
+                self.assertIn(reason, run["output"]["summary"])
+
+    def test_a_level_claude_reported_but_did_not_list_does_not_lose_the_review(self):
+        given = {**json.loads(result("P2")), "assessed": ["P0", "P1"]}
+        hub = assigned(author="codex")
+        submit(hub, "claude", json.dumps(result_of(json.dumps([ended(structured_output=given)]))))
+        record = record_of(check(hub, "Claude"))
+        self.assertEqual((record["minor_findings"], record["trivial_findings"]), (1, None))
+
     def test_a_rejected_limit_is_quota_with_its_reset_time(self):
         run, record = self.publish(
             INIT, limit(resetsAt=1893531600), failed_with("rate_limit"), ended(is_error=True)

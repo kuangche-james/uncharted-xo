@@ -16,7 +16,7 @@ from publisher import seal
 from test_archive import begin, merged
 from test_publisher import HEAD, PUSHED, assigned, check, comment, keep, release, result
 from test_push import push
-from test_receipts import finish
+from test_receipts import finding_receipt, finish
 
 
 def review(hub, reviewer, *priorities):
@@ -175,6 +175,18 @@ class Audit(unittest.TestCase):
         self.assertIn(
             f"PR 300, claude: no completed review of {HEAD}.", self.problems(self.archived(hub))
         )
+
+    def test_a_review_that_skipped_a_level_counts_and_shows_it(self):
+        """Only the levels it didn't assess are unknown (#344)."""
+        hub = assigned("codex", author="claude")
+        codex = begin(hub, "@codex review")
+        hub.reviews.append(finding_receipt("P2"))
+        finish(hub, "codex", codex)
+        review(hub, "antigravity")
+        printed, problems = self.run_main(self.archived(hub))
+        self.assertNotIn("PR 300", problems)
+        self.assertNotIn("claude's work by codex", problems)
+        self.assertIn(f"| claude | codex | #300 | `{HEAD}` | neutral | 0 / 1 / ? |", printed)
 
     def test_a_review_that_never_finished_is_missing(self):
         hub = assigned()

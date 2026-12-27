@@ -27,6 +27,12 @@ PROBLEMS = {
     "quota_exhausted": re.compile(r"reached your Codex usage limits", re.IGNORECASE),
     "unavailable": re.compile(r"^Codex Review: Something went wrong", re.IGNORECASE),
 }
+# What a Codex review on GitHub assessed (owner, 2026-12-27, #344). Its receipt doesn't say, and
+# its docs promise only P0 and P1. It has reported P2 here, but never P3.
+CODEX_ASSESSED = ["P0", "P1", "P2"]
+
+PRIORITIES = ("P0", "P1", "P2", "P3")
+MALFORMED = "it is not in the agreed form"
 MAX_LEFT_OUT = 20
 LATE = "it came after the deadline"
 
@@ -51,6 +57,26 @@ def unique_keys(pairs: list[tuple]) -> dict:
     return found
 
 
+def levels_problem(result: dict) -> str | None:
+    """What is wrong with this result or the levels it says it assessed, or None.
+
+    A skipped level may not pass for one without findings, so nothing is assumed (#344).
+    """
+    if type(result.get("findings")) is not list:
+        return MALFORMED
+    if "assessed" not in result:
+        return "it doesn't say which levels it assessed (`assessed`)"
+    assessed = result["assessed"]
+    if type(assessed) is not list or any(level not in PRIORITIES for level in assessed):
+        return MALFORMED
+    if not {"P0", "P1"} <= set(assessed):
+        return "it has to assess at least P0 and P1"
+    found = [item.get("priority") for item in result["findings"] if type(item) is dict]
+    if any(priority in PRIORITIES and priority not in assessed for priority in found):
+        return "it has a finding at a level it didn't assess"
+    return None
+
+
 def _codex_findings(comments: list[dict]) -> list[dict] | None:
     """The inline findings, or None when any of them can't be read."""
     found = []
@@ -69,6 +95,14 @@ def _codex_findings(comments: list[dict]) -> list[dict] | None:
             }
         )
     return found or None
+
+
+def _codex_result(findings: list[dict] | None) -> dict:
+    reported = {finding["priority"] for finding in findings or []}
+    return {
+        "assessed": CODEX_ASSESSED + sorted(reported - set(CODEX_ASSESSED)),
+        "findings": findings,
+    }
 
 
 def _codex_receipts(github, number: int) -> list[dict]:
@@ -177,7 +211,7 @@ def _from_session(github, number: int, run: dict, record: dict, left_out: list) 
             continue
         if not match or match[1] not in (record["attempt_id"], record["reviewer"]):
             if submitted:
-                left_out.append((reference, "it is not in the agreed form"))
+                left_out.append((reference, MALFORMED))
             continue
         try:
             given = json.loads(match[2], object_pairs_hook=unique_keys)
@@ -198,13 +232,17 @@ def _from_session(github, number: int, run: dict, record: dict, left_out: list) 
             left_out.append((reference, "it came before this attempt"))
         elif not submitted and item["created_at"] > deadline(record):
             left_out.append((reference, LATE))
-        elif type(given) is not dict or type(given.get("findings")) is not list:
-            left_out.append((reference, "it is not in the agreed form"))
-        elif given.pop("head_sha", None) != record["head_sha"]:
-            left_out.append((reference, "it is for another revision"))
+        elif type(given) is not dict:
+            left_out.append((reference, MALFORMED))
         else:
+            other = given.pop("head_sha", None) != record["head_sha"]
+            if other and not submitted:
+                left_out.append((reference, "it is for another revision"))
+                continue
             found.append(
                 {
+                    # Kept for the comment that opened the attempt, which can report paid use.
+                    "other_revision": other,
                     "reference": reference,
                     "link": item["html_url"],
                     "given": given,
@@ -223,25 +261,32 @@ def collect(github, number: int, run: dict, valid) -> dict | None:
     left_out: list[tuple[str, str]] = []
     # The owner pointed at one comment, so nothing else can still come.
     chosen = route_of(run).startswith(("accepted", "submitted"))
-    if route_of(run).startswith(("session", "submitted")):
+    by_codex = not route_of(run).startswith(("session", "submitted"))
+    if not by_codex:
         found = _from_session(github, number, run, record, left_out)
     else:
         found = _from_codex(github, number, run, record, left_out)
         for receipt in found:
-            receipt["given"] = {"findings": receipt["read"]()}
+            receipt["given"] = _codex_result(receipt["read"]())
     kept, held = [], []
+    # Paid use is reported even when that result can't count.
+    paid = any(item["given"].get("subscription_basis") == "not_included" for item in found)
     for item in found:
-        if item["given"]["findings"] is None:
+        if by_codex and item["given"]["findings"] is None:
             if chosen:
                 left_out.append((item["reference"], "its findings can't be read"))
             else:
                 held.append(item)
+        elif item.get("other_revision"):
+            left_out.append((item["reference"], "it is for another revision"))
         elif not valid(item["given"]):
-            left_out.append((item["reference"], "it is not in the agreed form"))
-        elif any(item["given"] == other["given"] for other in kept):
-            left_out.append((item["reference"], "a repeat"))
+            left_out.append((item["reference"], levels_problem(item["given"]) or MALFORMED))
         else:
-            kept.append(item)
+            item["given"]["assessed"] = sorted(set(item["given"]["assessed"]))
+            if any(item["given"] == other["given"] for other in kept):
+                left_out.append((item["reference"], "a repeat"))
+            else:
+                kept.append(item)
     if held or len(kept) > 1:
         answer = {"error": "ambiguous"}
         left_out += [(item["reference"], "held for the owner") for item in kept + held]
@@ -261,4 +306,6 @@ def collect(github, number: int, run: dict, valid) -> dict | None:
         answer = {"error": "timed_out"}
     else:
         return None
+    if paid:
+        answer["subscription_basis"] = "not_included"
     return {**answer, "left_out": [list(item) for item in left_out[:MAX_LEFT_OUT]]}

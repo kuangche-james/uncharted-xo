@@ -98,7 +98,9 @@ class Codex(unittest.TestCase):
         record = finish(hub, "codex", attempt)
         self.assertEqual(check(hub, "Codex")["conclusion"], "success")
         self.assertEqual(record["attempt_id"], attempt["attempt"])
-        self.assertEqual((record["status"], record["major_findings"]), ("completed", 0))
+        # Its receipt says "no major issues", and it never reported a P3 here (#344).
+        counts = [record[f"{level}_findings"] for level in ("major", "minor", "trivial")]
+        self.assertEqual((record["status"], counts), ("completed", [0, 0, None]))
         self.assertEqual(record["execution_ref"], "issue_comment/71")
         self.assertEqual(record["provenance"]["status"]["method"], "provider_receipt")
 
@@ -310,7 +312,6 @@ class Session(unittest.TestCase):
         self.assertEqual(record["execution_ref"], "issue_comment/61")
         self.assertEqual(record["provenance"]["status"]["method"], "owner_attestation")
         self.assertEqual(record["provenance"]["model"]["assurance"], "declared")
-        self.assertIsNone(record["subscription_basis"])
 
     def test_only_an_eligible_antigravity_comment_can_answer_this_attempt(self):
         hub, attempt = self.ask()
@@ -390,6 +391,13 @@ class Session(unittest.TestCase):
                 summary = check(hub, "Antigravity")["output"]["summary"]
                 self.assertRegex(summary, f"`issue_comment/61`: .*{reason}")
 
+    def test_the_order_of_the_levels_makes_no_other_result(self):
+        hub, attempt = self.ask()
+        for number, levels in ((61, ["P0", "P1", "P2"]), (62, ["P2", "P1", "P0", "P0"])):
+            hub.comments.append(comment(session_result(attempt, assessed=levels), id=number))
+        self.assertEqual(finish(hub, "antigravity", attempt)["status"], "completed")
+        self.assertIn("a repeat", check(hub, "Antigravity")["output"]["summary"])
+
     def test_two_different_results_are_held(self):
         hub, attempt = self.ask()
         hub.comments += [
@@ -427,6 +435,37 @@ class OneComment(unittest.TestCase):
         # Nobody saw the review begin, so its record doesn't claim a time.
         self.assertIsNone(record["started_at"])
         self.assertEqual(read_jsonl(write_jsonl([record])), [record])
+
+    def test_a_level_the_review_skipped_is_unknown_and_not_zero(self):
+        """PR 328's review skipped P3, and its record said 0 trivial findings (#344)."""
+        hub = assigned(author="claude")
+        body = session_result({"attempt": "antigravity"}, assessed=["P0", "P1", "P2"])
+        record = finish(hub, "antigravity", self.hand_in(hub, body=body))
+        counts = [record[f"{level}_findings"] for level in ("major", "minor", "trivial")]
+        self.assertEqual(counts, [0, 0, None])
+        shown = check(hub, "Antigravity")
+        self.assertEqual(shown["conclusion"], "success")
+        self.assertEqual(shown["output"]["title"], "No findings, P3 not assessed")
+
+    def test_a_review_that_does_not_name_its_levels_is_refused_with_the_reason(self):
+        for name, assessed, reason in (
+            ("not named", None, "it doesn't say which levels it assessed"),
+            ("no Majors", ["P2", "P3"], "it has to assess at least P0 and P1"),
+            ("unlisted finding", ["P0", "P1"], "it has a finding at a level it didn't assess"),
+            ("not a level", ["P0", "P1", "all"], "it is not in the agreed form"),
+            ("not a list", "P0 P1", "it is not in the agreed form"),
+        ):
+            with self.subTest(name):
+                hub = assigned(author="claude")
+                given = {"head_sha": HEAD, **json.loads(result("P2")), "assessed": assessed}
+                if assessed is None:
+                    del given["assessed"]
+                body = f"/submit-review antigravity\n```json\n{json.dumps(given)}\n```"
+                record = finish(hub, "antigravity", self.hand_in(hub, body=body))
+                self.assertEqual((record["status"], record["major_findings"]), ("failed", None))
+                self.assertIn(reason, check(hub, "Antigravity")["output"]["summary"])
+                corrected = finish(hub, "antigravity", self.hand_in(hub, "P2"))
+                self.assertEqual(corrected["status"], "completed")
 
     def test_a_result_that_cannot_count_ends_at_once_and_can_be_corrected(self):
         attempt = {"attempt": "antigravity"}
@@ -577,6 +616,81 @@ class ClaudeWorkflow(unittest.TestCase):
             with self.subTest(claim):
                 _, record = self.finished(**claim)
                 self.assertEqual(record["status"], "failed")
+
+
+class SubscriptionCover(unittest.TestCase):
+    """The owner confirms the cover before each start, so the start declares it (#344)."""
+
+    DECLARED = {
+        "assurance": "declared",
+        "declared": "included",
+        "method": None,
+        "reference": None,
+        "verified_at": None,
+    }
+
+    def cover(self, record):
+        return record["subscription_basis"], record["provenance"]["subscription_basis"]
+
+    def test_every_review_the_owner_starts_is_declared_included(self):
+        for body in ("@codex review", "@claude review", "/start-review codex"):
+            with self.subTest(body):
+                hub = assigned("codex", "claude")
+                start(hub, request(body=body))
+                record = record_of(check(hub, "Claude" if "claude" in body else "Codex"))
+                self.assertEqual(self.cover(record), ("included", self.DECLARED))
+
+    def test_a_review_handed_in_without_a_start_is_declared_included(self):
+        hub = assigned(author="claude")
+        given = comment(session_result({"attempt": "antigravity"}), id=70)
+        hub.comments.append(given)
+        record = finish(hub, "antigravity", start(hub, {**request(), "comment": given}))
+        self.assertEqual(record["status"], "completed")
+        self.assertEqual(self.cover(record), ("included", self.DECLARED))
+
+    def test_a_result_that_does_not_count_can_still_report_paid_use(self):
+        paid = {"subscription_basis": "not_included"}
+        for name, change in (
+            ("no levels", {"assessed": []}),
+            ("no findings", {"findings": None}),
+            ("another revision", {"sha": PUSHED}),
+        ):
+            with self.subTest(name):
+                hub = assigned(author="claude")
+                body = session_result({"attempt": "antigravity"}, **paid, **change)
+                given = comment(body, id=70)
+                hub.comments.append(given)
+                record = finish(hub, "antigravity", start(hub, {**request(), "comment": given}))
+                self.assertEqual(
+                    (record["status"], self.cover(record)[0]), ("failed", "not_included")
+                )
+                title = check(hub, "Antigravity")["output"]["title"]
+                self.assertEqual(title, "Paid use is not allowed")
+
+    def test_a_later_result_cannot_hide_paid_use(self):
+        hub = assigned(author="claude")
+        attempt = start(hub, request(body="/start-review antigravity"))
+        paid = session_result(attempt, assessed=["P0"], subscription_basis="not_included")
+        hub.comments += [comment(paid, id=61), comment(session_result(attempt), id=62)]
+        record = finish(hub, "antigravity", attempt)
+        self.assertEqual((record["status"], self.cover(record)[0]), ("failed", "not_included"))
+
+    def test_a_result_that_leaves_the_cover_open_does_not_withdraw_it(self):
+        hub = assigned(author="codex")
+        submit(hub, "claude", json.dumps({**json.loads(result()), "subscription_basis": None}))
+        record = record_of(check(hub, "Claude"))
+        self.assertEqual(record["status"], "completed")
+        self.assertEqual(self.cover(record), ("included", self.DECLARED))
+
+    def test_a_stop_for_unclear_cover_withdraws_it(self):
+        for started in (True, False):
+            with self.subTest(started=started):
+                hub = assigned()
+                if started:
+                    start(hub, request(body="/start-review codex"))
+                start(hub, request(body="/stop-review codex unclear"))
+                basis, claim = self.cover(record_of(check(hub, "Codex")))
+                self.assertEqual((basis, claim["assurance"]), (None, "unknown"))
 
 
 class OneCompletionPerAssignment(unittest.TestCase):

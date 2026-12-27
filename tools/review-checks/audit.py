@@ -86,7 +86,8 @@ def _completed(
         and run["status"] == record["status"] == "completed"
         and (record["pull_request"], record["head_sha"]) == (number, head_sha)
         and (record["primary_author"], record["reviewer"]) == (author, reviewer)
-        and None not in [record[level] for level in LEVELS]
+        # Every review assesses P0 and P1. A level it skipped is null (#344).
+        and record["major_findings"] is not None
     ):
         return run, record
     return None
