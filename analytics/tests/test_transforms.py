@@ -405,3 +405,47 @@ def test_bike_station_with_string_coords_maps_non_district_sarea() -> None:
     assert frame["district"].to_list() == ["大安區"]
     assert frame["lat"].to_list() == [25.01493]
     assert frame["lon"].to_list() == [121.53044]
+
+
+def test_bike_station_fallback_respects_taipei_longitude_scale() -> None:
+    # (24.95, 121.5) is closer to 文山區 with cos(25.08°) scaling, but 萬華區 without it.
+    frame = parse_youbike(
+        youbike_payload(station("scaled", "未知園區", lat=24.95, lon=121.5)),
+        T0,
+    )
+
+    assert frame["district"].to_list() == ["文山區"]
+
+
+@pytest.mark.parametrize("bad_sarea", [123, True, {"name": "信義區"}])
+def test_bike_station_with_non_string_sarea_maps_to_nearest_district(
+    bad_sarea: object,
+) -> None:
+    frame = parse_youbike(
+        youbike_payload(station("bad", lat=25.0267, lon=121.5436) | {"sarea": bad_sarea}),
+        T0,
+    )
+
+    assert frame["district"].to_list() == ["大安區"]
+
+
+def test_bike_station_handles_mixed_sarea_key_presence_and_filtered_empty() -> None:
+    without_key = {
+        k: v for k, v in station("no-key", lat=25.01493, lon=121.53044).items() if k != "sarea"
+    }
+    mixed = parse_youbike(
+        youbike_payload(
+            without_key,
+            station("official", "中正區", lat=25.0267, lon=121.5436),
+        ),
+        T0,
+    )
+    outside_with_key = parse_youbike(
+        youbike_payload(station("outside", "臺大公館校區", lat=24.90, lon=121.53044)),
+        T0,
+    )
+
+    districts = dict(zip(mixed["entity_id"], mixed["district"], strict=True))
+    assert districts == {"no-key": "大安區", "official": "中正區"}
+    assert outside_with_key.height == 0
+    assert dict(outside_with_key.schema) == PULSE_SCHEMA
