@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 
@@ -77,6 +77,8 @@ PULSE_SCHEMA: dict[str, pl.DataType] = {
     "is_synthetic": pl.Boolean,
     "origin": pl.Enum(["live", "last_good", "fixture"]),  # Layer Origin, set by PulseEngine after
                                        # parsing (parsers leave it null); null in files stored before #17
+    "feed_at": pl.Datetime("us", "UTC"),  # one Feed time per Layer
+    "feed_time_missing": pl.Boolean,      # true for missing/unreadable time, null before #183
 }
 
 LAYERS: tuple[Layer, ...] = ("YouBike", "Parking", "AirBox")
@@ -89,6 +91,7 @@ type LayerParser = Callable[[bytes, bytes | None, datetime, bool], pl.DataFrame]
 @dataclass(frozen=True, slots=True)
 class LayerSpec:
     fixture: str                       # e.g. "youbike_immediate.json"
+    feed_zone: timezone                # local date on both Surfaces
     url: str                           # live Feed
     parse: LayerParser                 # (primary, secondary, captured_at, is_fallback) -> Pulse Snapshot rows
     entity_metric: str                 # Pulse Snapshot column measuring one Entity: bike_fill / parking_saturation / pm25
@@ -257,6 +260,7 @@ class HudReadout:
     sparkline: tuple[float, ...]             # empty while has_temporal_history is False; skips snapshots whose active Layer fell back
     degraded_layers: tuple[Layer, ...]
     layer_origins: dict[Layer, SourceOrigin | None]  # newest snapshot; `empty` when a Layer stored no rows, None if stored before #17
+    layer_tags: dict[Layer, str | None]  # warning for each Degraded Layer, otherwise None
     polars_ms: float
 
 @dataclass(frozen=True, slots=True)
@@ -270,7 +274,8 @@ class WorkbenchView:
     snapshot_count: int
     live_snapshot_count: int                 # as in HudReadout, for state.layer
     degraded_layers: tuple[Layer, ...]
-    layer_origins: dict[Layer, SourceOrigin | None]  # the Workbench header names each degraded Layer with its origin
+    layer_origins: dict[Layer, SourceOrigin | None]  # as in HudReadout
+    layer_tags: dict[Layer, str | None]  # as in HudReadout
     polars_ms: float
     layer_display: LayerDisplay              # entity/district metric columns and chart titles for state.layer
     map_bounds: tuple[Bounds, Bounds]        # ((lat_min, lat_max), (lon_min, lon_max)): Taipei City
@@ -514,6 +519,7 @@ if every view cell saw the same non-empty state_id:
 - **Cross-district `Spatial Anomaly`:** Computed across all 12 **Districts** *prior* to any **District** filter (`0.0` when cross-district `std == 0`). Authentic live observations only (`is_synthetic=False` unless `backfill_demo > 0`).
 - **Cold start & warmup:** All read/state methods are safe when `taipei_pulse.parquet` does not exist yet (`snapshot_count=0`, `has_temporal_history=False`, `history=None`). Temporal sparklines and history activate automatically once the active Layer's trend (for the selected District, if any) has three points: live ones (`live_snapshot_count` counts them citywide: the active Layer not from a fallback, not synthetic; it changes with the Layer) plus any opt-in `--backfill-demo` ones, which always plot and keep plotting in later runs until 24h retention drops them (ADR-0003). A point whose active Layer came from a fallback payload never plots, and a snapshot with no reading for the metric has no point.
 - **Per-Layer fault isolation:** `capture_snapshot` fetches all 3 **Layers** concurrently across 3 worker threads; a failing **Layer** falls back `live -> last_good -> fixture` and appears in `degraded_layers` / `origins`. Each Pulse Snapshot stores its **Layer Origin** in the `origin` column, so `hud_readout`, `GET /kpi` and `workbench_view` return `layer_origins` from the stored file, in any process. Only if live, last-good, and fixture all fail for every **Layer** does `capture_snapshot` raise `RuntimeError`.
+- **Feed age (#183).** Store the newest YouBike `updateTime` and Parking availability `data.UPDATETIME` (both Taipei, UTC+8) in UTC. AirBox uses its UTC `version` or the newest readable sensor `timestamp`. Compare each live Feed with `captured_at`. Over one hour yields `old YYYY-MM-DD` in the Feed's own time zone. An absent or unreadable time yields `time unknown`. Exactly one hour and future times produce no warning. A pre-#183 file reads both new columns as null and keeps its original status. Both Surfaces use `layer_tags` for the warning or fallback origin. Age leaves rows, history counts, fallback selection and timing checks unchanged.
 - **Loopback security & theme safety:** `serve_http` rejects any `host != "127.0.0.1"` with `ValueError`. `load_theme_palette` never raises on missing/corrupt `colors.toml` (returns Tokyo Night with `is_fallback=True`).
 
 ---

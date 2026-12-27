@@ -134,3 +134,9 @@ def test_lots_missing_a_car_count_are_dropped_and_the_rest_kept() -> None:
 
     assert frame["entity_id"].to_list() == ["kept"]
     assert frame["parking_saturation"].to_list() == [0.75]
+
+
+def test_parking_records_the_availability_time_in_taipei_cst() -> None:
+    frame = parse_parking(*fixture_parking(), T0)
+
+    assert frame["feed_at"].unique().item().isoformat() == "2026-10-19T02:26:00+00:00"
