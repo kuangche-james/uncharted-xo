@@ -96,8 +96,15 @@ wait
 
     def assert_stopped(self):
         pid = self.calls.read_text().strip()
-        state = Path(f"/proc/{pid}/stat")
-        self.assertTrue(not state.exists() or state.read_text().split()[2] == "Z", pid)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            try:
+                if Path(f"/proc/{pid}/stat").read_text().split()[2] == "Z":
+                    return
+            except (FileNotFoundError, ProcessLookupError):
+                return
+            time.sleep(0.05)
+        self.fail(f"process {pid} still runs")
 
     def suites(self, label):
         """The suites the summary lists as passed, FAILED or skipped."""
@@ -192,6 +199,14 @@ wait
         self.assertEqual(self.run_checks(), 0, self.out)
         self.assertEqual(self.suites("passed"), {"workflows", "review-checks"})
         self.assertIn("actionlint", self.calls.read_text())
+
+    def test_only_gnu_parallel_runs_test_files_side_by_side(self):
+        self.write("omarchy/bin/tool", "")
+        for version, side_by_side in (("GNU parallel 20240222", True), ("moreutils", False)):
+            with self.subTest(version):
+                self.write(self.bin / "parallel", f"#!/bin/sh\necho {version}\n").chmod(0o755)
+                self.run_checks()
+                self.assertEqual("--jobs" in self.calls.read_text(), side_by_side)
 
     def test_a_suite_that_hangs_is_stopped_and_fails(self):
         self.hang()

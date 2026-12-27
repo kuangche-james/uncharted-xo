@@ -20,7 +20,7 @@ REPO = Path(__file__).resolve().parents[2]
 SHELLCHECK = "uvx --from shellcheck-py==0.12.0.1 shellcheck"
 # Test files side by side, where GNU parallel is installed. Not the tests within a file: with
 # bats 1.13 and bash 5.3 those ignore SIGINT, so the ones that send it fail.
-JOBS = ('$(command -v parallel >/dev/null &&'
+JOBS = ('$(parallel --version 2>/dev/null </dev/null | grep -q "^GNU parallel" &&'
         ' echo "--jobs $(nproc) --no-parallelize-within-files")')
 
 # How long one command may take. The slowest takes 4 minutes, or 8 without GNU parallel.
@@ -147,16 +147,17 @@ def run(commands):
 def stop(suite):
     """Ends all that the suite started: 5 seconds to clean up, then by force."""
     deadline = time.monotonic() + 5
-    with suppress(ProcessLookupError):  # nothing is left
-        try:
+    try:
+        with suppress(ProcessLookupError):  # nothing is left
             os.killpg(suite.pid, signal.SIGTERM)
             while time.monotonic() < deadline:
                 suite.poll()
                 os.killpg(suite.pid, 0)
                 time.sleep(0.1)
-        finally:
+    finally:  # also when on_signal ends the wait
+        with suppress(ProcessLookupError):
             os.killpg(suite.pid, signal.SIGKILL)
-    suite.wait()
+        suite.wait()
 
 
 def on_signal(number, _):
