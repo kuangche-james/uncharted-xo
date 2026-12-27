@@ -6,7 +6,7 @@ import gzip
 import json
 import math
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Literal
@@ -29,8 +29,8 @@ TAIPEI_DISTRICTS: tuple[District, ...] = (
     "信義區", "士林區", "北投區", "內湖區", "南港區", "文山區",
 )  # fmt: skip
 
-# Static WGS84 (lat, lon) centroids for assigning Air Sensors and Bike Stations
-# without an official District.
+# Static WGS84 (lat, lon) centroids for assigning Air Sensors, and Bike Stations
+# and Parking Lots without an official District.
 TAIPEI_DISTRICT_CENTROIDS: dict[District, tuple[float, float]] = {
     "中正區": (25.0324, 121.5183),
     "大同區": (25.0631, 121.5133),
@@ -96,31 +96,92 @@ def _taipei_time(value: object, fmt: str) -> datetime | None:
         return None
 
 
+# How far past `captured_at` a Feed time may lie and still be right: the capture is stamped before
+# the fetch, and the two clocks differ a little.
+FEED_CLOCK_SLACK = timedelta(minutes=5)
+
+
+def _newest_time(times: Iterable[datetime | None], captured_at: datetime) -> datetime | None:
+    """The newest readable time. One in the future counts only when there is no earlier one, so a
+    single wrong time can't make an old Feed look current (#342)."""
+    readable = [stamp for stamp in times if stamp is not None]
+    latest = captured_at + FEED_CLOCK_SLACK
+    return max((t for t in readable if t <= latest), default=max(readable, default=None))
+
+
+# No count, PM2.5, temperature, humidity or AirBox coordinate comes near this; far larger numbers
+# overflow the sums, the averages and the Spatial Anomaly's variance.
+FEED_NUMBER_LIMIT = 1e6
+
+
+def _feed_text(value: object) -> str | None:
+    """`value` as text, if it is a whole number or text that can be stored as UTF-8 (JSON allows
+    half a surrogate pair)."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        return str(value)
+    if not isinstance(value, str):
+        return None
+    try:
+        value.encode()
+    except UnicodeEncodeError:
+        return None
+    return value
+
+
+def _feed_number(value: object) -> float | None:
+    """`value` as a finite float. YouBike and Parking may send a number as text."""
+    if isinstance(value, bool) or not isinstance(value, int | float | str):
+        return None
+    try:
+        number = float(value)
+    except (ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _feed_count(value: object) -> int | None:
+    """`value` as a count of bikes, docks or spaces. A negative one, such as TCMSV's -9 for
+    "no data", is unusable."""
+    number = _feed_number(value)
+    if number is None or not number.is_integer() or not 0 <= number < FEED_NUMBER_LIMIT:
+        return None
+    return int(number)
+
+
 def parse_youbike(raw_json: bytes, captured_at: datetime, *, is_fallback: bool = False) -> pl.DataFrame:
     """YouBike 2.0 payload -> one Pulse Snapshot row per Bike Station."""
-    records = [row for row in json.loads(raw_json) if isinstance(row, dict)]
-    if not records:
-        return pl.DataFrame(schema=PULSE_SCHEMA)
-    # Remove the advisory field before Polars infers types. A malformed time must
-    # never invalidate otherwise usable stations.
-    times = (_taipei_time(row.pop("updateTime", None), "%Y-%m-%d %H:%M:%S") for row in records)
-    feed_at = max((stamp for stamp in times if stamp is not None), default=None)
-    stations = pl.DataFrame(records, infer_schema_length=None)
-    capacity = pl.col("Quantity").cast(pl.Int32)
-    available = pl.col("available_rent_bikes").cast(pl.Int32)
+    # A malformed record costs only itself: without a readable sno it names no Bike Station.
+    records = [r for r in json.loads(raw_json) if isinstance(r, dict) and _feed_text(r.get("sno"))]
+    stations = pl.DataFrame(
+        {
+            "entity_id": [_feed_text(r["sno"]) for r in records],
+            "name": [_feed_text(r.get("sna")) for r in records],
+            "district": [_feed_text(r.get("sarea")) for r in records],
+            "lat": [_feed_number(r.get("latitude")) for r in records],
+            "lon": [_feed_number(r.get("longitude")) for r in records],
+            "capacity": [_feed_count(r.get("Quantity")) for r in records],
+            "available": [_feed_count(r.get("available_rent_bikes")) for r in records],
+            "active": [_feed_text(r.get("act")) == "1" for r in records],
+            "read_at": [_taipei_time(r.get("updateTime"), "%Y-%m-%d %H:%M:%S") for r in records],
+        },
+        schema_overrides=PULSE_SCHEMA | {"active": pl.Boolean(), "read_at": PULSE_SCHEMA["feed_at"]},
+    ).filter(pl.col("active") & (pl.col("capacity") > 0) & _in_taipei())
+    # A Bike Station has no other reading, so without one usable count the Feed is broken: fall back.
+    if stations.height and stations["available"].is_null().all():
+        raise ValueError("YouBike Feed has no usable bike count")
+    feed_at = _newest_time(stations["read_at"], captured_at)
     # A station reporting more bikes than docks counts as full, keeping Bike Fill in 0..1.
-    bike_fill = (available / capacity).clip(0.0, 1.0)
-    active = (pl.col("act").cast(pl.String) == "1") & (capacity > 0)
-    return stations.filter(active & _in_taipei("latitude", "longitude")).select(
+    bike_fill = (pl.col("available") / pl.col("capacity")).clip(0.0, 1.0)
+    return stations.select(
         pl.lit(captured_at).cast(PULSE_SCHEMA["captured_at"]).alias("captured_at"),
         pl.lit("YouBike").cast(PULSE_SCHEMA["layer"]).alias("layer"),
-        pl.col("sno").cast(pl.String).alias("entity_id"),
-        pl.col("sna").cast(pl.String).alias("name"),
-        _youbike_district(stations.schema),
-        pl.col("latitude").cast(pl.Float64).alias("lat"),
-        pl.col("longitude").cast(pl.Float64).alias("lon"),
-        capacity.alias("capacity"),
-        available.alias("available"),
+        pl.col("entity_id"),
+        pl.col("name"),
+        _official_or_nearest_district(),
+        pl.col("lat"),
+        pl.col("lon"),
+        pl.col("capacity"),
+        pl.col("available"),
         bike_fill.alias("bike_fill"),
         _station_stress(bike_fill).alias("station_stress"),
         pl.lit(None, PULSE_SCHEMA["parking_saturation"]).alias("parking_saturation"),
@@ -134,6 +195,30 @@ def parse_youbike(raw_json: bytes, captured_at: datetime, *, is_fallback: bool =
     )
 
 
+def parking_lots(meta_json: bytes) -> pl.DataFrame:
+    """The usable Parking Lots in TCMSV metadata, one row each: `entity_id`, `name`, `district`,
+    `capacity`, `lat` and `lon`. A malformed lot costs only itself."""
+    parks = json.loads(meta_json)["data"]["park"]
+    lots = [p for p in parks if isinstance(p, dict) and _feed_text(p.get("id"))]
+    return (
+        pl.DataFrame(
+            {
+                "entity_id": [_feed_text(p["id"]) for p in lots],
+                "name": [_feed_text(p.get("name")) for p in lots],
+                "district": [_feed_text(p.get("area")) for p in lots],
+                "capacity": [_feed_count(p.get("totalcar")) for p in lots],
+                "x": [_feed_number(p.get("tw97x")) for p in lots],
+                "y": [_feed_number(p.get("tw97y")) for p in lots],
+            },
+            schema_overrides=PULSE_SCHEMA | {"x": pl.Float64(), "y": pl.Float64()},
+        )
+        .filter(pl.col("capacity") > 0)
+        .pipe(_project_twd97)
+        .filter(_in_taipei())
+        .select("entity_id", "name", _official_or_nearest_district(), "capacity", "lat", "lon")
+    )
+
+
 def parse_parking(
     avail_json: bytes,
     meta_json: bytes,
@@ -143,45 +228,23 @@ def parse_parking(
 ) -> pl.DataFrame:
     """TCMSV availability joined onto TCMSV metadata -> one Pulse Snapshot row per Parking Lot."""
     data = json.loads(avail_json)["data"]
-    avail_parks = data["park"]
     feed_at = _taipei_time(data.get("UPDATETIME"), "%a %b %d %H:%M:%S CST %Y")
-    meta_parks = json.loads(meta_json)["data"]["park"]
-    if not avail_parks or not meta_parks:
-        return pl.DataFrame(schema=PULSE_SCHEMA)
-    # Pick only the needed keys: the feeds also carry nested, irregular charger lists.
-    # A missing count reads as null, and the count filter below drops that lot alone.
+    parks = [p for p in data["park"] if isinstance(p, dict) and _feed_text(p.get("id"))]
     availability = pl.DataFrame(
         {
-            "id": [str(p["id"]) for p in avail_parks],
-            "available": [p.get("availablecar") for p in avail_parks],
+            "entity_id": [_feed_text(p["id"]) for p in parks],
+            "available": [_feed_count(p.get("availablecar")) for p in parks],
         },
-        schema={"id": pl.String, "available": pl.Int32},
-    )
-    metadata = pl.DataFrame(
-        {
-            "id": [str(p["id"]) for p in meta_parks],
-            "district": [p["area"] for p in meta_parks],
-            "name": [p["name"] for p in meta_parks],
-            "capacity": [p.get("totalcar") for p in meta_parks],
-            "x": [p["tw97x"] for p in meta_parks],
-            "y": [p["tw97y"] for p in meta_parks],
-        },
-        schema_overrides={"capacity": pl.Int32},
-    ).with_columns(pl.col("x", "y").cast(pl.Float64))
-    lots = (
-        availability.join(metadata, on="id", how="inner")
-        # -9 is TCMSV's "no data" sentinel; any negative count is equally unusable.
-        .filter((pl.col("available") >= 0) & (pl.col("capacity") > 0))
-        .pipe(_project_twd97)
-        .filter(_in_taipei("lat", "lon"))
-    )
+        schema={"entity_id": pl.String, "available": pl.Int32},
+    ).drop_nulls("available")  # a lot with no usable count, TCMSV's -9 included, is dropped alone
+    lots = availability.join(parking_lots(meta_json), on="entity_id", how="inner")
     saturation = (1 - pl.col("available") / pl.col("capacity")).clip(0.0, 1.0)
     return lots.select(
         pl.lit(captured_at).cast(PULSE_SCHEMA["captured_at"]).alias("captured_at"),
         pl.lit("Parking").cast(PULSE_SCHEMA["layer"]).alias("layer"),
-        pl.col("id").alias("entity_id"),
-        pl.col("name").cast(pl.String),
-        pl.col("district").cast(pl.String),
+        pl.col("entity_id"),
+        pl.col("name"),
+        pl.col("district"),
         pl.col("lat"),
         pl.col("lon"),
         pl.col("capacity"),
@@ -216,70 +279,42 @@ def _airbox_time(value: object) -> datetime | None:
         return None
 
 
-# No PM2.5, temperature, humidity or coordinate comes near this; far larger numbers overflow the
-# averages and the Spatial Anomaly's variance to infinity, which JSON can't carry.
-AIRBOX_NUMBER_LIMIT = 1e6
-
-
 def _airbox_number(value: object) -> float | None:
     """`value` as a float if it is a usable JSON number; NaN, infinities and text are not."""
     if isinstance(value, bool) or not isinstance(value, int | float):
         return None
-    return float(value) if abs(value) < AIRBOX_NUMBER_LIMIT else None
-
-
-def _airbox_text(value: object) -> str | None:
-    """`value` as text, if it is a whole number or text that can be stored as UTF-8 (JSON allows
-    half a surrogate pair)."""
-    if isinstance(value, int) and not isinstance(value, bool):
-        return str(value)
-    if not isinstance(value, str):
-        return None
-    try:
-        value.encode()
-    except UnicodeEncodeError:
-        return None
-    return value
+    return float(value) if abs(value) < FEED_NUMBER_LIMIT else None
 
 
 def parse_airbox(raw: bytes, captured_at: datetime, *, is_fallback: bool = False) -> pl.DataFrame:
     """AirBox payload (plain or gzipped JSON) -> one Pulse Snapshot row per Air Sensor in Taipei."""
     payload = json.loads(gzip.decompress(raw) if raw[:2] == GZIP_MAGIC else raw)
     # A malformed record costs only itself: without a readable device_id it names no Air Sensor.
-    feeds = [f for f in payload["feeds"] if isinstance(f, dict) and _airbox_text(f.get("device_id"))]
-    feed_at = _airbox_time(payload.get("version"))
-    if feed_at is None:
-        times = (_airbox_time(f.get("timestamp")) for f in feeds)
-        feed_at = max((stamp for stamp in times if stamp is not None), default=None)
+    feeds = [f for f in payload["feeds"] if isinstance(f, dict) and _feed_text(f.get("device_id"))]
     # The Taipei bounds also cover parts of New Taipei, so the Feed's own city decides (#192).
     feeds = [f for f in feeds if f.get("area") == "taipei"]
     sensors = pl.DataFrame(
         {
-            "entity_id": [_airbox_text(f["device_id"]) for f in feeds],
-            "name": [_airbox_text(f.get("SiteName")) for f in feeds],
+            "entity_id": [_feed_text(f["device_id"]) for f in feeds],
+            "name": [_feed_text(f.get("SiteName")) for f in feeds],
             "lat": [_airbox_number(f.get("gps_lat")) for f in feeds],
             "lon": [_airbox_number(f.get("gps_lon")) for f in feeds],
             "pm25": [_airbox_number(f.get("s_d0")) for f in feeds],
             "temp_c": [_airbox_number(f.get("s_t0")) for f in feeds],
             "humidity_pct": [_airbox_number(f.get("s_h0")) for f in feeds],
             "reported_pm25": [f.get("s_d0") is not None for f in feeds],
+            "read_at": [_airbox_time(f.get("timestamp")) for f in feeds],
         },
-        schema={
-            "entity_id": pl.String,
-            "name": pl.String,
-            "lat": pl.Float64,
-            "lon": pl.Float64,
-            "pm25": pl.Float64,
-            "temp_c": pl.Float64,
-            "humidity_pct": pl.Float64,
-            "reported_pm25": pl.Boolean,
-        },
-    ).filter(_in_taipei("lat", "lon"))
+        schema_overrides=PULSE_SCHEMA | {"reported_pm25": pl.Boolean(), "read_at": PULSE_SCHEMA["feed_at"]},
+    ).filter(_in_taipei())
     if sensors.is_empty():
         return pl.DataFrame(schema=PULSE_SCHEMA)
     # When Air Sensors report PM2.5 but no value is usable, the Feed itself is broken: fall back.
     if sensors["pm25"].is_null().all() and sensors["reported_pm25"].any():
         raise ValueError("AirBox Feed has no usable PM2.5 reading")
+    feed_at = _airbox_time(payload.get("version"))
+    if feed_at is None or feed_at > captured_at + FEED_CLOCK_SLACK:
+        feed_at = _newest_time([feed_at, *sensors["read_at"]], captured_at)
     return sensors.with_columns(_nearest_district()).select(
         pl.lit(captured_at).cast(PULSE_SCHEMA["captured_at"]).alias("captured_at"),
         pl.lit("AirBox").cast(PULSE_SCHEMA["layer"]).alias("layer"),
@@ -303,27 +338,22 @@ def parse_airbox(raw: bytes, captured_at: datetime, *, is_fallback: bool = False
     )
 
 
-def _youbike_district(schema: pl.Schema) -> pl.Expr:
-    """Official Taipei District from `sarea`, falling back to nearest District centroid."""
-    fallback = _nearest_district("latitude", "longitude")
-    if schema.get("sarea") != pl.String:
-        return fallback
-    sarea = pl.col("sarea").str.strip_chars()
+def _official_or_nearest_district() -> pl.Expr:
+    """The Feed's own `district` where it is one of the twelve, else the nearest centroid's."""
+    official = pl.col("district").str.strip_chars()
     return (
-        pl.when(sarea.is_in(list(TAIPEI_DISTRICTS)))
-        .then(sarea)
-        .otherwise(fallback)
+        pl.when(official.is_in(list(TAIPEI_DISTRICTS)))
+        .then(official)
+        .otherwise(_nearest_district())
         .alias("district")
     )
 
 
-def _nearest_district(lat: str = "lat", lon: str = "lon") -> pl.Expr:
+def _nearest_district() -> pl.Expr:
     """The District whose centroid is closest to (`lat`, `lon`), on a local flat-earth scale."""
-    lat_col = pl.col(lat).cast(pl.Float64)
-    lon_col = pl.col(lon).cast(pl.Float64)
     names = list(TAIPEI_DISTRICT_CENTROIDS)
     squared_distances = pl.concat_list(
-        (lat_col - centroid_lat) ** 2 + ((lon_col - centroid_lon) * _LON_SCALE) ** 2
+        (pl.col("lat") - centroid_lat) ** 2 + ((pl.col("lon") - centroid_lon) * _LON_SCALE) ** 2
         for centroid_lat, centroid_lon in TAIPEI_DISTRICT_CENTROIDS.values()
     )
     return (
@@ -412,10 +442,8 @@ def _weighted_saturation(rows: pl.Expr) -> pl.Expr:
     return pl.when(spaces > 0).then(occupied / spaces)
 
 
-def _in_taipei(lat: str, lon: str) -> pl.Expr:
-    return pl.col(lat).cast(pl.Float64).is_between(*WGS84_LAT_BOUNDS) & pl.col(lon).cast(
-        pl.Float64
-    ).is_between(*WGS84_LON_BOUNDS)
+def _in_taipei() -> pl.Expr:
+    return pl.col("lat").is_between(*WGS84_LAT_BOUNDS) & pl.col("lon").is_between(*WGS84_LON_BOUNDS)
 
 
 def newest_snapshot(pulse_lf: pl.LazyFrame) -> pl.LazyFrame:

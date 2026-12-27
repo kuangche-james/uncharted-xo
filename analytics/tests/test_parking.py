@@ -140,3 +140,64 @@ def test_parking_records_the_availability_time_in_taipei_cst() -> None:
     frame = parse_parking(*fixture_parking(), T0)
 
     assert frame["feed_at"].unique().item().isoformat() == "2026-10-19T02:26:00+00:00"
+
+
+@pytest.mark.parametrize(
+    ("feed", "change"),
+    [
+        ("availability", {"id": None}),
+        ("availability", {"id": ["bad"]}),
+        ("availability", {"availablecar": "x"}),
+        ("availability", {"availablecar": True}),
+        ("availability", {"availablecar": 10**12}),
+        ("metadata", {"id": None}),
+        ("metadata", {"totalcar": "x"}),
+        ("metadata", {"totalcar": 10**12}),
+        ("metadata", {"tw97x": "abc"}),
+        ("metadata", {"tw97x": None}),
+        ("metadata", {"tw97y": "nan"}),
+        ("metadata", {"tw97y": "1e300"}),
+    ],
+)
+def test_a_malformed_lot_costs_only_itself(feed: str, change: dict[str, object]) -> None:
+    bad_avail, bad_desc = lot_pair("bad")
+    (bad_avail if feed == "availability" else bad_desc).update(change)
+    avail, desc = tcmsv_payloads([lot_pair("a"), (bad_avail, bad_desc), lot_pair("b")])
+
+    frame = parse_parking(avail, desc, T0)
+
+    assert frame["entity_id"].to_list() == ["a", "b"]
+    assert frame["parking_saturation"].to_list() == [0.75, 0.75]
+
+
+def test_a_lot_whose_id_is_empty_in_both_feeds_is_dropped() -> None:
+    avail, desc = tcmsv_payloads([lot_pair("a"), lot_pair("")])
+
+    assert parse_parking(avail, desc, T0)["entity_id"].to_list() == ["a"]
+
+
+def test_a_lot_record_that_is_not_an_object_costs_only_itself() -> None:
+    avail, desc = tcmsv_payloads([lot_pair("a"), (None, "lot"), lot_pair("b")])
+
+    assert parse_parking(avail, desc, T0)["entity_id"].to_list() == ["a", "b"]
+
+
+@pytest.mark.parametrize("area", [None, "", 63, ["中正區"], "未知區"])
+def test_a_lot_without_a_usable_area_maps_to_the_nearest_district(area: object) -> None:
+    # TPE0011's position, about 1.5 km from the 中正區 centroid and 2.1 km from 萬華區's.
+    avail, desc = lot_pair("a")
+
+    frame = parse_parking(*tcmsv_payloads([(avail, desc | {"area": area})]), T0)
+
+    assert frame["district"].to_list() == ["中正區"]
+
+
+def test_a_lot_without_area_or_name_is_kept_and_counts_sent_as_text_still_count() -> None:
+    avail, desc = lot_pair("a")
+    del desc["area"], desc["name"]
+
+    frame = parse_parking(
+        *tcmsv_payloads([(avail | {"availablecar": "25"}, desc | {"totalcar": "100"})]), T0
+    )
+
+    assert frame.select("name", "parking_saturation").rows() == [(None, 0.75)]

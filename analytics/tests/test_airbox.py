@@ -221,6 +221,33 @@ def test_unreadable_version_uses_the_newest_readable_airbox_timestamp(version: s
     assert parse_airbox(raw, T0)["feed_at"].unique().item().isoformat() == "2026-12-06T07:59:00+00:00"
 
 
+@pytest.mark.parametrize(
+    "dropped",
+    [
+        sensor("new-taipei", 25.03, 121.54, area="newtaipei"),
+        sensor("out-of-bounds", 24.0, 121.54),
+        sensor("no-position", 25.03, 121.54) | {"gps_lat": None},
+    ],
+    ids=["new-taipei", "out-of-bounds", "no-position"],
+)
+def test_the_fallback_feed_time_ignores_sensors_that_are_dropped(dropped: dict[str, object]) -> None:
+    kept = sensor("kept", 25.03, 121.54) | {"timestamp": "2026-09-01T00:00:00Z"}
+
+    frame = parse_airbox(airbox_payload(dropped, kept), T0)
+
+    assert frame["entity_id"].to_list() == ["kept"]
+    assert frame["feed_at"].item().isoformat() == "2026-09-01T00:00:00+00:00"
+
+
+@pytest.mark.parametrize("version", [None, "2099-01-01T00:00:00Z"])
+def test_an_airbox_time_after_the_capture_does_not_hide_an_old_feed(version: str | None) -> None:
+    old = sensor("old", 25.03, 121.54) | {"timestamp": "2026-09-01T00:00:00Z"}
+    future = sensor("future", 25.03, 121.54) | {"timestamp": "2099-01-01T00:00:00Z"}
+    raw = json.dumps({"version": version, "feeds": [old, future]}).encode()
+
+    assert parse_airbox(raw, T0)["feed_at"].unique().item().isoformat() == "2026-09-01T00:00:00+00:00"
+
+
 @pytest.mark.parametrize("version", ["2026-12-06T07:59:00.123456789Z", "2026-12-06T07:59:00z"])
 def test_airbox_accepts_utc_versions_with_extra_precision_or_lowercase_z(version: str) -> None:
     raw = json.dumps({"version": version, "feeds": [sensor("a", 25.03, 121.54)]}).encode()

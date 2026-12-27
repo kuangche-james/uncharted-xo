@@ -173,17 +173,46 @@ def test_a_lot_missing_a_car_count_leaves_the_live_parking_layer_live(tmp_path: 
     assert report.entity_counts["Parking"] == 45  # the fixture's 47 kept lots, less those two
 
 
+@pytest.mark.parametrize("field", ["id", "area", "name", "tw97x", "tw97y", "totalcar"])
+def test_metadata_with_one_malformed_lot_is_still_served_and_cached(field: str) -> None:
+    feeds = TaipeiFeeds()
+    metadata = json.loads(feeds.bodies[TCMSV_DESC_URL])
+    del metadata["data"]["park"][0][field]
+    metadata["data"]["park"].append(None)
+    body = json.dumps(metadata, ensure_ascii=False).encode("utf-8")
+    feeds.bodies[TCMSV_DESC_URL] = body
+    source = HttpxTaipeiSource(client=feeds.client(), clock=lambda: T0)
+
+    assert source.fetch_layer("Parking").secondary == body
+    assert source.fetch_layer("Parking").secondary == body
+    assert feeds.requests[TCMSV_DESC_URL] == 1
+
+
+def test_metadata_with_mostly_malformed_lots_is_refused_and_not_cached() -> None:
+    feeds = TaipeiFeeds()
+    good = feeds.bodies[TCMSV_DESC_URL]
+    metadata = json.loads(good)
+    for lot in metadata["data"]["park"][1:]:
+        del lot["tw97x"]
+    feeds.bodies[TCMSV_DESC_URL] = json.dumps(metadata, ensure_ascii=False).encode("utf-8")
+    source = HttpxTaipeiSource(client=feeds.client(), clock=lambda: T0)
+
+    with pytest.raises(ValueError, match="1 of 48"):
+        source.fetch_layer("Parking")
+    feeds.bodies[TCMSV_DESC_URL] = good
+
+    assert source.fetch_layer("Parking").secondary == good
+
+
 def test_parking_lot_metadata_that_joins_no_live_lot_is_refetched_next_capture(
     tmp_path: Path,
 ) -> None:
     feeds = TaipeiFeeds()
     good = feeds.bodies[TCMSV_DESC_URL]
-    # Each check inside the source passes, but the only lot with a capacity has no availability.
+    # The check inside the source passes, but no lot in the metadata has an availability.
     metadata = json.loads(good)
     for lot in metadata["data"]["park"]:
-        lot["totalcar"] = 0
-    metadata["data"]["park"][0]["id"] = "TPE-NOT-IN-AVAILABILITY"
-    metadata["data"]["park"][0]["totalcar"] = 100
+        lot["id"] = f"NOT-IN-AVAILABILITY-{lot['id']}"
     feeds.bodies[TCMSV_DESC_URL] = json.dumps(metadata, ensure_ascii=False).encode("utf-8")
     now = T0
     engine = PulseEngine.open(

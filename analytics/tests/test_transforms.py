@@ -350,12 +350,135 @@ def test_youbike_uses_the_newest_readable_taipei_update_for_the_whole_layer() ->
     assert frame["feed_at"].unique().item() == T0 - timedelta(minutes=1)
 
 
+def test_a_youbike_time_after_the_capture_does_not_hide_an_old_feed() -> None:
+    raw = youbike_payload(
+        {**station("a"), "updateTime": "2026-10-01 08:00:00"},
+        {**station("b"), "updateTime": "2099-01-01 00:00:00"},
+    )
+
+    frame = parse_youbike(raw, T0)
+
+    assert frame["entity_id"].to_list() == ["a", "b"]
+    assert frame["feed_at"].unique().item().isoformat() == "2026-10-01T00:00:00+00:00"
+
+
+def test_a_feed_clock_slightly_ahead_of_the_capture_does_not_make_the_feed_look_old() -> None:
+    raw = youbike_payload(
+        {**station("stuck"), "updateTime": "2026-10-01 08:00:00"},
+        {**station("a"), "updateTime": "2026-12-06 16:00:09"},  # stamped after the capture began
+    )
+
+    assert parse_youbike(raw, T0)["feed_at"].unique().item() == T0 + timedelta(seconds=9)
+
+
+@pytest.mark.parametrize(
+    ("newest", "feed_at"),
+    [
+        ("2026-12-06 16:05:00", "2026-12-06T08:05:00+00:00"),
+        ("2026-12-06 16:05:01", "2026-10-01T00:00:00+00:00"),
+    ],
+)
+def test_a_feed_time_counts_up_to_five_minutes_after_the_capture(newest: str, feed_at: str) -> None:
+    raw = youbike_payload(
+        {**station("a"), "updateTime": "2026-10-01 08:00:00"},
+        {**station("b"), "updateTime": newest},
+    )
+
+    assert parse_youbike(raw, T0)["feed_at"].unique().item().isoformat() == feed_at
+
+
+def test_a_youbike_feed_with_only_wrong_future_times_keeps_the_newest() -> None:
+    raw = youbike_payload(
+        {**station("a"), "updateTime": "2098-01-01 08:00:00"},
+        {**station("b"), "updateTime": "2099-01-01 08:00:00"},
+    )
+
+    feed_at = parse_youbike(raw, T0)["feed_at"].unique().item()
+    assert feed_at.isoformat() == "2099-01-01T00:00:00+00:00"
+
+
+@pytest.mark.parametrize(
+    "dropped", [station("inactive", active="0"), station("outside", lat=24.0)], ids=["inactive", "outside"]
+)
+def test_the_youbike_feed_time_ignores_stations_that_are_dropped(dropped: dict[str, object]) -> None:
+    raw = youbike_payload(
+        {**dropped, "updateTime": "2026-12-06 15:59:00"},
+        {**station("kept"), "updateTime": "2026-10-01 08:00:00"},
+    )
+
+    frame = parse_youbike(raw, T0)
+
+    assert frame["entity_id"].to_list() == ["kept"]
+    assert frame["feed_at"].item().isoformat() == "2026-10-01T00:00:00+00:00"
+
+
 def test_a_null_record_preserves_the_valid_station_and_its_time() -> None:
     raw = json.dumps([{**station("a"), "updateTime": "2026-12-06 16:00:00"}, None]).encode()
 
     frame = parse_youbike(raw, T0)
     assert frame["entity_id"].to_list() == ["a"]
     assert frame["feed_at"].item() == T0
+
+
+@pytest.mark.parametrize(
+    "malformed",
+    [
+        "not an object",
+        station("bad") | {"sno": None},
+        station("bad") | {"sno": ["500101001"]},
+        station("bad") | {"sno": "\ud800"},
+        station("bad") | {"latitude": "abc"},
+        station("bad") | {"longitude": {"lon": 121.54}},
+        station("bad") | {"latitude": 10**400},
+        station("bad") | {"latitude": float("nan")},
+        station("bad") | {"Quantity": "x"},
+        station("bad") | {"Quantity": 10**12},
+        station("bad") | {"act": ["1"]},
+    ],
+)
+def test_a_malformed_bike_station_costs_only_itself(malformed: object) -> None:
+    raw = json.dumps([station("a"), malformed, station("b")]).encode()
+
+    frame = parse_youbike(raw, T0)
+
+    assert frame["entity_id"].to_list() == ["a", "b"]
+    assert frame["bike_fill"].to_list() == [0.5, 0.5]
+    assert dict(frame.schema) == PULSE_SCHEMA
+
+
+@pytest.mark.parametrize("bikes", ["x", True, -1, 2.5, 10**12, float("nan"), [5]])
+def test_an_unusable_bike_count_is_null_and_keeps_the_station(bikes: object) -> None:
+    raw = youbike_payload(station("a"), station("b") | {"available_rent_bikes": bikes})
+
+    rows = parse_youbike(raw, T0).select("available", "bike_fill", "station_stress").rows()
+
+    assert rows == [(5, 0.5, False), (None, None, None)]
+
+
+@pytest.mark.parametrize(
+    "count",
+    [{"available_rent_bikes": "x"}, {"available_rent_bikes": None}, {"bikes": 5}],
+    ids=["unusable", "null", "field-renamed"],
+)
+def test_a_youbike_feed_without_one_usable_bike_count_is_rejected(count: dict[str, object]) -> None:
+    unreadable = station("a")
+    del unreadable["available_rent_bikes"]
+    raw = youbike_payload(unreadable | count, unreadable | count | {"sno": "b"})
+
+    with pytest.raises(ValueError, match="no usable bike count"):
+        parse_youbike(raw, T0)
+
+
+def test_an_unusable_station_name_is_null_and_numbers_sent_as_text_still_count() -> None:
+    raw = youbike_payload(
+        station("a") | {"sna": {"zh": "站"}},
+        station("b") | {"Quantity": "10", "available_rent_bikes": "5", "act": 1},
+    )
+
+    frame = parse_youbike(raw, T0)
+
+    assert frame["name"].to_list() == [None, "YouBike2.0_b"]
+    assert frame["bike_fill"].to_list() == [0.5, 0.5]
 
 
 def test_bike_stations_with_non_district_sarea_map_to_nearest_district() -> None:
