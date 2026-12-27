@@ -375,7 +375,7 @@ def test_bike_station_handles_null_blank_and_whitespace_padded_sarea() -> None:
     }
 
 
-def test_bike_station_without_sarea_key_maps_to_nearest_district() -> None:
+def test_bike_station_with_missing_or_all_null_sarea_maps_to_nearest_district() -> None:
     without_key = {
         k: v for k, v in station("no-key", lat=25.01493, lon=121.53044).items() if k != "sarea"
     }
@@ -394,7 +394,7 @@ def test_bike_station_without_sarea_key_maps_to_nearest_district() -> None:
     assert dict(empty_frame.schema) == PULSE_SCHEMA
 
 
-def test_bike_station_with_string_coordinates_and_non_district_sarea_maps_to_nearest_district() -> None:
+def test_bike_station_with_string_coords_maps_non_district_sarea() -> None:
     payload = youbike_payload(
         station("str-ntu", "臺大公館校區")
         | {"latitude": "25.01493", "longitude": "121.53044"}

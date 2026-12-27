@@ -28,7 +28,8 @@ TAIPEI_DISTRICTS: tuple[District, ...] = (
     "信義區", "士林區", "北投區", "內湖區", "南港區", "文山區",
 )  # fmt: skip
 
-# Static WGS84 (lat, lon) centroids for assigning Air Sensors and Bike Stations without an official District.
+# Static WGS84 (lat, lon) centroids for assigning Air Sensors and Bike Stations
+# without an official District.
 TAIPEI_DISTRICT_CENTROIDS: dict[District, tuple[float, float]] = {
     "中正區": (25.0324, 121.5183),
     "大同區": (25.0631, 121.5133),
@@ -222,13 +223,14 @@ def parse_airbox(raw: bytes, captured_at: datetime, *, is_fallback: bool = False
 
 def _youbike_district(columns: Sequence[str]) -> pl.Expr:
     """Official Taipei District from `sarea`, falling back to nearest District centroid."""
+    fallback = _nearest_district("latitude", "longitude")
     if "sarea" not in columns:
-        return _nearest_district("latitude", "longitude")
+        return fallback
     sarea = pl.col("sarea").cast(pl.String).str.strip_chars()
     return (
         pl.when(sarea.is_in(list(TAIPEI_DISTRICTS)))
         .then(sarea)
-        .otherwise(_nearest_district("latitude", "longitude"))
+        .otherwise(fallback)
         .alias("district")
     )
 
@@ -239,8 +241,8 @@ def _nearest_district(lat: str = "lat", lon: str = "lon") -> pl.Expr:
     lon_col = pl.col(lon).cast(pl.Float64)
     names = list(TAIPEI_DISTRICT_CENTROIDS)
     squared_distances = pl.concat_list(
-        (lat_col - c_lat) ** 2 + ((lon_col - c_lon) * _LON_SCALE) ** 2
-        for c_lat, c_lon in TAIPEI_DISTRICT_CENTROIDS.values()
+        (lat_col - centroid_lat) ** 2 + ((lon_col - centroid_lon) * _LON_SCALE) ** 2
+        for centroid_lat, centroid_lon in TAIPEI_DISTRICT_CENTROIDS.values()
     )
     return (
         squared_distances.list.arg_min()
