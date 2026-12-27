@@ -23,8 +23,9 @@ This is a provisional operating choice. It doesn't say that one reviewer finds a
 
 ## Consequences
 
-- The path trigger was chosen after the fact, from PR 304 alone. It would also have applied to 4 of the 12 code PRs that followed. It is a guess about where one reviewer is not enough, not a tested rule.
+- The path trigger was chosen after the fact, from PR 304 alone. It would also have applied to 4 of the 11 code PRs that followed. It is a guess about where one reviewer is not enough, not a tested rule.
 - A docs-only PR can hold a serious mistake that nobody but the self-reviews looks for. On PR 302, Antigravity found a Major that Claude missed.
+- The closing two-reviewer review is untested. Of the 10 PRs behind #321's numbers, only PR 339 was predicted in advance.
 - PRs with one reviewer add nothing to the comparison of reviewer pairs. If the frozen M5 sample needs its extension to ten PRs ([#225](https://github.com/kuangche-james/uncharted-xo/issues/225)), the missing second reviews are recorded as not assigned.
 - **Call in a second reviewer** when the assigned one can't finish, or when the owner doubts a result.
 - **Go back to two reviewers per code PR** if a confirmed Major reaches `main` past a single reviewer, or if the milestone review finds one that a second reviewer would likely have caught. Going back means reverting the PR for #346.
