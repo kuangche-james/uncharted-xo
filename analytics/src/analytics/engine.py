@@ -35,6 +35,7 @@ from analytics.surface_log import (
 )
 from analytics.theme import ThemePalette, load_theme_palette
 from analytics.transforms import (
+    AIRBOX_NUMBER_LIMIT,
     LAYER_TABLE,
     LAYERS,
     PULSE_SCHEMA,
@@ -785,6 +786,10 @@ class PulseEngine:
                 pulse_lf = stack.enter_context(pinned_scan(self._pulse_path))
             except FileNotFoundError:
                 pulse_lf = pl.LazyFrame(schema=PULSE_SCHEMA)
+            # A Writer from before #309 could store a reading parse_airbox now rejects. Polars
+            # orders NaN above every number, so the limit catches it too.
+            readings = pl.col("pm25", "temp_c", "humidity_pct")
+            pulse_lf = pulse_lf.with_columns(pl.when(readings.abs() < AIRBOX_NUMBER_LIMIT).then(readings))
             yield _PulseRead.of(pulse_lf)
 
     def _sync_surface_state(self) -> tuple[SurfaceState, ThemePalette]:
