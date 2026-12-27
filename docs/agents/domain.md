@@ -12,7 +12,7 @@ If any of these files don't exist, **proceed silently**. Don't flag their absenc
 
 ## Vendored skills say `GLOSSARY.md`
 
-The skills vendored from `mattpocock/skills` under `.agents/skills/` (`domain-modeling`, `tdd`, `diagnosing-bugs`, `codebase-design`, `pr`) name the glossary `GLOSSARY.md` / `GLOSSARY-MAP.md` and its format `GLOSSARY-FORMAT.md`. In this repo those are `CONTEXT.md` / `CONTEXT-MAP.md`: read and update `CONTEXT.md` wherever a vendored skill says `GLOSSARY.md`, and follow `GLOSSARY-FORMAT.md` for its layout.
+The skills vendored from `mattpocock/skills` under `.agents/skills/` (`domain-modeling`, `tdd`, `diagnosing-bugs`, `codebase-design`) name the glossary `GLOSSARY.md` / `GLOSSARY-MAP.md` and its format `GLOSSARY-FORMAT.md`. In this repo those are `CONTEXT.md` / `CONTEXT-MAP.md`: read and update `CONTEXT.md` wherever a vendored skill says `GLOSSARY.md`, and follow `GLOSSARY-FORMAT.md` for its layout.
 
 ## File structure
 

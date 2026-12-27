@@ -1,6 +1,6 @@
 # M5 · Risk-assessment skills
 
-[Issue #323](https://github.com/kuangche-james/uncharted-xo/issues/323), for the evaluation in [#321](https://github.com/kuangche-james/uncharted-xo/issues/321) · [How to use them](../../agents/sdlc.md#risk-assessment-trial-m5)
+[Issue #323](https://github.com/kuangche-james/uncharted-xo/issues/323), for the evaluation in [#321](https://github.com/kuangche-james/uncharted-xo/issues/321) · [How the trial used them](https://github.com/kuangche-james/uncharted-xo/blob/6b05e63/docs/agents/sdlc.md#risk-assessment-trial-m5)
 
 Checked on 2026-12-27 in one Claude Code Cloud session, by Claude Code, except Antigravity, which the owner checked.
 
