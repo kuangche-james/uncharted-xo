@@ -30,16 +30,5 @@ jobs:
       - name: Install the suites' tools
         run: sudo apt-get update -qq && sudo apt-get install -y -qq bats parallel qemu-utils python3-yaml
 
-      - name: Temporary probe of SIGINT under bats
-        run: |
-          bats --version; parallel --version | head -1; bash --version | head -1; ls -l "$(command -v parallel)"
-          mkdir /tmp/t
-          for f in a b; do echo '@test "a" { grep SigIgn /proc/self/status >&3; ps -o args= -p $PPID >&3; }' > /tmp/t/$f.bats; done
-          grep SigIgn /proc/self/status
-          echo == serial; bats /tmp/t
-          echo == jobs; bats --jobs 4 /tmp/t
-          echo == within off; bats --jobs 4 --no-parallelize-within-files /tmp/t
-          echo == across off; bats --jobs 4 --no-parallelize-across-files /tmp/t
-          echo == parallel alone; seq 2 | parallel 'grep SigIgn /proc/self/status'
-          echo == per file; ls /tmp/t/*.bats | parallel -k bats {}
-          grep -n 'parallel\|&$\|INT' /usr/lib/bats-core/*parallel* /usr/libexec/bats-core/bats-exec-suite /usr/libexec/bats-core/bats-exec-file 2>/dev/null | head -60 || true
+      - name: Run the fast checks
+        run: python3 -B tools/fast-checks/run.py --base HEAD^1
