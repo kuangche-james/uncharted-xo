@@ -5,13 +5,14 @@ from __future__ import annotations
 import gzip
 import json
 from collections import Counter
+from contextlib import closing
 from datetime import timedelta
 from pathlib import Path
 
 import httpx
 import pytest
 
-from analytics.engine import HttpxTaipeiSource, PulseConfig, PulseEngine
+from analytics.engine import HttpxTaipeiSource, PulseConfig, PulseEngine, dispatch_http
 from conftest import FIXTURES_DIR, T0
 
 YOUBIKE_URL = "https://tcgbusfs.blob.core.windows.net/dotapp/youbike/v2/youbike_immediate.json"
@@ -54,7 +55,28 @@ def test_live_source_fills_all_three_layers_from_the_taipei_urls(tmp_path: Path)
 
     assert set(feeds.requests) == {YOUBIKE_URL, TCMSV_AVAILABLE_URL, TCMSV_DESC_URL, AIRBOX_URL}
     assert report.origins == {"YouBike": "live", "Parking": "live", "AirBox": "live"}
-    assert report.entity_counts == {"YouBike": 72, "Parking": 47, "AirBox": 40}
+    assert report.entity_counts == {"YouBike": 72, "Parking": 47, "AirBox": 26}
+
+
+def test_frozen_feeds_keep_their_rows_and_show_their_dates_after_reopening(tmp_path: Path) -> None:
+    feeds = TaipeiFeeds()
+    stations = json.loads(feeds.bodies[YOUBIKE_URL])
+    stations[0]["updateTime"] = "2026-12-06 15:59:00"  # one minute before T0
+    feeds.bodies[YOUBIKE_URL] = json.dumps(stations).encode()
+    config = PulseConfig(data_dir=tmp_path / "data")
+    source = HttpxTaipeiSource(client=feeds.client())
+    with closing(PulseEngine.open(config=config, source=source)) as writer:
+        writer.capture_snapshot(now=T0)
+
+    reader = PulseEngine.open(config=config, read_only=True)
+    kpi = dispatch_http(reader, "GET", "/kpi").body
+    assert kpi["layer_origins"] == {"YouBike": "live", "Parking": "live", "AirBox": "live"}
+    assert kpi["citywide_open_parking"] == 6242
+    assert kpi["citywide_avg_pm25"] == pytest.approx(51 / 26)
+    assert kpi["degraded_layers"] == ["Parking", "AirBox"]
+    assert kpi["layer_tags"] == {
+        "YouBike": None, "Parking": "old 2026-10-19", "AirBox": "old 2026-09-01"
+    }
 
 
 def test_parking_lot_metadata_is_refetched_only_after_an_hour() -> None:

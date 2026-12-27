@@ -36,7 +36,7 @@ YOUBIKE_REQUIRED_KEYS = {
     "act",
 }
 
-AIRBOX_REQUIRED_KEYS = {"gps_lat", "gps_lon", "s_d0", "s_t0", "s_h0", "SiteName"}
+AIRBOX_REQUIRED_KEYS = {"area", "gps_lat", "gps_lon", "s_d0", "s_t0", "s_h0", "SiteName"}
 
 
 def test_core_dependencies_import_offline() -> None:

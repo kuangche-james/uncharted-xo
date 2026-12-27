@@ -19,7 +19,7 @@ A public off-street car and scooter parking facility in Taipei with a fixed capa
 _Avoid_: Garage, site, spot
 
 **Air Sensor**:
-A street-level micro-climate sensor inside Taipei City bounds reporting particulate matter (PM2.5), temperature, and relative humidity at a geographic coordinate.
+A street-level micro-climate sensor that its Feed places in Taipei City, at a coordinate inside the city's bounds, reporting particulate matter (PM2.5), temperature, and relative humidity.
 _Avoid_: Weather station, probe, device
 
 **Entity**:
@@ -35,8 +35,12 @@ A municipal open-data endpoint that a Layer's observations come from; the Parkin
 _Avoid_: API, source, stream
 
 **Layer Origin**:
-Where a Layer's rows in one Pulse Snapshot came from: `live` (its Feed), `last_good` (the last payload that parsed in this process, as a fallback), `fixture` (the committed fixture), or `empty` (nothing usable, so no rows). A live Writer's primary source is `live`; a Writer run on fixtures (`--fixtures`) has `fixture` as its primary source. A Layer not from its primary source is a **Degraded Layer**, so a Layer Origin of `fixture` is degraded only on a live Writer.
+Where a **Layer**'s rows in a **Pulse Snapshot** came from. A **Writer** uses its **Feed** (`live`) or a committed fixture (`fixture` with `--fixtures`) as its primary source, and can fall back to the last payload that parsed in this process (`last_good`), a fixture, or `empty` when nothing is usable.
 _Avoid_: Source, provenance, status
+
+**Degraded Layer**:
+A **Layer** that lacks rows, uses a fallback, or came from a live **Feed** whose time was missing, unreadable or more than one hour before capture. Old readings retain their **Layer Origin** and remain visible with their date, and a **Writer** running on fixtures ignores age.
+_Avoid_: Failed Layer, offline Layer
 
 ### Metrics & Snapshots
 

@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 
@@ -77,6 +77,8 @@ PULSE_SCHEMA: dict[str, pl.DataType] = {
     "is_synthetic": pl.Boolean,
     "origin": pl.Enum(["live", "last_good", "fixture"]),  # Layer Origin, set by PulseEngine after
                                        # parsing (parsers leave it null); null in files stored before #17
+    "feed_at": pl.Datetime("us", "UTC"),  # one Feed time per Layer
+    "feed_time_missing": pl.Boolean,      # true for missing/unreadable time, null before #183
 }
 
 LAYERS: tuple[Layer, ...] = ("YouBike", "Parking", "AirBox")
@@ -89,6 +91,7 @@ type LayerParser = Callable[[bytes, bytes | None, datetime, bool], pl.DataFrame]
 @dataclass(frozen=True, slots=True)
 class LayerSpec:
     fixture: str                       # e.g. "youbike_immediate.json"
+    feed_zone: timezone                # local date on both Surfaces
     url: str                           # live Feed
     parse: LayerParser                 # (primary, secondary, captured_at, is_fallback) -> Pulse Snapshot rows
     entity_metric: str                 # Pulse Snapshot column measuring one Entity: bike_fill / parking_saturation / pm25
@@ -257,6 +260,7 @@ class HudReadout:
     sparkline: tuple[float, ...]             # empty while has_temporal_history is False; skips snapshots whose active Layer fell back
     degraded_layers: tuple[Layer, ...]
     layer_origins: dict[Layer, SourceOrigin | None]  # newest snapshot; `empty` when a Layer stored no rows, None if stored before #17
+    layer_tags: dict[Layer, str | None]  # warning for each Degraded Layer, otherwise None
     polars_ms: float
 
 @dataclass(frozen=True, slots=True)
@@ -270,7 +274,8 @@ class WorkbenchView:
     snapshot_count: int
     live_snapshot_count: int                 # as in HudReadout, for state.layer
     degraded_layers: tuple[Layer, ...]
-    layer_origins: dict[Layer, SourceOrigin | None]  # the Workbench header names each degraded Layer with its origin
+    layer_origins: dict[Layer, SourceOrigin | None]  # as in HudReadout
+    layer_tags: dict[Layer, str | None]  # as in HudReadout
     polars_ms: float
     layer_display: LayerDisplay              # entity/district metric columns and chart titles for state.layer
     map_bounds: tuple[Bounds, Bounds]        # ((lat_min, lat_max), (lon_min, lon_max)): Taipei City
@@ -509,11 +514,12 @@ if every view cell saw the same non-empty state_id:
 - **One version per readout, with pushdown (#16):** Each readout opens `taipei_pulse.parquet` once and scans through that open file (`/dev/fd/N`, Linux or macOS), so an atomic rename mid-readout can't mix two published versions. It reads `captured_at` once for the newest time and `snapshot_count`, then scans the newest snapshot by that literal time and the history by **Layer** (for the trend and `live_snapshot_count`), so filters and columns reach the file. `publish_pulse` writes the file sorted by `captured_at` so row-group statistics skip every other snapshot.
 - **Scratch live-scale data (`analytics/scale.py`):** `build_scale_folder(source, scratch_dir, snapshots=1440, entity_multiplier=1)` copies the newest Pulse Snapshot into a full 24h at one-minute spacing, every copy labelled `is_synthetic`, for the offline performance test (20×) and the M2 gate report script (1×, live station counts). It refuses a `scratch_dir` that is not new or empty, so it never overwrites a `data/` an engine has opened; callers pass a path separate from `data/`, since an empty, never-opened `data/` is accepted.
 - **Gate checks (`analytics/gate.py`, #48):** `python -m analytics.gate` is the Python half of `omarchy/gate-report.sh`. It runs one live `capture_snapshot()` in a scratch folder (PASS when `origins["YouBike"] == "live"`), then times `hud_readout` and `workbench_view` (best of five, `< 100 ms`) first on `build_scale_folder`'s synthetic 24h from the newest real snapshot (FAIL, untimed, unless that snapshot's YouBike came live), then on the real window so far, through a read-only reader. It prints `- PASS|FAIL <name>: <detail>` per check and exits 1 on any FAIL (`analytics.evidence` reads the timing lines back from `gate.md`, so change their format only together with it); a check that raises becomes a FAIL and the rest still run, and an empty window FAILs rather than timing nothing. Scratch folders are temporary; `data/` is only read. `--fixtures` is an offline dry run whose live check FAILs by design.
-- **Spatial invariants:** Parking excludes lots with a missing or `-9` sentinel count and non-positive capacities (`<= 0`) before converting TWD97 TM2 (`EPSG:3826`) → WGS84; all three **Layers** enforce `WGS84_LAT_BOUNDS` and `WGS84_LON_BOUNDS`; **Air Sensors**—and any **Bike Station** whose `sarea` is not one of the twelve **Districts**—map to nearest `TAIPEI_DISTRICT_CENTROIDS`.
+- **Spatial invariants:** Parking excludes lots with a missing or `-9` sentinel count and non-positive capacities (`<= 0`) before converting TWD97 TM2 (`EPSG:3826`) → WGS84; all three **Layers** enforce `WGS84_LAT_BOUNDS` and `WGS84_LON_BOUNDS`; **Air Sensors** count only when the Feed's `area` is `taipei`, because the bounds also cover parts of New Taipei (a record with no `area` or another value is dropped, [#192](https://github.com/kuangche-james/uncharted-xo/issues/192)), and map—along with any **Bike Station** whose `sarea` is not one of the twelve **Districts**—to nearest `TAIPEI_DISTRICT_CENTROIDS`.
 - **Top-8 order (#86):** `hud_readout` ranks `top_districts` by the active **Layer**'s District metric, descending with nulls last, then by **District** name ascending (code point order), so **Districts** tied on the metric hold the same places, the 8th included, on every read. Sorting on the metric alone let two reads of one snapshot swap the 7th and 8th places (seen in #80's runs).
 - **Cross-district `Spatial Anomaly`:** Computed across all 12 **Districts** *prior* to any **District** filter (`0.0` when cross-district `std == 0`). Authentic live observations only (`is_synthetic=False` unless `backfill_demo > 0`).
 - **Cold start & warmup:** All read/state methods are safe when `taipei_pulse.parquet` does not exist yet (`snapshot_count=0`, `has_temporal_history=False`, `history=None`). Temporal sparklines and history activate automatically once the active Layer's trend (for the selected District, if any) has three points: live ones (`live_snapshot_count` counts them citywide: the active Layer not from a fallback, not synthetic; it changes with the Layer) plus any opt-in `--backfill-demo` ones, which always plot and keep plotting in later runs until 24h retention drops them (ADR-0003). A point whose active Layer came from a fallback payload never plots, and a snapshot with no reading for the metric has no point.
 - **Per-Layer fault isolation:** `capture_snapshot` fetches all 3 **Layers** concurrently across 3 worker threads; a failing **Layer** falls back `live -> last_good -> fixture` and appears in `degraded_layers` / `origins`. Each Pulse Snapshot stores its **Layer Origin** in the `origin` column, so `hud_readout`, `GET /kpi` and `workbench_view` return `layer_origins` from the stored file, in any process. Only if live, last-good, and fixture all fail for every **Layer** does `capture_snapshot` raise `RuntimeError`.
+- **Feed age (#183).** Store the newest YouBike `updateTime` and Parking availability `data.UPDATETIME` (both Taipei, UTC+8) in UTC. AirBox uses its UTC `version` or the newest readable sensor `timestamp`. Compare each live Feed with `captured_at`. Over one hour yields `old YYYY-MM-DD` in the Feed's own time zone. An absent or unreadable time yields `time unknown`. Exactly one hour and future times produce no warning. A pre-#183 file reads both new columns as null and keeps its original status. Both Surfaces use `layer_tags` for the warning or fallback origin. Age leaves rows, history counts, fallback selection and timing checks unchanged.
 - **Loopback security & theme safety:** `serve_http` rejects any `host != "127.0.0.1"` with `ValueError`. `load_theme_palette` never raises on missing/corrupt `colors.toml` (returns Tokyo Night with `is_fallback=True`).
 
 ---

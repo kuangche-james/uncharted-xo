@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import gzip
 import json
 import threading
 import time
+from contextlib import closing
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -60,7 +62,7 @@ def test_snapshot_one_ranks_districts_from_the_youbike_fixture(engine: PulseEngi
     hud = engine.hud_readout()
 
     assert report.snapshot_count == 1
-    assert report.entity_counts == {"YouBike": 72, "Parking": 47, "AirBox": 40}
+    assert report.entity_counts == {"YouBike": 72, "Parking": 47, "AirBox": 26}
     assert report.origins == {"YouBike": "fixture", "Parking": "fixture", "AirBox": "fixture"}
     assert hud.captured_at == T0
     assert hud.citywide_bikes == 936
@@ -75,10 +77,10 @@ def test_snapshot_one_reports_citywide_parking_and_air_quality(engine: PulseEngi
 
     hud = engine.hud_readout()
 
-    # Plain-Python sums over the fixtures: 47 usable lots, 40 sensors inside Taipei bounds.
+    # Plain-Python sums over the fixtures: 47 usable lots, 26 Air Sensors in Taipei.
     assert hud.citywide_open_parking == 6242
-    assert hud.citywide_avg_pm25 == pytest.approx(423.0 / 40)
-    assert hud.citywide_avg_temp_c == pytest.approx(1095.49 / 40)
+    assert hud.citywide_avg_pm25 == pytest.approx(51.0 / 26)
+    assert hud.citywide_avg_temp_c == pytest.approx(716.79 / 26)
     assert hud.degraded_layers == ()
 
 
@@ -164,8 +166,8 @@ def test_watch_paths_publish_complete_files_with_no_temp_files_left(
     engine.set_state(district="信義區")
     pulse_path, state_path = engine.watch_paths
 
-    # 72 Bike Stations + 47 Parking Lots + 40 Air Sensors.
-    assert pl.scan_parquet(pulse_path).collect(engine="streaming").height == 159
+    # 72 Bike Stations + 47 Parking Lots + 26 Air Sensors.
+    assert pl.scan_parquet(pulse_path).collect(engine="streaming").height == 145
     assert json.loads(state_path.read_text(encoding="utf-8"))["district"] == "信義區"
     assert sorted(p.name for p in (tmp_path / "data").iterdir()) == [
         ".writer.lock",
@@ -214,8 +216,26 @@ def live_engine(
     return PulseEngine.open(config=config, source=source, clock=clock)
 
 
+class FreshSource(FlakySource):
+    """Keep healthy Layers current at T0 so these tests isolate fallback behavior."""
+
+    def fetch_layer(self, layer: Layer) -> RawLayerPayload:
+        raw = super().fetch_layer(layer)
+        if layer == "YouBike":
+            stations = json.loads(raw.primary)
+            stations[0]["updateTime"] = "2026-12-06 16:00:00"
+            return RawLayerPayload(layer, json.dumps(stations).encode())
+        if layer == "Parking":
+            lots = json.loads(raw.primary)
+            lots["data"]["UPDATETIME"] = "Sun Dec 06 16:00:00 CST 2026"
+            return RawLayerPayload(layer, json.dumps(lots).encode(), raw.secondary)
+        air = json.loads(gzip.decompress(raw.primary))
+        air["version"] = "2026-12-06T08:00:00Z"
+        return RawLayerPayload(layer, json.dumps(air).encode())
+
+
 def test_a_failing_layer_falls_back_to_its_last_good_payload(tmp_path: Path, clock: Clock) -> None:
-    source = FlakySource()
+    source = FreshSource()
     engine = live_engine(tmp_path, source, clock)
     engine.capture_snapshot()
 
@@ -238,19 +258,19 @@ def test_a_failing_layer_falls_back_to_its_last_good_payload(tmp_path: Path, clo
 def test_a_failing_layer_without_last_good_falls_back_to_its_fixture(
     tmp_path: Path, clock: Clock
 ) -> None:
-    source = FlakySource()
+    source = FreshSource()
     source.failing = {"AirBox"}
     engine = live_engine(tmp_path, source, clock)
 
     report = engine.capture_snapshot()
 
     assert report.origins["AirBox"] == "fixture"
-    assert report.entity_counts["AirBox"] == 40
+    assert report.entity_counts["AirBox"] == 26
     assert engine.hud_readout().degraded_layers == ("AirBox",)
 
 
 def test_a_layer_that_fails_everywhere_is_left_empty(tmp_path: Path, clock: Clock) -> None:
-    source = FlakySource()
+    source = FreshSource()
     source.failing = {"AirBox"}
     engine = live_engine(tmp_path, source, clock, fixtures_dir=tmp_path / "no-fixtures")
 
@@ -266,7 +286,7 @@ def test_a_layer_that_fails_everywhere_is_left_empty(tmp_path: Path, clock: Cloc
 def test_each_pulse_snapshot_stores_where_every_layer_came_from(
     tmp_path: Path, clock: Clock
 ) -> None:
-    source = FlakySource()
+    source = FreshSource()
     source.failing = {"AirBox"}  # with no fixtures and no last good payload: empty
     engine = live_engine(tmp_path, source, clock, fixtures_dir=tmp_path / "no-fixtures")
     engine.capture_snapshot()
@@ -590,7 +610,7 @@ def test_demo_backfill_never_replaces_an_authentic_snapshot(engine: PulseEngine)
 
     pulse = pl.scan_parquet(engine.watch_paths[0]).collect(engine="streaming")
     at_t0 = pulse.filter(pl.col("captured_at") == T0)
-    assert at_t0.height == 159
+    assert at_t0.height == 145
     assert not at_t0["is_synthetic"].any()
 
 
@@ -639,3 +659,51 @@ def _parse_ms(payload: bytes) -> float:
     except pl.exceptions.PolarsError:
         pass  # a broken payload still costs its parse time
     return (time.perf_counter() - started) * 1000
+
+
+@pytest.mark.parametrize(
+    ("stamp", "tag"),
+    [
+        ("2026-12-06 00:15:00", "old 2026-12-06"),  # still Dec 5 in UTC
+        ("2026-12-06 15:00:01", None),
+        ("2026-12-06 15:00:00", None),
+        ("2026-12-06 14:59:59", "old 2026-12-06"),
+        ("2026-12-06 16:00:01", None),
+        (None, "time unknown"),
+        ("bad", "time unknown"),
+    ],
+)
+def test_feed_age_at_capture_is_advisory(
+    tmp_path: Path, clock: Clock, stamp: str | None, tag: str | None
+) -> None:
+    source = FlakySource()
+    station = {**INACTIVE_STATION, "act": "1"}
+    if stamp is not None:
+        station["updateTime"] = stamp
+    source.payloads["YouBike"] = json.dumps([station]).encode()
+    with closing(live_engine(tmp_path, source, clock)) as engine:
+        engine.capture_snapshot()
+        clock.advance(timedelta(days=1))
+        hud = engine.hud_readout()
+
+    assert hud.layer_origins["YouBike"] == "live"
+    assert hud.citywide_bikes == 5
+    assert hud.live_snapshot_count == 1
+    assert hud.layer_tags["YouBike"] == tag
+    assert ("YouBike" in hud.degraded_layers) == (tag is not None)
+
+
+def test_legacy_snapshots_without_feed_times_keep_their_original_status(
+    tmp_path: Path, clock: Clock
+) -> None:
+    with closing(live_engine(tmp_path, FlakySource(), clock)) as writer:
+        writer.capture_snapshot()
+        path, _ = writer.watch_paths
+    pl.read_parquet(path).drop("feed_at", "feed_time_missing").write_parquet(path)
+
+    with closing(live_engine(tmp_path, FlakySource(), clock)) as reopened:
+        assert reopened.hud_readout().degraded_layers == ()
+        assert reopened.workbench_view().degraded_layers == ()
+        clock.advance(timedelta(minutes=1))
+        assert reopened.capture_snapshot().snapshot_count == 2
+        assert reopened.hud_readout().degraded_layers == ("YouBike", "Parking", "AirBox")
