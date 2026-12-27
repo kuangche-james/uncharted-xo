@@ -46,15 +46,15 @@ Every field is required. Where the table says "or null", `null` means unknown. A
 | `operator_id` | UUID version 4, or null. It is a pseudonym, never a login. |
 | `environment` | `github_actions`, `cloud_session` or `local`, or null |
 | `model` | `claude-`, `gpt-`, `gemini-`, `codex-` or an `o3`-style name, in lowercase, with at most 40 characters after the prefix and an optional `[1m]`, or null |
-| `subscription_basis` | `included` or `not_included`, or null |
+| `subscription_basis` | `included` or `not_included`, or null. The owner's start declares `included`. Until [#344](https://github.com/kuangche-james/uncharted-xo/issues/344) only the Claude workflow's records said so. |
 | `started_at`, `ended_at` | A time, or null. The end can't be before the start, and a pending attempt has no end. |
 | `status` | `pending`, `completed`, `timed_out`, `quota_exhausted`, `unavailable` (an outage), `failed`, `ambiguous` or `superseded` |
-| `major_findings`, `minor_findings`, `trivial_findings` | A count, or null |
+| `major_findings`, `minor_findings`, `trivial_findings` | A count, or null, also when the review didn't assess that level. Until [#344](https://github.com/kuangche-james/uncharted-xo/issues/344) a skipped level was recorded as `0`, so an older `0` minor or trivial can mean that nobody looked. |
 | `input_tokens`, `cached_tokens`, `output_tokens`, `requests` | A count, or null |
 | `quota_resets_at` | When the subscription allows another try, or null |
 | `provenance` | See below |
 
-Counts and numbers stay below 2^63. Times are UTC, such as `2030-01-01T12:15:01.250Z`, and are kept as written. `completed` says the review finished, not that it was clean: a completed review can have Majors, and one with unknown counts is not clean.
+Counts and numbers stay below 2^63. Times are UTC, such as `2030-01-01T12:15:01.250Z`, and are kept as written. `completed` says the review finished, not that it was clean: a completed review can have Majors, and one whose Major count is unknown is not clean.
 
 Within one file, an `event_id` appears once, records of one assignment agree on the PR, SHA and reviewer (a disputed SHA or reviewer is left out of this), and records of one attempt agree on its assignment, attempt number and retry link. A retry has the same assignment and the next number. An attempt can have several events, such as pending and then completed. A retry whose first attempt is in another file is accepted.
 

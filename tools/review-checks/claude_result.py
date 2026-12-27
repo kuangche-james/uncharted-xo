@@ -1,7 +1,8 @@
 """Turn the Claude action's own log into what the publisher accepts (#240).
 
 The log is a list of Claude Agent SDK messages. Its limits and errors are fields the SDK
-sets, so nothing here reads the model's words, apart from passing its findings on.
+sets, so nothing here reads the model's prose. Its findings are passed on, and only their
+lines and levels are looked at.
 """
 
 import json
@@ -11,6 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from attempts import stamp
+from receipts import PRIORITIES
 from review_attempts import FIELDS
 
 OUTAGES = ("overloaded", "server_error")
@@ -32,6 +34,14 @@ def _with_real_lines(findings):
     ]
 
 
+def _with_reported_levels(assessed, findings):
+    """The levels Claude listed, with any it reported on: it did look for those."""
+    if type(assessed) is not list or type(findings) is not list:
+        return assessed
+    reported = [item.get("priority") for item in findings if type(item) is dict]
+    return assessed + [level for level in PRIORITIES if level in reported and level not in assessed]
+
+
 def result_of(text: str) -> dict:
     """The findings with their usage, or the reason there are none."""
     try:
@@ -47,6 +57,8 @@ def result_of(text: str) -> dict:
     if last.get("is_error") is not False or "findings" not in found:
         return _failure(messages, limits) | basis
     result = {"findings": _with_real_lines(found["findings"]), **basis}
+    if "assessed" in found:  # without it, the publisher refuses the result
+        result["assessed"] = _with_reported_levels(found["assessed"], found["findings"])
     init = next((m for m in messages if m.get("subtype") == "init"), {})
     # A name the record doesn't know is no reason to lose the review.
     if init.get("model") and FIELDS["model"](init["model"]):

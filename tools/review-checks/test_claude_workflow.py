@@ -1,5 +1,6 @@
 """Exercise the isolation that claude.yml promises, without a hosted runner (#237)."""
 
+import json
 import os
 import re
 import shlex
@@ -139,6 +140,14 @@ class Push(unittest.TestCase):
             {name for name, access in PUSH["permissions"].items() if access == "write"},
             {"checks", "actions"},
         )
+
+
+class Levels(unittest.TestCase):
+    def test_the_reviewer_has_to_say_which_levels_it_assessed(self):
+        schema = json.loads(claude_args()["--json-schema"])
+        self.assertIn("assessed", schema["required"])
+        levels = schema["properties"]["assessed"]["items"]["enum"]
+        self.assertEqual(levels, ["P0", "P1", "P2", "P3"])
 
 
 class ReviewerOnlyReads(unittest.TestCase):

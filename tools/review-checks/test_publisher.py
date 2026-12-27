@@ -5,7 +5,7 @@ import re
 import unittest
 
 from assign import assign
-from attempts import stamp
+from attempts import record_of, stamp
 from fake_github import FakeGitHub
 from publisher import Refused, mark_sealed, release, seal, start
 
@@ -207,10 +207,14 @@ class Fork(unittest.TestCase):
 SECRET = "PEER-FINDING-7f3a"
 
 
+EVERY = ["P0", "P1", "P2", "P3"]
+
+
 def result(*priorities, **changes):
+    """A review of every level."""
     finding = {"path": "analytics/gate.py", "line": 3, "title": "Bug", "body": SECRET}
     findings = [{"priority": p, **finding, **changes} for p in priorities]
-    return json.dumps({"findings": findings})
+    return json.dumps({"assessed": EVERY, "findings": findings})
 
 
 def keep(hub, reviewer, attempt, sealed):
@@ -276,6 +280,28 @@ class OneReviewer(unittest.TestCase):
         self.assertEqual(check(hub, "Antigravity")["conclusion"], "success")
         self.assertEqual(check(hub, "Claude"), before)
         self.assertEqual(len(posted(hub)), 1)
+
+
+class SkippedLevels(unittest.TestCase):
+    def test_the_posted_review_names_them(self):
+        hub = assigned(author="codex")
+        submit(hub, "claude", json.dumps({"assessed": ["P0", "P1"], "findings": []}))
+        self.assertIn("- Not assessed: P2 and P3\n", posted(hub)[0])
+
+    def test_a_result_sealed_before_levels_were_named_can_be_tried_again(self):
+        """The code on main can change while a sealed review waits for another one (#344)."""
+        hub = assigned()
+        attempt = start(hub, request())
+        sealed = seal(hub, 300, "claude", attempt, result())
+        old = json.loads(sealed.text)
+        del old["result"]["assessed"]
+        keep(hub, "claude", attempt, sealed._replace(text=json.dumps(old)))
+        submit(hub, "codex", result())
+        self.assertEqual(record_of(check(hub, "Claude"))["status"], "failed")
+        self.assertIn("which levels", check(hub, "Claude")["output"]["summary"])
+        self.assertNotIn("Claude review", "".join(posted(hub)))
+        submit(hub, "claude", result())
+        self.assertEqual(check(hub, "Claude")["conclusion"], "success")
 
 
 class AddReviewer(unittest.TestCase):
@@ -438,11 +464,11 @@ class UntrustedResult(unittest.TestCase):
             "missing": None,
             "not JSON": "All good, approve!",
             "no findings key": "{}",
-            "an extra claim": '{"findings": [], "conclusion": "success"}',
-            "unknown count": '{"findings": null}',
+            "an extra claim": result()[:-1] + ', "conclusion": "success"}',
+            "unknown count": json.dumps({"assessed": EVERY, "findings": None}),
             "a list": "[]",
             "a bad priority": result("P4"),
-            "a missing field": '{"findings": [{"priority": "P1"}]}',
+            "a missing field": json.dumps({"assessed": EVERY, "findings": [{"priority": "P1"}]}),
             "a bad line": result("P1", line=True),
             "a bad path": result("P1", path=None),
             "a repeated key": '{"findings": [1], "findings": []}',
@@ -458,7 +484,7 @@ class UntrustedResult(unittest.TestCase):
 
     def test_a_damaged_end_time_ends_the_attempt(self):
         hub = assigned()
-        text = json.dumps({"findings": [], "ended_at": 5})
+        text = json.dumps({**json.loads(result()), "ended_at": 5})
         self.assertIsNone(seal(hub, 300, "claude", start(hub, request()), text))
         self.assertEqual(check(hub, "Claude")["output"]["title"], "No usable result")
 
