@@ -38,7 +38,6 @@ from analytics.transforms import (
     LAYER_TABLE,
     LAYERS,
     PULSE_SCHEMA,
-    TAIPEI,
     TAIPEI_DISTRICTS,
     WGS84_LAT_BOUNDS,
     WGS84_LON_BOUNDS,
@@ -691,7 +690,7 @@ class PulseEngine:
                 descending=[True, False],
                 nulls_last=True,
             )
-            origins, tags = _layer_status(pulse)
+            status = _layer_status(pulse)
             return HudReadout(
                 captured_at=pulse.captured_at,
                 snapshot_count=snapshot_count,
@@ -706,9 +705,9 @@ class PulseEngine:
                     DistrictPulse(**row) for row in pulses.head(TOP_DISTRICTS).iter_rows(named=True)
                 ),
                 sparkline=sparkline,
-                degraded_layers=tuple(layer for layer in LAYERS if tags[layer]),
-                layer_origins=origins,
-                layer_tags=tags,
+                degraded_layers=status.degraded,
+                layer_origins=status.origins,
+                layer_tags=status.tags,
                 polars_ms=(time.perf_counter() - started) * 1000,
             )
 
@@ -748,7 +747,7 @@ class PulseEngine:
             )
             if history.height < TEMPORAL_HISTORY_MIN_SNAPSHOTS:
                 history = None
-            origins, tags = _layer_status(pulse)
+            status = _layer_status(pulse)
             return WorkbenchView(
                 captured_at=pulse.captured_at,
                 state=state,
@@ -758,9 +757,9 @@ class PulseEngine:
                 history=history,
                 snapshot_count=snapshot_count,
                 live_snapshot_count=count_live_snapshots(pulse.all, active_layer=state.layer),
-                degraded_layers=tuple(layer for layer in LAYERS if tags[layer]),
-                layer_origins=origins,
-                layer_tags=tags,
+                degraded_layers=status.degraded,
+                layer_origins=status.origins,
+                layer_tags=status.tags,
                 polars_ms=(time.perf_counter() - started) * 1000,
                 layer_display=LayerDisplay.of(state.layer),
                 map_bounds=MAP_BOUNDS,
@@ -949,7 +948,16 @@ def serve_http(
                 in_flight.wait_for(lambda: dispatching == 0)
 
 
-def _layer_status(pulse: _PulseRead) -> tuple[dict[Layer, SourceOrigin | None], dict[Layer, str | None]]:
+class _LayerStatus(NamedTuple):
+    origins: dict[Layer, SourceOrigin | None]
+    tags: dict[Layer, str | None]
+
+    @property
+    def degraded(self) -> tuple[Layer, ...]:
+        return tuple(layer for layer in LAYERS if self.tags[layer])
+
+
+def _layer_status(pulse: _PulseRead) -> _LayerStatus:
     """One scan for the origins and advisory tags of the newest Pulse Snapshot."""
     origins = dict.fromkeys(LAYERS, "empty")
     tags = dict.fromkeys(LAYERS, "empty" if pulse.snapshot_count else None)
@@ -966,10 +974,10 @@ def _layer_status(pulse: _PulseRead) -> tuple[dict[Layer, SourceOrigin | None], 
         elif origin == "live" and missing:
             tag = "time unknown"
         elif origin == "live" and feed_at and pulse.captured_at - feed_at > timedelta(hours=1):
-            zone = UTC if layer == "AirBox" else TAIPEI
+            zone = LAYER_TABLE[layer].feed_zone
             tag = f"old {feed_at.astimezone(zone).date()}"
         tags[layer] = tag
-    return origins, tags
+    return _LayerStatus(origins, tags)
 
 
 def _jsonable(value: object) -> object:

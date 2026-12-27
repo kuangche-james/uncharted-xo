@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 
@@ -91,6 +91,7 @@ type LayerParser = Callable[[bytes, bytes | None, datetime, bool], pl.DataFrame]
 @dataclass(frozen=True, slots=True)
 class LayerSpec:
     fixture: str                       # e.g. "youbike_immediate.json"
+    feed_zone: timezone                # local date on both Surfaces
     url: str                           # live Feed
     parse: LayerParser                 # (primary, secondary, captured_at, is_fallback) -> Pulse Snapshot rows
     entity_metric: str                 # Pulse Snapshot column measuring one Entity: bike_fill / parking_saturation / pm25

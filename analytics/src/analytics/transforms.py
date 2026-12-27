@@ -78,6 +78,13 @@ PULSE_SCHEMA: dict[str, pl.DataType] = {
 }
 
 
+def _feed_columns(feed_at: datetime | None) -> tuple[pl.Expr, pl.Expr]:
+    return (
+        pl.lit(feed_at, PULSE_SCHEMA["feed_at"]).alias("feed_at"),
+        pl.lit(feed_at is None).alias("feed_time_missing"),
+    )
+
+
 def _taipei_time(value: object, fmt: str) -> datetime | None:
     if not isinstance(value, str):
         return None
@@ -121,8 +128,7 @@ def parse_youbike(raw_json: bytes, captured_at: datetime, *, is_fallback: bool =
         pl.lit(is_fallback).alias("is_fallback"),
         pl.lit(False).alias("is_synthetic"),
         pl.lit(None, PULSE_SCHEMA["origin"]).alias("origin"),
-        pl.lit(feed_at, PULSE_SCHEMA["feed_at"]).alias("feed_at"),
-        pl.lit(feed_at is None).alias("feed_time_missing"),
+        *_feed_columns(feed_at),
     )
 
 
@@ -187,8 +193,7 @@ def parse_parking(
         pl.lit(is_fallback).alias("is_fallback"),
         pl.lit(False).alias("is_synthetic"),
         pl.lit(None, PULSE_SCHEMA["origin"]).alias("origin"),
-        pl.lit(feed_at, PULSE_SCHEMA["feed_at"]).alias("feed_at"),
-        pl.lit(feed_at is None).alias("feed_time_missing"),
+        *_feed_columns(feed_at),
     )
 
 
@@ -198,11 +203,11 @@ _LON_SCALE = math.cos(math.radians(25.08))
 
 
 def _airbox_time(value: object) -> datetime | None:
-    if not isinstance(value, str) or "T" not in value:
+    if not isinstance(value, str):
         return None
     try:
-        stamp = datetime.fromisoformat(value)
-        return stamp.astimezone(UTC) if stamp.tzinfo else None
+        fmt = "%Y-%m-%dT%H:%M:%S.%f%z" if "." in value else "%Y-%m-%dT%H:%M:%S%z"
+        return datetime.strptime(value, fmt).astimezone(UTC)
     except (ValueError, OverflowError):
         return None
 
@@ -256,8 +261,7 @@ def parse_airbox(raw: bytes, captured_at: datetime, *, is_fallback: bool = False
         pl.lit(is_fallback).alias("is_fallback"),
         pl.lit(False).alias("is_synthetic"),
         pl.lit(None, PULSE_SCHEMA["origin"]).alias("origin"),
-        pl.lit(feed_at, PULSE_SCHEMA["feed_at"]).alias("feed_at"),
-        pl.lit(feed_at is None).alias("feed_time_missing"),
+        *_feed_columns(feed_at),
     )
 
 
@@ -524,6 +528,7 @@ class LayerSpec:
     """Everything that differs between Layers, from Feed to chart title."""
 
     fixture: str
+    feed_zone: timezone
     url: str
     parse: LayerParser  # (primary, secondary, captured_at, is_fallback) -> Pulse Snapshot rows
     entity_metric: str  # Pulse Snapshot column that measures one Entity
@@ -537,6 +542,7 @@ class LayerSpec:
 
 LAYER_TABLE: dict[Layer, LayerSpec] = {
     "YouBike": LayerSpec(
+        feed_zone=TAIPEI,
         fixture="youbike_immediate.json",
         url="https://tcgbusfs.blob.core.windows.net/dotapp/youbike/v2/youbike_immediate.json",
         parse=lambda primary, _, captured_at, is_fallback: parse_youbike(
@@ -549,6 +555,7 @@ LAYER_TABLE: dict[Layer, LayerSpec] = {
         history_metric=pl.col("station_stress").cast(pl.Float64).mean(),
     ),
     "Parking": LayerSpec(
+        feed_zone=TAIPEI,
         fixture="tcmsv_allavailable.json",
         url="https://tcgbusfs.blob.core.windows.net/blobtcmsv/TCMSV_allavailable.json",
         parse=_parse_parking_payload,
@@ -561,6 +568,7 @@ LAYER_TABLE: dict[Layer, LayerSpec] = {
         secondary_url="https://tcgbusfs.blob.core.windows.net/blobtcmsv/TCMSV_alldesc.json",
     ),
     "AirBox": LayerSpec(
+        feed_zone=UTC,
         fixture="airbox_taipei.json.gz",
         url="https://pm25.lass-net.org/data/last-all-airbox.json",
         parse=lambda primary, _, captured_at, is_fallback: parse_airbox(

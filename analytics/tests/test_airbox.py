@@ -84,11 +84,12 @@ def test_airbox_records_the_feed_version_in_utc() -> None:
     assert frame["feed_at"].unique().item().isoformat() == "2026-09-01T16:11:03+00:00"
 
 
-def test_unreadable_version_uses_the_newest_readable_airbox_timestamp() -> None:
+@pytest.mark.parametrize("version", [None, "bad", "2026-12-06T08:00:00+00:99"])
+def test_unreadable_version_uses_the_newest_readable_airbox_timestamp(version: str | None) -> None:
     readings = [
         {**sensor(str(i), 25.03, 121.54), "timestamp": stamp}
         for i, stamp in enumerate(["2026-12-06T07:59:00Z", "bad", "2026-12-06T06:00:00Z"])
     ]
-    raw = json.dumps({"version": "bad", "feeds": readings}).encode()
+    raw = json.dumps({"version": version, "feeds": readings}).encode()
 
     assert parse_airbox(raw, T0)["feed_at"].unique().item().isoformat() == "2026-12-06T07:59:00+00:00"
