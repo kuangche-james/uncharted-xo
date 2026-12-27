@@ -22,6 +22,8 @@ from test_publisher import (
 )
 
 CODEX = {"login": "chatgpt-codex-connector[bot]", "type": "Bot"}
+# GitHub's performed_via_github_app on PR #308, issue_comment/8110322782.
+ANTIGRAVITY = {"id": 5080568, "slug": "antigravity-for-github"}
 AFTER = "2030-01-01T12:05:00Z"  # requests are made at 12:00:00
 MARKER = "<!-- codex-review-receipt:v1 -->\n\n"
 
@@ -233,6 +235,64 @@ class Session(unittest.TestCase):
         hub = assigned(author=author)
         return hub, start(hub, request(body=f"/start-review {reviewer}"))
 
+    def test_antigravity_can_submit_once_through_its_app(self):
+        hub, attempt = self.ask()
+        codex = start(hub, request(body="@codex review"))
+        hub.comments.append(clean_receipt())
+        finish(hub, "codex", codex)
+        url = "https://example.invalid/c61"
+        hub.comments.append(
+            comment(
+                session_result(attempt, "P2"),
+                id=61,
+                html_url=url,
+                performed_via_github_app=ANTIGRAVITY,
+            )
+        )
+        self.assertIsNotNone(collect(hub, 300, "antigravity", attempt))
+        record = finish(hub, "antigravity", attempt)
+        self.assertEqual(check(hub, "Antigravity")["conclusion"], "neutral")
+        self.assertIn(url, check(hub, "Antigravity")["output"]["summary"])
+        self.assertEqual(check(hub, "Codex")["conclusion"], "success")
+        self.assertEqual(record["minor_findings"], 1)
+        self.assertEqual(record["execution_ref"], "issue_comment/61")
+        for claim in ("status", "reviewer", "head_sha"):
+            self.assertEqual(record["provenance"][claim]["method"], "provider_receipt")
+        self.assertEqual(posted(hub), [])
+
+    def test_an_owner_submission_cannot_hide_an_app_conflict_before_sealing(self):
+        hub, attempt = self.ask()
+        hub.comments.append(comment(session_result(attempt)))
+        text = collect(hub, 300, "antigravity", attempt)
+        hub.comments.append(
+            comment(session_result(attempt, "P1"), id=61, performed_via_github_app=ANTIGRAVITY)
+        )
+        self.assertIsNone(seal(hub, 300, "antigravity", attempt, text))
+        self.assertEqual(record_of(check(hub, "Antigravity"))["status"], "ambiguous")
+
+    def test_the_app_receipt_must_still_match_when_sealed(self):
+        for change in ("edited", "deleted", "conflict", "repeat"):
+            with self.subTest(change):
+                hub, attempt = self.ask()
+                receipt = comment(session_result(attempt), performed_via_github_app=ANTIGRAVITY)
+                hub.comments.append(receipt)
+                text = collect(hub, 300, "antigravity", attempt)
+                if change == "edited":
+                    receipt.update(body=session_result(attempt, "P1"), updated_at=AFTER)
+                elif change == "deleted":
+                    hub.comments.clear()
+                elif change == "conflict":
+                    hub.comments.append(comment(session_result(attempt, "P1"), id=62))
+                else:
+                    hub.comments.append({**receipt, "id": 62})
+                sealed = seal(hub, 300, "antigravity", attempt, text)
+                if change == "repeat":
+                    self.assertIsNotNone(sealed)
+                else:
+                    self.assertIsNone(sealed)
+                    expected = "ambiguous" if change == "conflict" else "failed"
+                    self.assertEqual(record_of(check(hub, "Antigravity"))["status"], expected)
+
     def test_the_owner_attests_a_session_result(self):
         hub, attempt = self.ask()
         self.assertIsNone(collect(hub, 300, "antigravity", attempt))
@@ -250,10 +310,59 @@ class Session(unittest.TestCase):
         self.assertEqual(record["provenance"]["model"]["assurance"], "declared")
         self.assertIsNone(record["subscription_basis"])
 
+    def test_only_an_eligible_antigravity_comment_can_answer_this_attempt(self):
+        hub, attempt = self.ask()
+        text = session_result(attempt)
+        receipt = comment(text, performed_via_github_app=ANTIGRAVITY)
+        earlier = "2030-01-01T11:59:59Z"
+        late = "2030-01-01T12:15:01Z"
+        for name, changes in {
+            "before the start": {"created_at": earlier, "updated_at": earlier},
+            "late": {"created_at": late, "updated_at": late},
+            "edited": {"updated_at": AFTER},
+            "different app": {"performed_via_github_app": {**ANTIGRAVITY, "id": 1}},
+            "missing app identity": {"performed_via_github_app": "antigravity-for-github"},
+            "empty app": {"performed_via_github_app": {}},
+            "different user": {"author_association": "NONE"},
+            "bot": {"user": {"login": "other[bot]", "type": "Bot"}},
+            "other attempt": {"body": text.replace(attempt["attempt"], "0" * 36)},
+            "other head": {"body": session_result(attempt, sha=PUSHED)},
+            "prose only": {"body": f"## Antigravity — Advisory Review\n{HEAD}\nNo P0–P2 findings"},
+            "bad finding": {"body": session_result(attempt, "P4")},
+            "forged provenance": {"body": session_result(attempt, via_antigravity=True)},
+        }.items():
+            with self.subTest(name):
+                hub.comments = [{**receipt, **changes}]
+                self.assertIsNone(collect(hub, 300, "antigravity", attempt))
+
+    def test_the_app_cannot_start_or_answer_another_reviewers_session(self):
+        hub, attempt = self.ask(author="codex", reviewer="claude")
+        with self.assertRaises(Refused):
+            start(
+                hub, request(body="/start-review antigravity", performed_via_github_app=ANTIGRAVITY)
+            )
+        hub.comments.append(comment(session_result(attempt), performed_via_github_app=ANTIGRAVITY))
+        self.assertIsNone(collect(hub, 300, "claude", attempt))
+
     def test_a_session_needs_the_owners_start(self):
         hub = assigned(author="claude")
         with self.assertRaises(Refused):
             start(hub, request(body="/submit-review " + "0" * 36))
+
+    def test_a_manual_copy_does_not_duplicate_or_replace_the_app_receipt(self):
+        for priorities, expected in [((), "completed"), (("P1",), "ambiguous")]:
+            with self.subTest(priorities):
+                hub, attempt = self.ask(author="codex")
+                submit(hub, "claude", result())
+                hub.comments += [
+                    comment(session_result(attempt), id=61, performed_via_github_app=ANTIGRAVITY),
+                    comment(session_result(attempt, *priorities), id=62),
+                ]
+                record = finish(hub, "antigravity", attempt)
+                self.assertEqual(record["status"], expected)
+                if expected == "completed":
+                    self.assertEqual(record["execution_ref"], "issue_comment/61")
+                    self.assertEqual(check(hub, "Antigravity")["conclusion"], "success")
 
     def test_what_does_not_match_the_attempt_is_left_out_with_a_reason(self):
         for name, change, reason in (

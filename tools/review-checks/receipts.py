@@ -1,7 +1,7 @@
 """Find the evidence that answers one owner-started attempt (#239).
 
-Two routes leave their evidence on the PR: Codex posts a receipt, and the owner posts the
-result of a signed-in session. Anyone can comment, so each candidate is checked, and one
+Codex posts a receipt. The owner or the Antigravity app posts a signed-in session's
+result. Anyone can comment, so each candidate is checked, and one
 that doesn't count is left out with a reason. README.md has the rules.
 """
 
@@ -12,6 +12,8 @@ from itertools import pairwise
 from attempts import LIMIT, ROUTE, deadline, elapsed, record_of
 
 CODEX = "chatgpt-codex-connector[bot]"
+# Google Antigravity for GitHub, observed on PR #308. A display name can be copied.
+ANTIGRAVITY_APP_ID = 5080568
 MARKER = "<!-- codex-review-receipt:v1 -->"
 CLEAN = "Codex Review: Didn't find any major issues."
 REVISION = re.compile(r"\*\*Reviewed commit:\*\* `([0-9a-f]{7,40})`")
@@ -26,13 +28,13 @@ MAX_LEFT_OUT = 20
 LATE = "it came after the deadline"
 
 
+def _owner_account(comment: dict) -> bool:
+    return comment["author_association"] == "OWNER" and comment["user"]["type"] == "User"
+
+
 def from_owner(comment: dict) -> bool:
     """Whether the owner typed this. An agent can post in the owner's name through an app."""
-    return (
-        comment["author_association"] == "OWNER"
-        and comment["user"]["type"] == "User"
-        and not comment.get("performed_via_github_app")
-    )
+    return _owner_account(comment) and comment.get("performed_via_github_app") is None
 
 
 def unique_keys(pairs: list[tuple]) -> dict:
@@ -169,10 +171,19 @@ def _from_session(github, number: int, record: dict, left_out: list) -> list[dic
             given = json.loads(match[2], object_pairs_hook=unique_keys)
         except (ValueError, RecursionError):
             given = None
-        if not from_owner(item):
+        app = item.get("performed_via_github_app")
+        via_antigravity = (
+            record["reviewer"] == "antigravity"
+            and _owner_account(item)
+            and isinstance(app, dict)
+            and app.get("id") == ANTIGRAVITY_APP_ID
+        )
+        if not (from_owner(item) or via_antigravity):
             left_out.append((reference, "it was not typed by the owner"))
         elif item["created_at"] != item["updated_at"]:
             left_out.append((reference, "it was edited"))
+        elif item["created_at"] < record["started_at"]:
+            left_out.append((reference, "it came before this attempt"))
         elif item["created_at"] > deadline(record):
             left_out.append((reference, LATE))
         elif type(given) is not dict or type(given.get("findings")) is not list:
@@ -180,7 +191,14 @@ def _from_session(github, number: int, record: dict, left_out: list) -> list[dic
         elif given.pop("head_sha", None) != record["head_sha"]:
             left_out.append((reference, "it is for another revision"))
         else:
-            found.append({"reference": reference, "link": item["html_url"], "given": given})
+            found.append(
+                {
+                    "reference": reference,
+                    "link": item["html_url"],
+                    "given": given,
+                    "via_antigravity": via_antigravity,
+                }
+            )
     return found
 
 
@@ -216,6 +234,8 @@ def collect(github, number: int, run: dict, valid) -> dict | None:
     elif kept:
         [item] = kept
         answer = {**item["given"], "reference": item["reference"], "link": item["link"]}
+        if item.get("via_antigravity"):
+            answer["via_antigravity"] = True
     elif route_of(run).startswith("accepted"):
         answer = {"error": "failed"}
     elif route_of(run) == "codex_github" and (
