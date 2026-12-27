@@ -28,23 +28,12 @@ location. Raw tool stderr can contain untrusted input and is suppressed.
 
 ## Local verification on Linux x86-64
 
-From the repository root with uv, Git and actionlint installed, put the
-checksum-verified Groma binary from the workflow's install step on PATH.
-Run the tests outside the analytics environment. CI installs only the listed
-wheels. When updating a pin, verify the SHA-256 hashes against PyPI for
-Linux x86-64 CPython 3.12–3.14 and universal wheels. Run `uv pip check`
-before adding the test dependencies so a missing transitive pin is visible.
-
-```bash
-uv venv --python 3.12 /tmp/pr-analysis
-source /tmp/pr-analysis/bin/activate
-uv pip install --no-deps --require-hashes --only-binary :all: \
-  -r tools/pr-analysis/requirements.txt -r tools/pr-analysis/coverage.lock
-uv pip check
-uv pip install pytest==9.2.0 PyYAML==6.0.3
-python -m unittest discover tools/pr-analysis
-actionlint .github/workflows/analytics-ci.yml
-```
+Run `tools/pr-analysis/test.sh`. It needs uv, Git and curl, downloads the
+checksum-verified Groma binary, and runs the tests outside the analytics
+environment. CI's `pr-analysis` job installs only the listed wheels, so
+`test.sh` runs `uv pip check` before it adds the test dependencies: a missing
+transitive pin is visible. When updating a pin, verify the SHA-256 hashes
+against PyPI for Linux x86-64 CPython 3.12–3.14 and universal wheels.
 
 A local replay of the workflow commands on a one-test merge fixture
 measured 0.29 s for preparation, 1.73 s for pytest with XML versus

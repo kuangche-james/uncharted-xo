@@ -4,11 +4,8 @@
 
 ## Verification
 
-- [ ] `cd analytics && uv sync --locked`
-- [ ] `cd analytics && uv run ruff check .`
-- [ ] `cd analytics && uv run pytest`
-- [ ] Shell Lint and Test commands (`AGENTS.md` § Shell)
-- [ ] Exact HUD Lint and Test commands (`AGENTS.md` § Exact HUD)
+- [ ] `python3 -B tools/fast-checks/run.py` (`AGENTS.md` § Fast checks)
+- [ ] An Arch container check, if the change touches what it covers: `omarchy/test/container.sh` or `exact-app/scripts/check.sh`
 
 ## AI Disclosure
 

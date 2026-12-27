@@ -19,6 +19,10 @@
 - **Exact HUD** (`docs/adr/0005-declared-source-seam-with-rust-fallback.md`, then in `docs/research/`: `exact-data-seam.md` for `app.contract` sources, `exact-linux-setup.md` for the pin, setup and painters, `exact-spike.md` for what ran on our stack): Read when working on `exact-app/`, `exact.pin`, or Exact builds on the VM or in CI.
 - **Polars, Marimo & Taipei feeds** (`docs/research/polars-marimo-taipei-viz.md`): Read when working on `analytics/`, Taipei JSON ingestion, Parquet schemas, or Altair charts.
 
+## Fast checks
+
+Run `python3 -B tools/fast-checks/run.py` from the repo root before opening a PR. It picks the suites below that your changes since `origin/main` can affect, runs them, and says why it skipped the others (`--list` shows the choice only). The `fast-checks` CI check runs the same command. A new suite, or a new dependency between folders, goes in its `SUITES` table. It leaves out the Arch checks (`omarchy/test/container.sh`, `exact-app/scripts/check.sh`).
+
 ## Python (`analytics/`)
 
 - **Setup:** `cd analytics && uv sync --locked`
@@ -27,7 +31,7 @@
 
 ## Advisory PR analysis
 
-For changes to `tools/pr-analysis/` or `.github/workflows/analytics-ci.yml`, follow the [isolated setup](tools/pr-analysis/README.md#local-verification-on-linux-x86-64), then run `python -m unittest discover tools/pr-analysis` and `actionlint .github/workflows/analytics-ci.yml` from the repo root.
+For changes to `tools/pr-analysis/` or `.github/workflows/analytics-ci.yml`, run `tools/pr-analysis/test.sh` ([what it needs](tools/pr-analysis/README.md#local-verification-on-linux-x86-64)) and `actionlint .github/workflows/analytics-ci.yml` from the repo root.
 
 ## Review checks and evidence
 
