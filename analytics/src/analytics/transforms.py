@@ -90,7 +90,7 @@ def parse_youbike(raw_json: bytes, captured_at: datetime, *, is_fallback: bool =
         pl.lit("YouBike").cast(PULSE_SCHEMA["layer"]).alias("layer"),
         pl.col("sno").cast(pl.String).alias("entity_id"),
         pl.col("sna").cast(pl.String).alias("name"),
-        _youbike_district(stations.columns),
+        _youbike_district(stations.schema),
         pl.col("latitude").cast(pl.Float64).alias("lat"),
         pl.col("longitude").cast(pl.Float64).alias("lon"),
         capacity.alias("capacity"),
@@ -221,12 +221,12 @@ def parse_airbox(raw: bytes, captured_at: datetime, *, is_fallback: bool = False
     )
 
 
-def _youbike_district(columns: Sequence[str]) -> pl.Expr:
+def _youbike_district(schema: pl.Schema) -> pl.Expr:
     """Official Taipei District from `sarea`, falling back to nearest District centroid."""
     fallback = _nearest_district("latitude", "longitude")
-    if "sarea" not in columns:
+    if schema.get("sarea") != pl.String:
         return fallback
-    sarea = pl.col("sarea").cast(pl.String).str.strip_chars()
+    sarea = pl.col("sarea").str.strip_chars()
     return (
         pl.when(sarea.is_in(list(TAIPEI_DISTRICTS)))
         .then(sarea)

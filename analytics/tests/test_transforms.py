@@ -417,7 +417,7 @@ def test_bike_station_fallback_respects_taipei_longitude_scale() -> None:
     assert frame["district"].to_list() == ["文山區"]
 
 
-@pytest.mark.parametrize("bad_sarea", [123, True, {"name": "信義區"}])
+@pytest.mark.parametrize("bad_sarea", [123, True, {"name": "信義區"}, ["信義區"], []])
 def test_bike_station_with_non_string_sarea_maps_to_nearest_district(
     bad_sarea: object,
 ) -> None:
