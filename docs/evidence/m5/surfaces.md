@@ -2,7 +2,7 @@
 
 [Issue #243](https://github.com/kuangche-james/uncharted-xo/issues/243) · [Spec #223](https://github.com/kuangche-james/uncharted-xo/issues/223) · [Tests](../../../analytics/tests/test_surfaces_agree.py) · [Application code tested](https://github.com/kuangche-james/uncharted-xo/commit/93894092d01a0c664b79b957e051a81ef44aedcc)
 
-On 2026-12-27 both Surfaces gave the same answers on freshness, location and District for one set of recorded Feeds. No application code changed. Three live-data gaps remain open.
+On 2026-12-27 both Surfaces gave the same answers on freshness, location and District for one set of recorded Feeds. No application code changed. They also agreed on the live Feeds that day. Two gaps in the AirBox labels remain open.
 
 ## Repeatable check
 
@@ -12,7 +12,7 @@ On 2026-12-27 both Surfaces gave the same answers on freshness, location and Dis
 cd analytics && uv sync --locked && uv run pytest tests/test_surfaces_agree.py
 ```
 
-It is offline and runs in the required `analytics` check. All 13 cases passed.
+It is offline and runs in the required `analytics` check. All 13 cases passed, in the session and [in CI](https://github.com/kuangche-james/uncharted-xo/actions/runs/52083501717/job/161045499811).
 
 | Fix | Same answer on both Surfaces | With the fix undone |
 | --- | --- | --- |
@@ -47,19 +47,20 @@ District names need `noto-fonts-cjk` in the Arch root, or they show as boxes.
 
 ## Live observations
 
-Single readings, not regression results.
+Single readings on 2026-12-27, not regression results. At 08:54 UTC a Writer captured the live Feeds three times within 20 seconds, and both Surfaces were read as in the tests.
 
-| Feed | Seen | Result |
+| Feed | Seen | Both Surfaces |
 | --- | --- | --- |
-| AirBox | 2026-12-27 08:14 UTC, for this issue | Still frozen at 2026-09-01T16:11:03Z. 462 records; of the 93 inside the bounds, 64 are `taipei`, 26 `new_taipei` and 3 carry another value. The parser keeps the 64, in all twelve Districts. |
-| YouBike | 2026-12-27, in [PR 310](https://github.com/kuangche-james/uncharted-xo/pull/310) | Twelve official Districts plus 65 `臺大公館校區` stations, all mapped to 大安區. |
-| Parking | 2026-12-23, in [#183](https://github.com/kuangche-james/uncharted-xo/issues/183) | Frozen at 2026-10-19 10:26 Taipei time. |
+| YouBike | Updated 16:53:52 Taipei time, under a minute old. 1,836 stations; 65 carry `臺大公館校區`, the only label that isn't a District. | No tag. 1,818 active stations, each once, and 21,765 bikes. |
+| Parking | Still frozen at 2026-10-19 10:26 Taipei time | “old 2026-10-19”. 1,106 lots and 48,404 open spaces. |
+| AirBox | Still frozen at 2026-09-01T16:11:03Z. 462 records; of the 93 inside the bounds, 64 are `taipei`, 26 `new_taipei` and 3 carry another value. | “old 2026-09-01”. 64 sensors, PM2.5 1.14. |
+
+For every Layer the top-eight values and the trend matched, the twelve Districts added up to the city, and each District filter gave the same count and trend.
 
 ## Unresolved live-data gaps
 
 - **Two live sensors labelled `taipei` appear to be in New Taipei** ([#325](https://github.com/kuangche-james/uncharted-xo/issues/325)). They are two of 萬華區's four. One is that District's only sensor in the fixture, so its 1.0 above is the right result for the Feed's label, not proof of a reading inside 萬華區.
 - **At least one sensor in Taipei is dropped.** The Feed labels `08BEAC0287E2` (25.0623, 121.5824) `taichuang` ([research note](../../research/polars-marimo-taipei-viz.md)).
-- **Both Surfaces have not been compared on live YouBike and Parking data.** This session's network blocks their host.
 
 Parking and AirBox stay old until [#201](https://github.com/kuangche-james/uncharted-xo/issues/201) replaces them.
 
