@@ -64,7 +64,7 @@ given_repo() {
 }
 
 commit_in_repo() {
-  git -C "$REPO" -c user.name=t -c user.email=t@example.com \
+  git -C "$REPO" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false \
     commit --quiet --allow-empty -m "$1"
 }
 
@@ -245,7 +245,7 @@ given_existing_guardrails() {
   git clone --quiet "$BATS_TEST_TMPDIR/origin.git" "$BATS_TEST_TMPDIR/agent"
   git -C "$BATS_TEST_TMPDIR/agent" checkout --quiet -b agent-fix
   git -C "$BATS_TEST_TMPDIR/agent" -c user.name=a -c user.email=a@example.com \
-    commit --quiet --allow-empty -m "the agent's fix"
+    -c commit.gpgsign=false commit --quiet --allow-empty -m "the agent's fix"
   git -C "$BATS_TEST_TMPDIR/agent" push --quiet origin agent-fix
   fix_sha="$(git -C "$BATS_TEST_TMPDIR/agent" rev-parse HEAD)"
 

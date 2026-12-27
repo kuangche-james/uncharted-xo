@@ -10,6 +10,8 @@ bats_require_minimum_version 1.5.0
 REPO_DIR="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
 
 setup() {
+  # Set by a git hook, these would point git at the caller's repository.
+  unset "${!GIT_@}"
   WORK="$(mktemp -d)"
   FAKES="$WORK/fakes" CALLS="$WORK/calls" DATA="$WORK/data" STAGE="$WORK/home/m4-stage"
   TARBALL="$WORK/home/m4-evidence.tar.gz"
