@@ -42,6 +42,7 @@ class FastChecks(unittest.TestCase):
         self.repo = Path(scratch.name, "repo")
         self.bin = Path(scratch.name, "bin")
         self.calls = Path(scratch.name, "calls")
+        self.pid = Path(scratch.name, "calls.pid")  # from hang()
         for path in SCRIPTS:
             self.write(path, STAND_IN).chmod(0o755)
         for tool in ("uv", "uvx", "python3"):
@@ -86,16 +87,17 @@ class FastChecks(unittest.TestCase):
         return checks.returncode
 
     def hang(self):
-        """Makes the first shell-standards command hang. Its child ignores SIGTERM."""
+        """Makes the first shell-standards command hang. Its child ignores SIGTERM, and
+        doesn't hold the output open, which would hide it until it ends."""
         hanging = """#!/bin/sh
-(trap "" TERM; exec sleep 50) &
-echo $! > "$CALLS"
+(trap "" TERM; exec sleep 50) > /dev/null 2>&1 &
+echo $! > "$CALLS.pid"
 wait
 """
         self.write("tools/shell/shell-lint", hanging)
 
     def assert_stopped(self):
-        pid = self.calls.read_text().strip()
+        pid = int(self.pid.read_text())
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
             try:
@@ -218,10 +220,13 @@ wait
     def test_stopping_the_command_stops_the_suite_it_runs(self):
         for sent, status in ((signal.SIGTERM, 143), (signal.SIGINT, 130)):
             with self.subTest(sent):
+                self.pid.unlink(missing_ok=True)
                 self.hang()
                 with self.start() as checks:
                     deadline = time.monotonic() + 30
-                    while not self.calls.read_text().strip() and time.monotonic() < deadline:
+                    while time.monotonic() < deadline:
+                        if self.pid.exists() and self.pid.read_text():
+                            break
                         time.sleep(0.05)
                     checks.send_signal(sent)
                     time.sleep(1)
