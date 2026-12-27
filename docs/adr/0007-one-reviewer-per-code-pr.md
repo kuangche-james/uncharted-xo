@@ -18,7 +18,7 @@ From M6 on, Codex and Claude Code write the PRs, and each code PR gets one indep
 
 Unchanged: only the owner starts reviews and merges, reviews never block a merge, and there is no paid use.
 
-This is a provisional operating choice. It doesn't say that one reviewer finds as much as two, or that any agent can replace another. [#268](https://github.com/kuangche-james/uncharted-xo/issues/268) judges that in M6.
+This is a provisional operating choice. It doesn't say that one reviewer finds as much as two, or that any agent can replace another. No M6 result will settle that: the blinded replay that could test it is parked for M13 ([#262](https://github.com/kuangche-james/uncharted-xo/issues/262) to [#265](https://github.com/kuangche-james/uncharted-xo/issues/265); owner, 2026-12-27). [#269](https://github.com/kuangche-james/uncharted-xo/issues/269) decides in M6 whether this rule stays.
 
 ## Considered Options
 
@@ -28,7 +28,7 @@ This is a provisional operating choice. It doesn't say that one reviewer finds a
 
 ## Consequences
 
-- M6's evaluation still works. #224 limits a reviewer to its assigned revision, whatever their number. #225 already keeps M5's ten slots apart from later policies and counts an unassigned second slot as not assigned. #268 takes that split as it is. The records need three readings:
+- M6's evaluation still works. #225 already keeps M5's ten slots apart from later policies and counts an unassigned second slot as not assigned. The records need three readings:
   - The policy of a PR is not a field. A PR whose checks were made before #346 merged has M5's policy.
   - `started_at` is null for an Antigravity review handed in with one comment, so its turnaround is unknown.
   - `milestone` is null for a PR without one. #225 then takes it from the linked issue. Older records say `5` there, which can be a guess.
@@ -40,4 +40,4 @@ This is a provisional operating choice. It doesn't say that one reviewer finds a
 - PRs with one reviewer add nothing to the comparison of reviewer pairs. If the frozen M5 sample needs its extension to ten PRs ([#225](https://github.com/kuangche-james/uncharted-xo/issues/225)), the missing second reviews are recorded as not assigned.
 - **Good reasons to call in a second reviewer:** the assigned one can't finish, the result looks doubtful, or the change touches CI or the review tools.
 - **Go back to two reviewers per code PR** if a confirmed Major reaches `main` past a single reviewer, or if the milestone review finds one that a second reviewer would likely have caught. Going back means reverting the PR for #346.
-- **Look at it again** at the M6 retro, with #268's results, or when the rate limits stop being the constraint.
+- **Look at it again** at the M6 retro (#269), with M6's report and the milestone review, or when the rate limits stop being the constraint.

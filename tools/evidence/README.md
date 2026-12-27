@@ -112,7 +112,7 @@ Every other merge is eligible: application, infrastructure, CI, tests and mixed 
 5. **Keep the first five.** Publish an extension separately, over every expected assignment. At least 80% of them must be completed.
 6. **List PRs closed without a merge separately.** They are never in the sample.
 
-The rules come from the owner's [evaluation decision](https://github.com/kuangche-james/uncharted-xo/issues/211#issuecomment-8026965929) and [#225](https://github.com/kuangche-james/uncharted-xo/issues/225). The code covers only which merges count. [#260](https://github.com/kuangche-james/uncharted-xo/issues/260) publishes the five and [#261](https://github.com/kuangche-james/uncharted-xo/issues/261) decides on an extension.
+The rules come from the owner's [evaluation decision](https://github.com/kuangche-james/uncharted-xo/issues/211#issuecomment-8026965929) and [#225](https://github.com/kuangche-james/uncharted-xo/issues/225). The code covers only which merges count. [#260](https://github.com/kuangche-james/uncharted-xo/issues/260) publishes the five and checks whether they need an extension.
 
 ### Limits
 
