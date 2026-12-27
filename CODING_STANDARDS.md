@@ -1,6 +1,6 @@
 # Coding standards
 
-Read when writing a script, or any code that saves a result or measures time (`docs/agents/sdlc.md` step 2), and when reviewing one (step 4: the Standards axis of `mattpocock-skills:code-review` reads this file). Each rule covers a kind of real bug that reviewers found again and again: the shell rules in M3 (`docs/retros/m3-reviewers.md` § Recurring classes), the other two in M4 (`docs/retros/m4.md`). Cite the rule by its heading.
+Read when writing a script, a test that runs Git, or any code that saves a result, measures time or reads a batch of records (`docs/agents/sdlc.md` step 2), and when reviewing one (step 4: the Standards axis of `mattpocock-skills:code-review` reads this file). Each rule covers a kind of real bug that reviewers found again and again: the shell rules in M3 (`docs/retros/m3-reviewers.md` § Recurring classes), the next two in M4 (`docs/retros/m4.md`), and the last two in M5 (`docs/retros/m5.md`). Cite the rule by its heading.
 
 `tools/shell/shell-lint` checks the parts a script can tell, in CI and locally, and its errors name the fix. What it can't tell is yours to judge:
 
@@ -11,6 +11,8 @@ Read when writing a script, or any code that saves a result or measures time (`d
 | [Every wait has a deadline](#every-wait-has-a-deadline) | Lint: no `curl` without `--max-time` or `timeout`, and no loop that sleeps between tries without reading the clock | Other network calls (`gcloud`, `git fetch`, `pacman`); that the loop really stops at its deadline and says what it saw last |
 | [A saved result survives a power cut](#a-saved-result-survives-a-power-cut) | Nothing yet ([#198](https://github.com/kuangche-james/uncharted-xo/issues/198)) | All of it |
 | [Elapsed time comes from a clock that can't be set](#elapsed-time-comes-from-a-clock-that-cant-be-set) | Nothing yet ([#199](https://github.com/kuangche-james/uncharted-xo/issues/199)) | All of it |
+| [A bad record costs only itself](#a-bad-record-costs-only-itself) | Nothing | All of it |
+| [Tests never touch the caller's Git setup](#tests-never-touch-the-callers-git-setup) | Nothing yet ([#363](https://github.com/kuangche-james/uncharted-xo/issues/363)) | All of it |
 
 A line that is right as it stands ends in `# shell-lint: allowed, REASON`; without a reason it still fails.
 
@@ -51,3 +53,17 @@ The VM corrects its wall clock shortly after boot, so the clock can jump either 
 Until #199 lands, `shell-lint` knows only the wall clock: a waiting loop that reads `/proc/uptime` needs `# shell-lint: allowed, REASON` at the end of its first line, as in `m4-bench`, and the error message's `SECONDS` example breaks this rule. #199 also covers the older scripts that still use `date` or `SECONDS`, and those that run on macOS too, which has no `/proc/uptime`: until then, leave them as they are, and use `SECONDS` in a new script that must run on macOS.
 
 M4 examples, all in `m4-bench` (172): a clock set back during a sample gave negative CPU use, and an acknowledgement from an earlier boot was taken for this boot's first.
+
+### A bad record costs only itself
+
+Code that reads a batch (a Feed's payload, the rows of a JSONL file, a list of PRs) handles each record on its own. A record that has the wrong type, lacks a field or holds an unusable value is dropped, or loses only that value, and the others are still used. The batch as a whole fails only when it can't be read at all or too little of it is usable. A tool that checks or counts records also names each one it couldn't read, so a gap never looks like a clean result. Where a partial batch would mislead, such as a submitted review with an invalid finding, refuse all of it and say why in the code.
+
+Prove it with a test that puts one bad record among good ones and finds the good ones in the result. Cover each way a record can be bad: not an object, a missing field, a wrong type, and `NaN` or a huge number where a number is expected.
+
+M5 examples: one malformed record rejected the whole AirBox payload (308), a list in `sarea` made all of YouBike fall back (310), one failed GitHub call or hand-edited row stopped the whole audit (328).
+
+### Tests never touch the caller's Git setup
+
+Git can set `GIT_DIR` and similar variables for its hooks, and they override the folder a command runs in, `git -C` included. A test that runs Git, or runs code that does, first clears every variable whose name starts with `GIT_`: `unset "${!GIT_@}"` in a bats `setup`, or in Python an `env` without them for every child process. It works only in a temporary repository, and passes its own `user.name`, `user.email` and `commit.gpgsign=false` with `git -c` when it commits.
+
+M5 examples: with `GIT_DIR` set, the tests committed their fixtures to the caller's repository (291, 316).
