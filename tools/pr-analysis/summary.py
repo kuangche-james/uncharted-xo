@@ -37,25 +37,9 @@ def main(target, head, report):
         base = run("git", "merge-base", target, head).strip()
     except (OSError, subprocess.SubprocessError) as error:
         log_error("PR history", error)
-        print("PR history unavailable. Both reports skipped.")
+        print("PR history unavailable. Report skipped.")
         return
     print(f"## Advisory PR analysis\n\nMerge base `{base}` → tested `{head}`\n")
-    print("### Groma\n")
-    config = Path(__file__).with_name("groma.toml")
-    try:
-        if run("groma", "--version").strip() == "groma 0.8.0":
-            output = run("groma", "dry-run", "--config", config, "--base", base, "--head", head)
-            show(output.partition("[Planned Comment Action]")[0])
-        else:
-            print("Groma: expected groma 0.8.0", file=sys.stderr)
-            print("Groma error. Check the installed version.\n")
-    except (OSError, subprocess.SubprocessError, ValueError) as error:
-        log_error("Groma", error)
-        print("Groma error. Check the installation, version and tool logs.\n")
-    print(
-        "Classification uses paths and syntax. Bats and Exact contracts can be misclassified. "
-        "Test churn does not establish coverage.\n"
-    )
     print("### diff-cover\n")
     try:
         coverage(base, head, report)

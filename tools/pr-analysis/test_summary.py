@@ -62,67 +62,54 @@ class Summary(unittest.TestCase):
         summary = self.summary()
         self.assertIn(self.base, summary)
         self.assertIn(head, summary)
-        self.assertIn("+0 / -0 prod | +0 / -0 tests | +1 / -0 docs", summary)
-        self.assertIn("size/XS", summary)
         self.assertIn("No applicable", summary)
 
-    def test_partial_coverage_and_missing_tests(self):
+    def test_partial_coverage_ignores_uncommitted_lines(self):
         self.commit("analytics/src/analytics/example.py", "a = 1\nb = 2\nif a > b:\n    print(a)\n")
         self.measure_example()
         # Neither staged nor unstaged lines are part of the tested commit.
         (self.source / "example.py").write_text("changed = True\n")
         summary = self.summary()
-        self.assertIn("missing-tests", summary)
         self.assertIn("3 of 4", summary)
         self.assertIn("75%", summary)
         self.assertIn("example.py (75.0%): Missing lines 4", summary)
 
-    def test_missing_report_keeps_churn(self):
+    def test_missing_report_is_not_an_empty_change(self):
         self.commit("analytics/src/analytics/example.py", "value = 1\n")
         summary = self.summary()
-        self.assertIn("+1 / -0 prod", summary)
         self.assertIn("Coverage XML unavailable", summary)
         self.assertNotIn("No applicable", summary)
 
     def test_missing_history(self):
         self.target = "0" * 40
         result = self.run_summary()
-        self.assertIn("history unavailable", result.stdout)
+        self.assertEqual(result.stdout, "PR history unavailable. Report skipped.\n")
         self.assertIn("PR history: git exited with status", result.stderr)
 
-    def test_broken_xml_keeps_churn(self):
+    def test_broken_xml_is_an_error(self):
         self.commit("analytics/src/analytics/example.py", "value = 1\n")
         self.report.write_text("<coverage>")
         result = self.run_summary()
-        self.assertIn("+1 / -0 prod", result.stdout)
         self.assertIn("diff-cover error", result.stdout)
         self.assertIn("diff-cover: ParseError at line 1, column 10", result.stderr)
         self.assertNotIn("ParseError", result.stdout)
 
-    def test_unavailable_groma_keeps_coverage(self):
-        self.commit("analytics/src/analytics/example.py", "value = 1\n")
+    def test_whole_report_needs_only_git_and_diff_cover(self):
+        head = self.commit(
+            "analytics/src/analytics/example.py", "a = 1\nb = 2\nif a > b:\n    print(a)\n"
+        )
         self.measure_example()
         for name in ("git", "diff-cover"):
             (self.root / name).symlink_to(shutil.which(name))
         result = self.run_summary(env={"PATH": str(self.root)})
-        self.assertIn("Groma error", result.stdout)
-        self.assertIn("1 of 1", result.stdout)
-        self.assertIn("Groma: FileNotFoundError", result.stderr)
-        self.assertNotIn("FileNotFoundError", result.stdout)
-
-    def test_tool_failure_logs_status_without_replaying_untrusted_output(self):
-        (self.root / "git").symlink_to(shutil.which("git"))
-        groma = self.root / "groma"
-        for script, expected in (
-            ("echo '::warning::private input' >&2; exit 7", "groma exited with status 7"),
-            ("echo '::warning::private version'", "expected groma 0.8.0"),
-        ):
-            with self.subTest(script=script):
-                groma.write_text(f"#!/bin/sh\n{script}\n")
-                groma.chmod(0o755)
-                result = self.run_summary(env={"PATH": str(self.root)})
-                self.assertEqual(result.stderr, f"Groma: {expected}\n")
-                self.assertIn("No applicable", result.stdout)
+        self.assertEqual(result.stderr, "")
+        before, output = result.stdout.split("<pre>")
+        self.assertEqual(
+            before,
+            f"## Advisory PR analysis\n\nMerge base `{self.base}` → tested `{head}`\n\n"
+            "### diff-cover\n\n3 of 4 measurable changed lines covered.\n\n",
+        )
+        self.assertIn("example.py (75.0%): Missing lines 4", output)
 
     def test_comment_only_is_not_perfect_coverage(self):
         self.commit("analytics/src/analytics/example.py", "# descriptive comment\n")
@@ -156,7 +143,7 @@ class Summary(unittest.TestCase):
         self.assertIn("No measurable changed lines", summary)
         self.assertNotIn("no data for", summary)
 
-    def test_shallow_history_skips_both_reports(self):
+    def test_shallow_history_skips_the_report(self):
         self.target = self.base
         self.commit("analytics/src/analytics/example.py", "a = 1\n")
         self.measure_example()
@@ -164,46 +151,24 @@ class Summary(unittest.TestCase):
         self.root = full / "shallow"
         subprocess.run(["git", "clone", "-q", "--depth=1", full.as_uri(), self.root], check=True)
         result = self.run_summary()
-        self.assertIn("history unavailable", result.stdout)
-        self.assertNotIn("measurable", result.stdout)
+        self.assertEqual(result.stdout, "PR history unavailable. Report skipped.\n")
         self.assertIn("PR history: git exited with status", result.stderr)
 
-    def test_diff_cover_failure_is_an_error_and_keeps_groma(self):
+    def test_diff_cover_failure_logs_status_without_replaying_untrusted_output(self):
         self.commit("analytics/src/analytics/example.py", "a = 1\n")
         self.measure_example()
-        for name in ("git", "groma"):
-            (self.root / name).symlink_to(shutil.which(name))
+        (self.root / "git").symlink_to(shutil.which("git"))
         tool = self.root / "diff-cover"
         for script, expected in (
             (None, "FileNotFoundError"),
-            ("exit 3", "diff-cover exited with status 3"),
+            ("echo '::warning::private input' >&2; exit 3", "diff-cover exited with status 3"),
         ):
             with self.subTest(script=script):
                 if script:
                     tool.write_text(f"#!/bin/sh\n{script}\n")
                     tool.chmod(0o755)
                 result = self.run_summary(env={"PATH": str(self.root)})
-                self.assertIn("+1 / -0 prod", result.stdout)
                 self.assertIn("diff-cover error", result.stdout)
                 self.assertNotIn("measurable", result.stdout)
+                self.assertNotIn("private input", result.stdout)
                 self.assertEqual(result.stderr, f"diff-cover: {expected}\n")
-
-    def test_missing_tests_warning_controls(self):
-        # What Groma 0.8.0 does with this repo's kinds of file, right or wrong (#305).
-        python, shell = "analytics/src/analytics/example.py", "omarchy/bin/tool"
-        contract, contract_test = "exact-app/app.contract", "exact-app/app.test.contract"
-        for files, warned in (
-            ((python,), True),
-            ((shell,), True),
-            ((contract,), True),
-            ((shell, "omarchy/test/tool.bats"), False),
-            ((shell, "analytics/tests/test_unrelated.py"), False),  # a miss
-            ((contract, contract_test), True),  # a false alarm
-            ((contract_test,), True),  # a false alarm
-        ):
-            with self.subTest(files=files):
-                self.git("checkout", "-q", self.base)
-                for name in files:
-                    (self.root / name).parent.mkdir(parents=True, exist_ok=True)
-                    self.commit(name, "value = 1\n")
-                self.assertEqual("WARN [missing-tests]" in self.summary(), warned)

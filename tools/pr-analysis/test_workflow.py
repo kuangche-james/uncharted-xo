@@ -46,15 +46,13 @@ class Workflow(unittest.TestCase):
     def test_failed_checkout_only_reports_missing_history(self):
         steps = CI["jobs"]["pr-analysis"]["steps"]
         fallback = next(s for s in steps if "PR history unavailable" in s.get("run", ""))
-        groma = next(s for s in steps if "groma.tar.gz" in s.get("run", ""))
         download = next(s for s in steps if s.get("id") == "download")
         install = next(s for s in steps if "pip install" in s.get("run", ""))
         summary = next(s for s in steps if "summary.py" in s.get("run", ""))
 
         self.assertEqual(fallback["if"], "steps.checkout.outcome == 'failure'")
         checked_out = "steps.checkout.outcome == 'success'"
-        # Groma and the final summary still run without a coverage artifact.
-        self.assertEqual(groma.get("if"), checked_out)
+        # The summary still runs without a coverage artifact.
         self.assertEqual(summary["if"], checked_out)
         self.assertEqual(
             download["if"],
