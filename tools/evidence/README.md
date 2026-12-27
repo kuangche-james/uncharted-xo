@@ -120,7 +120,7 @@ The rules come from the owner's [evaluation decision](https://github.com/kuangch
 - It trusts the caller for a complete list. A missing merge shifts the sample, a `bootstrap` left at `None` after #150 merges gives an empty one, and a file list cut at the first page can make a mixed PR look docs-only.
 - A review result can't be passed in. Any field beyond the three is refused, and so is an unmerged PR, a repeated PR or a bootstrap PR that isn't in the list.
 - Changing a rule after the bootstrap PR merges needs an owner decision recorded on #241, with the results under the old rule kept.
-- That happened once. Until [#346](https://github.com/kuangche-james/uncharted-xo/issues/346) every file under `docs/` was docs. On 2026-12-27 Claude Code ran both rules over all 112 PRs merged so far: the sample, the eligible PRs after it and every reason since the bootstrap PR are the same. Only #96, long before it, would change.
+- That happened once. Until [#346](https://github.com/kuangche-james/uncharted-xo/issues/346) every file under `docs/` was docs. The owner [approved the change](https://github.com/kuangche-james/uncharted-xo/issues/241#issuecomment-8122092042) on 2026-12-27. Claude Code ran both rules over all 112 PRs merged so far: the sample, the eligible PRs after it and every reason since the bootstrap PR are the same. Only #96, long before it, would change.
 
 ## First capture
 
