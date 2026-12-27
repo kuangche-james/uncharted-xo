@@ -2,7 +2,7 @@
 
 [Issue #323](https://github.com/kuangche-james/uncharted-xo/issues/323), for the evaluation in [#321](https://github.com/kuangche-james/uncharted-xo/issues/321) · [How to use them](../../agents/sdlc.md#risk-assessment-trial-m5)
 
-Checked on 2026-12-27 in one Claude Code Cloud session, by Claude Code.
+Checked on 2026-12-27 in one Claude Code Cloud session, by Claude Code, except the Antigravity IDE, which the owner checked.
 
 ## Pinned versions
 
@@ -33,7 +33,7 @@ Each file was downloaded again from `raw.githubusercontent.com` at the commit in
 | Agent | Check | Result |
 | --- | --- | --- |
 | Codex | Codex CLI 0.180.0, not signed in: `codex debug prompt-input hi` | All three are in the prompt's skill list. It showed names and paths without descriptions, for the older skills too, so `AGENTS.md` has to say when to use each one. It also listed `blast-radius`, whose `disable-model-invocation: true` it doesn't apply. |
-| Antigravity | [Its docs](https://antigravity.google/docs/skills/), read 2026-12-27, and Gemini CLI 0.74.1 as a stand-in: `gemini skills list` with `GEMINI_CLI_TRUST_WORKSPACE=true` | The docs say the app and the CLI load `<workspace-root>/.agents/skills/<skill-folder>/`, and scan it one level deep, which is this repo's layout. Gemini CLI, a different Google tool, lists all three as enabled, and none in a folder it doesn't trust. The real Antigravity CLI 1.6.4 was installed too, but it lists no skills before a Google sign-in, which this session doesn't have. A listing from a signed-in Antigravity is still to be recorded. |
+| Antigravity | The owner's signed-in Antigravity IDE on `main`, 2026-12-27, after the merge | All three are recognized as skills in the message box: screenshots show each as a skill link. This matches [its docs](https://antigravity.google/docs/skills/), which name `<workspace-root>/.agents/skills/<skill-folder>/`. The Antigravity app in Remote mode didn't show them before a conversation started; nobody has checked it after that. The CLI (1.6.4) lists no skills before a Google sign-in. |
 | Claude Code | This session's skill list, then reading `.agents/skills/<name>/SKILL.md` | None of the three vendored copies is in the list, as expected. All three can be read by path. The installed `mattpocock-skills` plugin offers its own `pr`, so the trial names the vendored copy. |
 
 `tools/cloud/check.sh skills` counts 21 skills before this change and 24 after.
