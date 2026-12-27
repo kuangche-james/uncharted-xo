@@ -12,7 +12,7 @@ from analytics.engine import PulseConfig, PulseEngine
 from analytics.scale import build_scale_folder
 from conftest import FIXTURES_DIR, T0
 
-FIXTURE_ENTITIES = 72 + 47 + 40  # Bike Stations, Parking Lots, Air Sensors
+FIXTURE_ENTITIES = 72 + 47 + 26  # Bike Stations, Parking Lots, Air Sensors
 
 
 @pytest.fixture

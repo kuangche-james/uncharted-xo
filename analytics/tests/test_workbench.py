@@ -187,7 +187,7 @@ def test_all_of_taipei_with_too_few_readings_says_so_once_the_city_has_3_live_sn
     engine.capture_snapshot(now=T0)
     # A live AirBox payload whose one Air Sensor reports no PM2.5: live, but no reading.
     source.payloads = {
-        "AirBox": b'{"feeds": [{"device_id": "a1", "gps_lat": 25.03, "gps_lon": 121.54}]}'
+        "AirBox": b'{"feeds": [{"device_id": "a1", "area": "taipei", "gps_lat": 25.03, "gps_lon": 121.54}]}'
     }
     for minute in (1, 2):
         engine.capture_snapshot(now=T0 + timedelta(minutes=minute))

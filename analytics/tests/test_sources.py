@@ -54,7 +54,7 @@ def test_live_source_fills_all_three_layers_from_the_taipei_urls(tmp_path: Path)
 
     assert set(feeds.requests) == {YOUBIKE_URL, TCMSV_AVAILABLE_URL, TCMSV_DESC_URL, AIRBOX_URL}
     assert report.origins == {"YouBike": "live", "Parking": "live", "AirBox": "live"}
-    assert report.entity_counts == {"YouBike": 72, "Parking": 47, "AirBox": 40}
+    assert report.entity_counts == {"YouBike": 72, "Parking": 47, "AirBox": 26}
 
 
 def test_parking_lot_metadata_is_refetched_only_after_an_hour() -> None:

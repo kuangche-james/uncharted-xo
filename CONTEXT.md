@@ -19,7 +19,7 @@ A public off-street car and scooter parking facility in Taipei with a fixed capa
 _Avoid_: Garage, site, spot
 
 **Air Sensor**:
-A street-level micro-climate sensor inside Taipei City bounds reporting particulate matter (PM2.5), temperature, and relative humidity at a geographic coordinate.
+A street-level micro-climate sensor that its Feed places in Taipei City, at a coordinate inside the city's bounds, reporting particulate matter (PM2.5), temperature, and relative humidity.
 _Avoid_: Weather station, probe, device
 
 **Entity**:

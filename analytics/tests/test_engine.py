@@ -60,7 +60,7 @@ def test_snapshot_one_ranks_districts_from_the_youbike_fixture(engine: PulseEngi
     hud = engine.hud_readout()
 
     assert report.snapshot_count == 1
-    assert report.entity_counts == {"YouBike": 72, "Parking": 47, "AirBox": 40}
+    assert report.entity_counts == {"YouBike": 72, "Parking": 47, "AirBox": 26}
     assert report.origins == {"YouBike": "fixture", "Parking": "fixture", "AirBox": "fixture"}
     assert hud.captured_at == T0
     assert hud.citywide_bikes == 936
@@ -75,10 +75,10 @@ def test_snapshot_one_reports_citywide_parking_and_air_quality(engine: PulseEngi
 
     hud = engine.hud_readout()
 
-    # Plain-Python sums over the fixtures: 47 usable lots, 40 sensors inside Taipei bounds.
+    # Plain-Python sums over the fixtures: 47 usable lots, 26 Air Sensors in Taipei.
     assert hud.citywide_open_parking == 6242
-    assert hud.citywide_avg_pm25 == pytest.approx(423.0 / 40)
-    assert hud.citywide_avg_temp_c == pytest.approx(1095.49 / 40)
+    assert hud.citywide_avg_pm25 == pytest.approx(51.0 / 26)
+    assert hud.citywide_avg_temp_c == pytest.approx(716.79 / 26)
     assert hud.degraded_layers == ()
 
 
@@ -164,8 +164,8 @@ def test_watch_paths_publish_complete_files_with_no_temp_files_left(
     engine.set_state(district="信義區")
     pulse_path, state_path = engine.watch_paths
 
-    # 72 Bike Stations + 47 Parking Lots + 40 Air Sensors.
-    assert pl.scan_parquet(pulse_path).collect(engine="streaming").height == 159
+    # 72 Bike Stations + 47 Parking Lots + 26 Air Sensors.
+    assert pl.scan_parquet(pulse_path).collect(engine="streaming").height == 145
     assert json.loads(state_path.read_text(encoding="utf-8"))["district"] == "信義區"
     assert sorted(p.name for p in (tmp_path / "data").iterdir()) == [
         ".writer.lock",
@@ -245,7 +245,7 @@ def test_a_failing_layer_without_last_good_falls_back_to_its_fixture(
     report = engine.capture_snapshot()
 
     assert report.origins["AirBox"] == "fixture"
-    assert report.entity_counts["AirBox"] == 40
+    assert report.entity_counts["AirBox"] == 26
     assert engine.hud_readout().degraded_layers == ("AirBox",)
 
 
@@ -590,7 +590,7 @@ def test_demo_backfill_never_replaces_an_authentic_snapshot(engine: PulseEngine)
 
     pulse = pl.scan_parquet(engine.watch_paths[0]).collect(engine="streaming")
     at_t0 = pulse.filter(pl.col("captured_at") == T0)
-    assert at_t0.height == 159
+    assert at_t0.height == 145
     assert not at_t0["is_synthetic"].any()
 
 

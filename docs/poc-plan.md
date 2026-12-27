@@ -143,7 +143,7 @@ uncharted-xo/
 - **3 Focused PRs:**
   1. **PR 1 (`theme.py` + `transforms.py`):**
      - Omarchy `colors.toml` parser (Tokyo Night fallback) + Altair/Vega-Lite theme registration.
-     - Isolated parsers per feed (YouBike 2.0, TCMSV Parking live+meta with `-9` sentinel filter & TWD97→WGS84 projection, AirBox Taipei `24.95–25.22°N, 121.45–121.67°E` bbox filter).
+     - Isolated parsers per feed (YouBike 2.0, TCMSV Parking live+meta with `-9` sentinel filter & TWD97→WGS84 projection, AirBox Taipei `24.95–25.22°N, 121.45–121.67°E` bbox filter and `area` = `taipei`).
      - Immediate **cross-district spatial z-scores** & rebalancing urgency on snapshot 1 (authentic live data; no synthetic timestamps), backed by `pytest` against `analytics/fixtures/`.
   2. **PR 2 (`engine.py` + `127.0.0.1:8787` API):**
      - 60s poller (three Layers fetched on worker threads) with per-Layer last-good/fixture fallback so one flaky Taipei endpoint never breaks the console.

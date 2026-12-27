@@ -175,7 +175,9 @@ _LON_SCALE = math.cos(math.radians(25.08))
 
 def parse_airbox(raw: bytes, captured_at: datetime, *, is_fallback: bool = False) -> pl.DataFrame:
     """AirBox payload (plain or gzipped JSON) -> one Pulse Snapshot row per Air Sensor in Taipei."""
-    feeds = json.loads(gzip.decompress(raw) if raw[:2] == GZIP_MAGIC else raw)["feeds"]
+    payload = json.loads(gzip.decompress(raw) if raw[:2] == GZIP_MAGIC else raw)
+    # The Taipei bounds also cover parts of New Taipei, so the Feed's own city decides (#192).
+    feeds = [f for f in payload["feeds"] if f.get("area") == "taipei"]
     sensors = pl.DataFrame(
         {
             "entity_id": [str(f["device_id"]) for f in feeds],
