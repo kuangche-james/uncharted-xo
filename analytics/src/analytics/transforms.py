@@ -5,9 +5,10 @@ from __future__ import annotations
 import gzip
 import json
 import math
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Literal
 
 import polars as pl
@@ -47,6 +48,8 @@ TAIPEI_DISTRICT_CENTROIDS: dict[District, tuple[float, float]] = {
 WGS84_LAT_BOUNDS: tuple[float, float] = (24.95, 25.22)
 WGS84_LON_BOUNDS: tuple[float, float] = (121.45, 121.67)
 
+TAIPEI = timezone(timedelta(hours=8))
+
 STRESS_LOW = 0.10
 STRESS_HIGH = 0.90
 
@@ -70,14 +73,37 @@ PULSE_SCHEMA: dict[str, pl.DataType] = {
     "is_synthetic": pl.Boolean(),
     # Set by PulseEngine after parsing; null in files stored before origins were recorded.
     "origin": pl.Enum(list(STORED_ORIGINS)),
+    "feed_at": pl.Datetime("us", "UTC"),
+    # True for an unreadable or absent Feed time. Older files have null in both columns.
+    "feed_time_missing": pl.Boolean(),
 }
+
+
+def _feed_columns(feed_at: datetime | None) -> tuple[pl.Expr, pl.Expr]:
+    return (
+        pl.lit(feed_at, PULSE_SCHEMA["feed_at"]).alias("feed_at"),
+        pl.lit(feed_at is None).alias("feed_time_missing"),
+    )
+
+
+def _taipei_time(value: object, fmt: str) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return datetime.strptime(value, fmt).replace(tzinfo=TAIPEI).astimezone(UTC)
+    except (ValueError, OverflowError):
+        return None
 
 
 def parse_youbike(raw_json: bytes, captured_at: datetime, *, is_fallback: bool = False) -> pl.DataFrame:
     """YouBike 2.0 payload -> one Pulse Snapshot row per Bike Station."""
-    records = json.loads(raw_json)
+    records = [row for row in json.loads(raw_json) if isinstance(row, dict)]
     if not records:
         return pl.DataFrame(schema=PULSE_SCHEMA)
+    # Remove the advisory field before Polars infers types. A malformed time must
+    # never invalidate otherwise usable stations.
+    times = (_taipei_time(row.pop("updateTime", None), "%Y-%m-%d %H:%M:%S") for row in records)
+    feed_at = max((stamp for stamp in times if stamp is not None), default=None)
     stations = pl.DataFrame(records, infer_schema_length=None)
     capacity = pl.col("Quantity").cast(pl.Int32)
     available = pl.col("available_rent_bikes").cast(pl.Int32)
@@ -103,6 +129,7 @@ def parse_youbike(raw_json: bytes, captured_at: datetime, *, is_fallback: bool =
         pl.lit(is_fallback).alias("is_fallback"),
         pl.lit(False).alias("is_synthetic"),
         pl.lit(None, PULSE_SCHEMA["origin"]).alias("origin"),
+        *_feed_columns(feed_at),
     )
 
 
@@ -114,7 +141,9 @@ def parse_parking(
     is_fallback: bool = False,
 ) -> pl.DataFrame:
     """TCMSV availability joined onto TCMSV metadata -> one Pulse Snapshot row per Parking Lot."""
-    avail_parks = json.loads(avail_json)["data"]["park"]
+    data = json.loads(avail_json)["data"]
+    avail_parks = data["park"]
+    feed_at = _taipei_time(data.get("UPDATETIME"), "%a %b %d %H:%M:%S CST %Y")
     meta_parks = json.loads(meta_json)["data"]["park"]
     if not avail_parks or not meta_parks:
         return pl.DataFrame(schema=PULSE_SCHEMA)
@@ -165,6 +194,7 @@ def parse_parking(
         pl.lit(is_fallback).alias("is_fallback"),
         pl.lit(False).alias("is_synthetic"),
         pl.lit(None, PULSE_SCHEMA["origin"]).alias("origin"),
+        *_feed_columns(feed_at),
     )
 
 
@@ -173,9 +203,26 @@ GZIP_MAGIC = b"\x1f\x8b"
 _LON_SCALE = math.cos(math.radians(25.08))
 
 
+def _airbox_time(value: object) -> datetime | None:
+    # fromisoformat alone normalizes malformed offsets such as +00:99.
+    if not isinstance(value, str) or not re.fullmatch(
+        r"\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[Zz]|[+-]\d{2}:[0-5]\d)", value
+    ):
+        return None
+    try:
+        return datetime.fromisoformat(value.upper()).astimezone(UTC)
+    except (ValueError, OverflowError):
+        return None
+
+
 def parse_airbox(raw: bytes, captured_at: datetime, *, is_fallback: bool = False) -> pl.DataFrame:
     """AirBox payload (plain or gzipped JSON) -> one Pulse Snapshot row per Air Sensor in Taipei."""
-    feeds = json.loads(gzip.decompress(raw) if raw[:2] == GZIP_MAGIC else raw)["feeds"]
+    payload = json.loads(gzip.decompress(raw) if raw[:2] == GZIP_MAGIC else raw)
+    feeds = payload["feeds"]
+    feed_at = _airbox_time(payload.get("version"))
+    if feed_at is None:
+        times = (_airbox_time(f.get("timestamp")) for f in feeds)
+        feed_at = max((stamp for stamp in times if stamp is not None), default=None)
     sensors = pl.DataFrame(
         {
             "entity_id": [str(f["device_id"]) for f in feeds],
@@ -217,6 +264,7 @@ def parse_airbox(raw: bytes, captured_at: datetime, *, is_fallback: bool = False
         pl.lit(is_fallback).alias("is_fallback"),
         pl.lit(False).alias("is_synthetic"),
         pl.lit(None, PULSE_SCHEMA["origin"]).alias("origin"),
+        *_feed_columns(feed_at),
     )
 
 
@@ -483,6 +531,7 @@ class LayerSpec:
     """Everything that differs between Layers, from Feed to chart title."""
 
     fixture: str
+    feed_zone: timezone
     url: str
     parse: LayerParser  # (primary, secondary, captured_at, is_fallback) -> Pulse Snapshot rows
     entity_metric: str  # Pulse Snapshot column that measures one Entity
@@ -496,6 +545,7 @@ class LayerSpec:
 
 LAYER_TABLE: dict[Layer, LayerSpec] = {
     "YouBike": LayerSpec(
+        feed_zone=TAIPEI,
         fixture="youbike_immediate.json",
         url="https://tcgbusfs.blob.core.windows.net/dotapp/youbike/v2/youbike_immediate.json",
         parse=lambda primary, _, captured_at, is_fallback: parse_youbike(
@@ -508,6 +558,7 @@ LAYER_TABLE: dict[Layer, LayerSpec] = {
         history_metric=pl.col("station_stress").cast(pl.Float64).mean(),
     ),
     "Parking": LayerSpec(
+        feed_zone=TAIPEI,
         fixture="tcmsv_allavailable.json",
         url="https://tcgbusfs.blob.core.windows.net/blobtcmsv/TCMSV_allavailable.json",
         parse=_parse_parking_payload,
@@ -520,6 +571,7 @@ LAYER_TABLE: dict[Layer, LayerSpec] = {
         secondary_url="https://tcgbusfs.blob.core.windows.net/blobtcmsv/TCMSV_alldesc.json",
     ),
     "AirBox": LayerSpec(
+        feed_zone=UTC,
         fixture="airbox_taipei.json.gz",
         url="https://pm25.lass-net.org/data/last-all-airbox.json",
         parse=lambda primary, _, captured_at, is_fallback: parse_airbox(

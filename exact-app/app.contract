@@ -15,9 +15,8 @@ shape DistrictPulse
   parking_saturation: option<number>
   avg_pm25: option<number>
 
-// Each Layer's origin in the newest Pulse Snapshot (#17): "live", "last_good", "fixture"
-// or "empty"; null if it was stored before origins were recorded.
-shape LayerOrigins
+// One advisory label per Degraded Layer, shared with the Workbench (#183).
+shape LayerTags
   YouBike: option<string>
   Parking: option<string>
   AirBox: option<string>
@@ -36,9 +35,7 @@ shape Kpi
   top_districts: DistrictPulse[]
   // The active Layer's metric per Pulse Snapshot, oldest first; empty under 3 points.
   sparkline: number[]
-  // Layers not from the Writer's primary source in the newest Pulse Snapshot.
-  degraded_layers: string[]
-  layer_origins: LayerOrigins
+  layer_tags: LayerTags
 
 shape ThemePalette
   name: string
@@ -70,10 +67,7 @@ fn oneDp(v: option<number>): string = match v { case some(x) => `${round(x * 10)
 fn thousands(n: number): string = formatNumber(n, "decimal")
 fn placeName(d: option<string>): string = match d { case some(x) => x, case none => "All Taipei" }
 fn orZero(v: option<number>): number = match v { case some(x) => x, case none => 0 }
-fn originOf(o: LayerOrigins, layer: string): option<string> = layer == "YouBike" ? o.YouBike : (layer == "Parking" ? o.Parking : o.AirBox)
-fn originLabel(o: option<string>): string = match o { case some(x) => x.replaceAll("_", " "), case none => "unknown" }
-// A Degraded Layer's rail tag names its origin; a Layer on its primary source has none.
-fn layerTag(k: Kpi, layer: string): option<string> = k.degraded_layers.includes(layer) ? some(originLabel(originOf(k.layer_origins, layer))) : none
+fn layerTag(tags: LayerTags, layer: string): option<string> = layer == "YouBike" ? tags.YouBike : (layer == "Parking" ? tags.Parking : tags.AirBox)
 fn metricOf(d: DistrictPulse, layer: string): option<number> = layer == "YouBike" ? d.rebalancing_urgency : (layer == "Parking" ? d.parking_saturation : d.avg_pm25)
 // A bar's fill, 0 to 1. AirBox bars fill at 35 µg/m³ (#80's prototype scale) and stop there.
 fn fractionOf(v: number, layer: string): number = min(1, max(0, layer == "AirBox" ? v / 35 : v))
@@ -111,7 +105,7 @@ component ExactApp
       column testId="zone3" width=190 flex-shrink=0 padding="16px 10px" gap=4 background-color=palette.muted
         text "LAYER" font-size=11 letter-spacing=1.5 opacity=0.7 margin="0 6px 4px"
         for l in layers key=l
-          RailItem(label=l, id=`layer-${l}`, tag=layerTag(k, l), selected=(k.state.layer == l), palette=palette, press=pickLayer(l))
+          RailItem(label=l, id=`layer-${l}`, tag=layerTag(k.layer_tags, l), selected=(k.state.layer == l), palette=palette, press=pickLayer(l))
         text "DISTRICT" font-size=11 letter-spacing=1.5 opacity=0.7 margin="14px 6px 4px"
         RailItem(label="All Taipei", id="district-all", tag=none, selected=(k.state.district == none), palette=palette, press=pickAll)
         for d in districts key=d
@@ -191,5 +185,5 @@ component RailItem
         text label font-size=15 color=(selected ? palette.background : palette.foreground) text-align="left" flex=1
         match tag
           case some(t)
-            text t testId=`origin-${label}` font-size=11 color=palette.alert padding="0 5px" border-radius=4 border-width=1 border-style="solid" border-color=palette.alert background-color=palette.background
+            text t testId=`origin-${label}` font-size=10 color=palette.alert padding="0 3px" border-radius=4 border-width=1 border-style="solid" border-color=palette.alert background-color=palette.background
           case none

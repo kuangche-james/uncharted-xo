@@ -10,6 +10,7 @@ import socket
 import threading
 import time
 from collections.abc import Iterator
+from contextlib import closing
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -482,3 +483,14 @@ def test_a_writer_port_that_is_not_a_loopback_port_turns_acknowledgements_off(
     assert "Collecting history" in defs["trend_panel"].text
     (warning,) = [r for r in caplog.records if r.levelno == logging.WARNING]
     assert "TAIPEI_PULSE_WRITER_PORT" in warning.getMessage()
+
+
+def test_the_header_dates_old_live_feeds(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    config = PulseConfig(data_dir=tmp_path / "data")
+    with closing(PulseEngine.open(config=config, source=FlakySource())) as writer:
+        writer.capture_snapshot(now=T0)
+    monkeypatch.setenv("TAIPEI_PULSE_DATA_DIR", str(config.data_dir))
+
+    _, defs = workbench.app.run()
+
+    assert "Parking (old 2026-10-19) · AirBox (old 2026-09-01)" in defs["header"].text
