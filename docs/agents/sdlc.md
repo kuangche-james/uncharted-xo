@@ -24,7 +24,7 @@ How one unit of work moves from a GitHub issue to `main`. Agents do the work and
 | **Secret scanning + push protection** | Rejects pushes containing recognised secrets. | At push |
 | **Dependabot** | Alerts on `analytics/uv.lock` and opens security-update PRs. | No |
 | **Skills** (`mattpocock-skills:<name>`) | The owner invokes `tdd` (step 2); the agent runs the step-4 reviews itself. They are also vendored; see the next row. | |
-| **Vendored skills** (`.agents/skills/<name>/`) | Skills copied unchanged from upstream, so any agent can follow them by reading the file: two from Addy Osmani (`code-review-and-quality`, `security-and-hardening`); three from `cursor/plugins` (`thermo-nuclear-review`, `make-pr-easy-to-review`, `correct`); two from Ponytail (`ponytail-review`, `ponytail-audit`); and 14 `mattpocock/skills` workflow skills (the 10 in the `AGENTS.md` workflow list plus `implement`, `to-spec`, `to-tickets`, `wayfinder`). The `cursor/plugins` and Ponytail ones were an M4 trial, and stay ([M4 retro](../retros/m4.md)). Three more, `doubt-driven-development`, `blast-radius` and `pr`, are an M5 trial (§ Risk-assessment trial (M5)). | No |
+| **Vendored skills** (`.agents/skills/<name>/`) | Skills copied unchanged from upstream, so any agent can follow them by reading the file: one from Addy Osmani (`security-and-hardening`); four from `cursor/plugins` (`thermo-nuclear-review`, `make-pr-easy-to-review`, `correct`, `blast-radius`); two from Ponytail (`ponytail-review`, `ponytail-audit`); and 14 `mattpocock/skills` workflow skills (the 10 in the `AGENTS.md` workflow list plus `implement`, `to-spec`, `to-tickets`, `wayfinder`). `blast-radius` is optional (§ Blast-radius check). | No |
 | **Slack** `#p-uncharted-xo` | Linear project updates, GitHub PR/CI events if subscribed, and `@Linear` for Linear-only issues. | |
 
 ## Per-issue steps
@@ -49,13 +49,12 @@ These steps are for issue-driven repo work, which always has a GitHub issue. Lin
    - Run these reviews in this order:
      - `thermo-nuclear-review` (bugs, breakage the diff causes elsewhere, security, devex). It replaces the built-in `/code-review` from M4 (owner, 2026-12-16), so the review doesn't depend on one agent. No PR exists yet, so skip its check of PR comments;
      - `mattpocock-skills:code-review` (Standards + Spec, against the issue and the design doc). Standards also checks the diff against `CODING_STANDARDS.md`, `docs/poc-plan.md`, `docs/architecture/analytics-design.md` and `CONTEXT.md`; fix any drift in the same PR;
-     - `code-review-and-quality` (five axes);
      - `security-and-hardening` (threat model, OWASP Top 10, dependencies), only on a PR that touches outside input (a feed, a request, a file another program writes), permissions or network access, secrets, CI workflows, or dependencies and pins (owner, 2026-12-23). When in doubt, run it. When it is skipped, its line in the PR description says so;
      - the failure-path check (`docs/agents/failure-path-check.md`) on every PR that isn't docs-only under step 1 (owner, 2026-12-22; permanent since the M4 retro). Run it once, in its own fresh sub-agent, started together with `ponytail-review`'s first round;
      - `ponytail-review`, once the fixes from the reviews before the failure-path check are committed, in a fresh sub-agent that has not seen this session. It runs before the PR (owner, 2026-12-21) so its fixes land in the first commit instead of costing another push. It applies `.agents/skills/ponytail-review/SKILL.md` to the same range and changes no code.
    - Once `ponytail-review` and the failure-path check have started, change no file until each has reported, so neither reads a moving branch. Verify each of their findings against the code: fix every `real code bug` or `real test gap` (`docs/reviews/README.md`) the failure-path check finds in the diff, every real Must fix, and every real Should fix or Nice to have in this issue's scope; answer the rest in the held record. If the fixes changed files, commit them, fetch `main` again and run `ponytail-review` once more; no more than two rounds. If the agent can't start a sub-agent, run a fresh headless session instead, and if neither is possible, say in the PR description that the review was not independent.
-   - Where no installed plugin provides a skill, or its frontmatter sets `disable-model-invocation: true`, run it by reading `.agents/skills/<name>/SKILL.md` and following it. `code-review-and-quality` and `security-and-hardening` are Addy Osmani's, from `addyosmani/agent-skills` at the full SHA in their `SOURCE`. The others come from `cursor/plugins`, `DietrichGebert/ponytail`, `mattpocock/skills` and, for `doubt-driven-development`, `addyosmani/agent-skills`, and each `SOURCE` holds the upstream skill folder's URL at the pinned commit. To update one, copy its whole upstream skill folder from a new commit, nested files included (such as `scripts/`, `agents/` and `references/`), with the `LICENSE` of its plugin folder (`cursor/plugins`) or repo root (the other three), and update `SOURCE`.
-   - Every finding fixed or answered; re-run step 3 and push.
+   - Where no installed plugin provides a skill, or its frontmatter sets `disable-model-invocation: true`, run it by reading `.agents/skills/<name>/SKILL.md` and following it. `security-and-hardening` is Addy Osmani's, from `addyosmani/agent-skills` at the full SHA in its `SOURCE`. The others come from `cursor/plugins`, `DietrichGebert/ponytail` and `mattpocock/skills`, and each `SOURCE` holds the upstream skill folder's URL at the pinned commit. To update one, copy its whole upstream skill folder from a new commit, nested files included (such as `scripts/`, `agents/` and `references/`), with the `LICENSE` of its plugin folder (`cursor/plugins`) or repo root (the other three), and update `SOURCE`.
+   - Every finding fixed or answered; re-run step 3 and push. For a risky change, consider § Blast-radius check before the push.
    - Hold every finding from all the self-reviews in `docs/reviews/README.md` format, outside the working tree so the sub-agents can't read them, until every agent review of step 6 is released.
    - A real bug outside the diff, found by any review, gets its own `needs-triage` issue in the current milestone in the same session. The PR description links it once every agent review is released.
    - In the PR description, name the self-reviews that ran and leave their findings out: the agent reviewers must not see them (step 6).
@@ -81,26 +80,15 @@ These steps are for issue-driven repo work, which always has a GitHub issue. Lin
    - Bring the working branch up to date with `main`.
    - Wait for the owner before starting the next issue.
 
-## Risk-assessment trial (M5)
+## Blast-radius check
 
-[#321](https://github.com/kuangche-james/uncharted-xo/issues/321) tests whether three vendored skills can tell which PRs need a second independent reviewer. Use them only on the plans and PRs it covers, until the owner decides the policy in [#244](https://github.com/kuangche-james/uncharted-xo/issues/244). No PR waits for them. **The trial is over:** the owner decided on 2026-12-27 ([ADR-0007](../adr/0007-one-reviewer-per-code-pr.md)), so don't run them under these rules. [#351](https://github.com/kuangche-james/uncharted-xo/issues/351) removes this section and two of the skills, and keeps `blast-radius` as an optional check.
+`blast-radius` is optional. It looks for what a change breaks outside its diff, and proves the one fact its safety depends on (owner, 2026-12-27, after the [M5 trial](../retros/m5.md)). It doesn't choose reviewers, and no PR waits for it.
 
-| Skill | When | What to record |
-| --- | --- | --- |
-| `doubt-driven-development` | Wayfinder and ticket planning, on the assumptions the plan depends on | What could fail, the consequence, and the evidence that would settle it |
-| `blast-radius` | After the step-4 fixes are committed, before step 5, on `origin/main...HEAD` | What the change could break elsewhere, the one fact its safety depends on, and its proof or `unproven` |
-| `pr`, its Merge Danger section only | While preparing step 5 | Door (one-way or two-way) and Blast Radius, each with its reason |
-
-- **Hide the results from the reviewers.** Give them to the owner in the session, with the time and the head SHA (for planning, the issue number), and keep them and any proof script outside the working tree. Once both agent reviews of the PR are released, or the owner says none will be started, post them as a comment on #321; a planning result waits for the last PR of its plan. Until then, leave them out of commits, PRs and issues. On the plan's ticket, note only that a planning result exists and the owner holds it, so that the last PR's agent asks for it. If a result is lost, say so on #321 instead of redoing it.
-- **Act on what they find.** Handle a real bug found by `blast-radius` as a step-4 finding, with `blast-radius` as its reviewer. If you fix it in this PR, re-run step 3 and assess the new head once more. A plan that needs correcting is corrected in its ticket, without the assessment.
-- **Change nothing else.** Both reviews, their assignment, publication and merge rules stay as steps 5 to 7 set them.
-- **Use the vendored copies,** read by path, so every agent works from the pinned version. The `mattpocock-skills` plugin has its own `pr`, which can change.
-- **Use one agent.** `doubt-driven-development` may start one fresh sub-agent of the agent already at work per cycle. Where it says to offer another model, record "cross-model skipped: M5 trial" instead. Skip `blast-radius`'s `arena` step.
-- **Companions that aren't vendored:**
-  - `blast-radius`: for `how` and `why`, read the code, its history and its issue; for `unslop`, write plainly.
-  - `doubt-driven-development`: for `test-driven-development` use `tdd`, for `debugging-and-error-recovery` use `diagnosing-bugs`, for `source-driven-development` check the official docs, for `/review` the step-4 reviews, and for a persona in `agents/` use a plain sub-agent with the skill's own prompt.
-
-The pinned versions, their comparison with upstream and the discovery check per agent are in [the evidence](../evidence/m5/risk-skills.md).
+- **Worth running** when a mistake would show up far from the diff: a changed file format or schema that another program reads, a shared helper with many callers, a pin bump, or a small diff to startup, cleanup or CI that you don't trust.
+- **When:** after the step-4 fixes are committed and before step 5, on `origin/main...HEAD`, by reading `.agents/skills/blast-radius/SKILL.md`.
+- **One agent.** Skip its `arena` step.
+- **Its companions aren't vendored.** For `how` and `why`, read the code, its history and its issue. For `unslop`, write plainly.
+- **Findings** are step-4 findings with `blast-radius` as the reviewer: fix or answer them, and hold them with the rest. After a fix, re-run step 3 and check the new head once more. Give the owner the writeup in the session, and keep it and any proof script outside the working tree.
 
 ## Dependabot PRs
 
