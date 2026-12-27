@@ -55,7 +55,7 @@ def test_live_source_fills_all_three_layers_from_the_taipei_urls(tmp_path: Path)
 
     assert set(feeds.requests) == {YOUBIKE_URL, TCMSV_AVAILABLE_URL, TCMSV_DESC_URL, AIRBOX_URL}
     assert report.origins == {"YouBike": "live", "Parking": "live", "AirBox": "live"}
-    assert report.entity_counts == {"YouBike": 72, "Parking": 47, "AirBox": 40}
+    assert report.entity_counts == {"YouBike": 72, "Parking": 47, "AirBox": 26}
 
 
 def test_frozen_feeds_keep_their_rows_and_show_their_dates_after_reopening(tmp_path: Path) -> None:
@@ -72,7 +72,7 @@ def test_frozen_feeds_keep_their_rows_and_show_their_dates_after_reopening(tmp_p
     kpi = dispatch_http(reader, "GET", "/kpi").body
     assert kpi["layer_origins"] == {"YouBike": "live", "Parking": "live", "AirBox": "live"}
     assert kpi["citywide_open_parking"] == 6242
-    assert kpi["citywide_avg_pm25"] == pytest.approx(423 / 40)
+    assert kpi["citywide_avg_pm25"] == pytest.approx(51 / 26)
     assert kpi["degraded_layers"] == ["Parking", "AirBox"]
     assert kpi["layer_tags"] == {
         "YouBike": None, "Parking": "old 2026-10-19", "AirBox": "old 2026-09-01"

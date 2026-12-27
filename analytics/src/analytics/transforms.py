@@ -223,6 +223,8 @@ def parse_airbox(raw: bytes, captured_at: datetime, *, is_fallback: bool = False
     if feed_at is None:
         times = (_airbox_time(f.get("timestamp")) for f in feeds)
         feed_at = max((stamp for stamp in times if stamp is not None), default=None)
+    # The Taipei bounds also cover parts of New Taipei, so the Feed's own city decides (#192).
+    feeds = [f for f in feeds if f.get("area") == "taipei"]
     sensors = pl.DataFrame(
         {
             "entity_id": [str(f["device_id"]) for f in feeds],
