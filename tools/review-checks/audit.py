@@ -142,6 +142,8 @@ def _expected_reviewers(github, pull: dict) -> tuple[str, list[str]]:
         if not shown:
             raise
         author, _, _ = authorship(pull, github.pull_request_commits(pull["number"]))
+        if shown == {author}:  # left from before the disclosure was corrected
+            raise
     return author, [name for name in REVIEWERS if name in shown and name != author]
 
 

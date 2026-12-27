@@ -118,6 +118,13 @@ class Audit(unittest.TestCase):
         problems = self.run_main(self.archived(hub))[1]
         self.assertIn("PR 300: No agent is set to review a PR by Human.", problems)
 
+    def test_a_held_pr_is_reported_when_only_its_authors_check_is_left(self):
+        """The disclosure was corrected after Antigravity got its waiting check."""
+        hub = assigned(author="claude")
+        hub.pull["body"] = assigned(author="antigravity").pull["body"]
+        problems = self.run_main(self.archived(hub))[1]
+        self.assertIn("PR 300: No agent is set to review a PR by Antigravity.", problems)
+
     def test_a_docs_only_pr_needs_no_review_and_no_archive(self):
         hub = assigned()
         hub.files = [{"filename": "README.md"}]

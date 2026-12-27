@@ -317,6 +317,14 @@ class AddReviewer(unittest.TestCase):
                     start(hub, request(body="/add-reviewer antigravity"))
                 self.assertEqual(hub.writes, [])
 
+    def test_a_docs_only_pr_says_why_nobody_was_added(self):
+        hub = assigned(author="codex")
+        hub.files = [{"filename": "README.md"}]
+        with self.assertRaisesRegex(Refused, "wrote"):
+            add(hub, "codex")
+        with self.assertRaisesRegex(Refused, "omment again"):
+            start(hub, request(body="/add-reviewer antigravity"))
+
     def test_a_reviewer_whose_comment_was_deleted_cannot_be_started(self):
         hub = assigned("antigravity", author="codex")
         hub.comments.clear()

@@ -20,6 +20,7 @@ from assign import (
     ASSIGNMENT,
     MARK,
     Assignment,
+    DocsOnly,
     NoReviewer,
     Unassigned,
     assign,
@@ -206,7 +207,9 @@ def start(github, event: dict) -> dict:
     dead = record_of(run) if run["status"] == "in_progress" else None
     replaced = None
     if route == "submitted" and dead and not _sealed(run):
-        if route_of(run) == "session" and elapsed(github, dead) < LIMIT:
+        # The run of that review judges the comment by when it was posted, so this does too.
+        on_time = comment["created_at"] <= deadline(dead)
+        if route_of(run) == "session" and on_time and elapsed(github, dead) < LIMIT + GRACE:
             print("This answers the review that the owner started. Its own run picks it up.")
             return {}
         if route_of(run).startswith("submitted"):
@@ -267,7 +270,7 @@ def _add(github, number: int, reviewer: str) -> None:
     pull = _ready(github, number)  # on a draft, the comment counts once the PR is ready
     try:
         reviewers = assignment(github, pull).reviewers
-    except NoReviewer:
+    except (NoReviewer, DocsOnly):
         reviewers = {}
     except Unassigned as reason:
         raise Refused(f"{reason.title}. {reason}") from None
@@ -476,6 +479,10 @@ def seal(github, number: int, reviewer: str, attempt: dict, text: str | None) ->
     run = _open_check(github, number, reviewer, attempt)
     if github.pull_request(number)["head"]["sha"] != head_sha:
         supersede(github, run, "Superseded", "The PR has a newer commit.")
+        return None
+    if current_checks(github, number, head_sha)[run["name"]]["id"] != run["id"]:
+        # start() made the replacement, but could not close this one.
+        supersede(github, run, "Replaced", "The owner handed in another result.")
         return None
     try:
         pull = _allowed(github, number)

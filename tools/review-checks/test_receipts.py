@@ -486,6 +486,25 @@ class OneComment(unittest.TestCase):
         record = finish(hub, "antigravity", self.hand_in(hub, "P3"))
         self.assertEqual((record["status"], record["trivial_findings"]), ("completed", 1))
 
+    def test_a_replaced_result_is_not_sealed_when_its_check_could_not_be_closed(self):
+        hub = assigned(author="claude")
+        first = self.hand_in(hub, "P1")
+        text = collect(hub, 300, "antigravity", first)
+        with mock.patch("publisher.supersede", side_effect=OSError("502")):
+            with self.assertRaises(OSError):
+                self.hand_in(hub, "P3")
+        self.assertIsNone(seal(hub, 300, "antigravity", first, text))
+        self.assertEqual(
+            [(run["status"], run["conclusion"]) for run in hub.runs],
+            [("completed", "cancelled"), ("in_progress", None)],
+        )
+
+    def test_a_comment_edited_to_name_another_attempt_fails_at_once(self):
+        hub = assigned(author="claude")
+        attempt = self.hand_in(hub)
+        hub.comments[-1].update(body=session_result({"attempt": "0" * 36}), updated_at=AFTER)
+        self.assertIn("failed", collect(hub, 300, "antigravity", attempt) or "still waiting")
+
     def test_only_the_owner_can_hand_one_in(self):
         for changes in (
             {"author_association": "CONTRIBUTOR"},
@@ -511,6 +530,14 @@ class OneComment(unittest.TestCase):
         self.assertEqual(self.hand_in(hub, "P2"), {})
         record = finish(hub, "antigravity", attempt)
         self.assertEqual((record["status"], record["attempt_number"]), ("completed", 1))
+
+    def test_it_answers_a_started_review_when_only_the_runner_was_late(self):
+        hub = assigned(author="claude")
+        attempt = start(hub, request(body="/start-review antigravity"))
+        hub.clock += timedelta(minutes=16)
+        on_time = "2030-01-01T12:14:00Z"
+        self.assertEqual(self.hand_in(hub, created_at=on_time, updated_at=on_time), {})
+        self.assertEqual(finish(hub, "antigravity", attempt)["status"], "completed")
 
     def test_a_completed_review_is_not_replaced(self):
         hub = assigned(author="claude")

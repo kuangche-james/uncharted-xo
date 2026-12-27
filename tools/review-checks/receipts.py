@@ -175,9 +175,9 @@ def _from_session(github, number: int, run: dict, record: dict, left_out: list) 
         reference = f"issue_comment/{item['id']}"
         if submitted and reference != submitted:
             continue
-        if not match and submitted:
-            left_out.append((reference, "it is not in the agreed form"))
         if not match or match[1] not in (record["attempt_id"], record["reviewer"]):
+            if submitted:
+                left_out.append((reference, "it is not in the agreed form"))
             continue
         try:
             given = json.loads(match[2], object_pairs_hook=unique_keys)
