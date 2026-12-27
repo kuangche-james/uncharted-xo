@@ -1,6 +1,6 @@
 # M6 · Frozen M1–M5 evidence: verification
 
-[Issue #256](https://github.com/kuangche-james/uncharted-xo/issues/256) · [Tested revision](https://github.com/kuangche-james/uncharted-xo/commit/8ede3cefb79af88c798d16b1fd03790372dee4f0) · [Inventory](inventory.md) · [What is frozen, rules and corrections](../../../tools/evidence/README.md#frozen-m1m5-evidence)
+[Issue #256](https://github.com/kuangche-james/uncharted-xo/issues/256) · [Tested revision](https://github.com/kuangche-james/uncharted-xo/commit/e0005cc6ed2f59375bb7459d87df2c6582df1761) · [Inventory](inventory.md) · [What is frozen, rules and corrections](../../../tools/evidence/README.md#frozen-m1m5-evidence)
 
 On 2026-12-27, Claude Code ran the check on Linux with Python 3.12 and 3.13, without the network. It exited 0 and printed the committed inventory byte for byte.
 
