@@ -2,7 +2,9 @@
 
 [Issue #241](https://github.com/kuangche-james/uncharted-xo/issues/241) · [Rules, use and limits](../../../tools/evidence/README.md#production-sample)
 
-**State on 2026-12-26: the sample is empty.** The bootstrap PR ([#150](https://github.com/kuangche-james/uncharted-xo/issues/150)) and the first fix ([#183](https://github.com/kuangche-james/uncharted-xo/issues/183)) are both still open, so the rules were fixed before any production review. The owner approves them by merging the PR that adds this page.
+**State on 2026-12-27: the sample is complete.** With PR 304 as the bootstrap, the rules select PRs 307, 308, 313, 310 and 314, in merge order. The three planned fixes are first, second and fourth. PRs 316, 328, 330, 331 and 339 are eligible after them. [#260](https://github.com/kuangche-james/uncharted-xo/issues/260) publishes the results in M6.
+
+The rules were fixed on 2026-12-26, before any production review, and approved by the owner's merge of [PR 303](https://github.com/kuangche-james/uncharted-xo/pull/303).
 
 ## Excluded so far
 
@@ -26,12 +28,12 @@ On 2026-12-26 Claude Code ran the rules over all 82 PRs merged to `main` since t
 
 ## Repeat
 
-From the repository root in Bash on Linux, with `gh` signed in, `jq` and Python 3.12 or later. It lists every merge from #291 on. After the bootstrap PR merges, set `bootstrap` to its number. `first=1` with `bootstrap=6` repeats the check against past merges, plus any merged since.
+From the repository root in Bash on Linux, with `gh` signed in, `jq` and Python 3.12 or later. It lists every merge from #291 on. `bootstrap` is PR 304. `first=1` with `bootstrap=6` repeats the check against past merges, plus any merged since.
 
 ```bash
 set -euo pipefail
 first=291
-bootstrap=None
+bootstrap=304
 repo=kuangche-james/uncharted-xo
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

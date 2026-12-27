@@ -10,6 +10,7 @@ How one unit of work moves from a GitHub issue to `main`. Agents do the work and
 | **Linear** (project `uncharted-xo`) | Planning mirror, plus Linear-only issues for non-code work. Rules: `docs/agents/issue-tracker.md` § Linear mirror. | |
 | **GitHub ruleset** on `main` | Requires a pull request and a passing `analytics` check; blocks force-push and deletion. Nobody can bypass it. | Yes |
 | **Analytics CI** (`analytics` check) | Runs the `AGENTS.md` Setup, Lint and Test commands on every PR. | Yes |
+| **PR analysis** (`pr-analysis` job in Analytics CI, [#292](https://github.com/kuangche-james/uncharted-xo/issues/292)) | Shows two reports in the run's Summary: changed Python lines that no test ran (diff-cover), and the size of the change (Groma, until [#348](https://github.com/kuangche-james/uncharted-xo/issues/348) removes it). Details: `tools/pr-analysis/README.md`. | No |
 | **Fast checks** (`fast-checks` check, [#289](https://github.com/kuangche-james/uncharted-xo/issues/289)) | Runs `tools/fast-checks/run.py`, the same command as in step 3, on every PR. It picks the suites from the changed paths, actionlint for workflow files included, and lists each suite it skipped and why. | No |
 | **Infra CI** (`infra` check) | Runs the `AGENTS.md` Shell Lint and Test commands for `infra/gcp/` on PRs that change `infra/**` or `tools/shell/**`, then `infra/gcp/check-pin.sh`, which only warns. Also runs weekly (Mondays) to warn when the arch-boxes pin ages out. | No |
 | **Omarchy CI** (`omarchy` and `setup-container` checks) | Runs the `AGENTS.md` Shell Lint and Test commands for `omarchy/` and, as a separate job, `omarchy/setup.sh` twice in an `archlinux:latest` container, on PRs that change `omarchy/**`, `tools/shell/**` or `analytics/**`. | No |
@@ -80,7 +81,7 @@ These steps are for issue-driven repo work, which always has a GitHub issue. Lin
 
 ## Risk-assessment trial (M5)
 
-[#321](https://github.com/kuangche-james/uncharted-xo/issues/321) tests whether three vendored skills can tell which PRs need a second independent reviewer. Use them only on the plans and PRs it covers, until the owner decides the policy in [#244](https://github.com/kuangche-james/uncharted-xo/issues/244). No PR waits for them.
+[#321](https://github.com/kuangche-james/uncharted-xo/issues/321) tests whether three vendored skills can tell which PRs need a second independent reviewer. Use them only on the plans and PRs it covers, until the owner decides the policy in [#244](https://github.com/kuangche-james/uncharted-xo/issues/244). No PR waits for them. **The trial is over:** the owner decided on 2026-12-27 ([ADR-0007](../adr/0007-one-reviewer-per-code-pr.md)), so don't run them under these rules. [#351](https://github.com/kuangche-james/uncharted-xo/issues/351) removes this section and two of the skills, and keeps `blast-radius` as an optional check.
 
 | Skill | When | What to record |
 | --- | --- | --- |
@@ -105,7 +106,7 @@ Security-update PRs go through the same CI and ruleset, and the owner merges the
 
 ## Milestone close
 
-- Check the exit gate in `docs/poc-plan.md`.
+- Check the exit gate: in `docs/poc-plan.md` up to M4, and in the acceptance criteria of the milestone's spec issues from M5 on.
 - Run `mattpocock-skills:code-review` against the milestone's spec issue, over the whole milestone:
   - After `git fetch origin +main:refs/remotes/origin/main`, check out `origin/main`. The fixed point is the first parent of the milestone's first merged PR (`<merge commit>^1`): `a17c4c1` for M4, from [#112](https://github.com/kuangche-james/uncharted-xo/pull/112).
   - Write every finding to `docs/reviews/m<milestone>/signoff.jsonl` (schema in `docs/reviews/README.md`), so the retro tally counts it.

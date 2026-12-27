@@ -70,7 +70,7 @@ Within one file, an `event_id` appears once, records of one assignment agree on 
 
 ### Limits
 
-- The check covers form and consistency. It can't tell whether the evidence behind `verified` is real, so the trusted publisher ([#150](https://github.com/kuangche-james/uncharted-xo/issues/150)) has to look it up. A reader must not treat `disputed` values as authoritative.
+- The check covers form and consistency. It can't tell whether the evidence behind `verified` is real, so the trusted publisher ([`tools/review-checks/`](../review-checks/README.md)) looks it up on GitHub, or takes the provider's receipt or the owner's word. `method` says which. A reader must not treat `disputed` values as authoritative.
 - It can't detect data disguised as an identifier, a count or a model name. The producer of the record is trusted for that.
 - It has no clock. The caller refuses expired records and future capture times. Times from different machines aren't compared, because their clocks can differ.
 - It counts findings and doesn't describe them. Their text stays in the finding records.
@@ -143,4 +143,4 @@ The rejection tests inspect the destination, standard output, standard error and
 
 Keep the source dictionaries stable during capture. The example snapshots the list membership and copies each record before checking it. It assumes a trusted producer of identifiers, timestamps and counts. Format validation cannot establish identity or detect arbitrary data disguised as legitimate metadata. Only plain in-memory records are supported. Reject unsupported containers outright. No decoder, approval service, durable storage, telemetry or production hooks run here.
 
-Keep live wiring in [#150](https://github.com/kuangche-james/uncharted-xo/issues/150). [#235](https://github.com/kuangche-james/uncharted-xo/issues/235) defines the shared JSONL contract above; this demonstration keeps its own smaller record, which was never stored. [#224](https://github.com/kuangche-james/uncharted-xo/issues/224) covers broader submission, consent, retention and recovery checks. A local pass gives no assurance about those systems or other providers.
+The live records are written by [`tools/review-checks/`](../review-checks/README.md) ([#150](https://github.com/kuangche-james/uncharted-xo/issues/150)). [#235](https://github.com/kuangche-james/uncharted-xo/issues/235) defines the shared JSONL contract above; this demonstration keeps its own smaller record, which was never stored. [#224](https://github.com/kuangche-james/uncharted-xo/issues/224) covers broader submission, consent, retention and recovery checks. A local pass gives no assurance about those systems or other providers.
