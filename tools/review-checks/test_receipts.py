@@ -281,6 +281,7 @@ class Session(unittest.TestCase):
             "late": {"created_at": late, "updated_at": late},
             "edited": {"updated_at": AFTER},
             "different app": {"performed_via_github_app": {**ANTIGRAVITY, "id": 1}},
+            "missing app identity": {"performed_via_github_app": "antigravity-for-github"},
             "different user": {"author_association": "NONE"},
             "bot": {"user": {"login": "other[bot]", "type": "Bot"}},
             "other attempt": {"body": text.replace(attempt["attempt"], "0" * 36)},

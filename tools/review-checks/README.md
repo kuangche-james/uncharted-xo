@@ -91,7 +91,7 @@ Each start is one attempt with its own ID, revision and check, so a retry leaves
 
 ## Publishing a review
 
-A review and its publication are separate ([#237](https://github.com/kuangche-james/uncharted-xo/issues/237)). The reviewer can write nothing. `publisher.py` treats a result as untrusted text and is the only part that publishes one.
+A review and its publication are separate ([#237](https://github.com/kuangche-james/uncharted-xo/issues/237)). The Actions review job is read-only. Codex and Antigravity can post their own receipts on the PR. Only `publisher.py` publishes the review results to the checks, treating all submissions as untrusted text.
 
 1. **Start** opens the attempt if the PR is open and ready, the reviewer is assigned to its head and authorship is still clear.
 2. **Seal** checks that the attempt is open, that its commit is still the head and that the result has the agreed form. The result is kept as the artifact `review-<PR>-<head SHA>-<reviewer>`. Then the check shows only that a result is in, with its SHA-256. If one of these steps fails, the attempt stays open, and re-running the publish job tries again.
@@ -167,7 +167,7 @@ It is checked before the review, before sealing and before publishing. A push ch
 | Route | What the reviewer can see | What the owner does |
 | --- | --- | --- |
 | Claude in GitHub Actions | The guidelines from `main`, plus the diff and files of the exact head as plain files. No PR description, comments or `docs/reviews/`. Its only tools are Read, Grep and Glob. | Comments `@claude review this PR` |
-| Claude Code, Codex or Antigravity session | Whatever the session can open | Starts a new session with a read-only checkout of the head. Gives it neither the PR page nor another review. Submits the result only once the other review is sealed or runs in the Claude job, which can't see comments. |
+| Claude Code, Codex or Antigravity session | Whatever the session can open | Starts a fresh session with a read-only checkout of the head, without the PR discussion or another review. The owner or the Antigravity app submits only once the other review is sealed or runs in the Claude job, which can't see comments. |
 | Codex on GitHub | The PR page, probably with its comments. It posts its own review at once, so nothing can hold it back. | Requests it before any other review or self-review finding is on the PR. The Claude job can't see it. |
 
 Self-review findings stay off the PR, its description and its branch until both reviews are released.

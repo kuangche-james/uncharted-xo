@@ -171,10 +171,11 @@ def _from_session(github, number: int, record: dict, left_out: list) -> list[dic
             given = json.loads(match[2], object_pairs_hook=unique_keys)
         except (ValueError, RecursionError):
             given = None
-        app = item.get("performed_via_github_app") or {}
+        app = item.get("performed_via_github_app")
         via_antigravity = (
             record["reviewer"] == "antigravity"
             and _owner_account(item)
+            and isinstance(app, dict)
             and app.get("id") == ANTIGRAVITY_APP_ID
         )
         if not (from_owner(item) or via_antigravity):
