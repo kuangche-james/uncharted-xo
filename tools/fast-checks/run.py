@@ -18,10 +18,12 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 
 SHELLCHECK = "uvx --from shellcheck-py==0.12.0.1 shellcheck"
-# Bats runs its tests side by side only where GNU parallel is installed.
-JOBS = '$(command -v parallel >/dev/null && echo "--jobs $(nproc)")'
+# Test files side by side, where GNU parallel is installed. Not the tests within a file: with
+# bats 1.13 and bash 5.3 those ignore SIGINT, so the ones that send it fail.
+JOBS = ('$(command -v parallel >/dev/null &&'
+        ' echo "--jobs $(nproc) --no-parallelize-within-files")')
 
-# How long one command may take. The slowest takes 3 minutes, or 8 without GNU parallel.
+# How long one command may take. The slowest takes 4 minutes, or 8 without GNU parallel.
 SECONDS = int(os.environ.get("FAST_CHECKS_SECONDS", "900"))
 SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
