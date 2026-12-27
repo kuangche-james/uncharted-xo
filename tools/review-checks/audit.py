@@ -3,6 +3,7 @@
 It only reads: GitHub's checks, and the archive in docs/reviews/.
 """
 
+import argparse
 import json
 import sys
 from collections import Counter
@@ -11,7 +12,17 @@ from pathlib import Path
 from typing import NamedTuple
 
 from archive import archive, reviewed_commits
-from assign import REVIEWERS, Held, authorship, checks_of, current_checks, select
+from assign import (
+    ASSIGNMENT,
+    REVIEWERS,
+    DocsOnly,
+    NoReviewer,
+    Unassigned,
+    assignment,
+    authorship,
+    checks_of,
+    current_checks,
+)
 from attempts import record_of
 from client import GitHub
 from publisher import Refused
@@ -113,13 +124,39 @@ def _archive_problems(github, folder: Path, number: int) -> list[str]:
     return [f"PR {number}: {problem}" for problem in problems]
 
 
+def _expected_reviewers(github, pull: dict) -> tuple[str, list[str]]:
+    """The author and who had to review the merge revision, or raise Unassigned.
+
+    M5 assigned two reviewers by a rule that is gone, so the checks count as well, also one
+    that GitHub marked stale. A cancelled one was no longer assigned.
+    """
+    shown = {
+        run["external_id"].split("/")[-2]
+        for run in checks_of(github, pull["number"], pull["head"]["sha"])
+        if run["name"] != ASSIGNMENT and run["conclusion"] != "cancelled"
+    }
+    try:
+        found = assignment(github, pull)
+        author, shown = found.author, shown | found.reviewers.keys()
+    except (DocsOnly, NoReviewer):
+        if not shown:
+            raise
+        author, _, _ = authorship(pull, github.pull_request_commits(pull["number"]))
+        if shown == {author}:  # left from before the disclosure was corrected
+            raise
+    return author, [name for name in REVIEWERS if name in shown and name != author]
+
+
 def audit(github, folder: Path, number: int) -> tuple[list[Pair], list[str]]:
-    """The two pairings of this merged PR, and what is missing, stale or different."""
+    """The pairings of this merged PR, and what is missing, stale or different."""
     pull = github.pull_request(number)
     head_sha = pull["head"]["sha"]
-    author, _, _ = authorship(pull, github.pull_request_commits(number))
+    try:
+        author, reviewers = _expected_reviewers(github, pull)
+    except DocsOnly:
+        return [], []
     pairs, problems = [], []
-    for reviewer in select(author, number):
+    for reviewer in reviewers:
         who = f"PR {number}, {reviewer}"
         records = map(record_of, checks_of(github, number, head_sha))
         statuses = [r["status"] for r in records if r and r["reviewer"] == reviewer]
@@ -170,12 +207,16 @@ def _row(pair: Pair) -> str:
     return f"| {' | '.join(cells)} |"
 
 
-def main(github, folder: Path, numbers: list[int]) -> None:
+def main(github, folder: Path, args: list[str]) -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--all-pairings", action="store_true")
+    parser.add_argument("numbers", type=int, nargs="+")
+    wanted = parser.parse_args(args)
     pairs, problems = [], []
-    for number in numbers:
+    for number in wanted.numbers:
         try:
             found, wrong = audit(github, folder, number)
-        except (Held, Refused, OSError) as reason:
+        except (Unassigned, Refused, OSError) as reason:
             problems.append(f"PR {number}: {reason}")
             continue
         pairs += found
@@ -185,9 +226,11 @@ def main(github, folder: Path, numbers: list[int]) -> None:
     )
     print("| --- | --- | --- | --- | --- | --- | --- |")
     print("\n".join(map(_row, pairs)))
-    if problems := problems + uncovered(pairs):
+    if wanted.all_pairings:
+        problems += uncovered(pairs)
+    if problems:
         sys.exit("\n".join(problems))
 
 
 if __name__ == "__main__":
-    main(GitHub.from_env(), Path(sys.argv[1]), [int(number) for number in sys.argv[2:]])
+    main(GitHub.from_env(), Path(sys.argv[1]), sys.argv[2:])

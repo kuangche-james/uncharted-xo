@@ -8,7 +8,7 @@ Other M4 PRs opened before [#128](https://github.com/kuangche-james/uncharted-xo
 
 - **Per PR:** `docs/reviews/m<milestone>/pr-<n>.jsonl` (where `<n>` is the GitHub PR number; for M4: `docs/reviews/m4/pr-<n>.jsonl`), committed in that PR up to M5's [#150](https://github.com/kuangche-james/uncharted-xo/issues/150), and in an archive PR after the merge from then on (§ Archive PRs). One JSON object per line, one line per finding. If a PR has zero findings across all reviews, commit an empty file. A Dependabot PR needs no file, since Dependabot can't commit one; the owner reviews it (`docs/agents/sdlc.md` § Dependabot PRs).
 - **Review attempts:** `docs/reviews/m<milestone>/pr-<n>.attempts.jsonl`, one line per event of a Codex, Claude or Antigravity attempt, clean and failed ones included. It has [its own format](../../tools/evidence/README.md#review-attempt-records), so read it separately and leave it out of finding tallies.
-- **Milestone sign-off:** `docs/reviews/m<milestone>/signoff.jsonl` (for M4: `docs/reviews/m4/signoff.jsonl`), written by the sign-off `mattpocock-skills:code-review` (`docs/agents/sdlc.md` § Milestone close) in the same format.
+- **Milestone sign-off:** `docs/reviews/m<milestone>/signoff.jsonl` (for M4: `docs/reviews/m4/signoff.jsonl`), written by the sign-off `mattpocock-skills:code-review` (`docs/agents/sdlc.md` § Milestone close) and, from M6, the two reviewers of § Milestone review, in the same format.
 - **Milestone-close audit:** `docs/reviews/m<milestone>/audit.jsonl` (for M4: `docs/reviews/m4/audit.jsonl`), written by `ponytail-audit` in the same format.
 
 ## Scope
@@ -17,9 +17,9 @@ Record every finding from every review that ran: the step-4 self-reviews (`therm
 
 ## Archive PRs
 
-A push to a reviewed branch makes both agent reviews stale, so records reach the repository after the merge:
+A push to a reviewed branch makes its agent reviews stale, so records reach the repository after the merge:
 
-1. Hold the self-review findings outside the branch until both agent reviews are released, or the owner says none will be started. Then post them on the PR as one comment: a line `Self-review findings`, then the rows in a `jsonl` code block. Never earlier, or a reviewer could read them.
+1. Hold the self-review findings outside the branch until every assigned agent review is released, or the owner says none will be started. A docs-only PR has none to wait for, unless the owner added a reviewer. Then post them on the PR as one comment: a line `Self-review findings`, then the rows in a `jsonl` code block. Never earlier, or a reviewer could read them.
 2. After the merge, within 90 days, run `tools/review-checks/archive.py` ([how](../../tools/review-checks/README.md#archive)). It writes both files.
 3. Put the self-review rows first in `pr-<n>.jsonl`, renumber the `id`s, and set `verdict`, `resolution`, `same_as`, `introduced` and `fixed_in` on the agent rows. The script leaves `verdict` as `null`; no row is archived that way.
 4. Open a PR that changes only `docs/reviews/**`. One PR can cover several merged PRs. The owner reviews it, and it gets no agent reviews and no record of its own.
@@ -31,11 +31,11 @@ Each line is a single JSON object with these 17 fields:
 | Field | Type | Format / allowed values |
 | :--- | :--- | :--- |
 | `id` | string | `pr<n>-<seq>` (1-based sequential integer within the PR file, where `<n>` is the GitHub PR number, e.g. `pr141-1`), `signoff-<seq>` in `signoff.jsonl`, or `audit-<seq>` in `audit.jsonl` |
-| `base_sha` | string \| null | Abbreviated 7-char SHA of `origin/main` at the review base (in `signoff.jsonl`, the fixed point; `null` for whole-repo `audit.jsonl`) |
+| `base_sha` | string \| null | Abbreviated 7-char SHA of `origin/main` at the review base (in `signoff.jsonl`, the start of the range; `null` for whole-repo `audit.jsonl`) |
 | `reviewed_sha` | string | Abbreviated 7-char SHA of `HEAD` reviewed in that round (or the `main` commit reviewed for `signoff.jsonl` and `audit.jsonl`) |
 | `reviewer` | string | Canonical name: `thermo-nuclear-review`, `mattpocock-skills:code-review`, `code-review-and-quality`, `security-and-hardening`, `failure-path-check`, `ponytail-review`, `blast-radius`, `coderabbit`, `codex`, `claude`, `antigravity`, `ponytail-audit`, `owner`, or `ci` |
 | `stage` | string | `self-review`, `post-pr`, `owner`, or `ci` (use `signoff` in `signoff.jsonl` and `audit` in `audit.jsonl`). `ponytail-review` is `post-pr` on PRs opened before the PR for #149, and `self-review` from that PR on. `failure-path-check` and `blast-radius` are `self-review`, except that `failure-path-check` was `post-pr` on PR 166, where a trial run came after the PR opened |
-| `round` | integer | 1-based review round for that reviewer on this PR (`1` for single-pass reviews, `signoff.jsonl` and `audit.jsonl`) |
+| `round` | integer | 1-based review round for that reviewer on this PR (`1` for single-pass reviews and `audit.jsonl`; in `signoff.jsonl`, `2` for a closing milestone review that follows a halfway one) |
 | `location` | string | `path:line` (e.g. `docs/agents/sdlc.md:57`), `path` for a whole-file note, or `pr` for the PR description |
 | `summary` | string | Single-line summary of the finding |
 | `link` | string \| null | URL of the PR comment or review thread, or `null` when none exists (e.g. local self-reviews) |

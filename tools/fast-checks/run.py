@@ -16,6 +16,9 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
+sys.path.append(str(REPO / "tools/evidence"))
+
+from docs_only import docs_only, is_doc
 
 SHELLCHECK = "uvx --from shellcheck-py==0.12.0.1 shellcheck"
 # Test files side by side, where GNU parallel is installed. Not the tests within a file: with
@@ -27,8 +30,8 @@ JOBS = ('$(parallel --version 2>/dev/null </dev/null | grep -q "^GNU parallel" &
 SECONDS = int(os.environ.get("FAST_CHECKS_SECONDS", "900"))
 SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
-# No suite reads these.
-DOCS = ("*.md", "docs/*", ".agents/*")
+# No suite reads these either, though a change to them is not docs-only.
+UNREAD = ("docs/*", ".agents/*")
 
 # Each suite: the paths it depends on, and its commands. `*` crosses folders. A path that no
 # suite names, such as this file, runs them all. Quick suites come first.
@@ -41,7 +44,8 @@ SUITES = {
          " -ignore 'unexpected key \"queue\"'"],
     ),
     "fast-checks": (
-        ["tools/fast-checks/test_run.py", ".github/workflows/fast-checks.yml"],
+        ["tools/fast-checks/test_run.py", "tools/evidence/docs_only.py",
+         ".github/workflows/fast-checks.yml"],
         ["python3 -B -m unittest discover -s tools/fast-checks"],
     ),
     "review-checks": (
@@ -110,19 +114,19 @@ def matches(path, patterns):
 
 
 def select(base):
-    """Why each suite runs: {suite: reason}."""
+    """Why each suite runs: {suite: reason}, and whether the change is docs-only."""
     try:
         paths = changed_paths(base)
     except (OSError, subprocess.CalledProcessError) as error:
         detail = os.fsdecode(getattr(error, "stderr", None) or b"").strip() or error
-        return dict.fromkeys(SUITES, f"can't tell what changed since {base}: {detail}")
-    code = [path for path in paths if not matches(path, DOCS)]
+        return dict.fromkeys(SUITES, f"can't tell what changed since {base}: {detail}"), False
+    code = [path for path in paths if not (is_doc(path) or matches(path, UNREAD))]
     selected = {}
     for path in code:
         users = [name for name, (patterns, _) in SUITES.items() if matches(path, patterns)]
         for name in users or SUITES:
             selected.setdefault(name, path if users else f"{path} could affect any suite")
-    return selected
+    return selected, docs_only(paths)
 
 
 def run(commands):
@@ -174,7 +178,7 @@ def main():
 
     for number in SIGNALS:
         signal.signal(number, on_signal)
-    selected = select(args.base)
+    selected, only_docs = select(args.base)
     summary = []
     failed = False
     for name, (patterns, commands) in SUITES.items():
@@ -191,6 +195,8 @@ def main():
             label = "FAILED" if failure else "passed"
             summary.append(f"{label:9} {name:16} {took:5} {failure or selected[name]}")
     print("\nFast checks:", *summary, sep="\n")
+    if only_docs:
+        print("This change is docs-only, as tools/evidence/docs_only.py defines it.")
     print("Never run here, too slow: omarchy/test/container.sh and exact-app/scripts/check.sh.")
     if failed:
         print("If a tool is missing, tools/cloud/check.sh names the repair.")

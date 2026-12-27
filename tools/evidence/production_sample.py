@@ -2,6 +2,8 @@
 
 from datetime import datetime
 
+from docs_only import docs_only, is_doc
+
 # Copied from upstream unchanged, so an update there is a dependency update.
 VENDORED = (".agents/skills/", "omarchy/vendor/")
 
@@ -51,10 +53,6 @@ def _check(merges: list[dict], bootstrap: int | None) -> None:
         raise InvalidMerge(f"bootstrap #{bootstrap} is not among the merges")
 
 
-def _is_doc(path: str) -> bool:
-    return path.endswith(".md") or path.startswith("docs/")
-
-
 def _is_dependency(path: str, files: list[str]) -> bool:
     if path.startswith(VENDORED):
         return True
@@ -67,9 +65,9 @@ def _is_dependency(path: str, files: list[str]) -> bool:
 
 def _exclusion_reason(files: list[str]) -> str | None:
     """Return why these changed files keep a merge out of the sample, or None."""
-    if all(_is_doc(path) for path in files):
+    if docs_only(files):
         return "docs_only"
-    if all(_is_doc(path) or _is_dependency(path, files) for path in files):
+    if all(is_doc(path) or _is_dependency(path, files) for path in files):
         return "dependency_only"
     return None
 

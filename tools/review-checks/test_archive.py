@@ -76,7 +76,7 @@ class Archive(unittest.TestCase):
                 "round": 1,
                 "location": "analytics/gate.py:3",
                 "summary": "Bug",
-                "link": "https://example.invalid/901",
+                "link": "https://example.invalid/903",
                 "severity_raw": "P1",
                 "severity": "major",
                 "verdict": None,

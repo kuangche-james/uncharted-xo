@@ -106,8 +106,14 @@ class Rejection(unittest.TestCase):
         self.assert_field_rejected("primary_author", "someone", "")
         self.assert_field_rejected("repository", None, "someone/else")
         for field in ("milestone", "pull_request"):
-            self.assert_field_rejected(field, None, 0, -1, True, 1.0, "183")
+            self.assert_field_rejected(field, 0, -1, True, 1.0, "183")
+        self.assert_field_rejected("pull_request", None)
         self.assert_field_rejected("issue", 0, True, "183")
+
+    def test_a_pr_without_a_milestone_is_unknown(self):
+        first, _ = read_jsonl(EXAMPLE)
+        first["milestone"] = None
+        self.assertEqual(read_jsonl(write_jsonl([first])), [first])
 
     def test_every_other_field_takes_only_its_own_values(self):
         for field in ("schema_version", "event_type", "classification", "trigger"):

@@ -16,14 +16,18 @@ from pathlib import Path
 from typing import NamedTuple
 
 from assign import (
+    ADD,
     ASSIGNMENT,
     MARK,
-    Held,
-    authorship,
+    Assignment,
+    DocsOnly,
+    NoReviewer,
+    Unassigned,
+    assign,
+    assignment,
     checks_of,
     current_checks,
     fork_authorization,
-    select,
 )
 from attempts import (
     LIMIT,
@@ -44,7 +48,7 @@ from attempts import (
 )
 from client import GitHub
 from receipts import collect as find_result
-from receipts import from_owner, route_of, unique_keys
+from receipts import from_owner, route_of, unedited_from_owner, unique_keys
 from review_attempts import FIELDS, write_jsonl
 
 # What one finding may hold. A result with anything else is not used at all.
@@ -62,6 +66,8 @@ COMMANDS = {
     "accepted": re.compile(
         r"/accept-review (codex) ((?:issue_comment|pull_request_review)/[1-9][0-9]{0,18})\s*\Z"
     ),
+    # A finished review, handed in without a start (#346).
+    "submitted": re.compile(r"/submit-review (antigravity)\s"),
 }
 STOP = re.compile(
     r"/stop-review (codex|claude|antigravity) (quota|outage|error|unclear)"
@@ -83,6 +89,7 @@ METHODS = {
     "codex_github": "provider_receipt",
     "session": "owner_attestation",
     "accepted": "owner_attestation",
+    "submitted": "owner_attestation",
 }
 # What a result can say about its session. Each value has the form of the #235 record.
 ABOUT = (
@@ -129,16 +136,26 @@ class Sealed(NamedTuple):
     text: str
 
 
-def _allowed(github, number: int) -> dict:
-    """The PR, if its current head may be reviewed and published."""
+def _ready(github, number: int) -> dict:
     pull = github.pull_request(number)
     if pull["state"] != "open" or pull["draft"]:
         raise Refused("The PR is not open and ready.")
+    return pull
+
+
+def _assignment(github, pull: dict) -> Assignment:
+    try:
+        return assignment(github, pull)
+    except Unassigned as reason:
+        raise Refused(f"{reason.title}. {reason}") from None
+
+
+def _allowed(github, number: int) -> dict:
+    """The PR, if its current head may be reviewed and published."""
+    pull = _ready(github, number)
     words = fork_authorization(pull)
     if words and not any(
-        comment["body"].strip() == words
-        and from_owner(comment)
-        and comment["created_at"] == comment["updated_at"]
+        comment["body"].strip() == words and unedited_from_owner(comment)
         for comment in github.issue_comments(number)
     ):
         raise Refused(f"This head is from a fork. The owner has to comment: {words}")
@@ -157,7 +174,8 @@ def _assigned(github, number: int, head_sha: str) -> dict[str, dict]:
 def start(github, event: dict) -> dict:
     """Open one attempt for the owner's request, or raise Refused and write nothing.
 
-    Return what the workflow needs next: nothing when the owner only stopped a review.
+    Return what the workflow needs next: nothing when the owner only stopped a review or
+    added a reviewer.
     """
     comment = event["comment"]
     route, command = next(
@@ -165,15 +183,19 @@ def start(github, event: dict) -> dict:
         (None, None),
     )
     stopping = STOP.match(comment["body"])
+    adding = ADD.match(comment["body"])
     if (
         event["action"] != "created"
         or "pull_request" not in event["issue"]
         or not from_owner(comment)
-        or not (command or stopping)
+        or not (command or stopping or adding)
     ):
-        raise Refused("Only the owner's own new comment on a PR starts or stops a review.")
-    reviewer = (command or stopping)[1]
+        raise Refused("Only the owner's own new comment on a PR is a review command.")
+    reviewer = (command or stopping or adding)[1]
     number = event["issue"]["number"]
+    if adding:
+        _add(github, number, reviewer)
+        return {}
     pull = _allowed(github, number)
     head_sha = pull["head"]["sha"]
     run = _assigned(github, number, head_sha).get(reviewer)
@@ -183,12 +205,28 @@ def start(github, event: dict) -> dict:
         _stop(github, pull, run, reviewer, comment, *stopping.groups()[1:])
         return {}
     dead = record_of(run) if run["status"] == "in_progress" else None
-    if dead and (_sealed(run) or elapsed(github, dead) < LIMIT + GRACE):
+    replaced = None
+    if route == "submitted" and dead and not _sealed(run):
+        # The run of that review judges the comment by when it was posted, so this does too.
+        on_time = comment["created_at"] <= deadline(dead)
+        if route_of(run) == "session" and on_time and elapsed(github, dead) < LIMIT + GRACE:
+            print("This answers the review that the owner started. Its own run picks it up.")
+            return {}
+        if route_of(run).startswith("submitted"):
+            if comment["id"] < int(route_of(run).rpartition("/")[2]):
+                raise Refused("A newer result is in already.")
+            replaced = run
+    if dead and not replaced and (_sealed(run) or elapsed(github, dead) < LIMIT + GRACE):
         raise Refused("This review has already started.")
     record = _new_record(github, pull, run, reviewer, comment)
+    detail = command.groups()[1:]
+    if route == "submitted":
+        record["started_at"] = None  # nobody saw it begin
+        detail = [f"issue_comment/{comment['id']}"]
     if dead:
-        _fail(github, run, {"error": "timed_out"})
-        cancel_run_of(github, dead)
+        if not replaced:
+            _fail(github, run, {"error": "timed_out"})
+            cancel_run_of(github, dead)
         run = {**run, "status": "completed"}
     if route == "claude_action":
         # The workflow signs in with the owner's subscription token and has no API key.
@@ -200,13 +238,15 @@ def start(github, event: dict) -> dict:
             "Review in progress",
             "The owner started this review.",
             record,
-            f"- Route: `{' '.join([route, *command.groups()[1:]])}`",
+            f"- Route: `{' '.join([route, *detail])}`",
         ),
     }
     if run["status"] == "completed":  # a retry, so keep the earlier outcome
         run = github.create_check_run(
             name=run["name"], head_sha=head_sha, external_id=run["external_id"], **fields
         )
+        if replaced:  # only now, or a failure above would leave no check that counts
+            supersede(github, replaced, "Replaced", "The owner handed in another result.")
     else:
         run = github.update_check_run(run["id"], **fields)
     # A push before this line may have retired the check before it was written here.
@@ -225,14 +265,28 @@ def start(github, event: dict) -> dict:
     }
 
 
+def _add(github, number: int, reviewer: str) -> None:
+    """Give the reviewer the owner just named a waiting check. It starts no review."""
+    pull = _ready(github, number)  # on a draft, the comment counts once the PR is ready
+    try:
+        reviewers = assignment(github, pull).reviewers
+    except (NoReviewer, DocsOnly):
+        reviewers = {}
+    except Unassigned as reason:
+        raise Refused(f"{reason.title}. {reason}") from None
+    if reviewer not in reviewers:
+        raise Refused(
+            f"Nobody was added. Either {reviewer.capitalize()} wrote this PR and can't review it, "
+            "or GitHub doesn't list this comment yet. In that case, comment again."
+        )
+    assign(github, number)
+
+
 def _new_record(github, pull: dict, run: dict, reviewer: str, comment: dict) -> dict:
     number, head_sha = pull["number"], pull["head"]["sha"]
-    try:
-        roles = authorship(pull, github.pull_request_commits(number))
-    except Held as reason:
-        raise Refused(f"Authorship is unclear: {reason}") from None
-    if reviewer not in select(roles[0], number):
-        raise Refused(f"{reviewer.capitalize()} can't review this author's PR.")
+    found = _assignment(github, pull)
+    if reviewer not in found.reviewers:
+        raise Refused(f"{reviewer.capitalize()} is not set to review this PR.")
     earlier = [
         record
         for other in checks_of(github, number, head_sha)
@@ -241,7 +295,7 @@ def _new_record(github, pull: dict, run: dict, reviewer: str, comment: dict) -> 
     if any(record["status"] == "completed" for record in earlier):
         raise Refused("This review is already complete for this commit.")
     return {
-        **opened(github, pull, run, reviewer, roles, earlier),
+        **opened(github, pull, run, reviewer, found, earlier),
         "started_at": comment["created_at"],
     }
 
@@ -426,6 +480,10 @@ def seal(github, number: int, reviewer: str, attempt: dict, text: str | None) ->
     if github.pull_request(number)["head"]["sha"] != head_sha:
         supersede(github, run, "Superseded", "The PR has a newer commit.")
         return None
+    if current_checks(github, number, head_sha)[run["name"]]["id"] != run["id"]:
+        # start() made the replacement, but could not close this one.
+        supersede(github, run, "Replaced", "The owner handed in another result.")
+        return None
     try:
         pull = _allowed(github, number)
     except Refused as reason:
@@ -447,7 +505,7 @@ def seal(github, number: int, reviewer: str, attempt: dict, text: str | None) ->
             result = current
     # When the review ended, which can be long before this runs. It can't be in the future.
     now = ended_now(github, record_of(run))
-    ended = min(max(result.pop("ended_at", None) or now, record_of(run)["started_at"]), now)
+    ended = min(max(result.pop("ended_at", None) or now, record_of(run)["started_at"] or ""), now)
     if result.get("subscription_basis") == "not_included":
         why = "It was not covered by a subscription, so it doesn't count."
         _finish(
@@ -482,9 +540,9 @@ def mark_sealed(github, number: int, reviewer: str, attempt: dict, sealed: str) 
     github.update_check_run(
         run["id"],
         output=output(
-            "Sealed until the other review is in",
-            "The result is in. It stays hidden until both reviews are sealed, so "
-            "neither reviewer can see the other's.",
+            "Sealed until every assigned review is in",
+            "The result is in. It stays hidden until every assigned review is sealed, so "
+            "no reviewer can see another's.",
             record_of(run),
             *notes_of(run),
             *_left_out(json.loads(sealed)["result"]),
@@ -501,13 +559,22 @@ def collect(github, number: int, reviewer: str, attempt: dict) -> str | None:
 
 
 def release(github, number: int, head_sha: str) -> list[dict] | None:
-    """Publish the sealed reviews of this head, if both assigned reviewers have one.
+    """Publish the sealed reviews of this head, once no assigned reviewer can still seal one.
+
+    One that ended without a result doesn't hold back the others.
 
     Otherwise publish nothing, and return the assigned checks as they were seen.
     """
     runs = _assigned(github, number, head_sha)
     seals = {reviewer: _sealed(run) for reviewer, run in runs.items()}
-    if len(seals) != 2 or not all(seals.values()):
+    # A check that was just made can be missing from GitHub's list, so this asks who has to be there.
+    expected = _assignment(github, github.pull_request(number)).reviewers
+    waited_for = [name for name, run in runs.items() if run["status"] != "completed"]
+    if (
+        expected.keys() - seals.keys()
+        or not any(seals.values())
+        or not all(seals[name] for name in waited_for)
+    ):
         return list(runs.values())
     assigned = {reviewer: run["id"] for reviewer, run in runs.items()}
     waiting = []
@@ -516,7 +583,7 @@ def release(github, number: int, head_sha: str) -> list[dict] | None:
             texts = github.artifact_texts(sealed_name(number, head_sha, reviewer))
             waiting.append((reviewer, run, matching(texts, seals[reviewer][1])))
     for reviewer, run, submission in waiting:
-        # Again for each, because a push or a correction can arrive between the two.
+        # Again for each, because a push or a correction can arrive between two of them.
         if _allowed(github, number)["head"]["sha"] != head_sha:
             raise Refused("The PR has a newer commit.")
         now = _assigned(github, number, head_sha)

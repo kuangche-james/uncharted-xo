@@ -58,7 +58,10 @@ class Selection(unittest.TestCase):
     def test_docs_only_merges_are_left_out(self):
         self.assert_reason("docs_only", "README.md", "tools/evidence/README.md")
         self.assert_reason("docs_only", "docs/reviews/m5/pr-11.jsonl")
-        self.assert_reason("docs_only", "docs/evidence/m5/hud.png", "AGENTS.md")
+        self.assert_reason("docs_only", "docs/reviews/m5/pr-11.jsonl", "AGENTS.md")
+
+    def test_a_file_in_docs_that_is_not_text_counts(self):
+        self.assert_reason(None, "docs/evidence/m5/hud.png", "AGENTS.md")
 
     def test_mixed_and_supporting_changes_count(self):
         records = "docs/reviews/m5/pr-11.jsonl"

@@ -8,7 +8,7 @@ from assign import assign
 from attempts import record_of
 from fake_github import FakeGitHub
 from publisher import Refused, release, seal, start
-from test_publisher import assigned, check, comment, keep, request, result, submit
+from test_publisher import assigned, check, comment, keep, posted, request, result, submit
 from test_receipts import clean_receipt, finish, session_result
 
 SHA = "a" * 40
@@ -59,33 +59,86 @@ def rows(hub):
 
 
 WAITING = ("queued", None)
+# What a PR by Codex gets, which is what github() makes.
+CLAUDE_WAITS = {"Review: Claude": WAITING}
 
 
 class PrimaryAuthor(unittest.TestCase):
-    def test_the_two_agents_that_did_not_write_the_pr_review_it(self):
-        for author, reviewers in {
-            "codex": {"Review: Claude", "Review: Antigravity"},
-            "claude": {"Review: Codex", "Review: Antigravity"},
-            "antigravity": {"Review: Codex", "Review: Claude"},
-        }.items():
+    def test_the_author_decides_who_reviews(self):
+        for author, reviewer in {"claude": "Antigravity", "codex": "Claude"}.items():
             with self.subTest(author):
                 hub = github(body=disclosure(author))
                 assign(hub, 300)
-                self.assertEqual(rows(hub), dict.fromkeys(reviewers, WAITING))
+                self.assertEqual(rows(hub), {f"Review: {reviewer}": WAITING})
                 self.assertEqual({run["head_sha"] for run in hub.runs}, {SHA})
 
 
-class HumanAuthor(unittest.TestCase):
-    def test_the_pr_number_rotates_the_reviewers(self):
-        for number, reviewers in {
-            300: {"Review: Codex", "Review: Claude"},
-            301: {"Review: Claude", "Review: Antigravity"},
-            302: {"Review: Antigravity", "Review: Codex"},
+def names(reviewer, **changes):
+    """The owner's comment that adds a reviewer."""
+    return comment(f"/add-reviewer {reviewer}", **changes)
+
+
+class NamedByTheOwner(unittest.TestCase):
+    def test_a_pr_the_table_does_not_cover_waits_until_the_owner_names_a_reviewer(self):
+        for case, body in {
+            "a human wrote it": disclosure("human"),
+            "Antigravity wrote it": disclosure("antigravity"),
+            "its usual reviewer contributed": disclosure("claude", "antigravity"),
         }.items():
-            with self.subTest(number):
-                hub = github(number, disclosure("human"))
-                assign(hub, number)
-                self.assertEqual(rows(hub), dict.fromkeys(reviewers, WAITING))
+            with self.subTest(case):
+                hub = github(body=body)
+                assign(hub, 300)
+                self.assertEqual(rows(hub), {"Review assignment": ("completed", "failure")})
+                self.assertIn("/add-reviewer", hub.runs[0]["output"]["summary"])
+
+                hub.comments.append(names("codex"))
+                assign(hub, 300)
+                self.assertEqual(
+                    rows(hub),
+                    {"Review assignment": ("completed", "success"), "Review: Codex": WAITING},
+                )
+
+    def test_the_owner_can_name_a_contributor_who_is_then_flagged(self):
+        hub = github(body=disclosure("claude", "antigravity"))
+        hub.comments.append(names("antigravity"))
+        assign(hub, 300)
+        self.assertEqual(rows(hub), {"Review: Antigravity": WAITING})
+        self.assertIn("Antigravity also contributed", hub.runs[0]["output"]["summary"])
+
+
+class SameAnswerAgain(unittest.TestCase):
+    def test_a_named_reviewer_stays_after_a_push(self):
+        hub = github()
+        hub.comments.append(names("antigravity"))
+        assign(hub, 300)
+        hub.pull["head"]["sha"] = "c" * 40
+        assign(hub, 300, SHA)
+        waiting = {(run["name"], run["head_sha"]) for run in hub.runs if run["status"] == "queued"}
+        self.assertEqual(waiting, {("Review: Claude", "c" * 40), ("Review: Antigravity", "c" * 40)})
+
+    def test_nobody_else_can_add_a_reviewer_and_an_author_never_reviews(self):
+        for case, given in {
+            "another person": names("codex", author_association="CONTRIBUTOR"),
+            "an app posting as the owner": names("codex", performed_via_github_app={"id": 1}),
+            "edited later": names("codex", updated_at="2030-01-01T12:00:01Z"),
+            "quoted": comment("> /add-reviewer codex"),
+            "the author": names("claude"),
+        }.items():
+            with self.subTest(case):
+                hub = github(body=disclosure("claude"))
+                hub.comments.append(given)
+                assign(hub, 300)
+                self.assertEqual(rows(hub), {"Review: Antigravity": WAITING})
+
+    def test_a_withdrawn_reviewer_is_no_longer_assigned(self):
+        hub = github()
+        hub.comments.append(names("antigravity"))
+        assign(hub, 300)
+        hub.comments.clear()
+        assign(hub, 300)
+        self.assertEqual(
+            rows(hub), {**CLAUDE_WAITS, "Review: Antigravity": ("completed", "cancelled")}
+        )
 
 
 class NoReview(unittest.TestCase):
@@ -96,7 +149,7 @@ class NoReview(unittest.TestCase):
 
         hub.pull["draft"] = False
         assign(hub, 300)
-        self.assertEqual(rows(hub), {"Review: Claude": WAITING, "Review: Antigravity": WAITING})
+        self.assertEqual(rows(hub), CLAUDE_WAITS)
 
     def test_a_closed_pr_gets_nothing(self):
         hub = github(state="closed")
@@ -115,13 +168,29 @@ class ReviewRecords(unittest.TestCase):
         self.assertEqual(rows(hub), {"Review assignment": ("completed", "skipped")})
         self.assertIn("docs/reviews/", hub.runs[0]["output"]["summary"])
 
-    def test_a_mixed_change_still_gets_both_checks(self):
+    def test_the_owner_can_still_ask_for_a_review_of_docs(self):
+        hub = github(files=[{"filename": "README.md", "status": "modified"}])
+        hub.comments.append(names("antigravity"))
+        assign(hub, 300)
+        # Only the one the owner named. The usual reviewer isn't needed.
+        self.assertEqual(rows(hub), {"Review: Antigravity": WAITING})
+        hub.comments.clear()
+        assign(hub, 300)
+        self.assertEqual(
+            rows(hub),
+            {
+                "Review: Antigravity": ("completed", "cancelled"),
+                "Review assignment": ("completed", "skipped"),
+            },
+        )
+
+    def test_a_mixed_change_is_still_reviewed(self):
         moved_out_of_the_code = {
             "filename": "docs/reviews/tool.py",
             "previous_filename": "tools/evidence/first_capture.py",
             "status": "renamed",
         }
-        lookalike = {"filename": "docs/reviews-old/a.md", "status": "added"}
+        lookalike = {"filename": "docs/reviews-old/a.jsonl", "status": "added"}
         for name, files in {
             "code": [RECORD, CODE],
             "rename": [RECORD, moved_out_of_the_code],
@@ -130,14 +199,12 @@ class ReviewRecords(unittest.TestCase):
             with self.subTest(name):
                 hub = github(files=files)
                 assign(hub, 300)
-                self.assertEqual(
-                    rows(hub), {"Review: Claude": WAITING, "Review: Antigravity": WAITING}
-                )
+                self.assertEqual(rows(hub), CLAUDE_WAITS)
 
     def test_a_file_list_that_github_cut_short_is_not_exempt(self):
         hub = github(files=[RECORD], changed_files=3001)
         assign(hub, 300)
-        self.assertEqual(rows(hub), {"Review: Claude": WAITING, "Review: Antigravity": WAITING})
+        self.assertEqual(rows(hub), CLAUDE_WAITS)
 
 
 class Authorship(unittest.TestCase):
@@ -170,7 +237,7 @@ class Authorship(unittest.TestCase):
         # The site saves \r\n line ends, and people add capitals.
         hub = github(body=disclosure("Codex", "Human").replace("\n", "\r\n"))
         assign(hub, 300)
-        self.assertEqual(rows(hub), {"Review: Claude": WAITING, "Review: Antigravity": WAITING})
+        self.assertEqual(rows(hub), CLAUDE_WAITS)
 
     def test_an_agent_in_the_commits_that_the_disclosure_leaves_out_is_held(self):
         for name, commits in {
@@ -200,13 +267,17 @@ class WhatTheOwnerReads(unittest.TestCase):
         return {run["name"]: run["output"]["summary"] for run in hub.runs}
 
     def test_each_check_says_how_the_owner_starts_that_review(self):
-        for number, name, words in (
-            (302, "Review: Codex", "`@codex review this PR`"),
-            (301, "Review: Claude", "`@claude review this PR`"),
-            (301, "Review: Antigravity", "`/start-review antigravity`"),
+        hub = github(body=disclosure("human"))
+        hub.comments += [names("codex"), names("claude"), names("antigravity")]
+        assign(hub, 300)
+        texts = {run["name"]: run["output"]["summary"] for run in hub.runs}
+        for name, words in (
+            ("Review: Codex", "`@codex review this PR`"),
+            ("Review: Claude", "`@claude review this PR`"),
+            ("Review: Antigravity", "`/submit-review antigravity`"),
         ):
             with self.subTest(name):
-                text = self.summaries(number=number, body=disclosure("human"))[name]
+                text = texts[name]
                 self.assertIn(words, text)
                 self.assertIn("Only the owner", text)
                 self.assertIn("paid", text)
@@ -225,26 +296,31 @@ class WhatTheOwnerReads(unittest.TestCase):
     def test_the_reason_tells_a_verified_author_from_a_declared_one(self):
         verified = self.summaries(body=disclosure("claude"), commits=[commit(CLAUDE)])
         declared = self.summaries(body=disclosure("codex"))
-        self.assertIn("Claude (verified", verified["Review: Codex"])
+        self.assertIn("Claude (verified", verified["Review: Antigravity"])
         self.assertIn("Codex (declared", declared["Review: Claude"])
-        self.assertIn("did not write", declared["Review: Claude"])
 
-    def test_the_reason_for_a_human_pr_gives_the_rotation(self):
-        text = self.summaries(number=301, body=disclosure("human"))["Review: Claude"]
-        self.assertIn("301 modulo 3 is 1", text)
+    def test_the_reason_tells_the_usual_reviewer_from_one_the_owner_added(self):
+        hub = github()
+        hub.comments.append(names("antigravity"))
+        assign(hub, 300)
+        usual, added = (run["output"]["summary"] for run in hub.runs)
+        self.assertIn("Why Claude: Claude reviews what Codex writes", usual)
+        self.assertIn("Why Antigravity: the owner added", added)
 
-    def test_a_reviewer_who_also_contributed_is_flagged(self):
-        found = self.summaries(
-            body=disclosure("codex", "claude"), commits=[commit(), commit(CLAUDE)]
-        )
-        self.assertIn("Claude also contributed", found["Review: Claude"])
-        self.assertIn("Claude (verified", found["Review: Antigravity"])
-        self.assertNotIn("also contributed", found["Review: Antigravity"])
+    def test_only_a_reviewer_who_also_contributed_is_flagged(self):
+        hub = github(body=disclosure("codex", "claude"), commits=[commit(), commit(CLAUDE)])
+        hub.comments += [names("claude"), names("antigravity")]
+        assign(hub, 300)
+        claude, antigravity = (run["output"]["summary"] for run in hub.runs)
+        self.assertIn("Claude also contributed", claude)
+        self.assertIn("Claude (verified", antigravity)
+        self.assertNotIn("also contributed", antigravity)
 
 
 class RunAgainOnTheSameCommit(unittest.TestCase):
     def test_a_retry_keeps_the_checks_and_what_they_already_say(self):
         hub = github()
+        hub.comments.append(names("antigravity"))
         assign(hub, 300)
         first = hub.check_runs(SHA)
         self.assertEqual(len({run["external_id"] for run in first}), 2)
@@ -258,11 +334,11 @@ class RunAgainOnTheSameCommit(unittest.TestCase):
 
     def test_a_run_that_died_halfway_is_completed(self):
         hub = github()
+        hub.comments.append(names("antigravity"))
         assign(hub, 300)
         del hub.runs[1]
         assign(hub, 300)
-        self.assertEqual(rows(hub), {"Review: Claude": WAITING, "Review: Antigravity": WAITING})
-        self.assertEqual(len(hub.runs), 2)
+        self.assertEqual(rows(hub), {**CLAUDE_WAITS, "Review: Antigravity": WAITING})
 
     def test_the_owner_settles_a_held_pr_by_correcting_the_disclosure(self):
         hub = github(body=disclosure("copilot"))
@@ -274,11 +350,7 @@ class RunAgainOnTheSameCommit(unittest.TestCase):
         assign(hub, 300)
         self.assertEqual(
             rows(hub),
-            {
-                "Review assignment": ("completed", "success"),
-                "Review: Claude": WAITING,
-                "Review: Antigravity": WAITING,
-            },
+            {"Review assignment": ("completed", "success"), **CLAUDE_WAITS},
         )
 
     def test_a_corrected_author_cancels_the_check_of_their_own_agent(self):
@@ -288,7 +360,6 @@ class RunAgainOnTheSameCommit(unittest.TestCase):
         assign(hub, 300)
         expected = {
             "Review: Claude": ("completed", "cancelled"),
-            "Review: Codex": WAITING,
             "Review: Antigravity": WAITING,
         }
         self.assertEqual(rows(hub), expected)
@@ -302,15 +373,16 @@ class RunAgainOnTheSameCommit(unittest.TestCase):
         assign(hub, 300)
         self.assertEqual(
             rows(hub),
-            {**expected, "Review: Claude": WAITING, "Review: Codex": ("completed", "cancelled")},
+            {**CLAUDE_WAITS, "Review: Antigravity": ("completed", "cancelled")},
         )
 
     def test_a_contributor_disclosed_later_is_flagged_on_the_waiting_check(self):
         hub = github()
+        hub.comments.append(names("claude"))
         assign(hub, 300)
         hub.pull["body"] = disclosure("codex", "claude")
         assign(hub, 300)
-        self.assertEqual(len(hub.runs), 2)
+        self.assertEqual(len(hub.runs), 1)
         self.assertIn("Claude also contributed", hub.runs[0]["output"]["summary"])
 
     def test_a_check_that_github_marked_stale_is_replaced(self):
@@ -318,7 +390,7 @@ class RunAgainOnTheSameCommit(unittest.TestCase):
         assign(hub, 300)
         hub.runs[0].update(status="completed", conclusion="stale")
         assign(hub, 300)
-        self.assertEqual(rows(hub), {"Review: Claude": WAITING, "Review: Antigravity": WAITING})
+        self.assertEqual(rows(hub), CLAUDE_WAITS)
 
     def test_a_check_of_another_app_with_the_same_name_does_not_count(self):
         hub = github()
@@ -334,13 +406,13 @@ class RunAgainOnTheSameCommit(unittest.TestCase):
 
 
 class NoProviderCalls(unittest.TestCase):
-    def test_opening_and_marking_ready_only_create_two_waiting_checks(self):
+    def test_opening_and_marking_ready_only_create_a_waiting_check(self):
         hub = github(draft=True)
         assign(hub, 300)
         hub.pull["draft"] = False
         assign(hub, 300)
         # The fake raises on a comment, a review request or any other write.
-        self.assertEqual([method for method, _ in hub.writes], ["create_check_run"] * 2)
+        self.assertEqual([method for method, _ in hub.writes], ["create_check_run"])
         for _, sent in hub.writes:
             self.assertEqual(sent["status"], "queued")
             self.assertNotIn("conclusion", sent)
@@ -390,10 +462,10 @@ class ChangedAuthor(unittest.TestCase):
                 hub.artifact_texts = corrected_meanwhile
                 with self.assertRaises(Refused):
                     release(hub, 300, SHA)
-                self.assertEqual(hub.comments, [])
+                self.assertEqual(posted(hub), [])
 
     def test_no_earlier_attempt_of_the_excluded_reviewer_counts_again(self):
-        hub = assigned()
+        hub = assigned("codex", "claude", "antigravity")
         seal(hub, 300, "codex", start(hub, request(body="@codex review")), None)
         start(hub, request(body="@codex review"))  # still running
         self.correct(hub, "codex")
