@@ -121,7 +121,7 @@ The check is held (`failure`, status `ambiguous`) when two receipts disagree, wh
 
 #### Antigravity
 
-Start with `/start-review antigravity` as usual. In a fresh Antigravity session, replace `<PR>` in this prompt with the PR number. The app posts the submission itself. No second comment is needed.
+Start with `/start-review antigravity` as usual. In a fresh Antigravity session, replace `<PR>` in this prompt with the PR number. The app should post the submission itself. In M5 it never did ([#311](https://github.com/kuangche-james/uncharted-xo/issues/311)), and the owner posted each one, so check that the `/submit-review` comment is there.
 
 ````text
 Review kuangche-james/uncharted-xo#<PR> against AGENTS.md § Review guidelines

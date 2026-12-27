@@ -105,7 +105,7 @@ Security-update PRs go through the same CI and ruleset, and the owner merges the
 
 ## Milestone close
 
-- Check the exit gate in `docs/poc-plan.md`.
+- Check the exit gate: in `docs/poc-plan.md` up to M4, and in the acceptance criteria of the milestone's spec issues from M5 on.
 - Run `mattpocock-skills:code-review` against the milestone's spec issue, over the whole milestone:
   - After `git fetch origin +main:refs/remotes/origin/main`, check out `origin/main`. The fixed point is the first parent of the milestone's first merged PR (`<merge commit>^1`): `a17c4c1` for M4, from [#112](https://github.com/kuangche-james/uncharted-xo/pull/112).
   - Write every finding to `docs/reviews/m<milestone>/signoff.jsonl` (schema in `docs/reviews/README.md`), so the retro tally counts it.

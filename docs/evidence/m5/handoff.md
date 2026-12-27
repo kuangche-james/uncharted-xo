@@ -2,7 +2,7 @@
 
 [Issue #233](https://github.com/kuangche-james/uncharted-xo/issues/233) · [Spec #221](https://github.com/kuangche-james/uncharted-xo/issues/221) · [Handoff guide](../../../tools/cloud/README.md#hand-off-an-issue)
 
-**#233 stays open until the owner verifies the handoff.** In the browser, open [PR #297’s commits](https://github.com/kuangche-james/uncharted-xo/pull/297/commits) and compare the last SHA with the checks below. Record acceptance or the remaining blocker on [#233](https://github.com/kuangche-james/uncharted-xo/issues/233). Merging this advisory record does not record owner acceptance.
+**Accepted by the owner on 2026-12-26** ([decision](https://github.com/kuangche-james/uncharted-xo/issues/233#issuecomment-8092148909)). To repeat the check in the browser, open [PR #297’s commits](https://github.com/kuangche-james/uncharted-xo/pull/297/commits) and compare the last SHA with the checks below.
 
 ## Replay point · 2026-12-26 at 06:40:26 UTC
 
@@ -32,4 +32,4 @@ Codex ran `tools/cloud/test/run.sh` as a non-root user on clean exports of `tool
 
 A second Codex agent recovered the branch, issue, author, head, open finding and next action from the record. It identified the stale local pass. On [the expanded record at `ad2fd45`](https://github.com/kuangche-james/uncharted-xo/blob/ad2fd45cb5a2b48cf3a4b62e5c70348a867e51f1/docs/evidence/m5/handoff.md), it verified all ten job links, revisions and outcomes against GitHub, including the pending Omarchy run that finished 75 seconds after the final head’s run. Both agents used Codex Cloud.
 
-In Chrome, Codex checked that the locally rendered record identifies the owner's next action and flags both sets of stale results. The owner's own browser check remains pending.
+In Chrome, Codex checked that the locally rendered record identifies the owner's next action and flags both sets of stale results. The owner accepted the handoff afterwards.

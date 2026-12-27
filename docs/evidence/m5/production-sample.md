@@ -2,7 +2,9 @@
 
 [Issue #241](https://github.com/kuangche-james/uncharted-xo/issues/241) · [Rules, use and limits](../../../tools/evidence/README.md#production-sample)
 
-**State on 2026-12-26: the sample is empty.** The bootstrap PR ([#150](https://github.com/kuangche-james/uncharted-xo/issues/150)) and the first fix ([#183](https://github.com/kuangche-james/uncharted-xo/issues/183)) are both still open, so the rules were fixed before any production review. The owner approves them by merging the PR that adds this page.
+**State on 2026-12-27: the sample is complete.** With PR 304 as the bootstrap, the rules select PRs 307, 308, 313, 310 and 314, in merge order. The three planned fixes are first, second and fourth. PRs 316, 328, 330, 331 and 339 are eligible after them. [#260](https://github.com/kuangche-james/uncharted-xo/issues/260) publishes the results in M6.
+
+**State on 2026-12-26: the sample was empty.** The bootstrap PR ([#150](https://github.com/kuangche-james/uncharted-xo/issues/150)) and the first fix ([#183](https://github.com/kuangche-james/uncharted-xo/issues/183)) were both still open, so the rules were fixed before any production review. The owner approves them by merging the PR that adds this page.
 
 ## Excluded so far
 
