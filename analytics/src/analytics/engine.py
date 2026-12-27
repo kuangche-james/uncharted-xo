@@ -35,7 +35,7 @@ from analytics.surface_log import (
 )
 from analytics.theme import ThemePalette, load_theme_palette
 from analytics.transforms import (
-    AIRBOX_NUMBER_LIMIT,
+    FEED_NUMBER_LIMIT,
     LAYER_TABLE,
     LAYERS,
     PULSE_SCHEMA,
@@ -46,6 +46,7 @@ from analytics.transforms import (
     Layer,
     SourceOrigin,
     count_live_snapshots,
+    parking_lots,
     query_latest_entities,
     query_temporal_series,
     summarize_district_pulses,
@@ -126,13 +127,6 @@ class _NoLayerSource:
 
 HTTP_TIMEOUT = httpx.Timeout(10.0, connect=5.0)
 PARKING_METADATA_TTL = timedelta(hours=1)
-# Fields parse_parking needs on every TCMSV metadata lot; a lot without `totalcar` is dropped
-# by parse_parking alone, so the rest of the live metadata stays usable.
-PARKING_METADATA_FIELDS = frozenset({"id", "area", "name", "tw97x", "tw97y"})
-
-
-def _positive_count(value: object) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool) and value > 0
 
 
 class HttpxTaipeiSource:
@@ -168,13 +162,11 @@ class HttpxTaipeiSource:
             if self._metadata is None or now - self._metadata[0] >= PARKING_METADATA_TTL:
                 body = self._get(url)
                 # Cache only metadata parse_parking can use; a bad body is retried next capture.
-                lots = json.loads(body)["data"]["park"]
-                if not lots:
-                    raise ValueError("TCMSV metadata lists no Parking Lots")
-                if any(not PARKING_METADATA_FIELDS <= lot.keys() for lot in lots):
-                    raise ValueError("TCMSV metadata has lots missing required fields")
-                if not any(_positive_count(lot.get("totalcar")) for lot in lots):
-                    raise ValueError("TCMSV metadata gives no lot a usable capacity")
+                # One malformed lot costs only itself, but a mostly broken body would be served for
+                # an hour. About 97% of the live lots are usable.
+                usable, listed = parking_lots(body).height, len(json.loads(body)["data"]["park"])
+                if 2 * usable <= listed:
+                    raise ValueError(f"TCMSV metadata has {usable} of {listed} Parking Lots usable")
                 self._metadata = (now, body)
             return self._metadata[1]
 
@@ -789,7 +781,7 @@ class PulseEngine:
             # A Writer from before #309 could store a reading parse_airbox now rejects. Polars
             # orders NaN above every number, so the limit catches it too.
             readings = pl.col("pm25", "temp_c", "humidity_pct")
-            pulse_lf = pulse_lf.with_columns(pl.when(readings.abs() < AIRBOX_NUMBER_LIMIT).then(readings))
+            pulse_lf = pulse_lf.with_columns(pl.when(readings.abs() < FEED_NUMBER_LIMIT).then(readings))
             yield _PulseRead.of(pulse_lf)
 
     def _sync_surface_state(self) -> tuple[SurfaceState, ThemePalette]:
