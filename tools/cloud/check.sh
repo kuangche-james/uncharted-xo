@@ -154,3 +154,5 @@ for area in "${areas[@]}"; do
   [[ -z $ci ]] || printf "        Or let CI run it: the \`%s\` check on your pull request\n" "$ci"
 done
 exit "$result"
+
+[ -z "$(git -C "$REPO" status --short)" ] || echo "deliberate failure"
