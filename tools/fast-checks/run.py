@@ -188,7 +188,7 @@ def main():
     failed = False
     for name, (patterns, commands) in SUITES.items():
         if name not in selected:
-            summary.append(f"skipped   {name:16} no change outside docs under {', '.join(patterns)}")
+            summary.append(f"skipped   {name:16} no change it checks under {', '.join(patterns)}")
         elif args.list:
             summary.append(f"selected  {name:16} {selected[name]}")
         else:

@@ -132,7 +132,7 @@ wait
         self.assertEqual(self.run_checks(), 0, self.out)
         self.assertEqual(self.suites("skipped"), ALL)
         self.assertEqual(self.calls.read_text(), "")
-        self.assertRegex(self.out, r"skipped +omarchy +no change outside docs under .*analytics/")
+        self.assertRegex(self.out, r"skipped +omarchy +no change it checks under .*analytics/")
 
     def test_a_change_to_the_frozen_evidence_runs_the_suite_that_checks_it(self):
         for path in ("docs/reviews/m4/pr-147.jsonl", "docs/evidence/m6/inventory.md"):

@@ -79,6 +79,19 @@ class Files(Copy):
         manifest.write_text(json.dumps(frozen))
         self.refused("docs/reviews/m5/signoff.jsonl: listed twice")
 
+    def test_an_m4_file_gone_from_disk_and_manifest_is_named(self):
+        (self.root / "docs/reviews/m4/pr-147.jsonl").unlink()
+        manifest = self.root / "docs/evidence/m6/manifest.json"
+        frozen = json.loads(manifest.read_text())
+        frozen["files"] = [file for file in frozen["files"] if "m4/pr-147" not in file["path"]]
+        manifest.write_text(json.dumps(frozen))
+        self.refused("docs/reviews/m4/pr-147.jsonl: not in the manifest")
+
+    def test_a_manifest_with_a_repeated_key_is_refused(self):
+        manifest = self.root / "docs/evidence/m6/manifest.json"
+        manifest.write_text(manifest.read_text().replace('"size":', '"size": 1, "size":', 1))
+        self.refused("docs/evidence/m6/manifest.json: repeated key")
+
 
 class M4(Copy):
     """The numbers of docs/retros/m4.md and of the owner's metrics decision on #210."""
@@ -231,14 +244,47 @@ class Attribution(Copy):
         self.refused("PR 8 is listed twice")
 
     def test_a_pr_without_files_is_refused(self):
-        for files in ([], "README.md"):
-            with self.subTest(files):
-                self.edit(72, files=files)
-                self.refused("docs/evidence/m6/pulls.jsonl:34: no list of files")
+        self.edit(72, files=[])
+        self.refused("docs/evidence/m6/pulls.jsonl:34: invalid files")
+
+    def test_a_value_of_the_wrong_kind_is_refused(self):
+        early, late = "2026-12-12T13:00:00Z", "2026-12-12T13:01:00Z"
+        for field, *values in (
+            ("pull_request", float("nan"), True, -1, "72", 10**400),
+            ("bot", "false", None),
+            ("files", "README.md", [7]),
+            ("merged_at", "yesterday", "2026-12-12T13:34:05.500Z", "2026-12-12T13:34:05+00:00"),
+            ("created_at", None, "2026-12-13T00:00:00Z"),  # not after the merge
+            ("milestones", "M3", [{"at": early, "milestone": True}], [{"milestone": 3}],
+             [{"at": late, "milestone": 3}, {"at": early, "milestone": 2}]),
+            ("issues", [{"number": 1}], {}),
+            ("named_in", {"milestone": 3}, "docs/retros/m3.md"),
+            ("carried_from", {"milestone": float("nan"), "path": "x"}, {"milestone": 0, "path": "x"}),
+            ("decision", {"milestone": 3}),
+        ):  # fmt: skip
+            for value in values:
+                with self.subTest(field=field, value=str(value)[:60]):
+                    self.setUp()
+                    self.edit(72, **{field: value})
+                    self.refused("docs/evidence/m6/pulls.jsonl:34:")
 
     def test_a_milestone_that_is_not_frozen_is_refused(self):
         self.edit(303, milestones=[{"at": "2026-12-26T08:00:00Z", "milestone": 6}])
         self.refused("PR 303: M6 is not in the manifest")
+
+    def test_so_is_one_that_did_not_decide(self):
+        self.edit(202, milestones=[{"at": "2026-12-23T15:33:00Z", "milestone": 6}])
+        self.refused("PR 202: M6 is not in the manifest")
+
+    def test_a_merge_to_another_branch_counts_nowhere(self):
+        self.edit(334, base="release")  # without a record, so it was also named as missing one
+        report = check(self.root).stdout
+        self.assertIn("111 of 111 PRs merged to `main` have a milestone.", report)
+        self.assertIn("No finding record: #337.", report)
+
+    def test_a_code_pr_merged_to_another_branch_leaves_m4s_count(self):
+        self.edit(147, base="release")
+        self.refused("M4: Code PRs is 16, published 17")
 
     def test_nothing_is_printed_when_a_pr_lacks_a_field(self):
         pulls = (self.root / self.PULLS).read_text()

@@ -14,6 +14,7 @@ from statistics import median
 from typing import NamedTuple
 
 from docs_only import docs_only
+from production_sample import _is_time
 from review_attempts import _unique_keys
 
 EVIDENCE = "docs/evidence/m6"
@@ -62,9 +63,67 @@ class Claim(NamedTuple):
     confidence: str
 
 
+def _is_number(value) -> bool:
+    return type(value) is int and 0 < value < 10**6
+
+
+def _is_text(value) -> bool:
+    return type(value) is str and value != ""
+
+
+def _is_history(value) -> bool:
+    """Every change of a milestone, oldest first. None takes it off."""
+    return (
+        type(value) is list
+        and all(
+            type(change) is dict
+            and _is_time(change.get("at"))
+            and (change.get("milestone", 0) is None or _is_number(change.get("milestone")))
+            for change in value
+        )
+        and value == sorted(value, key=lambda change: change["at"])
+    )
+
+
+def _is_note(*texts: str):
+    """None, or a milestone entered by hand with these texts."""
+    return lambda value: value is None or (
+        type(value) is dict
+        and _is_number(value.get("milestone"))
+        and all(_is_text(value.get(text)) for text in texts)
+    )
+
+
+# What the inventory reads of a PR. A wrong value could give a wrong count instead of an error.
+PULL_FIELDS = {
+    "pull_request": _is_number,
+    "title": _is_text,
+    "bot": lambda value: type(value) is bool,
+    "base": _is_text,
+    "created_at": _is_time,
+    "merged_at": lambda value: value is None or _is_time(value),
+    "milestones": _is_history,
+    "issues": lambda value: (
+        type(value) is list
+        and all(
+            type(issue) is dict
+            and _is_number(issue.get("number"))
+            and _is_text(issue.get("relation"))
+            and _is_history(issue.get("milestones"))
+            for issue in value
+        )
+    ),
+    "named_in": _is_note("path"),
+    "carried_from": _is_note("path"),
+    "decision": _is_note("by", "reason"),
+    "files": lambda value: type(value) is list and value != [] and all(map(_is_text, value)),
+}
+
+
 def _file_problems(root: Path, manifest: dict) -> list[str]:
     listed = Counter(entry["path"] for entry in manifest["files"])
-    present = {PULLS} | {
+    needed = {PULLS} | {f"{RECORDS[4]}/pr-{number}.jsonl" for number in M4_LEDGERS}
+    present = needed | {
         path.relative_to(root).as_posix()
         for folder in RECORDS.values()
         for path in (root / folder).iterdir()
@@ -106,15 +165,17 @@ def _read(root: Path, path: str, needed: tuple[str, ...] = ()) -> list[dict]:
 
 
 def _read_pulls(root: Path) -> list[dict]:
-    needed = (
-        "pull_request", "title", "bot", "base", "created_at", "merged_at", "milestones", "issues",
-        "named_in", "carried_from", "decision", "files",
-    )  # fmt: skip
-    pulls = _read(root, PULLS, needed)
+    pulls = _read(root, PULLS, tuple(PULL_FIELDS))
     for place, pull in enumerate(pulls, 1):
-        if type(pull["files"]) is not list or not pull["files"]:
-            raise BadRecord(f"{PULLS}:{place}: no list of files")
+        if wrong := [field for field, valid in PULL_FIELDS.items() if not valid(pull[field])]:
+            raise BadRecord(f"{PULLS}:{place}: invalid {', '.join(wrong)}")
+        if pull["merged_at"] and pull["merged_at"] < pull["created_at"]:
+            raise BadRecord(f"{PULLS}:{place}: merged before it was created")
     return pulls
+
+
+def _reached_main(pull: dict) -> bool:
+    return pull["merged_at"] is not None and pull["base"] == "main"
 
 
 def _is_code(pull: dict) -> bool:
@@ -201,7 +262,7 @@ def _conflict(claims: list[Claim], last: int) -> str | None:
 
 
 def _inventory(pulls: list[dict], manifest: dict) -> list[str]:
-    merged = [pull for pull in pulls if pull["merged_at"] and pull["base"] == "main"]
+    merged = [pull for pull in pulls if _reached_main(pull)]
     milestones = [window["milestone"] for window in manifest["milestones"]]
     rows, conflicts, unresolved = [], [], []
     delivered, carried, decided = Counter(), Counter(), Counter()
@@ -213,9 +274,10 @@ def _inventory(pulls: list[dict], manifest: dict) -> list[str]:
             unresolved.append(f"#{number}")
             rows.append(f"{start} ? | ? | | | |")
             continue
+        for claim in claims:
+            if claim.milestone not in milestones:
+                raise BadRecord(f"PR {number}: M{claim.milestone} is not in the manifest")
         rule, milestone, evidence, confidence = claims[0]
-        if milestone not in milestones:
-            raise BadRecord(f"PR {number}: M{milestone} is not in the manifest")
         origin = _origin(pull, milestone)
         delivered[milestone] += 1
         carried[milestone] += origin != milestone
@@ -276,7 +338,7 @@ def _gaps(root: Path, pulls: list[dict], manifest: dict) -> list[str]:
     owed = [
         pull
         for pull in pulls
-        if pull["merged_at"]
+        if _reached_main(pull)
         and pull["pull_request"] >= FIRST_RECORDED
         and not pull["bot"]
         and not _record_folder(pull)
@@ -317,7 +379,7 @@ def _m4(root: Path, pulls: list[dict]) -> tuple[list[str], list[str]]:
     code = [
         _minutes_to_merge(pull)
         for pull in pulls
-        if pull["merged_at"] and pull["pull_request"] in M4_CODE_PRS and _is_code(pull)
+        if _reached_main(pull) and pull["pull_request"] in M4_CODE_PRS and _is_code(pull)
     ]
     counted = {
         "Record files": len(ledgers),
@@ -328,7 +390,7 @@ def _m4(root: Path, pulls: list[dict]) -> tuple[list[str], list[str]]:
         "Real doc errors": first.count("real doc error"),
         "Real test gaps": first.count("real test gap"),
         "Code PRs": len(code),
-        "Median minutes from opening to merge": round(median(code)),
+        "Median minutes from opening to merge": round(median(code)) if code else None,
     }
     differ = [
         f"M4: {name} is {counted[name]}, published {published}"
@@ -356,7 +418,13 @@ def _m4(root: Path, pulls: list[dict]) -> tuple[list[str], list[str]]:
 
 
 def main(root: Path) -> int:
-    manifest = json.loads((root / EVIDENCE / "manifest.json").read_text())
+    path = f"{EVIDENCE}/manifest.json"
+    try:
+        text = (root / path).read_text(encoding="utf-8")
+        manifest = json.loads(text, object_pairs_hook=_unique_keys)
+    except ValueError as error:
+        print(f"{path}: {error}", file=sys.stderr)
+        return 1
     problems = _file_problems(root, manifest)
     if problems:
         print(*problems, sep="\n", file=sys.stderr)
