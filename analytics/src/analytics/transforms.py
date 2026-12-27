@@ -5,6 +5,7 @@ from __future__ import annotations
 import gzip
 import json
 import math
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
@@ -96,7 +97,7 @@ def _taipei_time(value: object, fmt: str) -> datetime | None:
 
 def parse_youbike(raw_json: bytes, captured_at: datetime, *, is_fallback: bool = False) -> pl.DataFrame:
     """YouBike 2.0 payload -> one Pulse Snapshot row per Bike Station."""
-    records = json.loads(raw_json)
+    records = [row for row in json.loads(raw_json) if isinstance(row, dict)]
     if not records:
         return pl.DataFrame(schema=PULSE_SCHEMA)
     # Remove the advisory field before Polars infers types. A malformed time must
@@ -203,11 +204,13 @@ _LON_SCALE = math.cos(math.radians(25.08))
 
 
 def _airbox_time(value: object) -> datetime | None:
-    if not isinstance(value, str):
+    # fromisoformat alone normalizes malformed offsets such as +00:99.
+    if not isinstance(value, str) or not re.fullmatch(
+        r"\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[Zz]|[+-]\d{2}:[0-5]\d)", value
+    ):
         return None
     try:
-        fmt = "%Y-%m-%dT%H:%M:%S.%f%z" if "." in value else "%Y-%m-%dT%H:%M:%S%z"
-        return datetime.strptime(value, fmt).astimezone(UTC)
+        return datetime.fromisoformat(value.upper()).astimezone(UTC)
     except (ValueError, OverflowError):
         return None
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import gzip
 import json
 from collections import Counter
+from contextlib import closing
 from datetime import timedelta
 from pathlib import Path
 
@@ -63,9 +64,9 @@ def test_frozen_feeds_keep_their_rows_and_show_their_dates_after_reopening(tmp_p
     stations[0]["updateTime"] = "2026-12-06 15:59:00"  # one minute before T0
     feeds.bodies[YOUBIKE_URL] = json.dumps(stations).encode()
     config = PulseConfig(data_dir=tmp_path / "data")
-    writer = PulseEngine.open(config=config, source=HttpxTaipeiSource(client=feeds.client()))
-    writer.capture_snapshot(now=T0)
-    writer.close()
+    source = HttpxTaipeiSource(client=feeds.client())
+    with closing(PulseEngine.open(config=config, source=source)) as writer:
+        writer.capture_snapshot(now=T0)
 
     reader = PulseEngine.open(config=config, read_only=True)
     kpi = dispatch_http(reader, "GET", "/kpi").body

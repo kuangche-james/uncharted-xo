@@ -6,6 +6,7 @@ import gzip
 import json
 import threading
 import time
+from contextlib import closing
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -663,6 +664,7 @@ def _parse_ms(payload: bytes) -> float:
 @pytest.mark.parametrize(
     ("stamp", "tag"),
     [
+        ("2026-12-06 00:15:00", "old 2026-12-06"),  # still Dec 5 in UTC
         ("2026-12-06 15:00:01", None),
         ("2026-12-06 15:00:00", None),
         ("2026-12-06 14:59:59", "old 2026-12-06"),
@@ -679,11 +681,11 @@ def test_feed_age_at_capture_is_advisory(
     if stamp is not None:
         station["updateTime"] = stamp
     source.payloads["YouBike"] = json.dumps([station]).encode()
-    engine = live_engine(tmp_path, source, clock)
-    engine.capture_snapshot()
-    clock.advance(timedelta(days=1))
+    with closing(live_engine(tmp_path, source, clock)) as engine:
+        engine.capture_snapshot()
+        clock.advance(timedelta(days=1))
+        hud = engine.hud_readout()
 
-    hud = engine.hud_readout()
     assert hud.layer_origins["YouBike"] == "live"
     assert hud.citywide_bikes == 5
     assert hud.live_snapshot_count == 1
@@ -694,15 +696,14 @@ def test_feed_age_at_capture_is_advisory(
 def test_legacy_snapshots_without_feed_times_keep_their_original_status(
     tmp_path: Path, clock: Clock
 ) -> None:
-    writer = live_engine(tmp_path, FlakySource(), clock)
-    writer.capture_snapshot()
-    writer.close()
-    path, _ = writer.watch_paths
+    with closing(live_engine(tmp_path, FlakySource(), clock)) as writer:
+        writer.capture_snapshot()
+        path, _ = writer.watch_paths
     pl.read_parquet(path).drop("feed_at", "feed_time_missing").write_parquet(path)
 
-    reopened = live_engine(tmp_path, FlakySource(), clock)
-    assert reopened.hud_readout().degraded_layers == ()
-    assert reopened.workbench_view().degraded_layers == ()
-    clock.advance(timedelta(minutes=1))
-    assert reopened.capture_snapshot().snapshot_count == 2
-    assert reopened.hud_readout().degraded_layers == ("YouBike", "Parking", "AirBox")
+    with closing(live_engine(tmp_path, FlakySource(), clock)) as reopened:
+        assert reopened.hud_readout().degraded_layers == ()
+        assert reopened.workbench_view().degraded_layers == ()
+        clock.advance(timedelta(minutes=1))
+        assert reopened.capture_snapshot().snapshot_count == 2
+        assert reopened.hud_readout().degraded_layers == ("YouBike", "Parking", "AirBox")

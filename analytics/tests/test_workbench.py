@@ -10,6 +10,7 @@ import socket
 import threading
 import time
 from collections.abc import Iterator
+from contextlib import closing
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -486,9 +487,8 @@ def test_a_writer_port_that_is_not_a_loopback_port_turns_acknowledgements_off(
 
 def test_the_header_dates_old_live_feeds(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     config = PulseConfig(data_dir=tmp_path / "data")
-    writer = PulseEngine.open(config=config, source=FlakySource())
-    writer.capture_snapshot(now=T0)
-    writer.close()
+    with closing(PulseEngine.open(config=config, source=FlakySource())) as writer:
+        writer.capture_snapshot(now=T0)
     monkeypatch.setenv("TAIPEI_PULSE_DATA_DIR", str(config.data_dir))
 
     _, defs = workbench.app.run()

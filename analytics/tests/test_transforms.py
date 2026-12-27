@@ -338,12 +338,21 @@ def test_district_pulses_average_air_sensor_humidity() -> None:
 
 def test_youbike_uses_the_newest_readable_taipei_update_for_the_whole_layer() -> None:
     raw = youbike_payload(
-        {**station("a"), "updateTime": "2026-12-06 15:59:00"},
-        {**station("b"), "updateTime": "2026-12-06 12:00:00"},
+        {**station("a"), "updateTime": "2026-12-06 12:00:00"},
+        {**station("b"), "updateTime": "2026-12-06 15:59:00"},
+        {**station("e"), "updateTime": "2026-12-06 14:00:00"},
         {**station("c"), "updateTime": {"bad": "time"}},
         station("d"),
     )
 
     frame = parse_youbike(raw, T0)
-    assert frame.height == 4
+    assert frame.height == 5
     assert frame["feed_at"].unique().item() == T0 - timedelta(minutes=1)
+
+
+def test_a_null_record_preserves_the_valid_station_and_its_time() -> None:
+    raw = json.dumps([{**station("a"), "updateTime": "2026-12-06 16:00:00"}, None]).encode()
+
+    frame = parse_youbike(raw, T0)
+    assert frame["entity_id"].to_list() == ["a"]
+    assert frame["feed_at"].item() == T0
