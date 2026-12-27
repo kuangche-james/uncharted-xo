@@ -2,6 +2,8 @@
 
 [Issue #305](https://github.com/kuangche-james/uncharted-xo/issues/305) · [Spec #220](https://github.com/kuangche-james/uncharted-xo/issues/220) · Decision: [#244](https://github.com/kuangche-james/uncharted-xo/issues/244) · Run on 2026-12-27 by Claude Code (Opus 5.6) in a Linux cloud session
 
+**Outcome (2026-12-27):** the owner kept diff-cover and removed Groma ([#348](https://github.com/kuangche-james/uncharted-xo/issues/348)). This page describes both as they were. Groma's tests and `groma.toml` are in the tree at `ee0b8d1`, so check that commit out before running the script at the end.
+
 | Tool | Is it accurate? | Is it useful? | Added CI time | Suggestion for #244 |
 | --- | --- | --- | --- | --- |
 | **diff-cover** 12.0.0 | Yes. All 8 results match a separate count. | Sometimes: in 2 of 8 runs the missed lines are worth a test. | 2 to 5 s, plus a few seconds of slower tests | **Keep.** Read the missed lines, not the percentage. |
