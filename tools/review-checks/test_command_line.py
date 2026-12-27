@@ -1,18 +1,21 @@
 """Run publisher.py's commands in the order claude.yml does, on a fake GitHub."""
 
+import io
 import json
 import os
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
 import publisher
-from test_publisher import assigned, check, request, result
+from attempts import SEALED
+from test_publisher import SECRET, assigned, check, posted, request, result
 from test_receipts import clean_receipt
 
 
-class CommandLine(unittest.TestCase):
+class PublishJob(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -32,7 +35,7 @@ class CommandLine(unittest.TestCase):
             publisher._main(command, *(str(self.folder / name) for name in files))
         return dict(line.split("=", 1) for line in written.read_text().splitlines())
 
-    def review(self, body, submission=None):
+    def review(self, body, submission=None, before_release=lambda: None):
         (self.folder / "event").write_text(json.dumps(request(body=body)))
         outputs = self.run_command({}, "start", "attempt")
         self.assertIn(outputs["attempt"], (self.folder / "attempt").read_text())
@@ -46,9 +49,12 @@ class CommandLine(unittest.TestCase):
         text = (self.folder / "sealed").read_text()
         self.hub.artifacts.append({"name": name, "text": text})
         self.run_command(job, "mark", "sealed")
+        before_release()
         self.run_command(job, "release")
         return job
 
+
+class CommandLine(PublishJob):
     def test_two_reviews_go_from_the_owners_comment_to_the_checks(self):
         self.review("@claude review this PR", result("P2"))
         self.hub.comments.append(clean_receipt())
@@ -61,6 +67,82 @@ class CommandLine(unittest.TestCase):
         self.hub.writes.clear()
         self.assertEqual(self.run_command(job, "seal", "gone", "sealed"), {})
         self.assertEqual(self.hub.writes, [])
+
+
+class LaggingChecks(PublishJob):
+    """GitHub's check list can miss a seal that was written just before it is read (#319)."""
+
+    def setUp(self):
+        super().setUp()
+        self.waits = []
+        clock = {"sleep": self.waits.append, "monotonic": lambda: sum(self.waits)}
+        for name, fake in clock.items():
+            patch = mock.patch.object(publisher.time, name, side_effect=fake)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def hide_seal(self, reviewer, reads):
+        """Leave the seal of this review out of the next `reads` check lists."""
+        real, left = self.hub.check_runs, [reads]
+
+        def lagging(head_sha):
+            runs = real(head_sha)
+            if left[0]:
+                left[0] -= 1
+                run = next(run for run in runs if run["name"] == f"Review: {reviewer}")
+                run["output"]["summary"] = SEALED.sub("", run["output"]["summary"])
+            return runs
+
+        self.hub.check_runs = lagging
+
+    def test_a_seal_that_shows_late_still_releases_both_reviews_once(self):
+        self.review("@claude review this PR", result("P2"))
+        self.review("/start-review codex", result("P1"), lambda: self.hide_seal("Codex", 1))
+        self.assertEqual(check(self.hub, "Claude")["conclusion"], "neutral")
+        self.assertEqual(check(self.hub, "Codex")["conclusion"], "failure")
+        self.assertEqual(len(posted(self.hub)), 2)
+
+    def test_a_seal_that_never_shows_fails_the_job_and_says_what_to_do(self):
+        self.review("@claude review this PR", result("P2"))
+        log = io.StringIO()
+        with self.assertRaises(publisher.Refused) as failure, redirect_stdout(log):
+            self.review("/start-review codex", result("P1"), lambda: self.hide_seal("Codex", 999))
+        self.assertIn("run this job again", str(failure.exception))
+        self.assertIn("Codex", str(failure.exception))
+        self.assertLessEqual(sum(self.waits), 70)
+        self.assertRegex(log.getvalue(), r"Review: Claude .*in_progress.* sha256:[0-9a-f]{64}")
+        self.assertRegex(log.getvalue(), r"Review: Codex .*in_progress.* no seal")
+        self.assertNotIn(SECRET, log.getvalue() + str(failure.exception))
+        self.assertEqual(posted(self.hub), [])
+
+    def test_a_review_that_still_runs_keeps_the_sealed_one_private(self):
+        publisher.start(self.hub, request(body="@codex review this PR"))
+        log = io.StringIO()
+        with redirect_stdout(log):
+            self.review("@claude review this PR", result("P1"))
+        self.assertEqual((posted(self.hub), self.waits), ([], []))
+        self.assertEqual(check(self.hub, "Claude")["status"], "in_progress")
+        self.assertRegex(log.getvalue(), r"Review: Codex .*in_progress.* no seal")
+        self.assertNotIn(SECRET, log.getvalue())
+
+    def test_a_review_that_ended_without_a_result_has_no_seal_to_wait_for(self):
+        attempt = publisher.start(self.hub, request())
+        publisher.seal(self.hub, 300, "claude", attempt, "not JSON")
+        (self.folder / "event").write_text(json.dumps(request()))
+        job = {"HEAD_SHA": attempt["head_sha"], "CHECK_RUN": str(attempt["check_run"])}
+        self.run_command(job, "release")
+        self.assertEqual((posted(self.hub), self.waits), ([], []))
+
+    def test_a_push_while_the_job_looks_again_publishes_nothing(self):
+        self.review("@claude review this PR", result("P2"))
+
+        def push(_):
+            self.hub.pull["head"]["sha"] = "c" * 40
+
+        publisher.time.sleep.side_effect = push
+        with self.assertRaisesRegex(publisher.Refused, "newer commit"):
+            self.review("/start-review codex", result("P1"), lambda: self.hide_seal("Codex", 1))
+        self.assertEqual(posted(self.hub), [])
 
 
 if __name__ == "__main__":
