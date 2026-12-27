@@ -27,7 +27,7 @@ class Files(NamedTuple):
     problems: list[str]
 
 
-def _heads(github, number: int) -> tuple[list[str], list[str]]:
+def reviewed_commits(github, number: int) -> tuple[list[str], list[str]]:
     """The PR's commits, and other ones that were reviewed before a force push."""
     commits = [commit["sha"] for commit in github.pull_request_commits(number)]
     # Any workflow can upload an artifact, so its name can be anything.
@@ -86,7 +86,7 @@ def archive(github, number: int) -> Files:
         if comment["user"]["login"] == "github-actions[bot]"
     }
     events, submissions, problems = {}, [], []
-    commits, replaced = _heads(github, number)
+    commits, replaced = reviewed_commits(github, number)
     for head_sha in [*commits, *replaced]:
         runs = checks_of(github, number, head_sha)
         if head_sha in replaced and not runs:

@@ -16,6 +16,7 @@ python3 -B -m unittest discover -s tools/review-checks -v
 | `claude_result.py` | Turns the Claude action's log into a result |
 | `attempts.py` | Keeps the record of each attempt in its check |
 | `archive.py` | Copies a merged PR's reviews into `docs/reviews/` |
+| `audit.py` | Shows who reviewed whom on the merge revision, and compares the archive with GitHub |
 
 ## Commands
 
@@ -182,6 +183,24 @@ GITHUB_REPOSITORY=kuangche-james/uncharted-xo GITHUB_TOKEN=... \
 ```
 
 It writes `pr-<n>.attempts.jsonl`, with every attempt and its original IDs and times, and `pr-<n>.jsonl`, with one row per finding. It replaces no file, and exits with an error that names any attempt whose findings are gone. `docs/reviews/README.md` says how to complete the rows.
+
+## Audit
+
+[#242](https://github.com/kuangche-james/uncharted-xo/issues/242) asks whether each agent reviewed each other author on the merge revision. Give it the folder of the archives and the merged PRs:
+
+```sh
+GITHUB_REPOSITORY=kuangche-james/uncharted-xo GITHUB_TOKEN=... \
+  python3 tools/review-checks/audit.py docs/reviews/m5 307 308 310
+```
+
+It prints one row per author and reviewer, and changes nothing. It exits with an error that names every:
+
+- review that is missing on the merge revision, or that was completed only on an earlier commit;
+- check that contradicts its own record;
+- archive that is missing, lacks a published attempt or finding, or has a finding without a verdict;
+- pairing, of the six, that these PRs don't cover.
+
+It doesn't report extra or repeated rows, because an archive also holds reviews that no check published. It doesn't judge independence, such as whether a reviewer could see another review. The result page does that by hand. Run it before the artifacts expire after 90 days. Later it reports intact archives as different and the findings as gone. [The result for the first three fixes](../../docs/evidence/m5/review-pairings.md)
 
 ## Limits
 
