@@ -260,6 +260,16 @@ class Session(unittest.TestCase):
             self.assertEqual(record["provenance"][claim]["method"], "provider_receipt")
         self.assertEqual(posted(hub), [])
 
+    def test_an_owner_submission_cannot_hide_an_app_conflict_before_sealing(self):
+        hub, attempt = self.ask()
+        hub.comments.append(comment(session_result(attempt)))
+        text = collect(hub, 300, "antigravity", attempt)
+        hub.comments.append(
+            comment(session_result(attempt, "P1"), id=61, performed_via_github_app=ANTIGRAVITY)
+        )
+        self.assertIsNone(seal(hub, 300, "antigravity", attempt, text))
+        self.assertEqual(record_of(check(hub, "Antigravity"))["status"], "ambiguous")
+
     def test_the_app_receipt_must_still_match_when_sealed(self):
         for change in ("edited", "deleted", "conflict", "repeat"):
             with self.subTest(change):

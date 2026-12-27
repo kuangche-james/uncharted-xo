@@ -429,8 +429,8 @@ def seal(github, number: int, reviewer: str, attempt: dict, text: str | None) ->
         return None
     on_the_pr = route_of(run) != "claude_action"
     result = _result(text, trusted=on_the_pr)
-    if result.get("via_antigravity"):
-        # The receipt job and this job run separately. Recheck the original app comment
+    if reviewer == "antigravity" and "reference" in result:
+        # The owner and app can both submit between jobs. Recheck either source
         # before sealing. A repeat may change the exclusion notes, never the result.
         current = find_result(github, number, run, _valid) or {}
         if current.get("error") == "ambiguous":
