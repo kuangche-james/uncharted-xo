@@ -9,7 +9,7 @@ From M6 on:
 - **Code PRs** get one independent reviewer, chosen by rotation among Codex, Claude and Antigravity. The author never reviews its own PR.
 - **Two reviewers** are assigned when a PR changes `.github/workflows/` or `tools/review-checks/`, and whenever the owner asks for a second one.
 - **Before a milestone closes,** two reviewers go over the whole milestone, split by area. A long milestone gets one more such check halfway.
-- **Docs-only PRs** get no agent review.
+- **Docs-only PRs** (only `*.md` or `docs/reviews/**`, as in `docs/agents/sdlc.md` step 1) get no agent review.
 
 Unchanged: only the owner starts reviews and merges, reviews never block a merge, and there is no paid use.
 

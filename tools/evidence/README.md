@@ -70,7 +70,7 @@ Within one file, an `event_id` appears once, records of one assignment agree on 
 
 ### Limits
 
-- The check covers form and consistency. It can't tell whether the evidence behind `verified` is real, so the trusted publisher ([`tools/review-checks/`](../review-checks/README.md)) looks it up. A reader must not treat `disputed` values as authoritative.
+- The check covers form and consistency. It can't tell whether the evidence behind `verified` is real, so the trusted publisher ([`tools/review-checks/`](../review-checks/README.md)) looks it up on GitHub, or takes the provider's receipt or the owner's word. `method` says which. A reader must not treat `disputed` values as authoritative.
 - It can't detect data disguised as an identifier, a count or a model name. The producer of the record is trusted for that.
 - It has no clock. The caller refuses expired records and future capture times. Times from different machines aren't compared, because their clocks can differ.
 - It counts findings and doesn't describe them. Their text stays in the finding records.
