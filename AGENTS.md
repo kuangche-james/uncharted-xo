@@ -56,6 +56,8 @@ For changes to `tools/review-checks/`, `tools/evidence/` or the review workflows
 
 Invoke as `mattpocock-skills:<name>` when the plugin is installed, or read the vendored copy at `.agents/skills/<name>/SKILL.md`, the shared Agent Skills folder that Codex and Antigravity discover; Claude Code discovers only `.claude/skills/`, so it reads the file by path. Where a vendored skill says `GLOSSARY.md`, use `CONTEXT.md` (`docs/agents/domain.md`). `code-review` is the Standards + Spec review. The review/quality skills under `.agents/skills/` (`thermo-nuclear-review`, `code-review-and-quality`, `security-and-hardening`, `ponytail-review`, `ponytail-audit`, `make-pr-easy-to-review`, `correct`) run only at the step `docs/agents/sdlc.md` names. A request like "review my PR" doesn't start `ponytail-review` in the session itself, and `make-pr-easy-to-review`'s History Cleanup never runs.
 
+`doubt-driven-development`, `blast-radius` and `pr` are an M5 trial. Their descriptions invite wider use, but run them only to collect evidence for [#321](https://github.com/kuangche-james/uncharted-xo/issues/321), at the stage and within the limits in `docs/agents/sdlc.md` § Risk-assessment trial (M5). PR descriptions keep following `.github/PULL_REQUEST_TEMPLATE.md`.
+
 - **Stress-test** a milestone plan or design assumption → `grilling` (question form: `docs/agents/issue-tracker.md` § Wayfinding operations).
 - **Domain terms or ADRs** (`CONTEXT.md`, `docs/adr/`) → `domain-modeling`.
 - **Module boundaries & seams** (`analytics/`, `exact-app/`, `omarchy/`) → `codebase-design`.
