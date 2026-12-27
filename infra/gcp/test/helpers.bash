@@ -32,7 +32,11 @@ teardown_fake_gcloud() {
   fi
 }
 
-setup() { setup_fake_gcloud; }
+setup() {
+  # Set by a git hook, these would point git at the caller's repository.
+  unset "${!GIT_@}"
+  setup_fake_gcloud
+}
 teardown() { teardown_fake_gcloud; }
 
 # expect_gcloud [--once] [--take SECONDS] [--send-hup] [--exit N] [--stdout TEXT] [--stderr TEXT] -- ARG...

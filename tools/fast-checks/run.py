@@ -10,6 +10,7 @@ import os
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from contextlib import suppress
 from fnmatch import fnmatchcase
@@ -28,6 +29,8 @@ JOBS = ('$(parallel --version 2>/dev/null </dev/null | grep -q "^GNU parallel" &
 
 # How long one command may take. The slowest takes 4 minutes, or 8 without GNU parallel.
 SECONDS = int(os.environ.get("FAST_CHECKS_SECONDS", "900"))
+# A suite never gets the Git variables of this command's own caller.
+NO_GIT = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
 SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
 # No suite reads these either, though a change to them is not docs-only.
@@ -60,7 +63,8 @@ SUITES = {
     ),
     "shell-standards": (
         ["omarchy/*", "infra/*", "exact-app/scripts/*", "tools/shell/*", "tools/cloud/*"],
-        ["tools/shell/shell-lint",
+        # The lint reads this repository, so it doesn't get the stand-in that run() makes.
+        ["env -u GIT_DIR -u GIT_INDEX_FILE tools/shell/shell-lint",
          f"{SHELLCHECK} tools/shell/cleanup.sh tools/shell/test/run.sh"
          " tools/cloud/check.sh tools/cloud/test/run.sh",
          "tools/shell/test/run.sh",
@@ -102,6 +106,10 @@ def git(*args):
     return done.stdout.decode(errors="backslashreplace")
 
 
+def why(error):
+    return os.fsdecode(getattr(error, "stderr", None) or b"").strip() or error
+
+
 def changed_paths(base):
     """What differs from where this branch left BASE. A moved file counts at both paths."""
     fork = git("merge-base", base, "HEAD").strip()
@@ -118,8 +126,8 @@ def select(base):
     try:
         paths = changed_paths(base)
     except (OSError, subprocess.CalledProcessError) as error:
-        detail = os.fsdecode(getattr(error, "stderr", None) or b"").strip() or error
-        return dict.fromkeys(SUITES, f"can't tell what changed since {base}: {detail}"), False
+        reason = f"can't tell what changed since {base}: {why(error)}"
+        return dict.fromkeys(SUITES, reason), False
     code = [path for path in paths if not (is_doc(path) or matches(path, UNREAD))]
     selected = {}
     for path in code:
@@ -129,22 +137,46 @@ def select(base):
     return selected, docs_only(paths)
 
 
+def contents(folder):
+    return {path: path.read_bytes() for path in folder.rglob("*") if path.is_file()}
+
+
 def run(commands):
-    """The first command that fails, with its status, or None."""
-    for command in commands:
-        print(f"$ {command}", flush=True)
-        # In a session of its own, so that whatever it started can be stopped with it.
-        suite = subprocess.Popen(["bash", "-c", command], cwd=REPO, start_new_session=True)
+    """The first command that fails, and how, or None. Each runs as if from a Git hook, whose
+    variables name a throwaway repository here, and fails if that changes (#363)."""
+    with tempfile.TemporaryDirectory() as stand_in:
         try:
-            status = suite.wait(SECONDS)
-        except subprocess.TimeoutExpired:
-            stop(suite)
-            return f"`{command}` still running after {SECONDS} seconds"
-        except SystemExit:  # from on_signal
-            stop(suite)
-            raise
-        if status:
-            return f"`{command}` exits {status}"
+            make = ["git", "init", "-q", stand_in]
+            subprocess.run(make, env=NO_GIT, check=True, capture_output=True)
+        except (OSError, subprocess.CalledProcessError) as error:
+            return f"can't make a throwaway Git repository: {why(error)}"
+        git_dir = Path(stand_in, ".git")
+        env = NO_GIT | {"GIT_DIR": str(git_dir), "GIT_INDEX_FILE": str(git_dir / "index")}
+        before = contents(git_dir)
+        for command in commands:
+            failure = run_one(command, env)
+            if contents(git_dir) != before:
+                return (f"{failure or f'`{command}` passes'}, but would change the caller's Git"
+                        " repository (CODING_STANDARDS.md, Tests never touch the caller's Git setup)")
+            if failure:
+                return failure
+    return None
+
+
+def run_one(command, env):
+    print(f"$ {command}", flush=True)
+    # In a session of its own, so that whatever it started can be stopped with it.
+    suite = subprocess.Popen(["bash", "-c", command], cwd=REPO, env=env, start_new_session=True)
+    try:
+        status = suite.wait(SECONDS)
+    except subprocess.TimeoutExpired:
+        stop(suite)
+        return f"`{command}` still running after {SECONDS} seconds"
+    except SystemExit:  # from on_signal
+        stop(suite)
+        raise
+    if status:
+        return f"`{command}` exits {status}"
     return None
 
 

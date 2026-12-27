@@ -21,7 +21,7 @@
 
 ## Fast checks
 
-Run `python3 -B tools/fast-checks/run.py` from the repo root before opening a PR. It picks the suites below that your changes since `origin/main` can affect, runs them, and says why it skipped the others (`--list` shows the choice only). The `fast-checks` CI check runs the same command. A new suite, or a new dependency between folders, goes in its `SUITES` table. It leaves out the Arch checks (`omarchy/test/container.sh`, `exact-app/scripts/check.sh`).
+Run `python3 -B tools/fast-checks/run.py` from the repo root before opening a PR. It picks the suites below that your changes since `origin/main` can affect, runs them, and says why it skipped the others (`--list` shows the choice only). The `fast-checks` CI check runs the same command. A new suite, or a new dependency between folders, goes in its `SUITES` table. It points `GIT_DIR` and `GIT_INDEX_FILE` at a throwaway repository, and a suite that changes that one fails (`CODING_STANDARDS.md` § Tests never touch the caller's Git setup). It leaves out the Arch checks (`omarchy/test/container.sh`, `exact-app/scripts/check.sh`).
 
 ## Python (`analytics/`)
 

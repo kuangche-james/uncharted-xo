@@ -10,6 +10,8 @@ import yaml
 
 WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/analytics-ci.yml"
 CI = yaml.load(WORKFLOW.read_text(), Loader=yaml.BaseLoader)
+# A Git hook sets GIT_DIR, which would point these tests at the caller's repository.
+ENV = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
 
 
 class Workflow(unittest.TestCase):
@@ -23,7 +25,7 @@ class Workflow(unittest.TestCase):
             text=True,
             capture_output=True,
             env=dict(
-                os.environ,
+                ENV,
                 COLLECT=collect,
                 RUNNER_TEMP=str(root),
                 GITHUB_WORKSPACE=extra.pop("workspace", str(WORKFLOW.parents[2])),
@@ -96,7 +98,7 @@ class Workflow(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
 
             def run(*args):
-                subprocess.run(args, cwd=tmp, check=True, capture_output=True)
+                subprocess.run(args, cwd=tmp, env=ENV, check=True, capture_output=True)
 
             run("git", "init", "-q")
             script = prepare["run"]
@@ -108,6 +110,8 @@ class Workflow(unittest.TestCase):
                     "user.name=CI",
                     "-c",
                     "user.email=ci@example.org",
+                    "-c",
+                    "commit.gpgsign=false",
                     "commit",
                     "--allow-empty",
                     "-qm",
@@ -118,7 +122,7 @@ class Workflow(unittest.TestCase):
                     check=False,
                     cwd=tmp,
                     capture_output=True,
-                    env=dict(os.environ, GITHUB_OUTPUT=str(output), UV_OFFLINE="1"),
+                    env=dict(ENV, GITHUB_OUTPUT=str(output), UV_OFFLINE="1"),
                 )
                 self.assertEqual(bool(result.returncode), bool(expected))
                 self.assertFalse(output.exists())
