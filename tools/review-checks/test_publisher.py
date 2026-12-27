@@ -14,7 +14,6 @@ UUID4 = r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
 
 
 def pull_request(fork=False, author="antigravity"):
-    """A PR whose reviewers are Codex and Claude."""
     return {
         "number": 300,
         "state": "open",
@@ -28,14 +27,22 @@ def pull_request(fork=False, author="antigravity"):
     }
 
 
-def assigned(**kwargs):
-    """A fake GitHub on which #236 has already created the two waiting checks."""
+def assigned(*named, **kwargs):
+    """A fake GitHub on which assign.py has already created the waiting checks.
+
+    Antigravity wrote the PR and the owner named both reviewers, unless a test says else.
+    """
     commit = {"author": {"name": "x", "email": "x@example.invalid"}, "message": "m"}
     hub = FakeGitHub(
         pull_request(**kwargs),
         [{"filename": "analytics/gate.py", "status": "modified"}],
         [{"sha": HEAD, "commit": commit}],
     )
+    if not (named or "author" in kwargs):
+        named = ("codex", "claude")
+    hub.comments += [
+        comment(f"/add-reviewer {reviewer}", id=40 + place) for place, reviewer in enumerate(named)
+    ]
     assign(hub, 300)
     hub.writes.clear()
     return hub
@@ -63,6 +70,13 @@ def request(**changes):
     }
 
 
+def add(hub, reviewer, **changes):
+    """The owner comments `/add-reviewer`, and the workflow handles it."""
+    given = comment(f"/add-reviewer {reviewer}", **changes)
+    hub.comments.append(given)
+    return start(hub, {**request(), "comment": given})
+
+
 def check(hub, reviewer):
     return [run for run in hub.runs if run["name"] == f"Review: {reviewer}"][-1]
 
@@ -78,6 +92,14 @@ class Start(unittest.TestCase):
         self.assertIn(HEAD, run["output"]["summary"])
         self.assertIn(attempt["attempt"], run["output"]["summary"])
         self.assertEqual(check(hub, "Codex")["status"], "queued")
+
+    def test_the_record_has_the_milestone_of_the_pr_and_never_a_guess(self):
+        for milestone, expected in ((None, None), ({"number": 6}, 6)):
+            with self.subTest(expected):
+                hub = assigned()
+                hub.pull["milestone"] = milestone
+                record = json.loads(start(hub, request())["record"])
+                self.assertEqual(record["milestone"], expected)
 
     def refuse(self, hub, event=None):
         with self.assertRaises(Refused):
@@ -213,6 +235,106 @@ def posted(hub):
     return [fields["body"] for name, fields in hub.writes if name == "create_comment"]
 
 
+class OneReviewer(unittest.TestCase):
+    def test_its_review_is_released_as_soon_as_it_is_sealed(self):
+        hub = assigned(author="codex")
+        submit(hub, "claude", result("P1"))
+        self.assertEqual(check(hub, "Claude")["conclusion"], "failure")
+        [body] = posted(hub)
+        self.assertIn(SECRET, body)
+
+    def test_a_reviewer_added_during_the_review_keeps_the_first_result_sealed(self):
+        hub = assigned(author="codex")
+        attempt = start(hub, request())
+        hub.comments.append(comment("/add-reviewer antigravity"))
+        # GitHub's check list can miss the new check, so it isn't there yet (#319).
+        keep(hub, "claude", attempt, seal(hub, 300, "claude", attempt, result("P1")))
+        release(hub, 300, HEAD)
+        self.assertEqual(posted(hub), [])
+        self.assertEqual(check(hub, "Claude")["status"], "in_progress")
+
+    def test_a_replacement_is_released_when_the_first_reviewer_cannot_finish(self):
+        """ADR-0007's first reason to add a reviewer."""
+        hub = assigned(author="codex")
+        start(hub, request(body="/stop-review claude quota"))
+        add(hub, "antigravity")
+        attempt = start(hub, request(body="/start-review antigravity"))
+        keep(hub, "antigravity", attempt, seal(hub, 300, "antigravity", attempt, result()))
+        release(hub, 300, HEAD)
+        self.assertEqual(check(hub, "Antigravity")["conclusion"], "success")
+        self.assertEqual(check(hub, "Claude")["conclusion"], "neutral")
+
+    def test_a_reviewer_added_after_the_release_gets_its_own(self):
+        hub = assigned(author="codex")
+        submit(hub, "claude", result("P1"))
+        add(hub, "antigravity")
+        before = dict(check(hub, "Claude"))
+        hub.writes.clear()
+        attempt = start(hub, request(body="/start-review antigravity"))
+        keep(hub, "antigravity", attempt, seal(hub, 300, "antigravity", attempt, result()))
+        release(hub, 300, HEAD)
+        self.assertEqual(check(hub, "Antigravity")["conclusion"], "success")
+        self.assertEqual(check(hub, "Claude"), before)
+        self.assertEqual(len(posted(hub)), 1)
+
+
+class AddReviewer(unittest.TestCase):
+    def test_the_owners_comment_makes_a_waiting_check_and_starts_nothing(self):
+        hub = assigned(author="codex")
+        self.assertEqual(add(hub, "antigravity"), {})
+        self.assertEqual([name for name, _ in hub.writes], ["create_check_run"])
+        self.assertEqual(check(hub, "Antigravity")["status"], "queued")
+        hub.writes.clear()
+        add(hub, "antigravity")  # again
+        self.assertEqual(hub.writes, [])
+
+    def test_it_settles_a_pr_that_is_held_for_a_reviewer(self):
+        hub = assigned(author="human")
+        self.assertEqual(hub.runs[0]["conclusion"], "failure")
+        add(hub, "codex")
+        self.assertEqual(hub.runs[0]["conclusion"], "success")
+        self.assertEqual(check(hub, "Codex")["status"], "queued")
+
+    def test_a_request_that_adds_nobody_says_so(self):
+        for name, changes, reviewer, words in (
+            ("the author", {}, "codex", "wrote"),
+            ("closed", {"state": "closed"}, "antigravity", "not open"),
+            ("draft", {"draft": True}, "antigravity", "not open"),
+            ("unclear authorship", {"body": "none"}, "antigravity", "authorship"),
+        ):
+            with self.subTest(name):
+                hub = assigned(author="codex")
+                hub.pull.update(changes)
+                with self.assertRaisesRegex(Refused, words):
+                    add(hub, reviewer)
+                self.assertNotIn("Review: Antigravity", str(hub.runs))
+
+    def test_a_comment_that_github_does_not_list_yet_adds_nobody_and_says_so(self):
+        for author in ("codex", "human"):
+            with self.subTest(author):
+                hub = assigned(author=author)
+                with self.assertRaisesRegex(Refused, "omment again"):
+                    start(hub, request(body="/add-reviewer antigravity"))
+                self.assertEqual(hub.writes, [])
+
+    def test_a_reviewer_whose_comment_was_deleted_cannot_be_started(self):
+        hub = assigned("antigravity", author="codex")
+        hub.comments.clear()
+        with self.assertRaisesRegex(Refused, "not set to review"):
+            start(hub, request(body="/start-review antigravity"))
+
+    def test_only_the_owners_own_comment_counts(self):
+        for changes in (
+            {"author_association": "CONTRIBUTOR"},
+            {"performed_via_github_app": {"id": 1}},
+        ):
+            with self.subTest(changes):
+                hub = assigned(author="codex")
+                with self.assertRaises(Refused):
+                    add(hub, "antigravity", **changes)
+                self.assertEqual(hub.writes, [])
+
+
 class Sealing(unittest.TestCase):
     def test_nothing_about_the_first_result_shows_before_the_second_is_sealed(self):
         hub = assigned()
@@ -237,13 +359,19 @@ class Sealing(unittest.TestCase):
         for part in ("Claude", HEAD, "P1", "analytics/gate.py:3"):
             self.assertIn(part, body)
 
-    def test_a_failed_peer_does_not_release_the_sealed_review(self):
+    def test_a_peer_that_ended_without_a_result_holds_nothing_back(self):
         hub = assigned()
         submit(hub, "claude", result("P1"))
-        submit(hub, "codex", "not JSON")
-        self.assertEqual(posted(hub), [])
-        self.assertEqual(check(hub, "Claude")["status"], "in_progress")
+        attempt = start(hub, request(body="@codex review"))
+        release(hub, 300, HEAD)
+        self.assertEqual(posted(hub), [])  # Codex still runs
+        seal(hub, 300, "codex", attempt, "not JSON")
+        release(hub, 300, HEAD)
+        self.assertEqual(len(posted(hub)), 1)
+        self.assertEqual(check(hub, "Claude")["conclusion"], "failure")
+        self.assertEqual(check(hub, "Codex")["conclusion"], "failure")
         submit(hub, "codex", result())
+        self.assertEqual(check(hub, "Codex")["conclusion"], "success")
         self.assertEqual(len(posted(hub)), 2)
 
     def test_releasing_again_repeats_nothing(self):

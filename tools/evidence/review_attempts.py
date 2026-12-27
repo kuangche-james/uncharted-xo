@@ -72,7 +72,7 @@ FIELDS = {
     "classification": _one_of("operational_metadata", "sanitized_history"),
     "expires_at": _nullable(_time),
     "repository": _one_of("kuangche-james/uncharted-xo"),
-    "milestone": _positive,
+    "milestone": _nullable(_positive),
     "issue": _nullable(_positive),
     "pull_request": _positive,
     "head_sha": _nullable(_matches(re.compile(r"[0-9a-f]{40}"))),

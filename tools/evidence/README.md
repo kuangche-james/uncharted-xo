@@ -32,7 +32,8 @@ Every field is required. Where the table says "or null", `null` means unknown. A
 | `event_id`, `assignment_id`, `attempt_id` | Lowercase UUID version 4, made once and never changed |
 | `captured_at` | Original capture time |
 | `classification`, `expires_at` | `operational_metadata` with a deadline at most 30 days after `captured_at`, or `sanitized_history` with `null` (kept long term) |
-| `repository`, `milestone`, `pull_request` | `kuangche-james/uncharted-xo`, a number, a number |
+| `repository`, `pull_request` | `kuangche-james/uncharted-xo`, a number |
+| `milestone` | The number of the PR's milestone on GitHub, or null when it has none. Until [#346](https://github.com/kuangche-james/uncharted-xo/issues/346) a PR without one was recorded as `5`. |
 | `issue` | A number, or null |
 | `head_sha` | The full 40-character SHA under review, or null while disputed |
 | `reviewer` | `codex`, `claude` or `antigravity`, or null while disputed |
@@ -97,7 +98,7 @@ The first reason that fits is the one recorded.
 | --- | --- |
 | `bootstrap` | Is the bootstrap PR. |
 | `setup` | Merged before the bootstrap PR, whatever it changed. |
-| `docs_only` | Changes only `*.md` files and files under `docs/`. |
+| `docs_only` | Changes only `*.md` files and files under `docs/reviews/` ([docs_only.py](docs_only.py), the one definition for every tool). |
 | `dependency_only` | Changes only dependency files, with or without docs. Those are `*.lock`, `*.pin`, `requirements.txt`, a `pyproject.toml` whose `uv.lock` changed too, and the vendored folders `.agents/skills/` and `omarchy/vendor/`. |
 
 Every other merge is eligible: application, infrastructure, CI, tests and mixed work. That includes review tooling and leftover setup work merged after the bootstrap PR. #225 excludes setup work without naming a time. Here only the merge time decides (owner, 2026-12-26), so nobody picks by hand.
@@ -115,10 +116,11 @@ The rules come from the owner's [evaluation decision](https://github.com/kuangch
 
 ### Limits
 
-- It judges paths, not content. A comment-only change to a script is eligible, and so is a workflow that only moves an action's version. So is `omarchy/packages`, which names packages without versions, so a change there adds or removes one. Code kept under `docs/` counts as docs, and a tool setting changed in `pyproject.toml` together with its `uv.lock` counts as a dependency change.
+- It judges paths, not content. A comment-only change to a script is eligible, and so is a workflow that only moves an action's version. So is `omarchy/packages`, which names packages without versions, so a change there adds or removes one. Code kept under `docs/reviews/` counts as docs, and a tool setting changed in `pyproject.toml` together with its `uv.lock` counts as a dependency change.
 - It trusts the caller for a complete list. A missing merge shifts the sample, a `bootstrap` left at `None` after #150 merges gives an empty one, and a file list cut at the first page can make a mixed PR look docs-only.
 - A review result can't be passed in. Any field beyond the three is refused, and so is an unmerged PR, a repeated PR or a bootstrap PR that isn't in the list.
 - Changing a rule after the bootstrap PR merges needs an owner decision recorded on #241, with the results under the old rule kept.
+- That happened once. Until [#346](https://github.com/kuangche-james/uncharted-xo/issues/346) every file under `docs/` was docs. On 2026-12-27 Claude Code ran both rules over all 112 PRs merged so far: the sample, the eligible PRs after it and every reason since the bootstrap PR are the same. Only #96, long before it, would change.
 
 ## First capture
 

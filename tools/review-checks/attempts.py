@@ -15,8 +15,6 @@ sys.path.append(str(Path(__file__).resolve().parents[1] / "evidence"))
 from review_attempts import InvalidRecord, read_jsonl, write_jsonl
 
 REPOSITORY = "kuangche-james/uncharted-xo"
-# For a PR that has no milestone of its own.
-MILESTONE = 5
 # How long a started attempt may take.
 LIMIT = timedelta(minutes=15)
 SEALED = re.compile(r"^- Sealed: `sha256:([0-9a-f]{64})`$", re.MULTILINE)
@@ -28,12 +26,17 @@ def stamp(time: datetime) -> str:
     return time.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _began(record: dict) -> datetime:
+    """When the review started. For one handed in without a start, when its attempt opened."""
+    return datetime.fromisoformat(record["started_at"] or record["captured_at"])
+
+
 def elapsed(github, record: dict) -> timedelta:
-    return github.now() - datetime.fromisoformat(record["started_at"])
+    return github.now() - _began(record)
 
 
 def deadline(record: dict) -> str:
-    return stamp(datetime.fromisoformat(record["started_at"]) + LIMIT)
+    return stamp(_began(record) + LIMIT)
 
 
 def declared(value) -> dict:
@@ -53,9 +56,9 @@ def verified(github, method: str, reference: str, said=None) -> dict:
     }
 
 
-def opened(github, pull: dict, run: dict, reviewer: str, roles: tuple, earlier: list) -> dict:
+def opened(github, pull: dict, run: dict, reviewer: str, assignment, earlier: list) -> dict:
     """The record of a new attempt on this check, after the assignment's earlier ones."""
-    author, contributors, agents = roles
+    author, contributors, agents, _ = assignment
     this_run = f"workflow_run/{github.run_id}"
     looked_up = verified(github, "github_api", this_run)
     last = max(earlier, key=lambda record: record["attempt_number"], default=None)
@@ -69,7 +72,7 @@ def opened(github, pull: dict, run: dict, reviewer: str, roles: tuple, earlier: 
         "classification": "sanitized_history",
         "expires_at": None,
         "repository": REPOSITORY,
-        "milestone": (pull.get("milestone") or {"number": MILESTONE})["number"],
+        "milestone": (pull.get("milestone") or {}).get("number"),
         "issue": None,
         "pull_request": pull["number"],
         "head_sha": pull["head"]["sha"],
@@ -120,7 +123,7 @@ def opened(github, pull: dict, run: dict, reviewer: str, roles: tuple, earlier: 
 
 def ended_now(github, record: dict) -> str:
     # The start came from GitHub's clock, which can be ahead of this machine's.
-    return stamp(max(github.now(), datetime.fromisoformat(record["started_at"])))
+    return stamp(max(github.now(), _began(record)))
 
 
 def closed(github, record: dict, status: str, evidence: dict | None = None, **changes) -> dict:

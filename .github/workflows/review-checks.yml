@@ -1,6 +1,6 @@
 name: Review checks
 
-# Selects a PR's two reviewers and shows them as waiting checks (tools/review-checks/).
+# Selects a PR's reviewers and shows them as waiting checks (tools/review-checks/).
 # A push first ends the unfinished checks and reviews of the commit it replaced. It never starts a review, whatever the event: it has no provider secret and can't comment.
 on:
   # Runs this file and the code from `main`, so a PR can't change what checks it.

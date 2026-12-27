@@ -4,10 +4,12 @@ import json
 import time
 import unittest
 from datetime import UTC, datetime, timedelta
+from unittest import mock
 
 from attempts import record_of
 from publisher import Refused, collect, release, seal, start
 from receipts import SUBMISSION
+from review_attempts import read_jsonl, write_jsonl
 from test_publisher import (
     HEAD,
     PUSHED,
@@ -231,12 +233,12 @@ class Codex(unittest.TestCase):
 
 
 class Session(unittest.TestCase):
-    def ask(self, author="claude", reviewer="antigravity"):
-        hub = assigned(author=author)
+    def ask(self, *named, author="claude", reviewer="antigravity"):
+        hub = assigned(*named, author=author)
         return hub, start(hub, request(body=f"/start-review {reviewer}"))
 
     def test_antigravity_can_submit_once_through_its_app(self):
-        hub, attempt = self.ask()
+        hub, attempt = self.ask("codex")
         codex = start(hub, request(body="@codex review"))
         hub.comments.append(clean_receipt())
         finish(hub, "codex", codex)
@@ -294,7 +296,7 @@ class Session(unittest.TestCase):
                     self.assertEqual(record_of(check(hub, "Antigravity"))["status"], expected)
 
     def test_the_owner_attests_a_session_result(self):
-        hub, attempt = self.ask()
+        hub, attempt = self.ask("codex")
         self.assertIsNone(collect(hub, 300, "antigravity", attempt))
         extra = {"model": "gemini-3-pro", "environment": "local"}
         hub.comments.append(comment(session_result(attempt, "P2", **extra), id=61))
@@ -352,7 +354,7 @@ class Session(unittest.TestCase):
     def test_a_manual_copy_does_not_duplicate_or_replace_the_app_receipt(self):
         for priorities, expected in [((), "completed"), (("P1",), "ambiguous")]:
             with self.subTest(priorities):
-                hub, attempt = self.ask(author="codex")
+                hub, attempt = self.ask("antigravity", author="codex")
                 submit(hub, "claude", result())
                 hub.comments += [
                     comment(session_result(attempt), id=61, performed_via_github_app=ANTIGRAVITY),
@@ -404,6 +406,124 @@ class Session(unittest.TestCase):
         self.assertEqual((record["status"], record["major_findings"]), ("failed", None))
         self.assertEqual(record["subscription_basis"], "not_included")
         self.assertEqual(check(hub, "Antigravity")["conclusion"], "failure")
+
+
+class OneComment(unittest.TestCase):
+    """The owner hands in an Antigravity review without starting it first (#346)."""
+
+    def hand_in(self, hub, *priorities, body=None, **changes):
+        text = body or session_result({"attempt": "antigravity"}, *priorities)
+        given = comment(text, **{"id": 70 + len(hub.comments), **changes})
+        hub.comments.append(given)
+        return start(hub, {**request(), "comment": given})
+
+    def test_it_opens_and_completes_the_review(self):
+        hub = assigned(author="claude")
+        record = finish(hub, "antigravity", self.hand_in(hub, "P2"))
+        self.assertEqual(check(hub, "Antigravity")["conclusion"], "neutral")
+        self.assertEqual((record["status"], record["minor_findings"]), ("completed", 1))
+        self.assertEqual(record["execution_ref"], "issue_comment/70")
+        self.assertEqual(record["provenance"]["status"]["method"], "owner_attestation")
+        # Nobody saw the review begin, so its record doesn't claim a time.
+        self.assertIsNone(record["started_at"])
+        self.assertEqual(read_jsonl(write_jsonl([record])), [record])
+
+    def test_a_result_that_cannot_count_ends_at_once_and_can_be_corrected(self):
+        attempt = {"attempt": "antigravity"}
+        for name, body, reason in (
+            ("another revision", session_result(attempt, sha=PUSHED), "another revision"),
+            ("a bad finding", session_result(attempt, "P9"), "agreed form"),
+        ):
+            with self.subTest(name):
+                hub = assigned(author="claude")
+                record = finish(hub, "antigravity", self.hand_in(hub, body=body))
+                self.assertEqual(record["status"], "failed")
+                self.assertRegex(check(hub, "Antigravity")["output"]["summary"], reason)
+                record = finish(hub, "antigravity", self.hand_in(hub))
+                self.assertEqual((record["status"], record["attempt_number"]), ("completed", 2))
+
+    def test_a_comment_that_is_not_in_the_form_is_named(self):
+        hub = assigned(author="claude")
+        body = session_result({"attempt": "antigravity"}) + "\nDone!"
+        record = finish(hub, "antigravity", self.hand_in(hub, body=body))
+        self.assertEqual(record["status"], "failed")
+        self.assertRegex(
+            check(hub, "Antigravity")["output"]["summary"], "`issue_comment/70`: .*agreed form"
+        )
+
+    def test_a_comment_that_github_lists_late_is_waited_for(self):
+        hub = assigned(author="claude")
+        attempt = self.hand_in(hub)
+        late = hub.comments.pop()
+        self.assertIsNone(collect(hub, 300, "antigravity", attempt))
+        hub.comments.append(late)
+        self.assertEqual(finish(hub, "antigravity", attempt)["status"], "completed")
+
+    def test_a_quick_correction_replaces_the_result_that_is_not_sealed_yet(self):
+        hub = assigned(author="claude")
+        first = self.hand_in(hub, "P1")
+        second = self.hand_in(hub, "P3")
+        with self.assertRaises(Refused):
+            seal(hub, 300, "antigravity", first, result("P1"))
+        record = finish(hub, "antigravity", second)
+        self.assertEqual((record["status"], record["trivial_findings"]), ("completed", 1))
+        self.assertEqual(
+            [record_of(run)["status"] for run in hub.runs], ["superseded", "completed"]
+        )
+
+    def test_an_older_comment_never_replaces_a_newer_one(self):
+        hub = assigned(author="claude")
+        self.hand_in(hub, id=71)
+        with self.assertRaisesRegex(Refused, "newer"):
+            self.hand_in(hub, "P1", id=70)
+
+    def test_a_correction_that_github_refuses_leaves_a_review_that_can_be_tried_again(self):
+        hub = assigned(author="claude")
+        self.hand_in(hub, "P1")
+        with mock.patch.object(hub, "create_check_run", side_effect=OSError("502")):
+            with self.assertRaises(OSError):
+                self.hand_in(hub, "P3")
+        record = finish(hub, "antigravity", self.hand_in(hub, "P3"))
+        self.assertEqual((record["status"], record["trivial_findings"]), ("completed", 1))
+
+    def test_only_the_owner_can_hand_one_in(self):
+        for changes in (
+            {"author_association": "CONTRIBUTOR"},
+            {"performed_via_github_app": ANTIGRAVITY},  # the app can't start a review
+        ):
+            with self.subTest(changes):
+                hub = assigned(author="claude")
+                with self.assertRaises(Refused):
+                    self.hand_in(hub, **changes)
+                self.assertEqual(hub.writes, [])
+
+    def test_a_comment_changed_before_sealing_does_not_count(self):
+        hub = assigned(author="claude")
+        attempt = self.hand_in(hub)
+        text = collect(hub, 300, "antigravity", attempt)
+        hub.comments[-1].update(updated_at=AFTER)
+        self.assertIsNone(seal(hub, 300, "antigravity", attempt, text))
+        self.assertEqual(record_of(check(hub, "Antigravity"))["status"], "failed")
+
+    def test_it_answers_a_review_the_owner_already_started(self):
+        hub = assigned(author="claude")
+        attempt = start(hub, request(body="/start-review antigravity"))
+        self.assertEqual(self.hand_in(hub, "P2"), {})
+        record = finish(hub, "antigravity", attempt)
+        self.assertEqual((record["status"], record["attempt_number"]), ("completed", 1))
+
+    def test_a_completed_review_is_not_replaced(self):
+        hub = assigned(author="claude")
+        finish(hub, "antigravity", self.hand_in(hub))
+        with self.assertRaises(Refused):
+            self.hand_in(hub, "P1")
+
+    def test_a_publish_job_that_died_can_be_replaced_after_25_minutes(self):
+        hub = assigned(author="claude")
+        self.hand_in(hub)
+        hub.clock += timedelta(minutes=26)
+        record = finish(hub, "antigravity", self.hand_in(hub, "P3"))
+        self.assertEqual((record["status"], record["attempt_number"]), ("completed", 2))
 
 
 class ClaudeWorkflow(unittest.TestCase):

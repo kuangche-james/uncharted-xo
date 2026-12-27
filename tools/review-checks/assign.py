@@ -1,4 +1,4 @@
-"""Select the two reviewers of a pull request and create their checks (#236).
+"""Select the reviewers of a pull request and create their checks (#236).
 
 README.md has the rules. Nothing here starts a review: the only writes are check runs.
 """
@@ -6,23 +6,31 @@ README.md has the rules. Nothing here starts a review: the only writes are check
 import re
 import sys
 import uuid
+from typing import NamedTuple
 
 from attempts import supersede
 from client import GitHub
+from docs_only import docs_only
+from receipts import unedited_from_owner
 
 REVIEWERS = ("codex", "claude", "antigravity")
 AUTHORS = (*REVIEWERS, "human")
 # How an agent signs its commits. Antigravity has no known address.
 AGENT_EMAILS = {"noreply@anthropic.com": "claude", "noreply@openai.com": "codex"}
+# Who reviews a primary author's PRs (docs/adr/0007-one-reviewer-per-code-pr.md).
+USUAL = {"claude": "antigravity", "codex": "claude"}
 START = {
     "codex": "comment `@codex review this PR`, or `/start-review codex` for a signed-in session",
     "claude": "comment `@claude review this PR`, or `/start-review claude` for a signed-in session",
-    "antigravity": "comment `/start-review antigravity`, then use a signed-in session",
+    "antigravity": "run the prompt in `tools/review-checks/README.md` § Antigravity in a fresh "
+    "session, and paste its answer, which begins with `/submit-review antigravity`",
 }
 CONFIRM = (
     "Only the owner starts or retries a review. First confirm that the included "
     "subscription covers it and that no paid use can start."
 )
+# The owner's comment that adds a reviewer to a PR.
+ADD = re.compile(r"/add-reviewer (codex|claude|antigravity)\s*\Z")
 # Every check made here has external_id
 # "review-checks/v1/<PR number>/<reviewer or assignment>/<uuid4>".
 # The UUID is the assignment's ID: made once, kept on every later run and retry.
@@ -31,8 +39,36 @@ ASSIGNMENT = "Review assignment"
 CO_AUTHOR = re.compile(r"^co-authored-by:.*<([^<>]+)>\s*$", re.IGNORECASE | re.MULTILINE)
 
 
-class Held(Exception):
-    """Authorship the owner has to settle. The message is shown on the PR."""
+class Unassigned(Exception):
+    """Why a PR gets no reviewer. The message is shown on the PR."""
+
+    conclusion = "failure"
+
+
+class Held(Unassigned):
+    """Authorship the owner has to settle."""
+
+    title = "Held for the owner: authorship is unclear"
+
+
+class NoReviewer(Unassigned):
+    """The owner has to name a reviewer."""
+
+    title = "Held for the owner: no reviewer is set"
+
+
+class DocsOnly(Unassigned):
+    """Nobody has to review it."""
+
+    conclusion = "skipped"
+    title = "No agent review needed"
+
+
+class Assignment(NamedTuple):
+    author: str
+    contributors: set[str]
+    verified: set[str]  # the agents that the commits confirm
+    reviewers: dict[str, str]  # each one with the reason
 
 
 def _disclosure(body: str | None) -> tuple[str, set[str]]:
@@ -109,20 +145,47 @@ def fork_authorization(pull: dict) -> str | None:
     return f"/authorize-review {head['sha']}"
 
 
-def _only_review_records(pull: dict, files: list[dict]) -> bool:
+def _is_docs_only(pull: dict, files: list[dict]) -> bool:
     paths = [f["filename"] for f in files]
     paths += [f["previous_filename"] for f in files if "previous_filename" in f]
     # GitHub lists at most 3000 files, so a longer change can hide code.
-    return len(files) == pull["changed_files"] > 0 and all(
-        path.startswith("docs/reviews/") for path in paths
-    )
+    return len(files) == pull["changed_files"] and docs_only(paths)
 
 
-def select(author: str, number: int) -> list[str]:
-    """The two reviewers of this PR. It depends on nothing else, so a retry keeps them."""
-    if author == "human":
-        return [REVIEWERS[number % 3], REVIEWERS[(number + 1) % 3]]
-    return [reviewer for reviewer in REVIEWERS if reviewer != author]
+def _named_by_owner(github, pull: dict) -> set[str]:
+    """Whom the owner added before the merge. Read on every run, so a push keeps them."""
+    merged = pull.get("merged_at") or "9999"
+    return {
+        named[1]
+        for comment in github.issue_comments(pull["number"])
+        if (named := ADD.match(comment["body"]))
+        and unedited_from_owner(comment)
+        and comment["created_at"] <= merged
+    }
+
+
+def assignment(github, pull: dict) -> Assignment:
+    """Who reviews this PR and why, or raise Unassigned."""
+    number = pull["number"]
+    exempt = _is_docs_only(pull, github.pull_request_files(number))
+    named = _named_by_owner(github, pull)
+    skip = DocsOnly("This PR changes only docs (`*.md` or `docs/reviews/`). The owner reviews it.")
+    if exempt and not named:
+        raise skip
+    author, contributors, verified = authorship(pull, github.pull_request_commits(number))
+    reasons = dict.fromkeys(named, "the owner added this reviewer")
+    usual = None if exempt else USUAL.get(author)
+    if usual and usual not in contributors:
+        reasons[usual] = f"{usual.capitalize()} reviews what {author.capitalize()} writes"
+    reviewers = {name: reasons[name] for name in REVIEWERS if name in reasons and name != author}
+    if exempt and not reviewers:
+        raise skip
+    if not reviewers:
+        why = f"No agent is set to review a PR by {author.capitalize()}."
+        if usual:
+            why = f"{usual.capitalize()} usually reviews this PR, but also contributed to it."
+        raise NoReviewer(f"{why} The owner names one with `/add-reviewer <agent>`.")
+    return Assignment(author, contributors, verified, reviewers)
 
 
 def checks_of(github, number: int, head_sha: str) -> list[dict]:
@@ -177,28 +240,30 @@ def assign(github, number: int, before: str | None = None) -> None:
         else:
             create(ASSIGNMENT, "assignment", **fields)
 
-    if _only_review_records(pull, github.pull_request_files(number)):
-        report(
-            "skipped",
-            "No agent review needed",
-            "This PR changes only `docs/reviews/`, which the owner reviews.",
-        )
-        return
+    def unassign(others: dict) -> None:
+        for run in checks_of(github, number, head_sha):
+            # Earlier attempts too, or the last one of them would count again.
+            if run["name"] in others and run["conclusion"] != "cancelled":
+                supersede(
+                    github,
+                    run,
+                    "No longer assigned",
+                    "The authorship or the owner's choice changed, so this agent doesn't review it.",
+                )
+
     try:
-        author, contributors, verified = authorship(pull, github.pull_request_commits(number))
-    except Held as reason:
-        report("failure", "Held for the owner: authorship is unclear", str(reason))
+        author, contributors, verified, reviewers = assignment(github, pull)
+    except Unassigned as reason:
+        report(reason.conclusion, reason.title, str(reason))
+        if isinstance(reason, DocsOnly):
+            unassign({name: run for name, run in ours.items() if name != ASSIGNMENT})
         return
 
-    reviewers = select(author, number)
-    why = "did not write this PR as its primary author"
-    if author == "human":
-        why = f"a human is the primary author, and {number} modulo 3 is {number % 3}"
     roles = _roles("Primary author", {author}, verified) + _roles(
         "Contributor", contributors, verified
     )
     words = fork_authorization(pull)
-    for reviewer in reviewers:
+    for reviewer, why in reviewers.items():
         name = reviewer.capitalize()
         lines = [
             f"**Awaiting the owner.** To start this review, {START[reviewer]}.",
@@ -219,21 +284,13 @@ def assign(github, number: int, before: str | None = None) -> None:
 
     # Last, so a run that dies before this is still held or still shows the old check.
     settled = ours.pop(ASSIGNMENT, None)
-    for run in checks_of(github, number, head_sha):
-        # Earlier attempts too, or the last one of them would count again.
-        if run["name"] in ours and run["conclusion"] != "cancelled":
-            supersede(
-                github,
-                run,
-                "No longer assigned",
-                "The disclosed authorship changed, so another agent reviews this.",
-            )
+    unassign(ours)
     if settled:
         github.update_check_run(
             settled["id"],
             status="completed",
             conclusion="success",
-            output={"title": "Two reviewers assigned", "summary": "\n".join(roles)},
+            output={"title": "Reviewers assigned", "summary": "\n".join(roles)},
         )
     # A push after this line has its own event, which retires what was made here.
     if github.pull_request(number)["head"]["sha"] != head_sha:

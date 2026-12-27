@@ -18,7 +18,10 @@ MARKER = "<!-- codex-review-receipt:v1 -->"
 CLEAN = "Codex Review: Didn't find any major issues."
 REVISION = re.compile(r"\*\*Reviewed commit:\*\* `([0-9a-f]{7,40})`")
 FINDING = re.compile(r"!\[(P[0-3]) Badge\]\([^)]*\)(?:</sub>)*\s*(.*?)\*\*\s*(.*)", re.DOTALL)
-SUBMISSION = re.compile(r"/submit-review ([0-9a-f-]{36})\s*```json[ \t\r]*\n(.*?)\n```", re.DOTALL)
+# By the attempt's ID, or by name when Antigravity's result is handed in.
+SUBMISSION = re.compile(
+    r"/submit-review ([0-9a-f-]{36}|antigravity)\s*```json[ \t\r]*\n(.*?)\n```", re.DOTALL
+)
 # What Codex posts instead of a review.
 PROBLEMS = {
     "quota_exhausted": re.compile(r"reached your Codex usage limits", re.IGNORECASE),
@@ -35,6 +38,10 @@ def _owner_account(comment: dict) -> bool:
 def from_owner(comment: dict) -> bool:
     """Whether the owner typed this. An agent can post in the owner's name through an app."""
     return _owner_account(comment) and comment.get("performed_via_github_app") is None
+
+
+def unedited_from_owner(comment: dict) -> bool:
+    return from_owner(comment) and comment["created_at"] == comment["updated_at"]
 
 
 def unique_keys(pairs: list[tuple]) -> dict:
@@ -160,13 +167,18 @@ def _problem(github, number: int, started: str) -> dict | None:
     return None
 
 
-def _from_session(github, number: int, record: dict, left_out: list) -> list[dict]:
+def _from_session(github, number: int, run: dict, record: dict, left_out: list) -> list[dict]:
+    submitted = route_of(run).partition(" ")[2]  # the one comment that opened this attempt
     found = []
     for item in github.issue_comments(number):
         match = SUBMISSION.fullmatch(item["body"].strip())
-        if not match or match[1] != record["attempt_id"]:
-            continue
         reference = f"issue_comment/{item['id']}"
+        if submitted and reference != submitted:
+            continue
+        if not match and submitted:
+            left_out.append((reference, "it is not in the agreed form"))
+        if not match or match[1] not in (record["attempt_id"], record["reviewer"]):
+            continue
         try:
             given = json.loads(match[2], object_pairs_hook=unique_keys)
         except (ValueError, RecursionError):
@@ -182,9 +194,9 @@ def _from_session(github, number: int, record: dict, left_out: list) -> list[dic
             left_out.append((reference, "it was not typed by the owner"))
         elif item["created_at"] != item["updated_at"]:
             left_out.append((reference, "it was edited"))
-        elif item["created_at"] < record["started_at"]:
+        elif not submitted and item["created_at"] < record["started_at"]:
             left_out.append((reference, "it came before this attempt"))
-        elif item["created_at"] > deadline(record):
+        elif not submitted and item["created_at"] > deadline(record):
             left_out.append((reference, LATE))
         elif type(given) is not dict or type(given.get("findings")) is not list:
             left_out.append((reference, "it is not in the agreed form"))
@@ -209,8 +221,10 @@ def collect(github, number: int, run: dict, valid) -> dict | None:
     """
     record = record_of(run)
     left_out: list[tuple[str, str]] = []
-    if route_of(run) == "session":
-        found = _from_session(github, number, record, left_out)
+    # The owner pointed at one comment, so nothing else can still come.
+    chosen = route_of(run).startswith(("accepted", "submitted"))
+    if route_of(run).startswith(("session", "submitted")):
+        found = _from_session(github, number, run, record, left_out)
     else:
         found = _from_codex(github, number, run, record, left_out)
         for receipt in found:
@@ -218,7 +232,7 @@ def collect(github, number: int, run: dict, valid) -> dict | None:
     kept, held = [], []
     for item in found:
         if item["given"]["findings"] is None:
-            if route_of(run).startswith("accepted"):
+            if chosen:
                 left_out.append((item["reference"], "its findings can't be read"))
             else:
                 held.append(item)
@@ -236,7 +250,8 @@ def collect(github, number: int, run: dict, valid) -> dict | None:
         answer = {**item["given"], "reference": item["reference"], "link": item["link"]}
         if item.get("via_antigravity"):
             answer["via_antigravity"] = True
-    elif route_of(run).startswith("accepted"):
+    elif chosen and (left_out or not route_of(run).startswith("submitted")):
+        # Without a reason to leave it out, GitHub just doesn't list the submission yet.
         answer = {"error": "failed"}
     elif route_of(run) == "codex_github" and (
         problem := _problem(github, number, record["started_at"])

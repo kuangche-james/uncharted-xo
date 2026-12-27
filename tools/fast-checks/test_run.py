@@ -48,6 +48,8 @@ class FastChecks(unittest.TestCase):
         for tool in ("uv", "uvx", "python3"):
             self.write(self.bin / tool, STAND_IN).chmod(0o755)
         self.write("tools/fast-checks/run.py", RUN.read_text())
+        docs_only = RUN.parents[1] / "evidence/docs_only.py"
+        self.write("tools/evidence/docs_only.py", docs_only.read_text())
         self.write("analytics/uv.lock", "old\n")
         self.git("init", "-q", "-b", "main")
         self.commit()
@@ -77,7 +79,7 @@ class FastChecks(unittest.TestCase):
             "PATH": f"{self.bin}:{ENV['PATH']}", "CALLS": str(self.calls), "BREAK": breaks,
         }
         return subprocess.Popen(
-            [sys.executable, str(self.repo / "tools/fast-checks/run.py"), *args],
+            [sys.executable, "-B", str(self.repo / "tools/fast-checks/run.py"), *args],
             env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
 

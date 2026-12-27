@@ -74,6 +74,24 @@ class NothingStartsByItself(unittest.TestCase):
         for name in ("review", "receipt", "publish"):
             self.assertIn("start", JOBS[name]["needs"])
 
+    def test_every_command_of_the_owner_reaches_the_publisher(self):
+        prefixes = re.findall(
+            r"startsWith\(github.event.comment.body, '(.*?)'\)", JOBS["start"]["if"]
+        )
+        for command in (
+            "@claude review this PR",
+            "@codex review this PR",
+            "/start-review codex",
+            "/accept-review codex issue_comment/1",
+            "/stop-review codex quota",
+            "/add-reviewer codex",
+            "/submit-review antigravity",
+        ):
+            with self.subTest(command):
+                self.assertTrue(command.startswith(tuple(prefixes)))
+        # This one answers a run that is waiting already.
+        self.assertFalse(f"/submit-review {'0' * 36}".startswith(tuple(prefixes)))
+
     def test_running_a_job_again_from_the_actions_tab_calls_no_provider(self):
         for name in ("start", "review"):
             self.assertRegex(JOBS[name]["if"], r"^github\.run_attempt == 1\s+&&")

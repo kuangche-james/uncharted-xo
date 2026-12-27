@@ -1,11 +1,13 @@
 name: Owner-started reviews
 
-# The owner's comment on a PR starts, accepts or stops one review:
+# The owner's comment on a PR starts, accepts or stops one review, or adds a reviewer:
 #   @claude review this PR        Claude Code here, on the owner's Claude subscription
 #   @codex review this PR         Codex's own GitHub review
 #   /start-review <reviewer>      a signed-in session, answered with /submit-review
+#   /submit-review antigravity    a finished Antigravity review, which needs no start
 #   /accept-review codex <ref>    settles which Codex receipt counts
 #   /stop-review <reviewer> <why> quota, outage, error or unclear
+#   /add-reviewer <reviewer>      gives the PR another reviewer, and starts nothing
 # GitHub runs comment workflows from `main`, so a PR can't change these jobs.
 #
 # start, receipt and publish are trusted: they run only code from `main`. review reads
@@ -30,7 +32,9 @@ jobs:
       || startsWith(github.event.comment.body, '@codex review')
       || startsWith(github.event.comment.body, '/start-review ')
       || startsWith(github.event.comment.body, '/accept-review ')
-      || startsWith(github.event.comment.body, '/stop-review '))
+      || startsWith(github.event.comment.body, '/stop-review ')
+      || startsWith(github.event.comment.body, '/add-reviewer ')
+      || startsWith(github.event.comment.body, '/submit-review antigravity'))
     # Two at once could each open an attempt on the same check, or lose one that
     # review-checks.yml is just updating. It uses the same group.
     concurrency:
@@ -139,7 +143,7 @@ jobs:
             --strict-mcp-config
             --json-schema '{"type":"object","additionalProperties":false,"required":["findings"],"properties":{"findings":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["priority","path","line","title","body"],"properties":{"priority":{"enum":["P0","P1","P2","P3"]},"path":{"type":"string"},"line":{"type":["integer","null"]},"title":{"type":"string"},"body":{"type":"string"}}}}}}'
 
-      # Not a job output: the log would print it before the other review is in.
+      # Not a job output: the log would print it before every assigned review is in.
       # Also after a failed run, whose log tells an outage from exhausted quota.
       - name: Keep only the findings
         if: always()
@@ -248,6 +252,6 @@ jobs:
         run: python3 tools/review-checks/publisher.py mark "$RUNNER_TEMP/sealed.json"
 
       # Also after a failed step, so running this job again finishes a release that failed.
-      - name: Release the reviews once both are sealed
+      - name: Release the reviews once every one is sealed
         if: "!cancelled()"
         run: python3 tools/review-checks/publisher.py release

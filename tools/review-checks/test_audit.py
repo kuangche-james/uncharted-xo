@@ -14,7 +14,7 @@ from attempts import record_of
 from audit import audit, main, uncovered
 from publisher import seal
 from test_archive import begin, merged
-from test_publisher import HEAD, PUSHED, assigned, check, keep, release, result
+from test_publisher import HEAD, PUSHED, assigned, check, comment, keep, release, result
 from test_push import push
 from test_receipts import finish
 
@@ -51,7 +51,7 @@ class Audit(unittest.TestCase):
         (self.folder / "pr-300.jsonl").write_text(text)
 
     def test_both_directions_are_listed_on_the_full_merge_revision(self):
-        hub = assigned(author="claude")
+        hub = assigned("codex", author="claude")
         late = begin(hub, "/start-review antigravity")
         hub.clock += timedelta(minutes=16)
         finish(hub, "antigravity", late)
@@ -71,6 +71,60 @@ class Audit(unittest.TestCase):
         )
         self.assertEqual([p.findings for p in pairs], [(0, 0, 1), (0, 0, 0)])
         self.assertTrue(all(p.reviewed for p in pairs))
+
+    def test_a_pr_with_one_reviewer_is_complete(self):
+        hub = assigned(author="codex")
+        review(hub, "claude", "P2")
+        pairs, problems = audit(self.archived(hub), self.folder, 300)
+        self.assertEqual([(p.reviewer, p.reviewed) for p in pairs], [("claude", True)])
+        self.assertEqual(problems, [])
+
+    def test_a_reviewer_named_after_the_merge_is_not_expected(self):
+        hub = assigned(author="codex")
+        review(hub, "claude")
+        self.archived(hub)
+        hub.pull["merged_at"] = "2030-01-01T13:00:00Z"
+        late = "2030-01-01T13:00:01Z"
+        hub.comments.append(comment("/add-reviewer codex", created_at=late, updated_at=late))
+        hub.comments.append(comment("/add-reviewer antigravity", created_at=late, updated_at=late))
+        self.assertEqual(audit(hub, self.folder, 300)[1], [])
+
+    def test_an_m5_pr_keeps_the_two_reviewers_its_checks_name(self):
+        """M5 assigned two by rule, so no comment of the owner names them."""
+        for author in (*REVIEWERS, "human"):
+            with self.subTest(author):
+                others = [agent for agent in REVIEWERS if agent != author][:2]
+                hub = assigned(*others, author=author)
+                for reviewer in others:
+                    review(hub, reviewer)
+                hub.comments = [c for c in hub.comments if "/add-reviewer" not in c["body"]]
+                pairs, problems = audit(self.archived(hub), self.folder, 300)
+                self.assertEqual(
+                    [(p.reviewer, p.reviewed) for p in pairs],
+                    [(reviewer, True) for reviewer in others],
+                )
+                self.assertEqual(problems, [])
+
+    def test_a_missing_m5_review_shows_after_github_marks_its_check_stale(self):
+        hub = assigned("codex", author="claude")
+        review(hub, "antigravity")
+        hub.comments = [c for c in hub.comments if "/add-reviewer" not in c["body"]]
+        check(hub, "Codex").update(status="completed", conclusion="stale")
+        problems = audit(self.archived(hub), self.folder, 300)[1]
+        self.assertIn(f"PR 300, codex: no completed review of {HEAD}.", problems)
+
+    def test_a_pr_that_never_got_a_reviewer_is_reported(self):
+        hub = assigned(author="human")
+        problems = self.run_main(self.archived(hub))[1]
+        self.assertIn("PR 300: No agent is set to review a PR by Human.", problems)
+
+    def test_a_docs_only_pr_needs_no_review_and_no_archive(self):
+        hub = assigned()
+        hub.files = [{"filename": "README.md"}]
+        hub.comments.clear()
+        hub.runs.clear()
+        hub.pull.update(state="closed", merged=True, body="no disclosure")
+        self.assertEqual(audit(hub, self.folder, 300), ([], []))
 
     def problems(self, hub):
         pairs, problems = audit(hub, self.folder, 300)
@@ -122,7 +176,7 @@ class Audit(unittest.TestCase):
         finish(hub, "claude", late)
         review(hub, "codex")
         pairs, problems = audit(self.archived(hub), self.folder, 300)
-        self.assertEqual([p.attempts for p in pairs], [["pending"], ["timed_out"]])
+        self.assertEqual([p.attempts for p in pairs], [["completed"], ["timed_out"]])
         self.assertIn(f"PR 300, claude: no completed review of {HEAD}.", problems)
 
     def test_a_check_that_is_gone_is_missing(self):
@@ -155,7 +209,7 @@ class Audit(unittest.TestCase):
     def test_a_review_assigned_for_another_author_does_not_count(self):
         hub = self.reviewed()
         hub.pull["body"] = hub.pull["body"].replace("antigravity", "codex")
-        [claude, _] = audit(hub, self.folder, 300)[0]
+        [claude] = audit(hub, self.folder, 300)[0]
         self.assertEqual((claude.reviewer, claude.reviewed), ("claude", False))
 
     def reviewed(self):
@@ -229,18 +283,24 @@ class Audit(unittest.TestCase):
     def test_all_six_pairings_are_covered_by_one_pr_of_each_agent(self):
         pairs = []
         for author in REVIEWERS:
-            hub = assigned(author=author)
-            for reviewer in REVIEWERS:
-                if reviewer != author:
-                    review(hub, reviewer)
+            others = [agent for agent in REVIEWERS if agent != author]
+            hub = assigned(*others, author=author)
+            for reviewer in others:
+                review(hub, reviewer)
             pairs += audit(self.archived(hub), self.folder, 300)[0]
         self.assertEqual(uncovered(pairs), [])
         self.assertEqual(uncovered(pairs[1:]), ["No completed review of codex's work by claude."])
 
+    def test_the_command_asks_for_all_six_pairings_only_when_told_to(self):
+        hub = assigned(author="codex")
+        review(hub, "claude")
+        with contextlib.redirect_stdout(io.StringIO()):
+            main(self.archived(hub), self.folder, ["300"])  # exits 0
+
     def run_main(self, hub):
         shown = io.StringIO()
         with contextlib.redirect_stdout(shown), self.assertRaises(SystemExit) as stopped:
-            main(hub, self.folder, [300])
+            main(hub, self.folder, ["--all-pairings", "300"])
         return shown.getvalue(), stopped.exception.code
 
     def test_the_command_prints_the_pairings_and_fails_on_a_gap(self):

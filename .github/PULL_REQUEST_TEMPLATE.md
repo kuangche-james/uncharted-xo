@@ -9,7 +9,7 @@
 
 ## AI Disclosure
 
-<!-- The first two lines decide which two agents review (tools/review-checks/README.md). Use only codex, claude, antigravity or human. -->
+<!-- The first two lines decide which agent reviews (tools/review-checks/README.md). Use only codex, claude, antigravity or human. -->
 
 - **Primary author:** <!-- one name -->
 - **Contributors:** none
