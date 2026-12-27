@@ -7,7 +7,7 @@ Real-time urban mobility and environmental monitoring for Taipei City across a l
 ### Geography & Entities
 
 **District**:
-One of Taipei City's twelve administrative districts (`大安區`, `信義區`, `中山區`, etc.). Bike Stations and Parking Lots carry official District assignments; Air Sensors inherit a District by nearest district centroid.
+One of Taipei City's twelve administrative districts (`大安區`, `信義區`, `中山區`, etc.). Bike Stations and Parking Lots carry official District assignments; Air Sensors—and any Bike Station whose feed `sarea` is not one of the twelve Districts (such as `臺大公館校區`)—inherit a District by nearest district centroid.
 _Avoid_: Area, zone, borough, region
 
 **Bike Station**:

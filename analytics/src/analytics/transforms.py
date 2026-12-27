@@ -28,7 +28,7 @@ TAIPEI_DISTRICTS: tuple[District, ...] = (
     "信義區", "士林區", "北投區", "內湖區", "南港區", "文山區",
 )  # fmt: skip
 
-# Static WGS84 (lat, lon) centroids for assigning each Air Sensor to its nearest District.
+# Static WGS84 (lat, lon) centroids for assigning Air Sensors and Bike Stations without an official District.
 TAIPEI_DISTRICT_CENTROIDS: dict[District, tuple[float, float]] = {
     "中正區": (25.0324, 121.5183),
     "大同區": (25.0631, 121.5133),
@@ -89,7 +89,7 @@ def parse_youbike(raw_json: bytes, captured_at: datetime, *, is_fallback: bool =
         pl.lit("YouBike").cast(PULSE_SCHEMA["layer"]).alias("layer"),
         pl.col("sno").cast(pl.String).alias("entity_id"),
         pl.col("sna").cast(pl.String).alias("name"),
-        pl.col("sarea").cast(pl.String).alias("district"),
+        _youbike_district(stations.columns),
         pl.col("latitude").cast(pl.Float64).alias("lat"),
         pl.col("longitude").cast(pl.Float64).alias("lon"),
         capacity.alias("capacity"),
@@ -220,12 +220,27 @@ def parse_airbox(raw: bytes, captured_at: datetime, *, is_fallback: bool = False
     )
 
 
-def _nearest_district() -> pl.Expr:
+def _youbike_district(columns: Sequence[str]) -> pl.Expr:
+    """Official Taipei District from `sarea`, falling back to nearest District centroid."""
+    if "sarea" not in columns:
+        return _nearest_district("latitude", "longitude")
+    sarea = pl.col("sarea").cast(pl.String).str.strip_chars()
+    return (
+        pl.when(sarea.is_in(list(TAIPEI_DISTRICTS)))
+        .then(sarea)
+        .otherwise(_nearest_district("latitude", "longitude"))
+        .alias("district")
+    )
+
+
+def _nearest_district(lat: str = "lat", lon: str = "lon") -> pl.Expr:
     """The District whose centroid is closest to (`lat`, `lon`), on a local flat-earth scale."""
+    lat_col = pl.col(lat).cast(pl.Float64)
+    lon_col = pl.col(lon).cast(pl.Float64)
     names = list(TAIPEI_DISTRICT_CENTROIDS)
     squared_distances = pl.concat_list(
-        (pl.col("lat") - lat) ** 2 + ((pl.col("lon") - lon) * _LON_SCALE) ** 2
-        for lat, lon in TAIPEI_DISTRICT_CENTROIDS.values()
+        (lat_col - c_lat) ** 2 + ((lon_col - c_lon) * _LON_SCALE) ** 2
+        for c_lat, c_lon in TAIPEI_DISTRICT_CENTROIDS.values()
     )
     return (
         squared_distances.list.arg_min()

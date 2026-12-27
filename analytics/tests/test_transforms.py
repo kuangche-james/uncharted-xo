@@ -334,3 +334,74 @@ def test_district_pulses_average_air_sensor_humidity() -> None:
     pulses = summarize_district_pulses(pulse, active_layer="AirBox", selected_district="大安區")
 
     assert pulses["avg_humidity_pct"].item() == 70.0
+
+
+def test_bike_stations_with_non_district_sarea_map_to_nearest_district() -> None:
+    frame = parse_youbike(
+        youbike_payload(
+            station("500119005", "臺大公館校區", lat=25.01493, lon=121.53044),
+            station("unknown-north", "未知園區", lat=25.1029, lon=121.5249),
+            station("official-edge", "中正區", lat=25.0267, lon=121.5436),
+        ),
+        T0,
+    )
+
+    districts = dict(zip(frame["entity_id"], frame["district"], strict=True))
+    assert districts == {
+        "500119005": "大安區",
+        "unknown-north": "士林區",
+        "official-edge": "中正區",
+    }
+    assert dict(frame.schema) == PULSE_SCHEMA
+
+
+def test_bike_station_handles_null_blank_and_whitespace_padded_sarea() -> None:
+    frame = parse_youbike(
+        youbike_payload(
+            station("null-sarea", lat=25.0324, lon=121.5183) | {"sarea": None},
+            station("empty-sarea", "", lat=24.9897, lon=121.5705),
+            station("blank-sarea", "   ", lat=25.0553, lon=121.6170),
+            station("padded-official", " 信義區 ", lat=25.0267, lon=121.5436),
+        ),
+        T0,
+    )
+
+    districts = dict(zip(frame["entity_id"], frame["district"], strict=True))
+    assert districts == {
+        "null-sarea": "中正區",
+        "empty-sarea": "文山區",
+        "blank-sarea": "南港區",
+        "padded-official": "信義區",
+    }
+
+
+def test_bike_station_without_sarea_key_maps_to_nearest_district() -> None:
+    without_key = {
+        k: v for k, v in station("no-key", lat=25.01493, lon=121.53044).items() if k != "sarea"
+    }
+    outside_without_key = {
+        k: v for k, v in station("outside", lat=24.90, lon=121.53044).items() if k != "sarea"
+    }
+    all_null = station("all-null", lat=25.01493, lon=121.53044) | {"sarea": None}
+
+    missing_frame = parse_youbike(youbike_payload(without_key), T0)
+    null_frame = parse_youbike(youbike_payload(all_null), T0)
+    empty_frame = parse_youbike(youbike_payload(outside_without_key), T0)
+
+    assert missing_frame["district"].to_list() == ["大安區"]
+    assert null_frame["district"].to_list() == ["大安區"]
+    assert empty_frame.height == 0
+    assert dict(empty_frame.schema) == PULSE_SCHEMA
+
+
+def test_bike_station_with_string_coordinates_and_non_district_sarea_maps_to_nearest_district() -> None:
+    payload = youbike_payload(
+        station("str-ntu", "臺大公館校區")
+        | {"latitude": "25.01493", "longitude": "121.53044"}
+    )
+
+    frame = parse_youbike(payload, T0)
+
+    assert frame["district"].to_list() == ["大安區"]
+    assert frame["lat"].to_list() == [25.01493]
+    assert frame["lon"].to_list() == [121.53044]
