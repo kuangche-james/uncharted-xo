@@ -38,6 +38,7 @@ from analytics.transforms import (
     LAYER_TABLE,
     LAYERS,
     PULSE_SCHEMA,
+    TAIPEI,
     TAIPEI_DISTRICTS,
     WGS84_LAT_BOUNDS,
     WGS84_LON_BOUNDS,
@@ -45,7 +46,6 @@ from analytics.transforms import (
     Layer,
     SourceOrigin,
     count_live_snapshots,
-    newest_snapshot,
     query_latest_entities,
     query_temporal_series,
     summarize_district_pulses,
@@ -277,6 +277,7 @@ class HudReadout:
     degraded_layers: tuple[Layer, ...]
     # Each Layer's origin in the newest snapshot; None if stored before origins were recorded
     layer_origins: dict[Layer, SourceOrigin | None]
+    layer_tags: dict[Layer, str | None]
     polars_ms: float
 
 
@@ -309,8 +310,9 @@ class WorkbenchView:
     history: pl.DataFrame | None  # captured_at, value; None while it would have under 3 points
     snapshot_count: int
     live_snapshot_count: int  # as in HudReadout, for state.layer
-    degraded_layers: tuple[Layer, ...]  # lacking, or filled from a fallback, in the newest snapshot
+    degraded_layers: tuple[Layer, ...]
     layer_origins: dict[Layer, SourceOrigin | None]  # as in HudReadout
+    layer_tags: dict[Layer, str | None]
     polars_ms: float
     layer_display: LayerDisplay  # metric columns and chart titles for state.layer
     map_bounds: tuple[Bounds, Bounds]  # ((lat_min, lat_max), (lon_min, lon_max)): Taipei City
@@ -665,6 +667,7 @@ class PulseEngine:
                     sparkline=(),
                     degraded_layers=(),
                     layer_origins=dict.fromkeys(LAYERS, "empty"),
+                    layer_tags=dict.fromkeys(LAYERS),
                     polars_ms=0.0,
                 )
             layer = pl.col("layer")
@@ -688,6 +691,7 @@ class PulseEngine:
                 descending=[True, False],
                 nulls_last=True,
             )
+            origins, tags = _layer_status(pulse)
             return HudReadout(
                 captured_at=pulse.captured_at,
                 snapshot_count=snapshot_count,
@@ -702,8 +706,9 @@ class PulseEngine:
                     DistrictPulse(**row) for row in pulses.head(TOP_DISTRICTS).iter_rows(named=True)
                 ),
                 sparkline=sparkline,
-                degraded_layers=_degraded_layers(pulse.newest),
-                layer_origins=_layer_origins(pulse.newest),
+                degraded_layers=tuple(layer for layer in LAYERS if tags[layer]),
+                layer_origins=origins,
+                layer_tags=tags,
                 polars_ms=(time.perf_counter() - started) * 1000,
             )
 
@@ -743,6 +748,7 @@ class PulseEngine:
             )
             if history.height < TEMPORAL_HISTORY_MIN_SNAPSHOTS:
                 history = None
+            origins, tags = _layer_status(pulse)
             return WorkbenchView(
                 captured_at=pulse.captured_at,
                 state=state,
@@ -752,9 +758,9 @@ class PulseEngine:
                 history=history,
                 snapshot_count=snapshot_count,
                 live_snapshot_count=count_live_snapshots(pulse.all, active_layer=state.layer),
-                # Before the first capture nothing is degraded, as in hud_readout.
-                degraded_layers=_degraded_layers(pulse.newest) if snapshot_count else (),
-                layer_origins=_layer_origins(pulse.newest),
+                degraded_layers=tuple(layer for layer in LAYERS if tags[layer]),
+                layer_origins=origins,
+                layer_tags=tags,
                 polars_ms=(time.perf_counter() - started) * 1000,
                 layer_display=LayerDisplay.of(state.layer),
                 map_bounds=MAP_BOUNDS,
@@ -943,28 +949,27 @@ def serve_http(
                 in_flight.wait_for(lambda: dispatching == 0)
 
 
-def _degraded_layers(pulse_lf: pl.LazyFrame) -> tuple[Layer, ...]:
-    """Layers the newest Pulse Snapshot lacks or filled from a fallback payload."""
-    healthy = set(
-        newest_snapshot(pulse_lf)
-        .group_by("layer")
-        .agg(pl.col("is_fallback").any())
-        .filter(~pl.col("is_fallback"))
-        .collect(engine="streaming")["layer"]
-    )
-    return tuple(layer for layer in LAYERS if layer not in healthy)
-
-
-def _layer_origins(pulse_lf: pl.LazyFrame) -> dict[Layer, SourceOrigin | None]:
-    """Each Layer's origin in the newest Pulse Snapshot: `empty` when it stored no rows."""
-    stored = dict(
-        newest_snapshot(pulse_lf)
-        .group_by("layer")
-        .agg(pl.col("origin").first())
+def _layer_status(pulse: _PulseRead) -> tuple[dict[Layer, SourceOrigin | None], dict[Layer, str | None]]:
+    """One scan for the origins and advisory tags of the newest Pulse Snapshot."""
+    origins = dict.fromkeys(LAYERS, "empty")
+    tags = dict.fromkeys(LAYERS, "empty" if pulse.snapshot_count else None)
+    rows = (
+        pulse.newest.group_by("layer")
+        .agg(pl.col("origin", "feed_at", "feed_time_missing").first(), pl.col("is_fallback").any())
         .collect(engine="streaming")
-        .iter_rows()
     )
-    return {layer: stored.get(layer, "empty") for layer in LAYERS}
+    for layer, origin, feed_at, missing, fallback in rows.iter_rows():
+        origins[layer] = origin
+        tag = None
+        if fallback:
+            tag = (origin or "unknown").replace("_", " ")
+        elif origin == "live" and missing:
+            tag = "time unknown"
+        elif origin == "live" and feed_at and pulse.captured_at - feed_at > timedelta(hours=1):
+            zone = UTC if layer == "AirBox" else TAIPEI
+            tag = f"old {feed_at.astimezone(zone).date()}"
+        tags[layer] = tag
+    return origins, tags
 
 
 def _jsonable(value: object) -> object:

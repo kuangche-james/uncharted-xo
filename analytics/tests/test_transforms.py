@@ -334,3 +334,16 @@ def test_district_pulses_average_air_sensor_humidity() -> None:
     pulses = summarize_district_pulses(pulse, active_layer="AirBox", selected_district="大安區")
 
     assert pulses["avg_humidity_pct"].item() == 70.0
+
+
+def test_youbike_uses_the_newest_readable_taipei_update_for_the_whole_layer() -> None:
+    raw = youbike_payload(
+        {**station("a"), "updateTime": "2026-12-06 15:59:00"},
+        {**station("b"), "updateTime": "2026-12-06 12:00:00"},
+        {**station("c"), "updateTime": {"bad": "time"}},
+        station("d"),
+    )
+
+    frame = parse_youbike(raw, T0)
+    assert frame.height == 4
+    assert frame["feed_at"].unique().item() == T0 - timedelta(minutes=1)

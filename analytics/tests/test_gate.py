@@ -178,3 +178,15 @@ def test_a_readout_that_raises_still_reports_one_line_per_readout(tmp_path: Path
     ]
     assert not any(check.passed for check in checks)
     assert all("Error" in check.detail for check in checks)
+
+
+def test_old_live_youbike_still_qualifies_for_synthetic_day_timings(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    writer = PulseEngine.open(
+        config=PulseConfig(data_dir=data_dir), source=FixtureLayerSource(FIXTURES_DIR)
+    )
+    writer.capture_snapshot(now=T0)
+    writer.close()
+
+    checks = synthetic_day_checks(data_dir, tmp_path / "scratch")
+    assert all("1440 Pulse Snapshots" in check.detail for check in checks)

@@ -137,9 +137,8 @@ def _(all_districts, base_view, mo):
         if base_view.captured_at
         else "no Pulse Snapshot yet"
     )
-    # Each Layer not from its primary source, with the origin its rows came from.
     _degraded = " · ".join(
-        f"{_layer} ({(base_view.layer_origins[_layer] or 'origin unknown').replace('_', ' ')})"
+        f"{_layer} ({base_view.layer_tags[_layer]})"
         for _layer in base_view.degraded_layers
     )
     # The M1 gate has the brush filter the bar chart and table; the trend follows the District.

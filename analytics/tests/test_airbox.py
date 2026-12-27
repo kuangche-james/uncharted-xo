@@ -76,3 +76,19 @@ def test_sensors_without_coordinates_are_dropped() -> None:
 
 def test_an_empty_feed_yields_no_rows() -> None:
     assert parse_airbox(airbox_payload(), T0).height == 0
+
+
+def test_airbox_records_the_feed_version_in_utc() -> None:
+    frame = parse_airbox((FIXTURES_DIR / "airbox_taipei.json.gz").read_bytes(), T0)
+
+    assert frame["feed_at"].unique().item().isoformat() == "2026-09-01T16:11:03+00:00"
+
+
+def test_unreadable_version_uses_the_newest_readable_airbox_timestamp() -> None:
+    readings = [
+        {**sensor(str(i), 25.03, 121.54), "timestamp": stamp}
+        for i, stamp in enumerate(["2026-12-06T07:59:00Z", "bad", "2026-12-06T06:00:00Z"])
+    ]
+    raw = json.dumps({"version": "bad", "feeds": readings}).encode()
+
+    assert parse_airbox(raw, T0)["feed_at"].unique().item().isoformat() == "2026-12-06T07:59:00+00:00"

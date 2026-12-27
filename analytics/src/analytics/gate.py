@@ -137,14 +137,15 @@ def synthetic_day_checks(data_dir: Path, scratch_dir: Path) -> list[GateCheck]:
     build_scale_folder(data_dir / PULSE_FILENAME, scratch_dir)
     reader = PulseEngine.open(config=PulseConfig(data_dir=scratch_dir), read_only=True)
     try:
-        degraded = reader.hud_readout().degraded_layers
+        hud = reader.hud_readout()
     finally:
         reader.close()
-    if "YouBike" in degraded:
+    # Age warnings are advisory. This timing check only excludes missing or fallback rows.
+    if "YouBike" in hud.degraded_layers and hud.layer_origins["YouBike"] != "live":
         return _failed_readouts(
             SYNTHETIC_DAY,
             BUDGET_MS,
-            f"the newest Pulse Snapshot's YouBike is not live (degraded: {', '.join(degraded)})",
+            f"the newest Pulse Snapshot's YouBike is not live (degraded: {', '.join(hud.degraded_layers)})",
         )
     return readout_timing_checks(scratch_dir, label=SYNTHETIC_DAY)
 
