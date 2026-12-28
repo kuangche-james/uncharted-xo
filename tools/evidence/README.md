@@ -1,12 +1,13 @@
-# Review evidence · M5
+# Review evidence
 
-Three offline parts, all Python 3.12 and the standard library:
+Four offline parts, all Python 3.12 and the standard library:
 
 - [Review-attempt records](#review-attempt-records) (#235): the JSONL contract for one review of one PR revision.
 - [Production sample](#production-sample) (#241): the rules for which merges count when the reviewers are judged.
 - [First capture](#first-capture) (#234): a demonstration of what may leave an agent.
+- [Frozen M1–M5 evidence](#frozen-m1m5-evidence) (#256): the PR list, review records and M4 counts that M6 builds on.
 
-Run the tests of all three from the repository root:
+Run the tests of all four from the repository root:
 
 ```sh
 python3 -B -m unittest discover -s tools/evidence -v
@@ -146,3 +147,43 @@ The rejection tests inspect the destination, standard output, standard error and
 Keep the source dictionaries stable during capture. The example snapshots the list membership and copies each record before checking it. It assumes a trusted producer of identifiers, timestamps and counts. Format validation cannot establish identity or detect arbitrary data disguised as legitimate metadata. Only plain in-memory records are supported. Reject unsupported containers outright. No decoder, approval service, durable storage, telemetry or production hooks run here.
 
 The live records are written by [`tools/review-checks/`](../review-checks/README.md) ([#150](https://github.com/kuangche-james/uncharted-xo/issues/150)). [#235](https://github.com/kuangche-james/uncharted-xo/issues/235) defines the shared JSONL contract above; this demonstration keeps its own smaller record, which was never stored. [#224](https://github.com/kuangche-james/uncharted-xo/issues/224) covers broader submission, consent, retention and recovery checks. A local pass gives no assurance about those systems or other providers.
+
+## Frozen M1–M5 evidence
+
+[Issue #256](https://github.com/kuangche-james/uncharted-xo/issues/256) fixes what every M6 number is built on. [Recorded results and tested revision](../../docs/evidence/m6/frozen-evidence.md)
+
+```sh
+python3 -B tools/evidence/frozen.py
+```
+
+It works offline and prints [inventory.md](../../docs/evidence/m6/inventory.md): every PR merged to `main` from M1 to M5 with its milestone, the conflicts, the missing records and fields, and M4's published numbers counted again. A test fails if the committed page differs from what it prints.
+
+It exits 1 and prints no inventory if a file changed, is missing, or isn't listed exactly once, if a record can't be read or a PR is listed twice, or if one of M4's published numbers no longer comes out. A partial inventory would look like a complete one.
+
+### What is frozen
+
+- **[manifest.json](../../docs/evidence/m6/manifest.json)** has the path, size and SHA-256 of each file below, the GitHub queries and when they ran, and when each milestone closed.
+- **`docs/reviews/m4/` and `docs/reviews/m5/`**, every file, unchanged.
+- **[pulls.jsonl](../../docs/evidence/m6/pulls.jsonl)**, one line per PR closed up to #352, the last archive PR of M5. It holds public facts only: no descriptions, comments, logins or email addresses.
+
+| Field | Meaning |
+| --- | --- |
+| `pull_request`, `title`, `base`, `created_at`, `closed_at`, `merged_at`, `updated_at`, `merge_commit`, `files` | As GitHub gives them. `updated_at` is the last change up to the freeze. |
+| `bot` | Whether a bot opened it. |
+| `milestones` | Each time the PR's milestone was set (or taken off, `null`), and when. |
+| `issues` | The issues its description closes, is part of or refers to, each with its own `milestones`. `about` marks two PRs whose descriptions name their issue in other words. |
+| `named_in` | Added by hand: the retro that names the PR, where nothing else does. |
+| `carried_from` | Added by hand: the earlier milestone the work comes from, and the file that says so. |
+| `decision` | Added by hand: a milestone that someone chose, who (`agent` or `owner`) and why. |
+
+### How a PR gets its milestone
+
+The first of these that names one decides: a decision, the PR's milestone, its linked issue's milestone, a committed record (its own file, the one milestone folder it archives to, or the retro that names it), and last the first milestone that closed after the merge. This is the order of the owner's [metrics decision](https://github.com/kuangche-james/uncharted-xo/issues/210#issuecomment-8019795187). Milestones count as they stood when the PR merged. A PR is a conflict if these disagree or if it merged after M5 closed, and unresolved if none names a milestone. An unresolved PR stays in the total.
+
+Origin is the first milestone the work belonged to. A PR is carried over if that is earlier than the one that delivered it. An issue that was found in one milestone but filed straight into the next, such as #192, is not carried over, unless a retro lists it as carried forward.
+
+### Correct it
+
+Don't edit a frozen file to fix a number. Say what is wrong on an issue, change the file with its size and SHA-256 in the manifest in one PR, raise the manifest's `version`, and print the inventory again, first to a temporary file, because a refused check prints nothing. Git keeps the old version.
+
+The 27 M4 files are the exception: leave them as they are. They are what the M4 retro counted, and the check refuses if its numbers no longer come out. Record a corrected verdict where [#258](https://github.com/kuangche-james/uncharted-xo/issues/258) publishes its own calculation, next to the historical one.

@@ -1,0 +1,387 @@
+{
+  "version": 1,
+  "github": {
+    "repository": "kuangche-james/uncharted-xo",
+    "api_version": "2022-11-28",
+    "extracted_from": "2026-12-27T15:26:00Z",
+    "extracted_to": "2026-12-27T15:32:00Z",
+    "queries": [
+      "GET /pulls?state=closed",
+      "GET /pulls/{n}",
+      "GET /pulls/{n}/files",
+      "GET /issues/{n}/timeline",
+      "GET /milestones?state=all"
+    ],
+    "last_pull_request": 352,
+    "main_at": "a550580"
+  },
+  "milestones": [
+    {
+      "milestone": 1,
+      "closed_at": "2026-12-07T01:04:12Z"
+    },
+    {
+      "milestone": 2,
+      "closed_at": "2026-12-12T13:17:46Z"
+    },
+    {
+      "milestone": 3,
+      "closed_at": "2026-12-16T11:02:08Z"
+    },
+    {
+      "milestone": 4,
+      "closed_at": "2026-12-23T15:27:18Z"
+    },
+    {
+      "milestone": 5,
+      "closed_at": "2026-12-27T12:30:32Z"
+    }
+  ],
+  "files": [
+    {
+      "path": "docs/evidence/m6/pulls.jsonl",
+      "size": 96562,
+      "sha256": "4f85208dc86304700293ea692d258e47280ea3920e991dd1df5cfe511418d418"
+    },
+    {
+      "path": "docs/reviews/m4/audit.jsonl",
+      "size": 4000,
+      "sha256": "776ecad873a2e3661a3e65d20350e30b7b5eeae466ccb463a9aa3774eb005a5a"
+    },
+    {
+      "path": "docs/reviews/m4/pr-141.jsonl",
+      "size": 17095,
+      "sha256": "2e7e812056c6fccc8b4b6bd4b3db4c115f23054a4f5e04c663185ffbf0bafc5a"
+    },
+    {
+      "path": "docs/reviews/m4/pr-142.jsonl",
+      "size": 9650,
+      "sha256": "c783db34604b1acb27699a57b02250860d0b6f5ad131e37d0da039596e98262e"
+    },
+    {
+      "path": "docs/reviews/m4/pr-145.jsonl",
+      "size": 4717,
+      "sha256": "e832767a86209fccc1dc41c2d44a6d7aeda047ce70ae11828c14bdbd1236be5d"
+    },
+    {
+      "path": "docs/reviews/m4/pr-146.jsonl",
+      "size": 2856,
+      "sha256": "fc1c75390d09457375e7aef55e75fcb0cd5f75e11710b3fcbc9e1a20e289a30d"
+    },
+    {
+      "path": "docs/reviews/m4/pr-147.jsonl",
+      "size": 27866,
+      "sha256": "489147ab558ec70c51bbe1a7206047a72521e082dbbb65a4d33703cb1e884e02"
+    },
+    {
+      "path": "docs/reviews/m4/pr-151.jsonl",
+      "size": 18011,
+      "sha256": "392e2d8bc88f446b2128ff8c3f9681d64342574650a1e9e9cc2daa036a326b34"
+    },
+    {
+      "path": "docs/reviews/m4/pr-152.jsonl",
+      "size": 6218,
+      "sha256": "cc340f171f82010387efdb618d9a543ab88d80b869689ea89a55b3d228cd5bf1"
+    },
+    {
+      "path": "docs/reviews/m4/pr-153.jsonl",
+      "size": 6910,
+      "sha256": "85e4128d94b4682423bfd4716910434581a575a0e10c6a220a6d5fa30222d49b"
+    },
+    {
+      "path": "docs/reviews/m4/pr-155.jsonl",
+      "size": 15692,
+      "sha256": "af8508da5223fb23eac48101542a0cabe5ed7719aa3cd9f5732ae798f7c5ec56"
+    },
+    {
+      "path": "docs/reviews/m4/pr-156.jsonl",
+      "size": 13713,
+      "sha256": "73c6c1705376c621e1ba43c3f9db15a5ed05c60c00d420501a7ed87dfb3c1038"
+    },
+    {
+      "path": "docs/reviews/m4/pr-157.jsonl",
+      "size": 26763,
+      "sha256": "22dcf147aed18a02c1b34395a5c9d7dbf0706b06c7a4a51ea988d68ed00b55be"
+    },
+    {
+      "path": "docs/reviews/m4/pr-160.jsonl",
+      "size": 13856,
+      "sha256": "8f8cfc5457902d7f3abe37353903d7296cae50eda1356befc4f86592ce8a8ddf"
+    },
+    {
+      "path": "docs/reviews/m4/pr-161.jsonl",
+      "size": 24811,
+      "sha256": "f2eb729e4219ce5a360254d9805a0389228426f22d0a2af5cf22119af480557b"
+    },
+    {
+      "path": "docs/reviews/m4/pr-163.jsonl",
+      "size": 9164,
+      "sha256": "3ab6399eba852c88d52d198ef2ca68afea952e5ad954623f937acd66856216ca"
+    },
+    {
+      "path": "docs/reviews/m4/pr-164.jsonl",
+      "size": 8368,
+      "sha256": "71afa5c8a490945c1da4a96320425b4862edd4666dca9e8a45297e67bd7a0b9f"
+    },
+    {
+      "path": "docs/reviews/m4/pr-165.jsonl",
+      "size": 15684,
+      "sha256": "24f210a8968b1e9bce5bedd02cf27b4fe5b4caa27fb6de592336aa821b6c8c5c"
+    },
+    {
+      "path": "docs/reviews/m4/pr-166.jsonl",
+      "size": 21720,
+      "sha256": "5d1061a372b81f23f7233813923343a0af987d441f22e406a0bb51f6a81d2ca8"
+    },
+    {
+      "path": "docs/reviews/m4/pr-171.jsonl",
+      "size": 6111,
+      "sha256": "8d68730ede4b909c9da4d5562120e0cc8ec4745aa80132a9dc0db6f567df83b6"
+    },
+    {
+      "path": "docs/reviews/m4/pr-172.jsonl",
+      "size": 22221,
+      "sha256": "2a69229d0292290807ae699aaed3b79bcd86c204acb9dcfbafb4131d2d2662a0"
+    },
+    {
+      "path": "docs/reviews/m4/pr-174.jsonl",
+      "size": 11329,
+      "sha256": "d6d82ac1602ad53a6c6d4a7867214fd8fa091465ed760a397735a4e4b4b7d4a7"
+    },
+    {
+      "path": "docs/reviews/m4/pr-176.jsonl",
+      "size": 9575,
+      "sha256": "ee72dee09ce62688295583b63f3b840174f531cb9d2aa1106bc80bde3871c4a2"
+    },
+    {
+      "path": "docs/reviews/m4/pr-177.jsonl",
+      "size": 19314,
+      "sha256": "01cfce8ad1ea87ec35f06bbbf88b892285630a22b086ad4d05298761cb6533b0"
+    },
+    {
+      "path": "docs/reviews/m4/pr-178.jsonl",
+      "size": 16376,
+      "sha256": "a0925b29de7f1c7ee5a51c51a1a7c7f67a29ca84004377931fb6ac7cb64508bc"
+    },
+    {
+      "path": "docs/reviews/m4/pr-181.jsonl",
+      "size": 1974,
+      "sha256": "69db57568907320b098b8fee34b2c857a0f679a9c5f0396f0eacbe2a12c695e8"
+    },
+    {
+      "path": "docs/reviews/m4/pr-188.jsonl",
+      "size": 11514,
+      "sha256": "f10733d11b574efe73825a629456afc1e1db0be8b2ac55bcd342c8d2b268dcd4"
+    },
+    {
+      "path": "docs/reviews/m4/pr-190.jsonl",
+      "size": 5326,
+      "sha256": "2b1776997e3510a8916867c97e10b2bfccc3a51a79ad7bf6df37c0cef494250d"
+    },
+    {
+      "path": "docs/reviews/m4/pr-196.jsonl",
+      "size": 2953,
+      "sha256": "e5549be5f43b7f4de649a3d88ac365eefe1e8fe33203d5ba1d5d16c4627ad15d"
+    },
+    {
+      "path": "docs/reviews/m4/pr-200.jsonl",
+      "size": 8774,
+      "sha256": "79c086ade18475b88d2e327225731b2559e49f78ec809e4d92619ef4b306df63"
+    },
+    {
+      "path": "docs/reviews/m4/pr-202.jsonl",
+      "size": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "docs/reviews/m4/signoff.jsonl",
+      "size": 7680,
+      "sha256": "b991561f31dcece79cff243f6a7452783707d25744efcfd4d109d49e4465c958"
+    },
+    {
+      "path": "docs/reviews/m5/audit.jsonl",
+      "size": 501,
+      "sha256": "ae4dab2298239c4776f60bd810b37a4202315090ad5786c8f20ffba4451faa7f"
+    },
+    {
+      "path": "docs/reviews/m5/pr-291.jsonl",
+      "size": 14883,
+      "sha256": "1c5bb9312a07d9e184e04a30da158cfaa154a3b3a4bd4503d07c45eccd1363dd"
+    },
+    {
+      "path": "docs/reviews/m5/pr-293.jsonl",
+      "size": 1843,
+      "sha256": "26c3c4d88b201d6c4ddcc0acf5e8efcee143f481287fe4fa1c753f46b4117f25"
+    },
+    {
+      "path": "docs/reviews/m5/pr-294.jsonl",
+      "size": 7569,
+      "sha256": "55565f22e70a524cd2e0c09861d456e91835f1d5df8b777c0acfd7e7fd17c572"
+    },
+    {
+      "path": "docs/reviews/m5/pr-295.jsonl",
+      "size": 867,
+      "sha256": "761a9ac64b647e734b39734cd5684261faa2daa5239b69038e319e4df60aa0f6"
+    },
+    {
+      "path": "docs/reviews/m5/pr-296.jsonl",
+      "size": 8571,
+      "sha256": "511c14e8197d6f0c78562843ce2a48b95a6d038ff2348021e36e14a248e8be12"
+    },
+    {
+      "path": "docs/reviews/m5/pr-297.jsonl",
+      "size": 9757,
+      "sha256": "45777edefcafb4e34669b17703e852b0cca3f573c34cdc174f8cb47ce90cbac5"
+    },
+    {
+      "path": "docs/reviews/m5/pr-298.jsonl",
+      "size": 16570,
+      "sha256": "c5179ad01d779ebc5476170b75d1ccebfc82adfa09337bce30a4c76c38fd98fd"
+    },
+    {
+      "path": "docs/reviews/m5/pr-302.jsonl",
+      "size": 5184,
+      "sha256": "d369e60d4be1a5e9ebace446ef0ac69fe1ca8417667706451a7702ea868ae3b1"
+    },
+    {
+      "path": "docs/reviews/m5/pr-303.jsonl",
+      "size": 13977,
+      "sha256": "fda51a60e1b16c98300fa0e521bcb90a7686f97e562316d365ca6c9e3b207a3d"
+    },
+    {
+      "path": "docs/reviews/m5/pr-304.jsonl",
+      "size": 26324,
+      "sha256": "4ca1fea53afc946489812b4d25c0e8480a3abf26dcefb09d7050d8e95d3fea3d"
+    },
+    {
+      "path": "docs/reviews/m5/pr-307.attempts.jsonl",
+      "size": 15177,
+      "sha256": "36e5c37ff033a21e1cd53e4ef01d8e513cc6671056623d6ccc57b7402ca47ae0"
+    },
+    {
+      "path": "docs/reviews/m5/pr-307.jsonl",
+      "size": 485,
+      "sha256": "2bd7b47424d380c52f3f25b29c47dd235fde372b8324459a4ecb73e16dd08b0f"
+    },
+    {
+      "path": "docs/reviews/m5/pr-308.attempts.jsonl",
+      "size": 7653,
+      "sha256": "048816ade599e946c7e1363cf25ebf21c5db7fd0999f7a24f1b0c46ee4bc2a0d"
+    },
+    {
+      "path": "docs/reviews/m5/pr-308.jsonl",
+      "size": 6876,
+      "sha256": "f5916932335b87f0bf3b2ab3bd576d73d02074437a3b91188a0391a87b9420e3"
+    },
+    {
+      "path": "docs/reviews/m5/pr-310.attempts.jsonl",
+      "size": 15168,
+      "sha256": "552e7c5644a387e167317864a38899b4aa4c31bee1a6c81c5b34375ea52ca8bb"
+    },
+    {
+      "path": "docs/reviews/m5/pr-310.jsonl",
+      "size": 8288,
+      "sha256": "eb140d7acc259f29c523bd20f4b43ddcd66be501acb852071300b4e0bd711e13"
+    },
+    {
+      "path": "docs/reviews/m5/pr-313.attempts.jsonl",
+      "size": 7664,
+      "sha256": "6fed4e726cd77847ac2e1cbde119114cb81b2c28ca6761fea950da1c0883997a"
+    },
+    {
+      "path": "docs/reviews/m5/pr-313.jsonl",
+      "size": 6388,
+      "sha256": "7354f4744e1e61b32ce89e6d86d34bcb99077af7d17047c689cfac9bf788d52c"
+    },
+    {
+      "path": "docs/reviews/m5/pr-314.attempts.jsonl",
+      "size": 7563,
+      "sha256": "8bf1b7dfa8c5027ca83a2f3d23941ff9d334aa483c57e49f9dd33842d0e68c5f"
+    },
+    {
+      "path": "docs/reviews/m5/pr-314.jsonl",
+      "size": 490,
+      "sha256": "619e8d16002b662ff76f085206187668552b12a4e63950234d33b8fa13468ed1"
+    },
+    {
+      "path": "docs/reviews/m5/pr-316.attempts.jsonl",
+      "size": 26829,
+      "sha256": "ebfd3222a0942021558ed1e86e601706d3f814aed98a01fd2d343fcf62ac91b9"
+    },
+    {
+      "path": "docs/reviews/m5/pr-316.jsonl",
+      "size": 13276,
+      "sha256": "95f939fd8e5e15ac8260278eeb94d18f7aa2c8060f334b67659436067fab5781"
+    },
+    {
+      "path": "docs/reviews/m5/pr-324.attempts.jsonl",
+      "size": 7653,
+      "sha256": "1c2fca946bb510404e8573e338a04f1e5b2f9e9943e912683fe7e6d799ade360"
+    },
+    {
+      "path": "docs/reviews/m5/pr-324.jsonl",
+      "size": 4599,
+      "sha256": "cdc6e6f0453668cca3708a0313a6ffb4fb98d67f1f864bc5a3e2190f6a93a7b7"
+    },
+    {
+      "path": "docs/reviews/m5/pr-328.attempts.jsonl",
+      "size": 7653,
+      "sha256": "e99c7dacbfcf73e1b680ed0d7dbbb2fe87fc1d38d1b070e7168a57a302648389"
+    },
+    {
+      "path": "docs/reviews/m5/pr-328.jsonl",
+      "size": 11200,
+      "sha256": "be104ce36f24db2388047c79e4201b4dd93b4e17361c484e82c37f01122ec6d3"
+    },
+    {
+      "path": "docs/reviews/m5/pr-330.attempts.jsonl",
+      "size": 7677,
+      "sha256": "5a65835ed0aef289d77d078c978c630399b4b42778697fdd0c0e954479acde9e"
+    },
+    {
+      "path": "docs/reviews/m5/pr-330.jsonl",
+      "size": 5061,
+      "sha256": "e500b3da9138fba2adbfe9683284ebaf5e13e530b638f588c5a0021454baecbc"
+    },
+    {
+      "path": "docs/reviews/m5/pr-331.attempts.jsonl",
+      "size": 7653,
+      "sha256": "335dbf594e3344b12d32dbbd098a700770644fda347b9ffcd0c27db6824e4934"
+    },
+    {
+      "path": "docs/reviews/m5/pr-331.jsonl",
+      "size": 8290,
+      "sha256": "ccd9cdab0ab48f6f36f81f71ed85b1be38cc36df2448f9177417cf4cc9713fea"
+    },
+    {
+      "path": "docs/reviews/m5/pr-335.attempts.jsonl",
+      "size": 7653,
+      "sha256": "a46b78e9f0923be09e1b6fb7ded17c13b36c7f219f81de8cb31227ca61776242"
+    },
+    {
+      "path": "docs/reviews/m5/pr-335.jsonl",
+      "size": 8904,
+      "sha256": "dfd0110a96963a50bf04e6bb1bc6d9e8530d4037afc5961c147676a5863f487e"
+    },
+    {
+      "path": "docs/reviews/m5/pr-339.attempts.jsonl",
+      "size": 7653,
+      "sha256": "ce2586f338c6c51b7625f942e7612c85a02dbf1a2ddbae2f9a7fc130431f71cf"
+    },
+    {
+      "path": "docs/reviews/m5/pr-339.jsonl",
+      "size": 6750,
+      "sha256": "af0d0efc9e77433c247917cb18ea6468397a874d858fac861fa1be1550c85dac"
+    },
+    {
+      "path": "docs/reviews/m5/pr-350.jsonl",
+      "size": 11013,
+      "sha256": "a6d77d262bb176b61cf91a810b375665fe5a1c1df8151d0db780dd5351ffc91a"
+    },
+    {
+      "path": "docs/reviews/m5/signoff.jsonl",
+      "size": 14830,
+      "sha256": "e45fd40bf056fe360e38feffe0c06b402f825dcd894e27b13b0e1ac3e73e52c6"
+    }
+  ]
+}
