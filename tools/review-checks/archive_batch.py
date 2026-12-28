@@ -13,9 +13,9 @@ from pathlib import Path
 
 from archive import _rows, archive, reviewed_commits, save
 from assign import MARK, Unassigned, checks_of
-from attempts import REPOSITORY, attempt_name, record_of
+from attempts import REPOSITORY, ROUTE, attempt_name, record_of
 from audit import audit
-from batch_findings import Gap, reconcile, rows, validate
+from batch_findings import Gap, reconcile, review_comments, rows, validate
 from client import GitHub
 from docs_only import docs_only
 from publisher import STOP, STOPS, Refused
@@ -194,12 +194,15 @@ def stopped_waiting(event, comments):
     """publisher._stop can end a waiting assignment before a start event exists."""
     proof = event["provenance"]["status"]
     return proof["method"] == "owner_attestation" and any(
-        proof["reference"] == event["execution_ref"] == f"issue_comment/{c['id']}"
+        # Only quota also changes execution_ref from the workflow to the comment.
+        proof["reference"] == f"issue_comment/{c['id']}"
         and event["started_at"] == c["created_at"]
+        and "performed_via_github_app" in c
         and unedited_from_owner(c)
         and (stop := STOP.match(c["body"]))
         and stop[1] == event["reviewer"]
         and STOPS.get(stop[2], "failed") == event["status"]
+        and (stop[2] != "quota" or event["execution_ref"] == proof["reference"])
         for c in comments
     )
 
@@ -268,7 +271,25 @@ def check_history(github, pull, now, result):
     if len(commits) != pull["commits"] or pull["head"]["sha"] not in commits:
         raise Gap("incomplete commit list", "missing evidence")
     checks = [run for sha in commits + replaced for run in checks_of(github, number, sha)]
-    records = [r for run in checks if (r := record_of(run))]
+    records = []
+    refused = set()
+    for run in checks:
+        record = record_of(run)
+        if not record:
+            continue
+        records.append(record)
+        # A refused one-comment hand-in keeps the workflow as its execution
+        # reference. Only its check route identifies the initiating comment.
+        if (
+            record["reviewer"] == "antigravity"
+            and record["status"] == "failed"
+            and record["started_at"] is None
+            and run["status"] == "completed"
+            and run["name"] == "Review: Antigravity"
+        ):
+            routes = ROUTE.findall(run["output"]["summary"])
+            if len(routes) == 1 and routes[0].startswith("submitted issue_comment/"):
+                refused.add(routes[0].split()[1])
     paths = changed_paths(github, number)
     if (
         not records
@@ -298,9 +319,10 @@ def check_history(github, pull, now, result):
     )
     if deadlines and min(deadlines) <= now + WEEK:
         result["warnings"].append(f"earliest artifact expires around {min(deadlines).isoformat()}")
+    return refused
 
 
-def check_submissions(comments, attempts, result):
+def check_submissions(comments, attempts, result, refused=()):
     events = read_jsonl(attempts) if attempts else []
     refs = {event["execution_ref"] for event in events}
     markers = {f"<!-- {MARK}{e['attempt_id']} -->" for e in events if e["status"] == "completed"}
@@ -310,8 +332,22 @@ def check_submissions(comments, attempts, result):
             and c["body"].startswith(f"<!-- {MARK}")
             and c["body"].partition("\n")[0].strip() not in markers
         ):
-            raise Gap(f"missing attempt for release comment {int(c['id'])}", "missing evidence")
-        if SUBMISSION.fullmatch(c["body"].strip()) and f"issue_comment/{c['id']}" not in refs:
+            raise Gap(
+                f"missing attempt for release comment {int(c['id'])}",
+                "missing evidence",
+            )
+        match = SUBMISSION.fullmatch(c["body"].strip())
+        if not match:
+            continue
+        reference = f"issue_comment/{c['id']}"
+        if (
+            match[1] == "antigravity"
+            and reference in refused
+            and "performed_via_github_app" in c
+            and unedited_from_owner(c)
+        ):
+            continue
+        if reference not in refs:
             result["problems"].append(
                 f"unmatched submission in comment {int(c['id'])}, reconcile by hand"
             )
@@ -353,7 +389,7 @@ def process(github, folder, pull, result, *, write, auditing, now):
         measure(github, n, attempts, findings, result)
         if not auditing:
             return "pending reconciliation" if result["problems"] else "existing"
-    check_history(github, pull, now, result)
+    refused = check_history(github, pull, now, result)
     if auditing:
         _, problems = audit(github, folder, n)
         result["problems"].extend(problems)
@@ -362,8 +398,8 @@ def process(github, folder, pull, result, *, write, auditing, now):
     live = archive(github, n)
     if live.problems:
         raise Gap("; ".join(live.problems), "missing evidence")
-    comments = github.issue_comments(n)
-    check_submissions(comments, live.attempts, result)
+    comments = list(review_comments(github.issue_comments(n), result["warnings"]))
+    check_submissions(comments, live.attempts, result, refused)
     if existing:
         if attempts != live.attempts:
             raise Gap("attempt history differs", "audit failure")
