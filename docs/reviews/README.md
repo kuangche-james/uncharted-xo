@@ -30,7 +30,7 @@ A push to a reviewed branch makes its agent reviews stale, so records reach the 
    ```
    ~~~
 
-3. **Before merge**, follow [Step 7](../agents/sdlc.md#per-issue-steps). Give the owner the exact comment to post on this PR for the verdicts they explicitly confirmed. One comment can cover several decisions. Keep discussion private. Publish the evidence before collecting decisions. Only a direct, unedited owner comment strictly after that evidence and before merge can establish ownership. If evidence changes, explicitly reconcile the affected decisions. Reuse the existing owner check that rejects app-authored decisions. A login shared with agents cannot prove who typed a comment, so agents must never post as the owner. Use the following format.
+3. **Before merge**, follow [Step 7](../agents/sdlc.md#per-issue-steps). Give the owner the exact comment to post on this PR for the verdicts they explicitly confirmed. One comment can cover several decisions. Keep discussion private. Publish the evidence before collecting decisions. Only a direct, unedited owner comment strictly after that evidence and before merge can establish ownership. If evidence changes, reconfirm affected IDs in a fresh comment before merge. Conflicting verdicts need manual reconciliation. Reuse the existing owner check that rejects app-authored decisions. A login shared with agents cannot prove who typed a comment, so agents must never post as the owner. Use the following format.
 
    ~~~md
    ## Owner Decision

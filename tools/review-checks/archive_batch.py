@@ -217,12 +217,19 @@ def measure(github, number, attempts, findings, result):
         if key in ids:
             raise Gap("duplicate attempt event")
         ids[key] = event
+    attempt_ids = {attempt for attempt, _ in ids}
+    for event in events:
+        if event["retry_of"] and event["retry_of"] not in attempt_ids:
+            raise Gap(f"missing prior attempt {event['retry_of']}", "missing evidence")
     for attempt, pending in sorted(ids):
         if pending and (attempt, False) not in ids:
             result["problems"].append(f"no outcome for attempt {attempt}")
-        if not pending and (attempt, True) not in ids:
-            if not stopped_waiting(ids[attempt, False], github.issue_comments(number)):
-                raise Gap(f"missing start artifact for {attempt}", "missing evidence")
+        if (
+            not pending
+            and (attempt, True) not in ids
+            and not stopped_waiting(ids[attempt, False], github.issue_comments(number))
+        ):
+            raise Gap(f"missing start artifact for {attempt}", "missing evidence")
     for event in events:
         if event["status"] == "completed":
             matching = Counter(
@@ -247,7 +254,7 @@ def measure(github, number, attempts, findings, result):
             + ", ".join(r["id"] for r in findings if r["resolution"] == "open")
         )
     result.update(
-        attempts=len({k for k, _ in ids}),
+        attempts=len(attempt_ids),
         findings=len(findings),
         majors=len(majors),
         owner_majors=sum(r["verdict_by"] == "owner" for r in majors),
@@ -324,12 +331,12 @@ def audit_sources(number, comments, published, saved):
                 bases = {r["base_sha"] for r in saved if r["link"] == c["html_url"]}
                 if len(bases) != 1:
                     raise Gap("ambiguous base in #373 supplement", "audit failure")
-                submission = dict(
-                    reviewer=match[1],
-                    head_sha=result["head_sha"],
-                    base_sha=bases.pop(),
-                    result=result,
-                )
+                submission = {
+                    "reviewer": match[1],
+                    "head_sha": result["head_sha"],
+                    "base_sha": bases.pop(),
+                    "result": result,
+                }
                 supplement = _rows(number, submission, c["html_url"], 1)
                 for i, row in enumerate(supplement, 1):
                     row["id"] = f"pr370-{i}"

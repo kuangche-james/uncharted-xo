@@ -160,8 +160,6 @@ def _filed(match, keyed, source, number):
 def _source(comments, pull):
     """Only accept the record blocks. Private discussion isn't archive evidence."""
     found = {SELF: [], JUDGMENTS: [], OWNER: []}
-    first_decision = pull["merged_at"]
-    last_evidence = ""
     for comment in comments:
         head, _, body = comment["body"].strip().partition("\n")
         if head.strip() not in found:
@@ -170,14 +168,13 @@ def _source(comments, pull):
         source = f"comment {int(comment['id'])}"
         if comment["author_association"] != "OWNER" or comment["user"]["type"] != "User":
             raise Gap(f"{source}: unauthorized record")
-        if head == OWNER:
-            first_decision = min(first_decision, comment["created_at"])
-        else:
-            last_evidence = max(last_evidence, comment["updated_at"])
+        updated = comment["updated_at"]
+        if not re.fullmatch(r"[0-9-]{10}T[0-9:]{8}Z", updated):
+            raise Gap(f"{source}: invalid timestamp")
+        datetime.fromisoformat(updated)
         if head == OWNER and (
             "performed_via_github_app" not in comment
             or not unedited_from_owner(comment)
-            or not re.fullmatch(r"[0-9-]{10}T[0-9:]{8}Z", comment["created_at"])
             or datetime.fromisoformat(comment["created_at"])
             >= datetime.fromisoformat(pull["merged_at"])
         ):
@@ -193,16 +190,14 @@ def _source(comments, pull):
             )
         block = re.fullmatch(r"```jsonl\s*\n(.*?)```", body.strip(), re.DOTALL)
         if head == OWNER and (filed := FILED.fullmatch(body.strip())):
-            found[head].append((source, filed))
+            found[head].append((source, filed, updated))
             continue
         if not block:
             raise Gap(f"{source}: ambiguous {head}, map the finding IDs explicitly")
         try:
-            found[head].append((source, rows(block[1])))
+            found[head].append((source, rows(block[1]), updated))
         except (TypeError, ValueError, RecursionError):
             raise Gap(f"{source}: malformed {head}") from None
-    if found[OWNER] and last_evidence >= first_decision:
-        raise Gap("source evidence changed at or after owner decision")
     if not found[SELF] and not re.search(
         r"(?im)^(?:all |every )?self-reviews? found (?:nothing|no (?:issues|findings))\.?$",
         (pull["body"] or "").replace("\r\n", "\n"),
@@ -237,13 +232,14 @@ def reconcile(pull, comments, published, saved=None):
     if any(r["stage"] not in ("self-review", "owner", "ci") for r in self_rows):
         raise Gap("unexpected self-review stage")
     keyed = {r["id"]: r for r in self_rows}
+    evidence = {key: data[SELF][0][2] for key in keyed}
     counts = Counter()
     for row in published:
         prefix = f"{row['reviewer']}:{row['reviewed_sha']}:{row['round']}"
         counts[prefix] += 1
         keyed[f"{prefix}:{counts[prefix]}"] = row
     judged = set()
-    for source, items in data[JUDGMENTS]:
+    for source, items, updated in data[JUDGMENTS]:
         for item in items:
             key = item["id"]
             if key not in keyed or key in judged or item.keys() != JUDGED | {"id"}:
@@ -252,6 +248,7 @@ def reconcile(pull, comments, published, saved=None):
                 raise Gap(f"{source}: invalid verdict for {key}")
             keyed[key].update({k: item[k] for k in JUDGED})
             judged.add(key)
+            evidence[key] = max(updated, evidence.get(key, ""))
     # Legacy PRs have their post-review dispositions in the committed archive only.
     # Match immutable facts first. Never take owner attribution from the archive.
     if saved is not None and len(saved) != len(keyed):
@@ -267,8 +264,8 @@ def reconcile(pull, comments, published, saved=None):
     if missing:
         raise Gap("missing dispositions for " + ", ".join(missing))
 
-    decisions = {}
-    for source, items in data[OWNER]:
+    decisions, unconfirmed, confirmed = {}, {}, set()
+    for source, items, updated in data[OWNER]:
         if isinstance(items, re.Match):
             items = _filed(items, keyed, source, number)
         if not items:
@@ -282,15 +279,28 @@ def reconcile(pull, comments, published, saved=None):
             ):
                 raise Gap(f"{source}: ambiguous verdict")
             for key in item["ids"]:
-                if key not in keyed:
-                    raise Gap(f"{source}: unknown finding ID")
+                if not isinstance(key, str) or key not in keyed:
+                    raise Gap(f"{source}: unknown finding ID. Check " + ", ".join(keyed))
                 root = keyed[key]["same_as"] or key
                 for other, row in keyed.items():
                     matches = other == key or (
                         row["severity"] == "major" and (row["same_as"] or other) == root
                     )
-                    if matches and decisions.setdefault(other, item["verdict"]) != item["verdict"]:
+                    if not matches:
+                        continue
+                    if decisions.setdefault(other, item["verdict"]) != item["verdict"]:
                         raise Gap(f"{source}: conflicting verdicts for {other}")
+                    # Both ends of a duplicate link must predate the confirmation.
+                    if updated > max(evidence.get(k, "") for k in (key, other, root)):
+                        confirmed.add(other)
+                    else:
+                        unconfirmed[other] = source
+    stale = unconfirmed.keys() - confirmed
+    if stale:
+        raise Gap(
+            "source evidence changed at or after owner decision for "
+            + ", ".join(f"{k} ({unconfirmed[k]})" for k in sorted(stale))
+        )
     ids = {key: f"pr{number}-{i}" for i, key in enumerate(keyed, 1)}
     for key, row in keyed.items():
         if key in decisions:

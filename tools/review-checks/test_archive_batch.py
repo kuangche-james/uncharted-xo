@@ -556,7 +556,7 @@ Please record these three findings in the review archive with verdict_by: "owner
         self.assertIn("missing dispositions", str(self.collect(h, auditing=True)))
 
     def test_order_and_disposition_are_verified_even_with_owner_decision(self):
-        from test_publisher import keep, result, release
+        from test_publisher import keep, release, result
 
         h = assigned(author="codex")
         attempt = begin(h, "/start-review claude")
@@ -572,14 +572,14 @@ Please record these three findings in the review archive with verdict_by: "owner
             user={"login": "dev"},
         )
         items = [
-            dict(
-                id=f"claude:aaaaaaa:1:{i}",
-                verdict="nit",
-                resolution="answered",
-                fixed_in=None,
-                introduced="this-pr",
-                same_as=None,
-            )
+            {
+                "id": f"claude:aaaaaaa:1:{i}",
+                "verdict": "nit",
+                "resolution": "answered",
+                "fixed_in": None,
+                "introduced": "this-pr",
+                "same_as": None,
+            }
             for i in (1, 2)
         ]
         h.comments.extend(
@@ -624,7 +624,7 @@ Please record these three findings in the review archive with verdict_by: "owner
         self.assertFalse(list(self.folder.iterdir()))
 
     def test_verified_stop_while_waiting_has_no_start_artifact(self):
-        from test_publisher import start, request
+        from test_publisher import request, start
 
         h = assigned(author="codex")
         event = request(body="/stop-review claude quota")
@@ -657,7 +657,7 @@ Please record these three findings in the review archive with verdict_by: "owner
         evidence = {
             "head_sha": "a" * 40,
             "findings": [
-                dict(path="f.py", line=i, title=f"Bug {i}", priority="P2") for i in (1, 2)
+                {"path": "f.py", "line": i, "title": f"Bug {i}", "priority": "P2"} for i in (1, 2)
             ],
         }
         c = comment(
@@ -670,3 +670,41 @@ Please record these three findings in the review archive with verdict_by: "owner
         result = {"problems": []}
         batch.check_submissions([c], "", result)
         self.assertIn("unmatched submission", str(result))
+
+    def test_clean_retry_cannot_hide_a_lost_parent(self):
+        h = assigned(author="codex")
+        first = begin(h, "@claude review")
+        h.clock += timedelta(minutes=16)
+        seal(h, 300, "claude", first, None)
+        review(h, "claude")
+        h.pull.update(
+            merged=True,
+            state="closed",
+            merged_at=MERGE,
+            milestone={"number": 6},
+            user={"login": "dev"},
+        )
+        h.comments.append(record("Self-review findings"))
+        h.runs.pop(0)
+        h.artifacts.pop(0)
+        self.assertIn("missing prior attempt", str(self.collect(h, write=True)))
+        self.assertFalse(list(self.folder.iterdir()))
+
+    def test_confirmation_after_edit_must_cover_each_changed_finding(self):
+        h = development(300, finding(), finding(seq=2))
+        h.comments[0]["updated_at"] = "2030-01-01T13:10:00Z"
+        h.comments.append(
+            record("## Owner Decision", {"ids": ["pr300-1", "pr300-2"], "verdict": "nit"})
+        )
+        for i in (1, 2):
+            self.assertIn(f"pr300-{i}", str(self.collect(h)))
+            h.comments.append(
+                record(
+                    "## Owner Decision",
+                    {"ids": [f"pr300-{i}"], "verdict": "nit"},
+                    created_at="2030-01-01T13:15:00Z",
+                    id=60 + i,
+                )
+            )
+        report = self.collect(h)
+        self.assertEqual(report["results"][0]["state"], "ready", report)
