@@ -6,7 +6,7 @@ Dry runs for [#374](https://github.com/kuangche-james/uncharted-xo/issues/374) u
 
 **Draft.** Codex opens `fix(analytics): bound slow feed downloads` with the references and disclosure below. Verification says CI pending. Reviews lists the self-reviews by name only. Drafts get no assignment. Marking this Python change ready assigns Claude. The owner starts the review.
 
-**Reconcile.** At `aaaaaaa`, CI passes but Claude's review is sealed. Keep the self-review findings private. After release, a body-only P3 still needs a reply and the self-review comment is missing. Answer the P3 once, post the held rows in the [archive format](../../reviews/README.md#archive-prs), then check both on GitHub. Refresh the review lines. A released P1 can make the advisory review check red even when CI is green.
+**Reconcile.** At `aaaaaaa`, CI passes but Claude's review is sealed. Keep the self-review findings private. After release, a body-only P3 naming nit (`pr9001-4`) still needs a reply and the self-review comment is missing. Reply to the P1 with the timeout test and leave it open for the owner. Answer the P3 once, post the held rows in the [archive format](../../reviews/README.md#archive-prs), then check both on GitHub. Refresh the review lines. A released P1 can make the advisory review check red even when CI is green.
 
 **First card.** Show the PR link, head, results, remaining risk and current preview. Two defects need decisions.
 
@@ -20,7 +20,7 @@ The owner agrees. The next card covers Claude’s P1, `pr9001-3`. The agent reje
 
 **Resume and discuss.** A description edit added a test result. Refresh the preview even though the SHA is unchanged. Keep the answer for IDs 1 and 2. If that part of the note is missing and no explicit answer survives, leave those verdicts with the agent and ask again.
 
-> **Was Claude right that a timeout can erase cached data?** I recommend keeping ID 3 speculative. The test preserved the snapshot, but it only exercised a connection timeout. A read timeout might behave differently. Testing that path costs another run and would settle the risk of losing data.
+> **Do you agree with keeping ID 3 speculative?** I recommend that verdict for now. The test preserved the snapshot, but it only exercised a connection timeout. A read timeout might behave differently. Testing that path costs another run and would settle the risk of losing data.
 >
 > Agree · Disagree · Request more evidence · Request changes · Discuss · Defer
 
@@ -65,7 +65,7 @@ Arch checks skipped locally because the HUD and setup did not change.
 
 **Final card.** “PR 9001 at `bbbbbbb` passed CI and Claude’s review. Both bugs are fixed and agreed. Slow feeds can still serve older data. No decisions remain. Are you ready to merge the preview above?” Offer **Ready for me to merge / Request changes / Hold / Discuss**. The owner merges.
 
-**Step 8.** Archive all three as `real code bug`, `verdict_by: "owner"`, `resolution: "fixed"`. ID 2 points to ID 1 via `same_as`. Had the owner left ID 3 unanswered, its verdict would stay with the agent even after a readiness answer.
+**Step 8.** Archive IDs 1–3 as `real code bug`, `verdict_by: "owner"`, `resolution: "fixed"`. ID 2 points to ID 1 via `same_as`. Keep ID 4 as `nit`, `verdict_by: "agent"`, `resolution: "answered"`. Had the owner left ID 3 unanswered, its verdict would stay with the agent even after a readiness answer.
 
 ## Docs-only archive PR 9002
 
@@ -85,7 +85,7 @@ Archive audit and CI passed. Fast checks selected no suites for these paths.
 
 ## Reviews
 
-Owner checked the three verdicts and the duplicate link.
+Owner checked three owner verdicts, one agent verdict and the duplicate link.
 
 ## AI Disclosure
 
@@ -93,7 +93,7 @@ Owner checked the three verdicts and the duplicate link.
 - **Contributors:** none
 - **Execution environment:** cloud_session
 - **AI-assisted:** Codex (GPT-6) prepared the archive.
-- **Human review & verification:** Owner compared the rows with the review comments.
+- **Human review & verification:** Owner compared all four rows with the review comments.
 ```
 
 **Chat fallback.** Show the PR link and preview. With no Majors or other judgment calls, ask just the final question in chat and wait for a reply.
