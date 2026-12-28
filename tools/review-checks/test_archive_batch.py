@@ -320,6 +320,18 @@ class Batch(unittest.TestCase):
         self.one.comments.pop(0)
         self.assertIn("missing Self-review", str(self.collect(self.one, auditing=True)))
 
+    def test_unknown_authorship_requires_reconciliation(self):
+        decision = {"ids": ["pr300-1"], "verdict": "nit"}
+        for changes in (
+            {"author_association": None},
+            {"author_association": []},
+            {"user": {"type": None, "login": "kuangche-james"}},
+        ):
+            self.one.comments[1:] = [record("## Owner Decision", decision, id=74, **changes)]
+            bad, good = self.collect(self.one, self.two)["results"]
+            self.assertEqual(good["state"], "ready")
+            self.assertIn("comment 74", str(bad["problems"]))
+
     def test_authorized_app_submission_on_started_session_counts(self):
         from test_receipts import ANTIGRAVITY, finish, session_result
 
@@ -724,6 +736,11 @@ Please record these three findings in the review archive with verdict_by: "owner
         mark_merged(h)
         failed = h.runs[0]["output"]
         summary = failed["summary"]
+        for bad in ([], 123):
+            failed["summary"] = bad
+            self.assertIn("unreadable submission route", str(self.collect(h, write=True)))
+        failed["summary"] = None
+        self.assertIn("comment 70", str(self.collect(h, write=True)))
         failed["summary"] = summary.replace("submitted issue_comment/70", "session")
         self.assertIn("unmatched submission", str(self.collect(h, write=True)))
         failed["summary"] = summary
@@ -737,6 +754,24 @@ Please record these three findings in the review archive with verdict_by: "owner
         )
         h.comments.append(comment(h.comments[0]["body"], id=99))
         self.assertEqual(self.collect(h, auditing=True)["audit"], "INCOMPLETE")
+
+    def test_same_second_stop_cannot_hide_lost_start(self):
+        from test_publisher import request, start
+
+        for command in ("@claude review", "/start-review claude"):
+            with self.subTest(command=command):
+                h = assigned(author="codex")
+                begin(h, command)
+                h.artifacts.clear()
+                event = request(id=61, body="/stop-review claude unclear")
+                start(h, event)
+                h.comments.append(event["comment"])
+                if command.startswith("/"):
+                    h.comments.append(comment(command))
+                review(h, "claude")
+                mark_merged(h)
+                self.assertIn("missing start", str(self.collect(h, write=True)))
+        self.assertFalse(list(self.folder.iterdir()))
 
     def test_verified_stop_while_waiting_has_no_start_artifact(self):
         from test_publisher import request, start

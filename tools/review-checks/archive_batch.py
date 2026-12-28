@@ -15,10 +15,10 @@ from archive import _rows, archive, reviewed_commits, save
 from assign import MARK, Unassigned, checks_of
 from attempts import REPOSITORY, ROUTE, attempt_name, record_of
 from audit import audit
-from batch_findings import Gap, reconcile, review_comments, rows, validate
+from batch_findings import Gap, direct_owner, reconcile, review_comments, rows, validate
 from client import GitHub
 from docs_only import docs_only
-from publisher import STOP, STOPS, Refused
+from publisher import COMMANDS, STOP, STOPS, Refused
 from receipts import SUBMISSION, unedited_from_owner, unique_keys
 from review_attempts import InvalidRecord, read_jsonl
 
@@ -190,15 +190,35 @@ def publish(folder, paths, texts):
             os.close(fd)
 
 
-def stopped_waiting(event, comments):
+def stopped_waiting(github, event):
     """publisher._stop can end a waiting assignment before a start event exists."""
     proof = event["provenance"]["status"]
-    return proof["method"] == "owner_attestation" and any(
+    if proof["method"] != "owner_attestation" or event["subscription_basis"] is not None:
+        return False
+    # Waiting stops have a synthetic session route. A running review can
+    # start in the same second, and "unclear" clears its subscription too.
+    runs = checks_of(github, event["pull_request"], event["head_sha"])
+    if not any(
+        record_of(run) == event
+        and isinstance(run["output"].get("summary"), str)
+        and ROUTE.findall(run["output"]["summary"]) == ["session"]
+        for run in runs
+    ):
+        return False
+    comments = github.issue_comments(event["pull_request"])
+    if any(
+        (start := COMMANDS["session"].match(c["body"]))
+        and c["created_at"] == event["started_at"]
+        and start[1] == event["reviewer"]
+        and unedited_from_owner(c)
+        for c in comments
+    ):
+        return False
+    return any(
         # Only quota also changes execution_ref from the workflow to the comment.
         proof["reference"] == f"issue_comment/{c['id']}"
         and event["started_at"] == c["created_at"]
-        and "performed_via_github_app" in c
-        and unedited_from_owner(c)
+        and direct_owner(c)
         and (stop := STOP.match(c["body"]))
         and stop[1] == event["reviewer"]
         and STOPS.get(stop[2], "failed") == event["status"]
@@ -230,7 +250,7 @@ def measure(github, number, attempts, findings, result):
         if (
             not pending
             and (attempt, True) not in ids
-            and not stopped_waiting(ids[attempt, False], github.issue_comments(number))
+            and not stopped_waiting(github, ids[attempt, False])
         ):
             raise Gap(f"missing start artifact for {attempt}", "missing evidence")
     for event in events:
@@ -287,9 +307,14 @@ def check_history(github, pull, now, result):
             and run["status"] == "completed"
             and run["name"] == "Review: Antigravity"
         ):
-            routes = ROUTE.findall(run["output"]["summary"])
+            summary = run["output"].get("summary")
+            if "summary" not in run["output"] or (summary is not None and not isinstance(summary, str)):
+                raise Gap(f"check {int(run['id'])}: unreadable submission route")
+            routes = ROUTE.findall(summary or "")
             if len(routes) == 1 and routes[0].startswith("submitted issue_comment/"):
                 refused.add(routes[0].split()[1])
+            else:
+                result["problems"].append(f"check {int(run['id'])}: ambiguous submission route")
     paths = changed_paths(github, number)
     if (
         not records
@@ -340,12 +365,7 @@ def check_submissions(comments, attempts, result, refused=()):
         if not match:
             continue
         reference = f"issue_comment/{c['id']}"
-        if (
-            match[1] == "antigravity"
-            and reference in refused
-            and "performed_via_github_app" in c
-            and unedited_from_owner(c)
-        ):
+        if match[1] == "antigravity" and reference in refused and direct_owner(c):
             continue
         if reference not in refs:
             result["problems"].append(
@@ -390,6 +410,7 @@ def process(github, folder, pull, result, *, write, auditing, now):
         if not auditing:
             return "pending reconciliation" if result["problems"] else "existing"
     refused = check_history(github, pull, now, result)
+    comments = list(review_comments(github.issue_comments(n), result["warnings"]))
     if auditing:
         _, problems = audit(github, folder, n)
         result["problems"].extend(problems)
@@ -398,7 +419,6 @@ def process(github, folder, pull, result, *, write, auditing, now):
     live = archive(github, n)
     if live.problems:
         raise Gap("; ".join(live.problems), "missing evidence")
-    comments = list(review_comments(github.issue_comments(n), result["warnings"]))
     check_submissions(comments, live.attempts, result, refused)
     if existing:
         if attempts != live.attempts:

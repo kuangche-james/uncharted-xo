@@ -157,6 +157,10 @@ def _filed(match, keyed, source, number):
     return [{"ids": [key], "verdict": keyed[key]["verdict"]} for key in ids]
 
 
+def direct_owner(comment):
+    return "performed_via_github_app" in comment and unedited_from_owner(comment)
+
+
 def review_comments(comments, warnings):
     """Discard unrelated imitations without losing publisher release markers."""
     for comment in comments:
@@ -164,9 +168,20 @@ def review_comments(comments, warnings):
         if (
             text.partition("\n")[0].strip() in (SELF, JUDGMENTS, OWNER)
             or SUBMISSION.fullmatch(text)
-        ) and not _owner_account(comment):
-            warnings.append(f"ignored unrelated review comment {int(comment['id'])}")
-            continue
+        ):
+            user = comment.get("user")
+            if (
+                not isinstance(user, dict)
+                or user.get("type") not in ("User", "Bot", "Organization", "Mannequin")
+                or comment.get("author_association") not in (
+                    "OWNER", "COLLABORATOR", "CONTRIBUTOR", "FIRST_TIMER",
+                    "FIRST_TIME_CONTRIBUTOR", "MANNEQUIN", "MEMBER", "NONE",
+                )
+            ):
+                raise Gap(f"comment {int(comment['id'])}: unverifiable author")
+            if not _owner_account(comment):
+                warnings.append(f"ignored unrelated review comment {int(comment['id'])}")
+                continue
         yield comment
 
 
@@ -186,8 +201,7 @@ def _source(comments, pull):
             raise Gap(f"{source}: invalid timestamp")
         datetime.fromisoformat(updated)
         if head == OWNER and (
-            "performed_via_github_app" not in comment
-            or not unedited_from_owner(comment)
+            not direct_owner(comment)
             or datetime.fromisoformat(comment["created_at"])
             >= datetime.fromisoformat(pull["merged_at"])
         ):
