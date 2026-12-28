@@ -374,6 +374,14 @@ Please record these three findings in the review archive with verdict_by: "owner
         self.assertEqual(
             [r["verdict_by"] for r in found], ["agent", "owner", "owner", "owner", "agent"]
         )
+        # Swapping filed judgments onto the fourth finding must not shift owner credit.
+        original = h.comments[-2]
+        dispositions = batch.rows(original["body"].split("```jsonl\n")[1].split("```")[0])
+        dispositions[0]["id"], dispositions[3]["id"] = dispositions[3]["id"], dispositions[0]["id"]
+        h.comments[-2] = record("## Review dispositions", *dispositions)
+        with self.assertRaisesRegex(batch.Gap, "ambiguous"):
+            batch.reconcile(h.pull, h.comments, [dict(r) for r in published])
+        h.comments[-2] = original
         h.comments[-1]["id"] = 1
         with self.assertRaisesRegex(batch.Gap, "ambiguous"):
             batch.reconcile(h.pull, h.comments, [dict(r) for r in published])
@@ -546,3 +554,119 @@ Please record these three findings in the review archive with verdict_by: "owner
         self.assertEqual(self.collect(h, write=True)["results"][0]["state"], "archived")
         h.comments.pop()
         self.assertIn("missing dispositions", str(self.collect(h, auditing=True)))
+
+    def test_order_and_disposition_are_verified_even_with_owner_decision(self):
+        from test_publisher import keep, result, release
+
+        h = assigned(author="codex")
+        attempt = begin(h, "/start-review claude")
+        body = json.loads(result("P1", "P1"))
+        body["findings"][1]["title"] = "Different defect"
+        keep(h, "claude", attempt, seal(h, 300, "claude", attempt, json.dumps(body)))
+        release(h, 300, HEAD)
+        h.pull.update(
+            merged=True,
+            state="closed",
+            merged_at=MERGE,
+            milestone={"number": 6},
+            user={"login": "dev"},
+        )
+        items = [
+            dict(
+                id=f"claude:aaaaaaa:1:{i}",
+                verdict="nit",
+                resolution="answered",
+                fixed_in=None,
+                introduced="this-pr",
+                same_as=None,
+            )
+            for i in (1, 2)
+        ]
+        h.comments.extend(
+            [
+                record("Self-review findings"),
+                record("## Review dispositions", dict(items[0], verdict="bad"), items[1]),
+                record("## Owner Decision", {"ids": [items[0]["id"]], "verdict": "speculative"}),
+            ]
+        )
+        self.assertIn("invalid verdict", str(self.collect(h)))
+        h.comments[-2] = record("## Review dispositions", *items)
+        self.assertEqual(self.collect(h, write=True)["results"][0]["state"], "archived")
+        self.assertEqual(self.collect(h, auditing=True)["audit"], "PASS")
+        path = self.folder / "pr-300.jsonl"
+        a, b = batch.rows(path.read_text())
+        a["summary"], b["summary"] = b["summary"], a["summary"]
+        path.write_text(json.dumps(a) + "\n" + json.dumps(b) + "\n")
+        self.assertIn("source mismatch", str(self.collect(h, auditing=True)))
+
+    def test_lost_review_with_surviving_release_marker(self):
+        self.one.comments.append(
+            comment(
+                "<!-- review-checks/v1/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa -->\nReview",
+                user={"login": "github-actions[bot]"},
+            )
+        )
+        self.assertIn("missing attempt", str(self.collect(self.one, write=True)))
+        self.assertFalse(list(self.folder.iterdir()))
+
+    def test_no_terminal_event(self):
+        h = assigned(author="codex")
+        begin(h, "/start-review claude")
+        h.pull.update(
+            merged=True,
+            state="closed",
+            merged_at=MERGE,
+            milestone={"number": 6},
+            user={"login": "dev"},
+        )
+        h.comments.append(record("Self-review findings"))
+        self.assertIn("no outcome", str(self.collect(h, write=True)))
+        self.assertFalse(list(self.folder.iterdir()))
+
+    def test_verified_stop_while_waiting_has_no_start_artifact(self):
+        from test_publisher import start, request
+
+        h = assigned(author="codex")
+        event = request(body="/stop-review claude quota")
+        start(h, event)
+        h.comments.append(event["comment"])
+        review(h, "claude")
+        h.pull.update(
+            merged=True,
+            state="closed",
+            merged_at=MERGE,
+            milestone={"number": 6},
+            user={"login": "dev"},
+        )
+        h.comments.append(record("Self-review findings"))
+        r = self.collect(h)["results"][0]
+        self.assertEqual(r["state"], "ready", r)
+        event["comment"]["author_association"] = "NONE"
+        self.assertIn("missing start", str(self.collect(h)))
+
+    def test_security_severity_and_crlf_description(self):
+        h = development(
+            300, finding(reviewer="security-and-hardening", severity_raw="High", severity="trivial")
+        )
+        self.assertIn("inconsistent severity", str(self.collect(h)))
+        h.comments.clear()
+        h.pull["body"] += "\r\nAll self-reviews found nothing.\r\nMore details"
+        self.assertEqual(self.collect(h)["results"][0]["state"], "ready")
+
+    def test_supplement_order_comes_from_the_historical_submission(self):
+        evidence = {
+            "head_sha": "a" * 40,
+            "findings": [
+                dict(path="f.py", line=i, title=f"Bug {i}", priority="P2") for i in (1, 2)
+            ],
+        }
+        c = comment(
+            "/submit-review antigravity\n```json\n" + json.dumps(evidence) + "\n```", id=8125105757
+        )
+        saved = [finding(370, link=c["html_url"])]
+        source = batch.audit_sources(370, [c], [], saved)
+        self.assertEqual([r["summary"] for r in source], ["Bug 1", "Bug 2"])
+        self.assertEqual(batch.audit_sources(369, [c], [], saved), [])
+        result = {"problems": []}
+        batch.check_submissions([c], "", result)
+        self.assertIn("unmatched submission", str(result))

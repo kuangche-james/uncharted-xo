@@ -11,15 +11,15 @@ from datetime import datetime, timedelta
 from functools import cache
 from pathlib import Path
 
-from archive import archive, reviewed_commits, save
-from assign import Unassigned, checks_of
+from archive import _rows, archive, reviewed_commits, save
+from assign import MARK, Unassigned, checks_of
 from attempts import REPOSITORY, attempt_name, record_of
 from audit import audit
 from batch_findings import Gap, reconcile, rows, validate
 from client import GitHub
 from docs_only import docs_only
-from publisher import Refused
-from receipts import SUBMISSION
+from publisher import STOP, STOPS, Refused
+from receipts import SUBMISSION, unedited_from_owner, unique_keys
 from review_attempts import InvalidRecord, read_jsonl
 
 FOLDER = Path(__file__).resolve().parents[2] / "docs/reviews/m6"
@@ -190,22 +190,39 @@ def publish(folder, paths, texts):
             os.close(fd)
 
 
-def measure(number, attempts, findings, result):
+def stopped_waiting(event, comments):
+    """publisher._stop can end a waiting assignment before a start event exists."""
+    proof = event["provenance"]["status"]
+    return proof["method"] == "owner_attestation" and any(
+        proof["reference"] == event["execution_ref"] == f"issue_comment/{c['id']}"
+        and event["started_at"] == c["created_at"]
+        and unedited_from_owner(c)
+        and (stop := STOP.match(c["body"]))
+        and stop[1] == event["reviewer"]
+        and STOPS.get(stop[2], "failed") == event["status"]
+        for c in comments
+    )
+
+
+def measure(github, number, attempts, findings, result):
     try:
         events = read_jsonl(attempts) if attempts else []
     except InvalidRecord as error:
         raise Gap(f"invalid attempts: {error}", "audit failure") from None
-    ids = set()
+    ids = {}
     for event in events:
         if event["pull_request"] != number or event["classification"] != "sanitized_history":
             raise Gap("foreign or unsanitized attempt")
         key = (event["attempt_id"], event["status"] == "pending")
         if key in ids:
             raise Gap("duplicate attempt event")
-        ids.add(key)
+        ids[key] = event
     for attempt, pending in sorted(ids):
+        if pending and (attempt, False) not in ids:
+            result["problems"].append(f"no outcome for attempt {attempt}")
         if not pending and (attempt, True) not in ids:
-            raise Gap(f"missing start artifact for {attempt}", "missing evidence")
+            if not stopped_waiting(ids[attempt, False], github.issue_comments(number)):
+                raise Gap(f"missing start artifact for {attempt}", "missing evidence")
     for event in events:
         if event["status"] == "completed":
             matching = Counter(
@@ -277,12 +294,47 @@ def check_history(github, pull, now, result):
 
 
 def check_submissions(comments, attempts, result):
-    refs = {event["execution_ref"] for event in read_jsonl(attempts)} if attempts else set()
+    events = read_jsonl(attempts) if attempts else []
+    refs = {event["execution_ref"] for event in events}
+    markers = {f"<!-- {MARK}{e['attempt_id']} -->" for e in events if e["status"] == "completed"}
     for c in comments:
+        if (
+            c["user"]["login"] == "github-actions[bot]"
+            and c["body"].startswith(f"<!-- {MARK}")
+            and c["body"].partition("\n")[0].strip() not in markers
+        ):
+            raise Gap(f"missing attempt for release comment {int(c['id'])}", "missing evidence")
         if SUBMISSION.fullmatch(c["body"].strip()) and f"issue_comment/{c['id']}" not in refs:
             result["problems"].append(
                 f"unmatched submission in comment {int(c['id'])}, reconcile by hand"
             )
+
+
+def audit_sources(number, comments, published, saved):
+    """Check #373's manual supplement too, without clearing the unmatched receipt gap."""
+    if number == 370:
+        for c in comments:
+            if c["id"] != 8125105757 or not unedited_from_owner(c):
+                continue
+            match = SUBMISSION.fullmatch(c["body"].strip())
+            if match and match[1] == "antigravity":
+                result = json.loads(match[2], object_pairs_hook=unique_keys)
+                # The manual submission has no base. Its historical value still needs
+                # human verification. Use the submission's ordering for duplicate links.
+                bases = {r["base_sha"] for r in saved if r["link"] == c["html_url"]}
+                if len(bases) != 1:
+                    raise Gap("ambiguous base in #373 supplement", "audit failure")
+                submission = dict(
+                    reviewer=match[1],
+                    head_sha=result["head_sha"],
+                    base_sha=bases.pop(),
+                    result=result,
+                )
+                supplement = _rows(number, submission, c["html_url"], 1)
+                for i, row in enumerate(supplement, 1):
+                    row["id"] = f"pr370-{i}"
+                return supplement + published
+    return published
 
 
 def process(github, folder, pull, result, *, write, auditing, now):
@@ -291,27 +343,9 @@ def process(github, folder, pull, result, *, write, auditing, now):
     existing = any(os.path.lexists(p) for p in paths)
     if existing:
         attempts, findings = read_pair(n, paths)
-        measure(n, attempts, findings, result)
+        measure(github, n, attempts, findings, result)
         if not auditing:
-            return "existing"
-        comments = github.issue_comments(n)
-        check_submissions(comments, attempts, result)
-        # Even if the native audit cannot fetch old artifacts, verify the original
-        # comments against the saved findings. The native check independently
-        # compares published rows (manual supplements, e.g. #373, can add rows).
-        try:
-            reconcile(
-                pull,
-                comments,
-                [
-                    dict(r, verdict_by="agent", verdict=None)
-                    for r in findings
-                    if r["stage"] == "post-pr"
-                ],
-                findings,
-            )
-        except Gap as error:
-            result["problems"].append(str(error))
+            return "pending reconciliation" if result["problems"] else "existing"
     check_history(github, pull, now, result)
     if auditing:
         _, problems = audit(github, folder, n)
@@ -322,15 +356,20 @@ def process(github, folder, pull, result, *, write, auditing, now):
     if live.problems:
         raise Gap("; ".join(live.problems), "missing evidence")
     comments = github.issue_comments(n)
+    check_submissions(comments, live.attempts, result)
     if existing:
         if attempts != live.attempts:
             raise Gap("attempt history differs", "audit failure")
+        # Source positions must come from released submissions, never the saved rows.
+        published = audit_sources(n, comments, rows(live.findings), findings)
+        reconcile(pull, comments, published, findings)
         return "audit failure" if result["problems"] else "existing"
-    check_submissions(comments, live.attempts, result)
     if result["problems"]:
         raise Gap("check additional submissions before writing")
     findings = reconcile(pull, comments, rows(live.findings))
-    measure(n, live.attempts, findings, result)
+    measure(github, n, live.attempts, findings, result)
+    if result["problems"]:
+        return "pending reconciliation"
     if not write:
         return "ready"
     text = "".join(json.dumps(r, separators=(",", ":"), allow_nan=False) + "\n" for r in findings)

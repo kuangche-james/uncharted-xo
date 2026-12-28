@@ -105,6 +105,12 @@ def validate(number, findings):
             )
         elif row["stage"] == "post-pr" and priority in SEVERITY:
             severity = SEVERITY.get(priority)
+        elif priority in ("Critical", "High", "Major"):
+            severity = "major"
+        elif priority in ("Medium", "Required", "hard violation", "Minor"):
+            severity = "minor"
+        elif priority in ("Nit", "Optional", "Consider", "FYI", "Low", "Trivial"):
+            severity = "trivial"
         else:
             severity = row["severity"]
         if severity != row["severity"]:
@@ -138,7 +144,7 @@ def _filed(match, keyed, source, number):
         number == 370
         and source == "comment 8135289271"
         and (reviewer, sha, issue) == ("Antigravity", "f22574d", "#372")
-        and len(ids) == 3
+        and ids == [f"antigravity:f22574d:2:{i}" for i in (1, 2, 3)]
         and all(
             keyed[k]["round"] == 2
             and keyed[k]["verdict"] == "real code bug"
@@ -199,7 +205,7 @@ def _source(comments, pull):
         raise Gap("source evidence changed at or after owner decision")
     if not found[SELF] and not re.search(
         r"(?im)^(?:all |every )?self-reviews? found (?:nothing|no (?:issues|findings))\.?$",
-        pull["body"] or "",
+        (pull["body"] or "").replace("\r\n", "\n"),
     ):
         raise Gap("missing Self-review findings comment or explicit zero", "missing evidence")
     return found
@@ -242,6 +248,8 @@ def reconcile(pull, comments, published, saved=None):
             key = item["id"]
             if key not in keyed or key in judged or item.keys() != JUDGED | {"id"}:
                 raise Gap(f"{source}: duplicate or unmatched disposition")
+            if item["verdict"] not in VERDICTS:
+                raise Gap(f"{source}: invalid verdict for {key}")
             keyed[key].update({k: item[k] for k in JUDGED})
             judged.add(key)
     # Legacy PRs have their post-review dispositions in the committed archive only.
