@@ -1,0 +1,261 @@
+"""Reconcile published findings with explicit PR comments, before assigning archive IDs."""
+
+import json
+import re
+from collections import Counter
+from datetime import datetime
+
+from audit import VERDICTS
+from receipts import unedited_from_owner, unique_keys
+
+SELF = "Self-review findings"
+JUDGMENTS = "## Review dispositions"
+OWNER = "## Owner Decision"
+FIELDS = {
+    "id",
+    "base_sha",
+    "reviewed_sha",
+    "reviewer",
+    "stage",
+    "round",
+    "location",
+    "summary",
+    "link",
+    "severity_raw",
+    "severity",
+    "verdict",
+    "verdict_by",
+    "resolution",
+    "same_as",
+    "introduced",
+    "fixed_in",
+}
+JUDGED = {"verdict", "resolution", "fixed_in", "same_as", "introduced"}
+SELF_REVIEWS = {
+    "thermo-nuclear-review",
+    "mattpocock-skills:code-review",
+    "security-and-hardening",
+    "failure-path-check",
+    "ponytail-review",
+    "blast-radius",
+    "code-review-and-quality",
+}
+SHA = r"[0-9a-f]{7}"
+
+
+class Gap(ValueError):
+    """A safe diagnostic. Never echo arbitrary GitHub text into the report."""
+
+    def __init__(self, message, state="pending reconciliation"):
+        super().__init__(message)
+        self.state = state
+
+
+def rows(text):
+    return [json.loads(line, object_pairs_hook=unique_keys) for line in text.splitlines()]
+
+
+def validate(number, findings):
+    seen, ids = set(), set()
+    for index, row in enumerate(findings, 1):
+        expected = f"pr{number}-{index}"
+        if not isinstance(row, dict) or row.keys() != FIELDS:
+            raise Gap(f"{expected}: malformed finding")
+        if row["id"] in ids:
+            raise Gap(f"{expected}: duplicate finding ID")
+        identity = tuple(
+            row[k] for k in ("reviewer", "reviewed_sha", "round", "location", "summary")
+        )
+        if identity in seen:
+            raise Gap(f"{expected}: duplicate finding")
+        seen.add(identity)
+        target = {"fixed": SHA, "filed": r"#[1-9][0-9]*"}.get(row["resolution"])
+        if not (
+            row["id"] == expected
+            and type(row["round"]) is int
+            and 0 < row["round"] < 2**63
+            and all(re.fullmatch(SHA, row[key]) for key in ("base_sha", "reviewed_sha"))
+            and all(
+                isinstance(row[k], str) and row[k].strip() and len(row[k].splitlines()) == 1
+                for k in ("location", "summary")
+            )
+            and (row["link"] is None or re.fullmatch(r"https://\S+", row["link"]))
+            and (row["severity_raw"] is None or isinstance(row["severity_raw"], str))
+            and row["severity"] in ("major", "minor", "trivial")
+            and row["reviewer"]
+            in {
+                "self-review": SELF_REVIEWS,
+                "post-pr": {"codex", "claude", "antigravity"},
+                "ci": {"ci"},
+                "owner": {"owner"},
+            }.get(row["stage"], ())
+            and row["verdict"] in VERDICTS
+            and row["verdict_by"] in ("agent", "owner")
+            and row["resolution"] in ("fixed", "filed", "answered", "accepted-risk", "open")
+            and (re.fullmatch(target, row["fixed_in"] or "") if target else row["fixed_in"] is None)
+            and re.fullmatch(r"this-pr|unknown|pr[1-9][0-9]*", row["introduced"])
+            and (row["same_as"] is None or row["same_as"] in ids)
+        ):
+            raise Gap(f"{expected}: invalid fields, verdict, resolution or duplicate reference")
+        if row["same_as"] is None:
+            ids.add(expected)
+
+
+# Accept the narrow historical form on #370 only with corroborating dispositions.
+FILED = re.compile(
+    r"I agree with the three findings from (Claude|Codex|Antigravity)'s review "
+    r"of ([a-f0-9]{7}) documented in (#[1-9][0-9]*)\.\s+Please record these three findings"
+    r'(?: in the review archive)? with verdict_by: "owner" and resolution: "filed"\.'
+)
+
+
+def _filed(match, keyed, source):
+    reviewer, sha, issue = match.groups()
+    ids = [
+        key
+        for key, row in keyed.items()
+        if row["stage"] == "post-pr"
+        and row["reviewer"] == reviewer.lower()
+        and row["reviewed_sha"] == sha
+        and row["resolution"] == "filed"
+        and row["fixed_in"] == issue
+    ]
+    if len(ids) != 3 or len({keyed[k]["round"] for k in ids}) != 1:
+        raise Gap(f"{source}: ambiguous filed group for {sha} and {issue}")
+    return [{"ids": [key], "verdict": keyed[key]["verdict"]} for key in ids]
+
+
+def _source(comments, pull):
+    """Only accept the record blocks. Private discussion isn't archive evidence."""
+    found = {SELF: [], JUDGMENTS: [], OWNER: []}
+    for comment in comments:
+        head, _, body = comment["body"].strip().partition("\n")
+        if head.strip() not in found:
+            continue
+        head = head.strip()
+        source = f"comment {int(comment['id'])}"
+        if comment["author_association"] != "OWNER" or comment["user"]["type"] != "User":
+            raise Gap(f"{source}: unauthorized record")
+        if head == OWNER and (
+            "performed_via_github_app" not in comment
+            or not unedited_from_owner(comment)
+            or not re.fullmatch(r"[0-9-]{10}T[0-9:]{8}Z", comment["created_at"])
+            or datetime.fromisoformat(comment["created_at"])
+            > datetime.fromisoformat(pull["merged_at"])
+        ):
+            raise Gap(f"{source}: owner decision must be direct, unedited and before merge")
+        if head == SELF and found[SELF]:
+            raise Gap(f"{source}: duplicate self-review publication")
+        block = re.fullmatch(r"```jsonl\s*\n(.*?)```", body.strip(), re.DOTALL)
+        if head == OWNER and (filed := FILED.fullmatch(body.strip())):
+            found[head].append((source, filed))
+            continue
+        if not block:
+            raise Gap(f"{source}: ambiguous {head}, map the finding IDs explicitly")
+        try:
+            found[head].append((source, rows(block[1])))
+        except (TypeError, ValueError, RecursionError):
+            raise Gap(f"{source}: malformed {head}") from None
+    if not found[SELF] and not re.search(
+        r"(?im)^(?:all |every )?self-reviews? found (?:nothing|no (?:issues|findings))\.?$",
+        pull["body"] or "",
+    ):
+        raise Gap("missing Self-review findings comment or explicit zero", "missing evidence")
+    return found
+
+
+def reconcile(pull, comments, published, saved=None):
+    """Self IDs and reviewer:revision:round:ordinal identify different source records."""
+    number = pull["number"]
+    try:
+        data = _source(comments, pull)
+    except Gap as error:
+        if error.state == "missing evidence":
+            raise
+        # The decision itself may be unreadable. Give the operator the candidate IDs.
+        available = [
+            f"pr{number}-{n}"
+            for n in sorted(
+                {
+                    int(i)
+                    for c in comments
+                    for i in re.findall(rf'"id"\s*:\s*"pr{number}-([0-9]{{1,10}})"', c["body"])
+                }
+            )
+        ]
+        available += [r["id"] + " (post)" for r in published]
+        raise Gap(f"{error}. Check " + (", ".join(available) or "original PR comments")) from None
+    self_rows = data[SELF][0][1] if data[SELF] else []
+    validate(number, self_rows)
+    if any(r["stage"] not in ("self-review", "owner", "ci") for r in self_rows):
+        raise Gap("unexpected self-review stage")
+    keyed = {r["id"]: r for r in self_rows}
+    counts = Counter()
+    for row in published:
+        prefix = f"{row['reviewer']}:{row['reviewed_sha']}:{row['round']}"
+        counts[prefix] += 1
+        keyed[f"{prefix}:{counts[prefix]}"] = row
+    judged = set()
+    for source, items in data[JUDGMENTS]:
+        for item in items:
+            key = item["id"]
+            if key not in keyed or key in judged or item.keys() != JUDGED | {"id"}:
+                raise Gap(f"{source}: duplicate or unmatched disposition")
+            keyed[key].update({k: item[k] for k in JUDGED})
+            judged.add(key)
+    # Legacy PRs have their post-review dispositions in the committed archive only.
+    # Match immutable facts first. Never take owner attribution from the archive.
+    if saved is not None:
+        if len(saved) != len(keyed):
+            raise Gap("archive differs in finding count", "audit failure")
+        refs = {r["id"]: key for key, r in zip(keyed, saved)}
+        for key, old in zip(keyed, saved):
+            if key not in judged and keyed[key]["stage"] == "post-pr":
+                keyed[key].update({k: old[k] for k in JUDGED})
+                if old["same_as"]:
+                    keyed[key]["same_as"] = refs[old["same_as"]]
+    missing = [key for key, row in keyed.items() if row["verdict"] is None]
+    if missing:
+        raise Gap("missing dispositions for " + ", ".join(missing))
+
+    decisions = {}
+    for source, items in data[OWNER]:
+        if isinstance(items, re.Match):
+            items = _filed(items, keyed, source)
+        if not items:
+            raise Gap(f"{source}: empty decision")
+        for item in items:
+            if (
+                item.keys() != {"ids", "verdict"}
+                or not isinstance(item["ids"], list)
+                or not item["ids"]
+                or item["verdict"] not in VERDICTS
+            ):
+                raise Gap(f"{source}: ambiguous verdict")
+            for key in item["ids"]:
+                if key not in keyed:
+                    raise Gap(f"{source}: unknown finding ID")
+                root = keyed[key]["same_as"] or key
+                for other, row in keyed.items():
+                    matches = other == key or (
+                        row["severity"] == "major" and (row["same_as"] or other) == root
+                    )
+                    if matches and decisions.setdefault(other, item["verdict"]) != item["verdict"]:
+                        raise Gap(f"{source}: conflicting verdicts for {other}")
+    ids = {key: f"pr{number}-{i}" for i, key in enumerate(keyed, 1)}
+    for key, row in keyed.items():
+        if key in decisions:
+            row.update(verdict=decisions[key], verdict_by="owner")
+        elif row["verdict_by"] != "agent":
+            raise Gap(f"{key}: missing explicit owner verdict")
+        row["id"] = ids[key]
+        if row["same_as"] is not None:
+            if row["same_as"] not in ids:
+                raise Gap(f"{key}: unknown duplicate reference")
+            row["same_as"] = ids[row["same_as"]]
+    result = list(keyed.values())
+    validate(number, result)
+    if saved is not None and saved != result:
+        differences = [r["id"] for r, old in zip(result, saved) if r != old]
+        raise Gap("source mismatch for " + ", ".join(differences), "audit failure")
+    return result

@@ -20,9 +20,30 @@ Record every finding from every review that ran: the step-4 self-reviews (`therm
 A push to a reviewed branch makes its agent reviews stale, so records reach the repository after the merge:
 
 1. Hold the self-review findings outside the branch until every assigned agent review is released, or the owner says none will be started. A docs-only PR has none to wait for, unless the owner added a reviewer. Then post them on the PR as one comment: a line `Self-review findings`, then the rows in a `jsonl` code block. Never earlier, or a reviewer could read them.
-2. After the merge, within 90 days, run `tools/review-checks/archive.py` ([how](../../tools/review-checks/README.md#archive)). It writes both files.
-3. Put the self-review rows first in `pr-<n>.jsonl`, renumber the `id`s, and set `verdict`, `resolution`, `same_as`, `introduced` and `fixed_in` on the agent rows. The script leaves `verdict` as `null`; no row is archived that way.
-4. Open a PR that changes only `docs/reviews/**`. One PR can cover several merged PRs. The owner reviews it, and it gets no agent reviews and no record of its own.
+2. After release, account for every finding on every reviewed head. Keep the self-review IDs. For independent findings, use `reviewer:reviewed_sha:round:position` with the seven-character SHA, the reviewer's round in `archive.py` order (including clean rounds) and the one-based position within that review. Record the agent's dispositions in a separate comment on the original PR. Supply the five judgment fields below for every independent finding and any changed self-review disposition. Reference the first occurrence by source ID in `same_as`. Use the actual resolution and evidence. For example,
+
+   ~~~md
+   ## Review dispositions
+
+   ```jsonl
+   {"id":"claude:abcdef0:1:1","verdict":"real test gap","resolution":"filed","fixed_in":"#42","introduced":"this-pr","same_as":null}
+   ```
+   ~~~
+
+3. **Before merge**, follow [Step 7](../agents/sdlc.md#per-issue-steps). Give the owner the exact comment to post on this PR for the verdicts they explicitly confirmed. One comment can cover several decisions. Keep discussion private. Only a direct, unedited, pre-merge owner comment can establish ownership. Reuse the existing owner check that rejects app-authored decisions. A login shared with agents cannot prove who typed a comment, so agents must never post as the owner. Use the following format.
+
+   ~~~md
+   ## Owner Decision
+
+   ```jsonl
+   {"ids":["claude:abcdef0:1:1"],"verdict":"real test gap"}
+   ```
+   ~~~
+
+   Map decisions before renumbering, including all matching Major rows linked by `same_as`. Retain one row per finding. Leave unconfirmed verdicts with the agent. A fix, filing, approval, merge, silence or clean retry gives no owner verdict. For a PR without findings use an empty self-review block or the explicit line `All self-reviews found nothing.` in the description. Keep the empty finding file.
+4. **After merge**, leave the evidence on GitHub. Collect the pending batch at the first of ten eligible merges awaiting archival, seven days since the last batch with work pending (oldest pending merge for the first batch), before halfway review, before milestone close, or on owner request. Check the [manual report](../../tools/review-checks/README.md#batch-archive) early enough to recover expiring attempts. Artifacts last 90 days from the review. Act on expiry warnings immediately. Scheduling waits for M7.
+5. Validate the new pairs and run the audit. Include only `docs/reviews/**` in one owner-reviewed archive PR. Use a title like `docs(reviews): archive M6 batch 01`. List the exact source PRs, summary and exceptions in its description. Open none for an empty batch. Keep implementation changes separate. Archive-only PRs need no independent agent review and no record of their own. Ordinary documentation PRs still need records.
+6. At milestone close, repeat the [merge-window audit](../agents/sdlc.md#milestone-close) on committed records after the archive PRs merge. Resolve missing evidence where possible and list remaining exceptions explicitly.
 
 ## Schema
 

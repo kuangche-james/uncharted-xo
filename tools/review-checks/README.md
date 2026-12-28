@@ -15,6 +15,7 @@ python3 -B -m unittest discover -s tools/review-checks -v
 | `receipts.py` | Finds the result of a Codex review or a signed-in session on the PR |
 | `claude_result.py` | Turns the Claude action's log into a result |
 | `attempts.py` | Keeps the record of each attempt in its check |
+| `archive_batch.py` | Reports and collects M6 batches, using `batch_findings.py` for PR comments |
 | `archive.py` | Copies a merged PR's reviews into `docs/reviews/` |
 | `audit.py` | Shows who reviewed whom on the merge revision, and compares the archive with GitHub |
 
@@ -181,13 +182,33 @@ It is checked before the review, before sealing and before publishing. A push ch
 
 Self-review findings stay off the PR, its description and its branch until every assigned review is released.
 
+## Batch archive
+
+Run from the repository root on an up-to-date checkout. Use a read-only token with access to PRs, comments, checks and Actions artifacts. The CLI reads GitHub and prints Markdown to stdout. Use `--json` for machine-readable output. Keep redirected reports outside the checkout.
+
+```sh
+export GITHUB_REPOSITORY=kuangche-james/uncharted-xo
+export GITHUB_TOKEN="$(gh auth token)"
+python3 -B tools/review-checks/archive_batch.py --milestone 6 --dry-run
+python3 -B tools/review-checks/archive_batch.py --milestone 6 --prs 369 370
+python3 -B tools/review-checks/archive_batch.py --milestone 6 --missing-only
+python3 -B tools/review-checks/archive_batch.py --milestone 6 --audit
+```
+
+- Default, `--dry-run`, and `--prs` alone are read-only previews. **Only `--missing-only` writes**, to new pairs in `docs/reviews/m6/`. Combine with `--prs` to limit writes. It stages and syncs both files before publishing without replacement. A hard stop between the two links can leave a partial pair. Inspect and reconcile it manually. No command commits, pushes or opens a PR.
+- Discovery reads every page of PRs into main since [#350](https://github.com/kuangche-james/uncharted-xo/pull/350), through M6 closure if closed. Only M6 is supported. Missing milestones are flagged and included by date. Conflicts wait for reconciliation. Dependabot and changes entirely within `docs/reviews/` are excluded. Open PRs touching a source pair mark it in progress. A merged archive covering multiple M6 sources or naming a batch in its title starts the next seven-day interval.
+- The [batch policy](../../docs/reviews/README.md#archive-prs) applies to the full queue. Pass `--trigger halfway`, `--trigger close` or `--trigger owner` to report a manual trigger. Check the oldest attempt and artifact deadlines. The CLI warns within seven days of expiry. A preview can run anytime.
+- The collector reads the original PR's published records, validates and renumbers self-reviews first, then applies the dispositions and explicit decisions by source ID. It recognizes the narrow three-finding form on #370 only when three filed records agree on reviewer, revision, round and issue. Other ambiguous prose, missing dispositions, malformed records or lost artifacts require manual reconciliation on the source evidence. Never infer a decision or recreate missing evidence. Keep a gap visible when it cannot be recovered.
+- Existing pairs are checked locally and never replaced. **`--audit` is read-only** and always covers the full window. It runs the native audit, then reconciles self-review and owner records, including docs-only PRs. Legacy independent dispositions can come from the saved rows. Check the evidence by hand too, particularly for earlier PRs without structured comments. Run again on clean main after the batch merges. A working tree check alone cannot prove the files were committed.
+- Counts cover observed records in the selection. An attempt's start and outcome count once. `ready` means a preview could create the pair. `archived` means written locally. Only a complete audit reports PASS. Gaps, discovery errors and failures give a nonzero exit, even if independent pairs succeeded. Read the report before opening the owner-reviewed archive PR.
+
 ## Archive
 
-After the merge, and before the artifacts expire after 90 days, copy the reviews into an archive PR that changes only `docs/reviews/`:
+For manual investigation of a single merged PR, run the low-level exporter in an empty scratch directory before artifacts expire. It writes local files and can leave incomplete rows for adjudication.
 
 ```sh
 GITHUB_REPOSITORY=kuangche-james/uncharted-xo GITHUB_TOKEN=... \
-  python3 tools/review-checks/archive.py <PR number> docs/reviews/m6
+  python3 -B tools/review-checks/archive.py <PR number> <scratch directory>
 ```
 
 It writes `pr-<n>.attempts.jsonl`, with every attempt and its original IDs and times, and `pr-<n>.jsonl`, with one row per finding. It replaces no file, and exits with an error that names any attempt whose findings are gone. `docs/reviews/README.md` says how to complete the rows.

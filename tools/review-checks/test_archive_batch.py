@@ -1,0 +1,458 @@
+"""Run the batch against the same offline publisher as the single-PR archive."""
+
+import json
+import tempfile
+import unittest
+from datetime import timedelta
+from pathlib import Path
+from unittest.mock import patch
+
+import archive_batch as batch
+from publisher import seal
+from test_archive import begin
+from test_audit import review
+from test_publisher import HEAD, PUSHED, assigned, comment
+from test_push import push
+
+MERGE = "2030-01-01T14:00:00Z"
+
+
+def finding(number=300, seq=1, **changes):
+    return dict(
+        {
+            "id": f"pr{number}-{seq}",
+            "stage": "self-review",
+            "reviewer": "ponytail-review",
+            "base_sha": "b" * 7,
+            "reviewed_sha": HEAD[:7],
+            "round": 1,
+            "link": None,
+            "summary": f"Problem {seq}",
+            "location": "docs/change.md:12",
+            "verdict": "real doc error",
+            "verdict_by": "agent",
+            "resolution": "answered",
+            "severity": "minor",
+            "severity_raw": "Should fix",
+            "introduced": "this-pr",
+            "same_as": None,
+            "fixed_in": None,
+        },
+        **changes,
+    )
+
+
+def record(title, *rows, **changes):
+    lines = "\n".join(map(json.dumps, rows))
+    return comment(f"{title}\n\n```jsonl\n{lines}\n```", **changes)
+
+
+def development(number, *rows, path="docs/change.md", **changes):
+    h = assigned(author="codex")
+    h.runs.clear()
+    h.pull.update(
+        number=number,
+        merged=True,
+        merged_at=MERGE,
+        state="closed",
+        milestone={"number": 6},
+        user={"login": "dev"},
+        title="Update",
+    )
+    h.pull.update(changes)
+    h.files = [{"filename": path}]
+    h.comments.append(record("Self-review findings", *rows))
+    return h
+
+
+class Repository:
+    """Route PR reads to separate fake histories. No network or write methods."""
+
+    def __init__(self, *hubs):
+        self.hubs = {h.pull["number"]: h for h in hubs}
+
+    def pull_request(self, n):
+        if n == 350:
+            return {"merged_at": "2029-12-31T12:00:00Z"}
+        return self.hubs[n].pull_request(n)
+
+    def pulls(self):
+        return [h.pull for h in self.hubs.values()]
+
+    def pull_request_files(self, n):
+        return self.hubs[n].files
+
+    def issue_comments(self, n):
+        return self.hubs[n].comments
+
+    def pull_request_commits(self, n):
+        return self.hubs[n].commits
+
+    def check_runs(self, sha):
+        return [run for h in self.hubs.values() for run in h.check_runs(sha)]
+
+    def artifact_names(self, prefix):
+        return [name for h in self.hubs.values() for name in h.artifact_names(prefix)]
+
+    def artifact_texts(self, name):
+        return [t for h in self.hubs.values() for t in h.artifact_texts(name)]
+
+    def artifacts(self):
+        return [a for h in self.hubs.values() for a in h.artifacts]
+
+    def now(self):
+        return batch.instant(MERGE) + timedelta(days=1)
+
+    def end(self):
+        return None
+
+
+class Batch(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+        self.one = development(300, finding())
+        self.two = development(301)
+
+    def collect(self, *hubs, **options):
+        return batch.collect(Repository(*hubs), self.folder, **options)
+
+    def test_dry_run_and_empty_batch(self):
+        self.assertEqual(self.collect()["results"], [])
+        report = self.collect(self.two, self.one)
+        self.assertEqual([r["state"] for r in report["results"]], ["ready", "ready"])
+        self.assertFalse(list(self.folder.iterdir()))
+
+    def test_write_two_then_repeat(self):
+        first = self.collect(self.one, self.two, write=True)
+        self.assertEqual([r["state"] for r in first["results"]], ["archived"] * 2)
+        self.assertEqual((self.folder / "pr-301.jsonl").read_bytes(), b"")
+        saved = {p: p.stat().st_ino for p in self.folder.iterdir()}
+        second = self.collect(self.one, self.two, write=True)
+        self.assertEqual([r["state"] for r in second["results"]], ["existing"] * 2)
+        self.assertEqual({p: p.stat().st_ino for p in self.folder.iterdir()}, saved)
+        self.assertEqual(len(saved), 4)
+
+    def test_discovery_uses_paths_and_dates(self):
+        hubs = [
+            development(302, milestone=None),
+            development(303, user={"login": "dependabot[bot]"}),
+            development(304, path="docs/reviews/m6/pr-300.jsonl"),
+            development(305, merged_at="2029-12-31T12:00:00Z"),
+            development(306, milestone={"number": 5}),
+            development(
+                307, path="docs/reviews/m6/pr-302.jsonl", state="open", merged_at=None, merged=False
+            ),
+        ]
+        report = self.collect(*hubs, self.one)
+        self.assertEqual(set(report["excluded"]), {303, 304})
+        self.assertEqual(
+            [r["state"] for r in report["results"]],
+            ["ready", "in progress", "pending reconciliation"],
+        )
+        self.assertIn("no milestone", report["results"][1]["warnings"][0])
+        self.assertEqual(self.collect(*hubs, self.one, prs=[300])["results"][0]["pr"], 300)
+        self.assertTrue(self.collect(*hubs, prs=[305])["errors"])
+
+    def test_first_batch_thresholds(self):
+        many = [development(n) for n in range(310, 320)]
+        self.assertEqual(self.collect(*many)["triggers"], ["10 pending"])
+        self.assertEqual(self.collect(*many[1:])["triggers"], [])
+        self.one.pull["merged_at"] = "2029-12-31T14:00:00Z"
+        with patch.object(Repository, "now", return_value=batch.instant("2030-01-07T14:00:00Z")):
+            self.assertEqual(self.collect(self.one)["triggers"], ["7 days"])
+            recent = development(310, path="docs/reviews/m6/pr-305.jsonl", title="M6 batch 2")
+            self.assertEqual(
+                self.collect(self.one, recent, trigger="halfway")["triggers"], ["halfway"]
+            )
+            self.assertFalse(self.collect(recent, trigger="close")["triggers"])
+
+    def test_already_partial_or_invalid(self):
+        target = self.folder / "pr-300.jsonl"
+        target.write_text("old")
+        self.assertIn("incomplete", str(self.collect(self.one, write=True)))
+        self.assertEqual(list(self.folder.iterdir()), [target])
+        (self.folder / "pr-300.attempts.jsonl").touch()
+        self.assertIn("truncated", str(self.collect(self.one, write=True)))
+        self.assertEqual(target.read_text(), "old")
+
+    def test_failed_second_link_rolls_back_just_this_pair(self):
+        real = batch.os.link
+
+        def fail(src, dst):
+            if dst.name == "pr-300.jsonl":
+                raise OSError()
+            real(src, dst)
+
+        with patch.object(batch.os, "link", fail):
+            report = self.collect(self.one, self.two, write=True)
+        self.assertEqual([r["state"] for r in report["results"]], ["failed collection", "archived"])
+        self.assertEqual(
+            sorted(p.name for p in self.folder.iterdir()), ["pr-301.attempts.jsonl", "pr-301.jsonl"]
+        )
+
+    def test_frozen_folders_are_not_cli_choices(self):
+        for milestone in ("4", "5"):
+            with self.assertRaises(SystemExit), patch("sys.stderr"):
+                batch.main(["--milestone", milestone, "--missing-only"])
+
+    def test_duplicate_finding_ids_and_payloads(self):
+        for second in (finding(), finding(seq=2, summary="Problem 1")):
+            h = development(300, finding(), second)
+            self.assertIn("duplicate", str(self.collect(h, write=True)))
+        self.assertFalse(list(self.folder.iterdir()))
+
+    def test_self_review_is_required_even_for_docs(self):
+        self.one.comments.clear()
+        self.assertIn("missing evidence", str(self.collect(self.one)))
+        self.one.pull["body"] += "\nAll self-reviews found nothing."
+        self.assertEqual(self.collect(self.one)["results"][0]["state"], "ready")
+
+    def test_malformed_finding_does_not_hide_good_pr(self):
+        for bad in (
+            None,
+            {},
+            finding(round=[]),
+            finding(round=float("nan")),
+            finding(round=10**100),
+            finding(verdict=None),
+            finding(resolution="filed"),
+        ):
+            report = self.collect(development(300, bad), self.two)
+            self.assertTrue(report["results"][0]["problems"])
+            self.assertEqual(report["results"][1]["state"], "ready")
+            self.assertEqual(report["audit"], "INCOMPLETE")
+
+    def test_owner_decision_matches_same_major_but_leaves_unanswered_agent(self):
+        h = development(
+            300,
+            finding(severity="major"),
+            finding(seq=2, severity="major", same_as="pr300-1"),
+            finding(seq=3),
+        )
+        h.comments.append(
+            record("## Owner Decision", {"ids": ["pr300-2"], "verdict": "speculative"})
+        )
+        self.collect(h, write=True)
+        rows = batch.rows((self.folder / "pr-300.jsonl").read_text())
+        self.assertEqual([r["verdict_by"] for r in rows], ["owner", "owner", "agent"])
+        self.assertEqual(rows[0]["resolution"], "answered")
+        self.assertEqual(rows[1]["verdict"], "speculative")
+        self.assertEqual(self.collect(h, auditing=True)["audit"], "PASS")
+        h.comments.pop()
+        self.assertEqual(self.collect(h, auditing=True)["audit"], "INCOMPLETE")
+
+    def test_ambiguous_unauthorized_edited_late_or_unmatched(self):
+        decision = {"ids": ["pr300-1"], "verdict": "nit"}
+        for evidence in (
+            comment("## Owner Decision\nI agree"),
+            record("## Owner Decision", decision, author_association="NONE"),
+            record("## Owner Decision", decision, performed_via_github_app={"id": 3}),
+            record("## Owner Decision", decision, updated_at=MERGE),
+            record("## Owner Decision", decision, created_at="2031", updated_at="2031"),
+            record("## Owner Decision", dict(decision, ids=["pr300-99"])),
+        ):
+            self.one.comments[1:] = [evidence]
+            r = self.collect(self.one, write=True)["results"][0]
+            self.assertEqual(r["state"], "pending reconciliation")
+            self.assertIn("comment 60", str(r))
+        self.assertFalse(list(self.folder.iterdir()))
+
+    def test_rounds_and_timeout_survive_clean_final_head(self):
+        h = assigned(author="codex")
+        late = begin(h, "@claude review")
+        h.clock += timedelta(minutes=16)
+        seal(h, 300, "claude", late, None)
+        review(h, "claude", "P1")
+        push(h)
+        h.commits.append(dict(h.commits[0], sha=PUSHED))
+        h.pull.update(commits=2, merged_at=MERGE, milestone={"number": 6}, user={"login": "dev"})
+        review(h, "claude")
+        h.pull.update(merged=True, state="closed")
+        h.comments.append(record("Self-review findings", finding()))
+        key = "claude:aaaaaaa:1:1"
+        self.assertIn(key, str(self.collect(h, write=True)))
+        h.comments += [
+            record(
+                "## Review dispositions",
+                {
+                    "id": key,
+                    "verdict": "real code bug",
+                    "resolution": "fixed",
+                    "fixed_in": PUSHED[:7],
+                    "same_as": None,
+                    "introduced": "this-pr",
+                },
+            ),
+            record("## Owner Decision", {"ids": [key], "verdict": "real code bug"}),
+        ]
+        result = self.collect(h, write=True)["results"][0]
+        self.assertEqual(result["state"], "archived", result)
+        self.assertEqual(result["attempts"], 3)
+        found = batch.rows((self.folder / "pr-300.jsonl").read_text())
+        self.assertEqual(found[1]["id"], "pr300-2")
+        self.assertEqual(found[1]["reviewed_sha"], HEAD[:7])
+        self.assertEqual(found[1]["verdict_by"], "owner")
+        self.assertIn("timed_out", (self.folder / "pr-300.attempts.jsonl").read_text())
+        self.assertEqual(self.collect(h, auditing=True)["audit"], "PASS")
+        attempts = self.folder / "pr-300.attempts.jsonl"
+        attempts.write_text(attempts.read_text() * 2)
+        self.assertTrue(self.collect(h)["results"][0]["problems"])
+
+    def test_artifact_expiry_and_missing_start(self):
+        h = assigned(author="codex")
+        review(h, "claude")
+        h.pull.update(
+            merged=True,
+            state="closed",
+            merged_at=MERGE,
+            milestone={"number": 6},
+            user={"login": "dev"},
+        )
+        h.comments.append(record("Self-review findings"))
+        h.artifacts[0].update(id=21, created_at="2029-10-08T00:00:00Z")
+        self.assertIn("expires", str(self.collect(h)))
+        h.artifacts[0]["expired"] = True
+        self.assertIn("missing evidence", str(self.collect(h)))
+        h.artifacts.pop(0)
+        self.assertIn("missing start", str(self.collect(h)))
+
+    def test_pagination(self):
+        g = batch.BatchGitHub("example/repo", "token")
+        with patch.object(g, "_call", side_effect=[list(range(100)), [100]]) as call:
+            self.assertEqual(g.pulls(), list(range(101)))
+            self.assertIn("page=2", call.call_args.args[1])
+
+    def test_historical_group_requires_all_three_filed_matches(self):
+        text = """## Owner Decision
+
+I agree with the three findings from Antigravity's review of f22574d documented in #372.
+
+Please record these three findings in the review archive with verdict_by: "owner" and resolution: "filed"."""
+        published = [
+            finding(
+                seq=i, stage="post-pr", reviewer="antigravity", reviewed_sha="f22574d", verdict=None
+            )
+            for i in range(1, 5)
+        ]
+        self.one.comments.extend(
+            [
+                record(
+                    "## Review dispositions",
+                    *[
+                        {
+                            "id": f"antigravity:f22574d:1:{i}",
+                            "verdict": "real code bug",
+                            "resolution": "filed" if i < 4 else "answered",
+                            "fixed_in": "#372" if i < 4 else None,
+                            "introduced": "this-pr",
+                            "same_as": None,
+                        }
+                        for i in range(1, 5)
+                    ],
+                ),
+                comment(text),
+            ]
+        )
+        found = batch.reconcile(self.one.pull, self.one.comments, [dict(r) for r in published])
+        self.assertEqual(
+            [r["verdict_by"] for r in found], ["agent", "owner", "owner", "owner", "agent"]
+        )
+        self.one.comments[-1] = comment(text.replace("#372", "#373"))
+        with self.assertRaisesRegex(batch.Gap, "ambiguous"):
+            batch.reconcile(self.one.pull, self.one.comments, [dict(r) for r in published])
+
+    def test_terminal_attempt_requires_its_sealed_result(self):
+        h = assigned(author="codex")
+        review(h, "claude", "P2")
+        h.pull.update(
+            merged=True,
+            state="closed",
+            merged_at=MERGE,
+            milestone={"number": 6},
+            user={"login": "dev"},
+        )
+        h.comments.append(record("Self-review findings"))
+        h.artifacts.pop()
+        self.assertIn("missing evidence", str(self.collect(h)))
+        h.runs[0]["output"]["summary"] = ""
+        self.assertIn("missing evidence", str(self.collect(h)))
+
+    def test_unparseable_attempt_and_duplicate_check_fail_closed(self):
+        h = assigned(author="codex")
+        review(h, "claude")
+        h.pull.update(
+            merged=True,
+            state="closed",
+            merged_at=MERGE,
+            milestone={"number": 6},
+            user={"login": "dev"},
+        )
+        h.comments.append(record("Self-review findings"))
+        h.runs.append(dict(h.runs[0]))
+        self.assertIn("duplicate", str(self.collect(h)))
+        h.runs.pop()
+        h.runs[0]["output"]["text"] = "invalid"
+        self.assertIn("missing evidence", str(self.collect(h)))
+
+    def test_bad_discovery_record_does_not_hide_other_prs(self):
+        for bad in (None, {}, {"number": "x"}, {"number": float("nan")}, {"number": 10**100}):
+            with patch.object(Repository, "pulls", return_value=[bad, self.one.pull]):
+                report = self.collect(self.one)
+                self.assertEqual(report["results"][0]["state"], "ready")
+                self.assertIn("pull list row 1", str(report["errors"]))
+                self.assertEqual(report["audit"], "INCOMPLETE")
+
+    def test_failed_closed_pr_lookup_does_not_block_good_write(self):
+        broken = development(312, changed_files=9)
+        report = self.collect(self.one, broken, write=True)
+        self.assertIn("PR #312", str(report["errors"]))
+        self.assertEqual(report["results"][0]["state"], "archived")
+
+    def test_audit_catches_missing_self_review_and_docs_only_empty_pair(self):
+        self.collect(self.one, self.two, write=True)
+        (self.folder / "pr-300.jsonl").write_text("")
+        report = self.collect(self.one, self.two, auditing=True)
+        self.assertEqual(report["audit"], "INCOMPLETE")
+        self.assertIn("finding count", str(report))
+        self.assertEqual(report["results"][1]["state"], "existing")
+
+    def test_changed_existing_record_and_owner_without_proof(self):
+        h = development(300, finding(verdict_by="owner"))
+        self.assertIn("missing explicit owner", str(self.collect(h)))
+        h.comments = [record("Self-review findings", finding())]
+        self.collect(h, write=True)
+        h.comments = [record("Self-review findings", finding(summary="altered"))]
+        report = self.collect(h, auditing=True)
+        self.assertIn("source mismatch", str(report))
+
+    def test_dry_run_json_and_no_automatic_archive(self):
+        import io
+
+        with (
+            patch.object(batch, "FOLDER", self.folder),
+            patch.object(
+                batch.BatchGitHub, "from_env", return_value=Repository(self.one, self.two)
+            ),
+            patch("sys.stdout", new_callable=io.StringIO) as output,
+        ):
+            self.assertEqual(batch.main(["--milestone", "6", "--prs", "301", "--json"]), 0)
+            self.assertEqual([r["pr"] for r in json.loads(output.getvalue())["results"]], [301])
+        self.assertFalse(list(self.folder.iterdir()))
+
+    def test_attempt_date_when_artifact_time_unknown(self):
+        h = assigned(author="codex")
+        review(h, "claude")
+        h.pull.update(
+            merged=True,
+            state="closed",
+            merged_at=MERGE,
+            milestone={"number": 6},
+            user={"login": "dev"},
+        )
+        h.comments.append(record("Self-review findings"))
+        with patch.object(
+            Repository, "now", return_value=batch.instant(MERGE) + timedelta(days=84)
+        ):
+            self.assertIn("earliest artifact", str(self.collect(h)))
