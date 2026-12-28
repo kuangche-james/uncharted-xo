@@ -13,12 +13,13 @@ from pathlib import Path
 
 from archive import archive, reviewed_commits, save
 from assign import Unassigned, checks_of
-from attempts import attempt_name, record_of
+from attempts import REPOSITORY, attempt_name, record_of
 from audit import audit
 from batch_findings import Gap, reconcile, rows, validate
 from client import GitHub
 from docs_only import docs_only
 from publisher import Refused
+from receipts import SUBMISSION
 from review_attempts import InvalidRecord, read_jsonl
 
 FOLDER = Path(__file__).resolve().parents[2] / "docs/reviews/m6"
@@ -50,7 +51,17 @@ class BatchGitHub(GitHub):
         return self._call("GET", "/milestones/6")["closed_at"]
 
     def artifacts(self):
-        return self._pages("/actions/artifacts", "artifacts")
+        valid = []
+        for index, item in enumerate(self._pages("/actions/artifacts", "artifacts"), 1):
+            if (
+                isinstance(item, dict)
+                and isinstance(item.get("name"), str)
+                and type(item.get("expired")) is bool
+            ):
+                valid.append(item)
+            else:
+                self.gaps.append(f"Unreadable artifact metadata row {index}")
+        return valid
 
     def artifact_names(self, prefix):
         return [
@@ -59,6 +70,7 @@ class BatchGitHub(GitHub):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.gaps = []
         for method in (
             "artifacts",
             "pull_request",
@@ -78,6 +90,17 @@ def instant(value):
     return t
 
 
+def changed_paths(github, n):
+    files = github.pull_request_files(n)
+    if (
+        not files
+        or len(files) != github.pull_request(n)["changed_files"]
+        or any(not f["filename"] for f in files)
+    ):
+        raise ValueError()
+    return [f[k] for f in files for k in ("filename", "previous_filename") if k in f]
+
+
 def discover(github, report):
     """Discover by merge window, including PRs whose milestones were never set."""
     start = instant(github.pull_request(BOUNDARY)["merged_at"])
@@ -95,9 +118,13 @@ def discover(github, report):
                 raise ValueError()
             seen.add(n)
             merged = item["merged_at"]
+            if item["state"] not in ("open", "closed") or (
+                merged is not None and item["state"] != "closed"
+            ):
+                raise ValueError()
             if merged is None and item["state"] != "open":
                 continue
-            if merged and not (
+            if merged is not None and not (
                 start < instant(merged) and (not end or instant(merged) <= instant(end))
             ):
                 continue
@@ -107,18 +134,14 @@ def discover(github, report):
             pull = github.pull_request(n)
             if pull["number"] != n or pull["merged_at"] != merged or pull["merged"] != bool(merged):
                 raise ValueError()
-            files = github.pull_request_files(n)
-            paths = [f[k] for f in files for k in ("filename", "previous_filename") if k in f]
-            if (
-                not files
-                or len(files) != pull["changed_files"]
-                or any(not f["filename"] for f in files)
-            ):
-                raise ValueError()
+            paths = changed_paths(github, n)
             sources = {int(m[1]) for path in paths if (m := PAIR.fullmatch(path))}
             if not merged:
                 opened.update(dict.fromkeys(sources, n))
-            elif all(p.startswith("docs/reviews/") for p in paths):
+            elif all(
+                re.fullmatch(r"docs/reviews/m[0-9]+/pr-[0-9]+(?:\.attempts)?\.jsonl", p)
+                for p in paths
+            ):
                 report["excluded"][n] = "archive only"
                 if sources and (
                     len(sources) > 1 or re.search(r"\bbatch\b", item["title"], re.IGNORECASE)
@@ -193,9 +216,12 @@ def measure(number, attempts, findings, result):
                 and r["reviewed_sha"] == event["head_sha"][:7]
             )
             for level in ("major", "minor", "trivial"):
-                if matching[level] != (event[f"{level}_findings"] or 0):
-                    raise Gap(
-                        f"finding count mismatch for {event['attempt_id']}", "missing evidence"
+                count = event[f"{level}_findings"] or 0
+                if matching[level] < count:
+                    raise Gap(f"missing findings for {event['attempt_id']}", "missing evidence")
+                if matching[level] > count:
+                    result["warnings"].append(
+                        f"extra {level} rows for {event['attempt_id']}, check supplemental evidence"
                     )
     majors = [r for r in findings if r["severity"] == "major"]
     if any(r["resolution"] == "open" for r in findings):
@@ -219,12 +245,7 @@ def check_history(github, pull, now, result):
         raise Gap("incomplete commit list", "missing evidence")
     checks = [run for sha in commits + replaced for run in checks_of(github, number, sha)]
     records = [r for run in checks if (r := record_of(run))]
-    paths = [
-        f[k]
-        for f in github.pull_request_files(number)
-        for k in ("filename", "previous_filename")
-        if k in f
-    ]
+    paths = changed_paths(github, number)
     if (
         not records
         and not docs_only(paths)
@@ -255,6 +276,15 @@ def check_history(github, pull, now, result):
         result["warnings"].append(f"earliest artifact expires around {min(deadlines).isoformat()}")
 
 
+def check_submissions(comments, attempts, result):
+    refs = {event["execution_ref"] for event in read_jsonl(attempts)} if attempts else set()
+    for c in comments:
+        if SUBMISSION.fullmatch(c["body"].strip()) and f"issue_comment/{c['id']}" not in refs:
+            result["problems"].append(
+                f"unmatched submission in comment {int(c['id'])}, reconcile by hand"
+            )
+
+
 def process(github, folder, pull, result, *, write, auditing, now):
     n = pull["number"]
     paths = [folder / f"pr-{n}.{s}" for s in ("attempts.jsonl", "jsonl")]
@@ -264,6 +294,24 @@ def process(github, folder, pull, result, *, write, auditing, now):
         measure(n, attempts, findings, result)
         if not auditing:
             return "existing"
+        comments = github.issue_comments(n)
+        check_submissions(comments, attempts, result)
+        # Even if the native audit cannot fetch old artifacts, verify the original
+        # comments against the saved findings. The native check independently
+        # compares published rows (manual supplements, e.g. #373, can add rows).
+        try:
+            reconcile(
+                pull,
+                comments,
+                [
+                    dict(r, verdict_by="agent", verdict=None)
+                    for r in findings
+                    if r["stage"] == "post-pr"
+                ],
+                findings,
+            )
+        except Gap as error:
+            result["problems"].append(str(error))
     check_history(github, pull, now, result)
     if auditing:
         _, problems = audit(github, folder, n)
@@ -277,8 +325,10 @@ def process(github, folder, pull, result, *, write, auditing, now):
     if existing:
         if attempts != live.attempts:
             raise Gap("attempt history differs", "audit failure")
-        reconcile(pull, comments, rows(live.findings), findings)
         return "audit failure" if result["problems"] else "existing"
+    check_submissions(comments, live.attempts, result)
+    if result["problems"]:
+        raise Gap("check additional submissions before writing")
     findings = reconcile(pull, comments, rows(live.findings))
     measure(n, live.attempts, findings, result)
     if not write:
@@ -323,8 +373,7 @@ def collect(github, folder, *, write=False, auditing=False, prs=None, trigger=No
             result["problems"].append(
                 f"check GitHub evidence and local files ({type(error).__name__})"
             )
-        if result["problems"] and result["state"] not in ("archived", "existing"):
-            pending[n] = instant(pull["merged_at"])
+    report["errors"].extend(getattr(github, "gaps", []))
     for n in sorted(set(prs or []) - candidates.keys() - report["excluded"].keys()):
         report["errors"].append(f"PR #{n} outside the merged M6 window")
     if pending:
@@ -406,6 +455,8 @@ def main(argv=None):
     if args.audit and args.prs:
         parser.error("--audit needs the full merge window")
     try:
+        if os.environ.get("GITHUB_REPOSITORY", REPOSITORY) != REPOSITORY:
+            parser.error(f"expected {REPOSITORY}")
         if FOLDER.resolve() != FOLDER or not FOLDER.is_dir():
             parser.error("expected the existing M6 folder without symbolic links")
         report = collect(
