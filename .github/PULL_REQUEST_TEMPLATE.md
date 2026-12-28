@@ -1,18 +1,28 @@
+<!-- Use a Conventional Commit title without the PR number. GitHub uses the
+title and this body for squash merges. Remove all instructions before merge. -->
+
 ## Summary
 
-<!-- What this PR changes and which issues it closes (e.g., Closes #3, Fixes BUI-9) -->
+<!-- Lead with what changed, why and remaining risk. Include applicable
+Closes #<issue> and Fixes BUI-<id> lines. Omit session links and discussion. -->
 
 ## Verification
 
-- [ ] `python3 -B tools/fast-checks/run.py` (`AGENTS.md` § Fast checks)
-- [ ] An Arch container check, if the change touches what it covers: `omarchy/test/container.sh` or `exact-app/scripts/check.sh`
+<!-- Give actual results, pending checks and reasons for skips. Include fast
+checks and applicable Arch checks (AGENTS.md). -->
+
+## Reviews
+
+<!-- Name self-reviews and skips. Hold findings until SDLC step 6 allows
+release. Then give each review one line covering real and unique findings. -->
 
 ## AI Disclosure
 
-<!-- The first two lines decide which agent reviews (tools/review-checks/README.md). Use only codex, claude, antigravity or human. -->
+<!-- Keep the field labels. Use codex, claude, antigravity or human for
+authorship. Separate contributors with commas or keep none. -->
 
 - **Primary author:** <!-- one name -->
 - **Contributors:** none
 - **Execution environment:** <!-- cloud_session, local or github_actions -->
-- **AI-assisted:** State which AI agent(s) or model(s) contributed to this PR (e.g., Claude Code with its model, or none).
-- **Human review & verification:** Summarize how the changes were tested and reviewed before merge.
+- **AI-assisted:** <!-- agents and models used, or none -->
+- **Human review & verification:** <!-- actual manual checks, or none yet -->
