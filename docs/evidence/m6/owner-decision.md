@@ -4,9 +4,9 @@ Dry runs for [#374](https://github.com/kuangche-james/uncharted-xo/issues/374) u
 
 ## Code PR 9001
 
-**Draft.** Codex opens `fix(analytics): bound slow feed downloads` with the references and disclosure below. Verification says CI pending. Reviews lists the self-reviews by name only. Drafts get no assignment. Marking this Python change ready assigns Claude. The owner starts the review.
+**Draft.** Codex opens `fix(analytics): bound slow feed downloads` with the references and first three disclosure fields below. Credit only Codex for implementation, report no human verification yet and mark CI pending. Reviews lists the self-reviews by name only. Drafts get no assignment. Marking this Python change ready assigns Claude. The owner starts the review.
 
-**Reconcile.** At `aaaaaaa`, CI passes but Claude's review is sealed. Keep the self-review findings private. After release, a body-only P3 naming nit (`pr9001-4`) still needs a reply and the self-review comment is missing. Reply to the P1 with the timeout test and leave it open for the owner. Answer the P3 once, post the held rows in the [archive format](../../reviews/README.md#archive-prs), then check both on GitHub. Refresh the review lines. A released P1 can make the advisory review check red even when CI is green.
+**Reconcile.** At `aaaaaaa`, CI passes but Claude's review is sealed. Keep the self-review findings private. After release, a body-only P3 naming nit (`pr9001-4`) still needs a reply and the self-review comment is missing. Reply to the P1 with the timeout test and leave it open for the owner. Answer the P3 once, post the held rows in the [archive format](../../reviews/README.md#archive-prs), then check both on GitHub. Refresh the review lines and disclosure with reviews and manual checks as they occur. A released P1 can make the advisory review check red even when CI is green.
 
 **First card.** Show the PR link, head, results, remaining risk and current preview. Two defects need decisions.
 
