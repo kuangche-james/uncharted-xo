@@ -189,3 +189,14 @@ class BatchDecisions(unittest.TestCase):
         bad, good = self.collect(development(301), write=True)["results"]
         self.assertIn(KEY, str(bad["problems"]))
         self.assertEqual(good["state"], "archived")
+
+    def test_unreadable_bodies_keep_positions_before_archive_reads_comments(self):
+        h = development(300)
+        h.comments.extend([None, {}, comment(None), comment(456)])
+        repo = Repository(h, development(301))
+        bad, good = batch.collect(repo, self.folder, write=True)["results"]
+        self.assertIn("positions 2, 3, 4, 5", str(bad["problems"]))
+        self.assertEqual(good["state"], "archived")
+        self.assertFalse((self.folder / "pr-300.jsonl").exists())
+        audit = batch.collect(repo, self.folder, auditing=True)
+        self.assertIn("positions 2, 3, 4, 5", str(audit["results"][0]["problems"]))

@@ -205,7 +205,7 @@ def stopped_waiting(github, event):
         for run in runs
     ):
         return False
-    comments = github.issue_comments(event["pull_request"])
+    comments = checked_comments(github, event["pull_request"])
     if any(
         (start := COMMANDS["session"].match(c["body"]))
         and c["created_at"] == event["started_at"]
@@ -347,6 +347,19 @@ def check_history(github, pull, now, result):
     return refused
 
 
+def checked_comments(github, number):
+    """Preserve the original positions before archive and audit scan comment bodies."""
+    comments = github.issue_comments(number)
+    bad = [
+        str(i)
+        for i, c in enumerate(comments, 1)
+        if not isinstance(c, dict) or not isinstance(c.get("body"), str)
+    ]
+    if bad:
+        raise Gap("unreadable comments at positions " + ", ".join(bad))
+    return comments
+
+
 def check_submissions(comments, attempts, result, refused=()):
     events = read_jsonl(attempts) if attempts else []
     refs = {event["execution_ref"] for event in events}
@@ -409,8 +422,8 @@ def process(github, folder, pull, result, *, write, auditing, now):
         measure(github, n, attempts, findings, result)
         if not auditing:
             return "pending reconciliation" if result["problems"] else "existing"
+    comments = checked_comments(github, n)
     refused = check_history(github, pull, now, result)
-    comments = github.issue_comments(n)
     if auditing:
         _, problems = audit(github, folder, n)
         result["problems"].extend(problems)
