@@ -170,7 +170,7 @@ def read_pair(number, paths):
 
 def publish(folder, paths, texts):
     """Stage both, then link without replacement. A crash between links leaves a visible gap."""
-    with tempfile.TemporaryDirectory(dir=folder) as stage:
+    with tempfile.TemporaryDirectory(dir=folder, prefix=".archive-stage-") as stage:
         for path, text in zip(paths, texts, strict=True):
             save(Path(stage, path.name), text)
         linked = []
