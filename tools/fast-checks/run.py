@@ -54,7 +54,8 @@ SUITES = {
         ["python3 -B -m unittest discover -s tools/fast-checks"],
     ),
     "review-checks": (
-        ["tools/review-checks/*", "tools/evidence/*", *FROZEN, ".github/workflows/claude.yml",
+        ["tools/review-checks/*", "tools/evidence/*", *FROZEN, ".gitignore",
+         ".github/workflows/claude.yml",
          ".github/workflows/review-checks*.yml"],
         ["python3 -B -m unittest discover -s tools/evidence",
          "python3 -B -m unittest discover -s tools/review-checks"],

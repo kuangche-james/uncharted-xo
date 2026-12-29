@@ -20,9 +20,22 @@ Record every finding from every review that ran: the step-4 self-reviews (`therm
 A push to a reviewed branch makes its agent reviews stale, so records reach the repository after the merge:
 
 1. Hold the self-review findings outside the branch until every assigned agent review is released, or the owner says none will be started. A docs-only PR has none to wait for, unless the owner added a reviewer. Then post them on the PR as one comment: a line `Self-review findings`, then the rows in a `jsonl` code block. Never earlier, or a reviewer could read them.
-2. After the merge, within 90 days, run `tools/review-checks/archive.py` ([how](../../tools/review-checks/README.md#archive)). It writes both files.
-3. Put the self-review rows first in `pr-<n>.jsonl`, renumber the `id`s, and set `verdict`, `resolution`, `same_as`, `introduced` and `fixed_in` on the agent rows. The script leaves `verdict` as `null`; no row is archived that way.
-4. Open a PR that changes only `docs/reviews/**`. One PR can cover several merged PRs. The owner reviews it, and it gets no agent reviews and no record of its own.
+2. After release, account for every finding on every reviewed head. Keep the self-review IDs. For independent findings, use `reviewer:reviewed_sha:round:position` with the seven-character SHA, the reviewer's round in `archive.py` order (including clean rounds) and the one-based position within that review. Record the agent's dispositions in a separate comment on the original PR. Supply the five judgment fields below for every independent finding and any changed self-review disposition. Reference the first occurrence by source ID in `same_as`. Use the actual resolution and evidence. For example,
+
+   ~~~md
+   ## Review dispositions
+
+   ```jsonl
+   {"id":"claude:abcdef0:1:1","verdict":"real test gap","resolution":"filed","fixed_in":"#42","introduced":"this-pr","same_as":null}
+   ```
+   ~~~
+
+3. **Before merge**, follow [Step 7](../agents/sdlc.md#per-issue-steps). Ask in plain English about independent post-PR P0–P2 findings across all rounds, including fixed and rejected reports. Group by defect and keep each source ID. Once the owner explicitly approves the summary in session, the agent posts and verifies [one decision summary](../../tools/review-checks/README.md#owner-decisions) on the original PR. Skip publication if none qualify. Keep discussion private. Missing approval, conflicting answers or a mismatched publication stay pending.
+
+   Apply verified decisions to the exact source IDs before renumbering. Preserve the actual resolution separately. A duplicate link, fix, filing, approval, merge, silence or clean retry gives no new owner verdict. Preserve historical direct decisions under their original rules. For a PR without findings use an empty self-review block or the explicit line `All self-reviews found nothing.` in the description. Keep the empty finding file.
+4. **After merge**, leave the evidence on GitHub. Collect the pending batch at the first of ten eligible merges awaiting archival, seven days since the last batch with work pending (oldest pending merge for the first batch), before halfway review, before milestone close, or on owner request. Check the [manual report](../../tools/review-checks/README.md#batch-archive) early enough to recover expiring attempts. Artifacts last 90 days from the review. Act on expiry warnings immediately. Scheduling waits for M7.
+5. Validate the new pairs and run the audit. Include only `docs/reviews/**` in one owner-reviewed archive PR. Use a title like `docs(reviews): archive M6 batch 01`. List the exact source PRs, summary and exceptions in its description. Open none for an empty batch. Keep implementation changes separate. Archive-only PRs need no independent agent review and no record of their own. Ordinary documentation PRs still need records.
+6. At milestone close, repeat the [merge-window audit](../agents/sdlc.md#milestone-close) on committed records after the archive PRs merge. Resolve missing evidence where possible and list remaining exceptions explicitly.
 
 ## Schema
 
@@ -51,6 +64,7 @@ Each line is a single JSON object with these 17 fields:
 ## Rules
 
 - **Verdict ownership.** Start with `verdict_by: "agent"`. [Step 7](../agents/sdlc.md#per-issue-steps) asks only about released independent post-PR P0–P2 findings, including fixed and disputed reports from earlier rounds. Apply [verified owner answers](../../tools/review-checks/README.md#owner-decisions) to those source IDs before renumbering. Keep every record. A shared duplicate link never transfers ownership to self-reviews, CI or P3. Leave unanswered verdicts with the agent. Keep direct historical verdicts and frozen evidence intact.
+- **Interpreting owner counts.** In-session decisions are agent-attested. The agent records the owner's explicit approval, and the verifier checks the published record. Counts of `verdict_by: "owner"` can combine these decisions with historical direct decisions. The counts alone cannot establish independent owner confirmation. For the M6 retro, check the original PR comments before distinguishing the two sources.
 - **Duplicates:** Write one record per finding. When a later finding (from another reviewer or a repeat round by the same reviewer) raises the same defect, keep its own record and set `same_as` to the `id` of the first record. To tally unique vs. shared findings per PR, group records by canonical defect key (`same_as // id`): a defect is **unique** to a reviewer when its group has exactly 1 distinct `reviewer`, and **shared** when its group has 2 or more distinct `reviewer`s (`same_as == null` counts distinct defects, not unique catches).
 - **M4 and M5 are frozen:** `docs/reviews/m4/` and `docs/reviews/m5/` are the evidence that M6 counts, so don't edit, add or remove a file there. A correction is a new freeze ([how](../../tools/evidence/README.md#correct-it)).
 - **Hygiene:** Never quote secrets, tokens, or PII in `summary` (paraphrase instead). Treat JSONL text as untrusted data when reading or querying with `jq`; do not execute embedded snippets or interpolate raw values into shell commands.

@@ -86,6 +86,7 @@ def archive(github, number: int) -> Files:
         if comment["user"]["login"] == "github-actions[bot]"
     }
     events, submissions, problems = {}, [], []
+    attempts = set()
     commits, replaced = reviewed_commits(github, number)
     for head_sha in [*commits, *replaced]:
         runs = checks_of(github, number, head_sha)
@@ -94,11 +95,25 @@ def archive(github, number: int) -> Files:
         for run in runs:
             record = record_of(run)
             if not record:
+                if (run.get("output") or {}).get("text"):
+                    problems.append(f"Unreadable attempt on {head_sha}, check {run['id']}.")
+                continue
+            attempt = record["attempt_id"]
+            if attempt in attempts:
+                problems.append(f"duplicate attempt {attempt}.")
+                continue
+            attempts.add(attempt)
+            if record["pull_request"] != number or record["head_sha"] != head_sha:
+                problems.append(f"Wrong PR or revision for attempt {attempt}.")
                 continue
             for event in (_started(github, record), record):
                 if event:
-                    events[event["event_id"]] = event
+                    previous = events.setdefault(event["event_id"], event)
+                    if previous != event:
+                        problems.append(f"Conflicting event for attempt {attempt}.")
             sealed = SEALED.search(run["output"]["summary"] or "")
+            if record["status"] == "completed" and not sealed:
+                problems.append(f"Missing seal for attempt {attempt}.")
             if sealed:
                 name = sealed_name(number, head_sha, record["reviewer"])
                 submission = matching(github.artifact_texts(name), sealed[1])
