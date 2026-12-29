@@ -180,22 +180,20 @@ def _read(root: Path, path: str, needed: tuple[str, ...] = ()) -> list[dict]:
     return records
 
 
+def _read_checked(root: Path, path: str, fields: dict) -> list[dict]:
+    rows = _read(root, path, tuple(fields))
+    for place, row in enumerate(rows, 1):
+        if wrong := [field for field, valid in fields.items() if not valid(row[field])]:
+            raise BadRecord(f"{path}:{place}: invalid {', '.join(wrong)}")
+    return rows
+
+
 def _read_pulls(root: Path) -> list[dict]:
-    pulls = _read(root, PULLS, tuple(PULL_FIELDS))
+    pulls = _read_checked(root, PULLS, PULL_FIELDS)
     for place, pull in enumerate(pulls, 1):
-        if wrong := [field for field, valid in PULL_FIELDS.items() if not valid(pull[field])]:
-            raise BadRecord(f"{PULLS}:{place}: invalid {', '.join(wrong)}")
         if pull["merged_at"] and pull["merged_at"] < pull["created_at"]:
             raise BadRecord(f"{PULLS}:{place}: merged before it was created")
     return pulls
-
-
-def _read_findings(root: Path, path: str) -> list[dict]:
-    rows = _read(root, path, tuple(REVIEW_FIELDS))
-    for place, row in enumerate(rows, 1):
-        if wrong := [field for field, valid in REVIEW_FIELDS.items() if not valid(row[field])]:
-            raise BadRecord(f"{path}:{place}: invalid {', '.join(wrong)}")
-    return rows
 
 
 def _reached_main(pull: dict) -> bool:
@@ -264,12 +262,16 @@ def _claims(pull: dict, manifest: dict) -> list[Claim]:
 
 def _origin_milestones(pull: dict) -> list[int]:
     """Every milestone origin considers: pre-merge issue history and carried_from."""
-    started = [
-        change["milestone"]
-        for issue in pull["issues"]
-        for change in issue["milestones"]
-        if change["milestone"] is not None and change["at"] <= pull["merged_at"]
-    ]
+    started = (
+        [
+            change["milestone"]
+            for issue in pull["issues"]
+            for change in issue["milestones"]
+            if change["milestone"] is not None and change["at"] <= pull["merged_at"]
+        ]
+        if pull["merged_at"] is not None
+        else []
+    )
     if pull["carried_from"]:
         started.append(pull["carried_from"]["milestone"])
     return started
@@ -291,15 +293,12 @@ def _inventory(pulls: list[dict], manifest: dict) -> list[str]:
     delivered, carried, decided = Counter(), Counter(), Counter()
     for place, pull in enumerate(pulls, 1):
         number = pull["pull_request"]
-        if pull["carried_from"] and pull["carried_from"]["milestone"] not in milestones:
-            found = pull["carried_from"]["milestone"]
-            raise BadRecord(f"{PULLS}:{place}: PR {number}: M{found} is not in the manifest")
-        if pull["merged_at"] is not None:
-            for found in _origin_milestones(pull):
-                if found not in milestones:
-                    raise BadRecord(
-                        f"{PULLS}:{place}: PR {number}: M{found} is not in the manifest"
-                    )
+        candidates = _origin_milestones(pull)
+        for candidate in candidates:
+            if candidate not in milestones:
+                raise BadRecord(
+                    f"{PULLS}:{place}: PR {number}: M{candidate} is not in the manifest"
+                )
         if not _reached_main(pull):
             excluded.append(pull)
             continue
@@ -315,7 +314,7 @@ def _inventory(pulls: list[dict], manifest: dict) -> list[str]:
                     f"{PULLS}:{place}: PR {number}: M{claim.milestone} is not in the manifest"
                 )
         rule, milestone, evidence, confidence = claims[0]
-        origin = min([*_origin_milestones(pull), milestone])
+        origin = min([*candidates, milestone])
         delivered[milestone] += 1
         carried[milestone] += origin != milestone
         decided[rule] += 1
@@ -369,8 +368,10 @@ def _gaps(root: Path, pulls: list[dict], manifest: dict) -> list[str]:
         recorded.add((path.name.split(".")[0], kind))
         files, rows = kinds.setdefault(f"{path.parent.name.upper()} {kind}", ([], []))
         files.append(path)
-        reader = _read_findings if kind == "findings" else _read
-        rows += reader(root, entry["path"])
+        if kind == "findings":
+            rows += _read_checked(root, entry["path"], REVIEW_FIELDS)
+        else:
+            rows += _read(root, entry["path"])
     # docs/reviews/README.md: every PR from #141 on, but Dependabot's and archive PRs.
     owed = [
         pull
@@ -406,7 +407,9 @@ def _gaps(root: Path, pulls: list[dict], manifest: dict) -> list[str]:
 def _m4(root: Path, pulls: list[dict]) -> tuple[list[str], list[str]]:
     """M4's published numbers next to the same ones counted again, and which of them differ."""
     ledgers = [f"pr-{number}.jsonl" for number in M4_LEDGERS]
-    rows = [row for name in ledgers for row in _read_findings(root, f"{RECORDS[4]}/{name}")]
+    rows = [
+        row for name in ledgers for row in _read_checked(root, f"{RECORDS[4]}/{name}", REVIEW_FIELDS)
+    ]
     groups = {}
     for row in rows:
         groups.setdefault(row["same_as"] or row["id"], []).append(row["verdict"])

@@ -174,6 +174,14 @@ class BadRecords(Copy):
         self.refreeze(path, (self.root / path).read_text().rstrip("\n"))
         self.assertIn("| Rows | 687 | 687 |", check(self.root).stdout)
 
+    def _edit_first_row(self, path, update):
+        rows = [
+            json.loads(line)
+            for line in (self.root / path).read_text(encoding="utf-8").splitlines()
+        ]
+        update(rows[0])
+        self.refreeze(path, "".join(json.dumps(row) + "\n" for row in rows))
+
     def test_nonstandard_json_constants_are_refused_in_records(self):
         cases = (
             ("docs/reviews/m4/pr-147.jsonl", '"round": 1', '"round": {token}'),
@@ -194,12 +202,7 @@ class BadRecords(Copy):
                     self.refused(f"{path}:1:", token)
         self.setUp()
         path = "docs/reviews/m5/pr-313.jsonl"
-        rows = [
-            json.loads(line)
-            for line in (self.root / path).read_text(encoding="utf-8").splitlines()
-        ]
-        rows[0]["summary"] = "Reject NaN and Infinity"
-        self.refreeze(path, "".join(json.dumps(row) + "\n" for row in rows))
+        self._edit_first_row(path, lambda row: row.update(summary="Reject NaN and Infinity"))
         self.assertEqual(check(self.root).returncode, 0)
 
     def test_review_record_fields_are_validated(self):
@@ -214,31 +217,24 @@ class BadRecords(Copy):
                 for value in values:
                     with self.subTest(path=path, field=field, value=value):
                         self.setUp()
-                        lines = (self.root / path).read_text(encoding="utf-8").splitlines()
-                        rows = [json.loads(line) for line in lines]
-                        self.assertEqual(rows[0]["verdict"], "real code bug")
-                        rows[0][field] = value
-                        self.refreeze(path, "".join(json.dumps(row) + "\n" for row in rows))
+
+                        def mutate(row, field=field, value=value):
+                            self.assertEqual(row["verdict"], "real code bug")
+                            row[field] = value
+
+                        self._edit_first_row(path, mutate)
                         self.refused(f"{path}:1: invalid {field}")
         self.setUp()
         path = "docs/reviews/m5/pr-313.jsonl"
-        rows = [
-            json.loads(line)
-            for line in (self.root / path).read_text(encoding="utf-8").splitlines()
-        ]
-        del rows[0]["verdict_by"]
-        self.refreeze(path, "".join(json.dumps(row) + "\n" for row in rows))
+        self._edit_first_row(path, lambda row: row.pop("verdict_by"))
         self.refused(f"{path}:1: no verdict_by")
         for same_as, verdict_by in ((None, "agent"), ("pr313-1", "owner")):
             with self.subTest(same_as=same_as, verdict_by=verdict_by):
                 self.setUp()
-                rows = [
-                    json.loads(line)
-                    for line in (self.root / path).read_text(encoding="utf-8").splitlines()
-                ]
-                rows[0]["same_as"] = same_as
-                rows[0]["verdict_by"] = verdict_by
-                self.refreeze(path, "".join(json.dumps(row) + "\n" for row in rows))
+                self._edit_first_row(
+                    path,
+                    lambda row, s=same_as, v=verdict_by: row.update(same_as=s, verdict_by=v),
+                )
                 self.assertEqual(check(self.root).returncode, 0)
 
 
@@ -325,11 +321,7 @@ class Attribution(Copy):
 
     def test_a_merge_without_evidence_stays_in_the_denominator(self):
         self.edit(303, milestones=[], issues=[], merged_at="2026-12-28T00:00:00Z")
-        (self.root / "docs/reviews/m5/pr-303.jsonl").unlink()
-        manifest = self.root / "docs/evidence/m6/manifest.json"
-        frozen = json.loads(manifest.read_text())
-        frozen["files"] = [file for file in frozen["files"] if "pr-303." not in file["path"]]
-        manifest.write_text(json.dumps(frozen))
+        self._drop_pr_303_record()
         report = check(self.root).stdout
         self.assertIn("111 of 112 PRs merged to `main` have a milestone. Unresolved: #303.", report)
 
