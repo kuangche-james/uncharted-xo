@@ -167,6 +167,14 @@ class Decisions(unittest.TestCase):
                 body + "\n\n" + proof.strip(), performed_via_github_app={"id": 1}
             )
             self.assertEqual(verify(PULL, rows, [proposal], signers=trusted), {A: BUG})
+            bot = dict(
+                proposal,
+                user={"type": "Bot", "login": "publisher[bot]"},
+                author_association="NONE",
+            )
+            with patch.dict(os.environ, {"XO_TRUSTED_DECISION_APP_ID": ""}):
+                self.assertEqual(verify(PULL, rows, [bot], signers=trusted), {A: BUG})
+                self.assertEqual(existing(PULL, rows, [bot], {A: BUG}), bot["html_url"])
             for changed in (dict(PULL, number=43), dict(PULL, head={"sha": "b" * 40})):
                 with self.assertRaises(ValueError):
                     verify(changed, rows, [proposal], signers=trusted)
@@ -411,3 +419,11 @@ class Decisions(unittest.TestCase):
         }
         with self.assertRaisesRegex(ValueError, "too long"):
             preview(PULL, rows, dict.fromkeys(rows, BUG))
+
+    def test_ordinary_comments_can_quote_the_marker(self):
+        rows = {A: finding()}
+        quote = comment(
+            'Self-review findings\n\n{"summary":"Marker <!-- xo-owner-verdicts quoted"}'
+        )
+        self.assertIsNone(existing(PULL, rows, [quote], {A: BUG}))
+        self.assertEqual(verify(PULL, rows, [quote]), {})

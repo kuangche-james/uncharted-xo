@@ -158,12 +158,21 @@ def _proposals(comments):
             body = comment["body"]
             if not isinstance(body, str):
                 raise TypeError
-            if not (
-                body.strip().startswith(TITLE) or "<!-- xo-owner-verdicts " in body
-            ):
+            marked = (
+                "\n<!-- xo-owner-verdicts " in body
+                and f"\nPosted by the agent for {REPO} #" in body
+            )
+            if not (body.strip().startswith(TITLE) or marked):
                 continue
+            # A signed app post can be verified independently of direct fallback settings.
+            signed_bot = (
+                marked
+                and "\n-----BEGIN SSH SIGNATURE-----" in body
+                and comment["user"]["type"] == "Bot"
+            )
             if not (
-                _trusted_app(comment)
+                signed_bot
+                or _trusted_app(comment)
                 or (
                     _owner_account(comment)
                     and comment["user"]["login"] == "kuangche-james"
