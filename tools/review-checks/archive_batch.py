@@ -469,7 +469,15 @@ def process(github, folder, pull, result, *, write, auditing, now):
 
 
 def collect(github, folder, *, write=False, auditing=False, prs=None, trigger=None):
-    report = {"results": [], "excluded": {}, "errors": [], "triggers": []}
+    report = {
+        "results": [],
+        "excluded": {},
+        "errors": [],
+        "triggers": [],
+        "owner_majors_label": (
+            "Observed Major findings with owner verdicts (historical direct or agent-attested)"
+        ),
+    }
     candidates, opened, last = discover(github, report)
     now = github.now()
     pending = {}
@@ -546,7 +554,8 @@ def markdown(report):
         lines.append(f"| {state.capitalize()} | {states[state]} |")
     for field in ("attempts", "findings", "majors", "owner_majors"):
         total = sum(r.get(field, 0) for r in results)
-        lines.append(f"| Observed {field.replace('_', ' ')} | {total} |")
+        label = report["owner_majors_label"] if field == "owner_majors" else f"Observed {field}"
+        lines.append(f"| {label} | {total} |")
     lines.append(f"| PRs with duplicate records | {sum(r.get('duplicates', 0) for r in results)} |")
     lines += [
         f"| Audit | {report['audit']} |",

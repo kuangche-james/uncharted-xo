@@ -20,8 +20,11 @@ class BatchDecisions(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.folder = Path(tmp.name)
+        self.prepare_review("P2")
+
+    def prepare_review(self, priority):
         h = self.hub = assigned(author="codex")
-        review(h, "claude", "P2")
+        review(h, "claude", priority)
         submission = json.loads(h.artifacts[-1]["text"])
         (published,) = _rows(300, submission, h.comments[-1]["html_url"], 1)
         h.pull["merged_at"] = None
@@ -74,6 +77,17 @@ class BatchDecisions(unittest.TestCase):
         self.assertEqual(self.collect(auditing=True)["audit"], "PASS")
         self.hub.comments.pop()
         self.assertEqual(self.collect(auditing=True)["audit"], "INCOMPLETE")
+
+    def test_owner_major_count_discloses_agent_attestation_in_both_reports(self):
+        self.prepare_review("P1")
+        self.hub.comments.append(self.proposal)
+        for options in ({}, {"write": True}, {"auditing": True}):
+            report = self.collect(**options)
+            self.assertEqual(report["results"][0]["owner_majors"], 1)
+            label = report["owner_majors_label"]
+            self.assertIn("agent-attested", label)
+            self.assertIn("historical direct", label)
+            self.assertIn(f"| {label} | 1 |", batch.markdown(report))
 
     def test_missing_or_unverified_decision_isolated_to_affected_pr(self):
         for extra in (
