@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -39,10 +40,23 @@ class Copy(unittest.TestCase):
         entry |= {"size": len(content), "sha256": hashlib.sha256(content).hexdigest()}
         manifest.write_text(json.dumps(frozen))
 
+    @contextmanager
+    def preserve(self, *paths):
+        saved = {
+            rel: (self.root / rel).read_bytes()
+            for rel in {*paths, "docs/evidence/m6/manifest.json"}
+        }
+        try:
+            yield
+        finally:
+            for rel, content in saved.items():
+                (self.root / rel).write_bytes(content)
+
     def refused(self, *words):
         done = check(self.root)
         self.assertEqual(done.returncode, 1, done.stderr)
         self.assertEqual(done.stdout, "")
+        self.assertNotIn("Traceback", done.stderr)
         for word in words:
             self.assertIn(word, done.stderr)
 
@@ -91,6 +105,54 @@ class Files(Copy):
         manifest = self.root / "docs/evidence/m6/manifest.json"
         manifest.write_text(manifest.read_text().replace('"size":', '"size": 1, "size":', 1))
         self.refused("docs/evidence/m6/manifest.json: repeated key")
+
+    def test_a_missing_manifest_is_named_without_a_traceback(self):
+        manifest = self.root / "docs/evidence/m6/manifest.json"
+        manifest.unlink()
+        self.refused("docs/evidence/m6/manifest.json: missing or unreadable")
+        manifest.mkdir()
+        self.refused("docs/evidence/m6/manifest.json: missing or unreadable")
+
+    def test_a_manifest_with_a_nonstandard_json_constant_is_refused(self):
+        manifest_path = "docs/evidence/m6/manifest.json"
+        for token in ("NaN", "Infinity", "-Infinity", "1e309", "-1e309"):
+            for target, replacement in (
+                ('"version": 1', f'"version": {token}'),
+                ('"version": 1', f'"extra": {token}, "version": 1'),
+            ):
+                with self.subTest(token=token, replacement=replacement), self.preserve():
+                    manifest = self.root / manifest_path
+                    text = manifest.read_text(encoding="utf-8")
+                    updated = text.replace(target, replacement, 1)
+                    self.assertNotEqual(updated, text)
+                    manifest.write_text(updated, encoding="utf-8")
+                    self.refused(f"{manifest_path}:", token)
+        with self.preserve():
+            manifest = self.root / manifest_path
+            text = manifest.read_text(encoding="utf-8")
+            updated = text.replace('"version": 1', '"extra": 1.5, "version": 1', 1)
+            self.assertNotEqual(updated, text)
+            manifest.write_text(updated, encoding="utf-8")
+            self.assertEqual(check(self.root).returncode, 0)
+        with self.preserve():
+            manifest = self.root / manifest_path
+            text = manifest.read_text(encoding="utf-8")
+            huge = "1" + "0" * 500 + ".0"
+            updated = text.replace('"version": 1', f'"version": {huge}', 1)
+            self.assertNotEqual(updated, text)
+            manifest.write_text(updated, encoding="utf-8")
+            done = check(self.root)
+            self.assertEqual(done.returncode, 1, done.stderr)
+            self.assertEqual(done.stdout, "")
+            self.assertNotIn("Traceback", done.stderr)
+            self.assertIn("...", done.stderr)
+            self.assertLess(len(done.stderr), 200)
+
+    def test_a_deeply_nested_manifest_is_refused_without_a_traceback(self):
+        manifest_path = "docs/evidence/m6/manifest.json"
+        with self.preserve():
+            (self.root / manifest_path).write_text("[" * 200_000, encoding="utf-8")
+            self.refused(f"{manifest_path}:")
 
 
 class M4(Copy):
@@ -150,6 +212,78 @@ class BadRecords(Copy):
         self.refreeze(path, (self.root / path).read_text().rstrip("\n"))
         self.assertIn("| Rows | 687 | 687 |", check(self.root).stdout)
 
+    def _edit_first_row(self, path, update):
+        rows = [
+            json.loads(line)
+            for line in (self.root / path).read_text(encoding="utf-8").splitlines()
+        ]
+        update(rows[0])
+        self.refreeze(path, "".join(json.dumps(row) + "\n" for row in rows))
+
+    def test_nonstandard_json_constants_are_refused_in_records(self):
+        cases = (
+            ("docs/reviews/m4/pr-147.jsonl", '"round": 1', '"round": {token}'),
+            ("docs/reviews/m5/pr-313.jsonl", '"round": 1', '"round": {token}'),
+            ("docs/reviews/m5/pr-307.attempts.jsonl", '"major_findings":null',
+             '"major_findings":{token}'),
+            ("docs/evidence/m6/pulls.jsonl", '"updated_at": "2026-12-02T01:07:42Z"',
+             '"updated_at": {token}'),
+        )
+        for path, target, template in cases:
+            for token in ("NaN", "Infinity", "-Infinity", "1e309", "-1e309"):
+                with self.subTest(path=path, token=token), self.preserve(path):
+                    text = (self.root / path).read_text(encoding="utf-8")
+                    updated = text.replace(target, template.format(token=token), 1)
+                    self.assertNotEqual(updated, text)
+                    self.refreeze(path, updated)
+                    self.refused(f"{path}:1:", token)
+        path = "docs/reviews/m5/pr-313.jsonl"
+        with self.preserve(path):
+            self._edit_first_row(
+                path, lambda row: row.update(summary="Reject NaN and Infinity", round=1.5)
+            )
+            self.assertEqual(check(self.root).returncode, 0)
+
+    def test_a_deeply_nested_record_is_refused_without_a_traceback(self):
+        path = "docs/reviews/m5/pr-313.jsonl"
+        with self.preserve(path):
+            self.refreeze(path, "[" * 200_000 + "\n")
+            self.refused(f"{path}:1:")
+
+    def test_review_record_fields_are_validated(self):
+        bad_text = (
+            [1], 1, True, None, "", "   ", "\t", "\n", "a\nb", "a\rb",
+            " pr313-1", "pr313-1 ", "pr147-7\ud800", "pr147-7\u2028\x1b[31m",
+        )
+        cases = (
+            ("id", ({"a": 1}, *bad_text)),
+            ("verdict", (*bad_text, "real code bug ", "real bug")),
+            ("same_as", tuple(v for v in bad_text if v is not None)),
+            ("verdict_by", (None, "", "human", 1, True, ["agent"])),
+        )
+        for path in ("docs/reviews/m4/pr-147.jsonl", "docs/reviews/m5/pr-313.jsonl"):
+            for field, values in cases:
+                for value in values:
+                    with self.subTest(path=path, field=field, value=value), self.preserve(path):
+
+                        def mutate(row, field=field, value=value):
+                            self.assertEqual(row["verdict"], "real code bug")
+                            row[field] = value
+
+                        self._edit_first_row(path, mutate)
+                        self.refused(f"{path}:1: invalid {field}")
+        path = "docs/reviews/m5/pr-313.jsonl"
+        with self.preserve(path):
+            self._edit_first_row(path, lambda row: row.pop("verdict_by"))
+            self.refused(f"{path}:1: no verdict_by")
+        for same_as, verdict_by in ((None, "agent"), ("pr313-1", "owner")):
+            with self.subTest(same_as=same_as, verdict_by=verdict_by), self.preserve(path):
+                self._edit_first_row(
+                    path,
+                    lambda row, s=same_as, v=verdict_by: row.update(same_as=s, verdict_by=v),
+                )
+                self.assertEqual(check(self.root).returncode, 0)
+
 
 class Attribution(Copy):
     PULLS = "docs/evidence/m6/pulls.jsonl"
@@ -158,6 +292,16 @@ class Attribution(Copy):
         pulls = [json.loads(line) for line in (self.root / self.PULLS).read_text().splitlines()]
         next(pull for pull in pulls if pull["pull_request"] == number).update(fields)
         self.refreeze(self.PULLS, "".join(json.dumps(pull) + "\n" for pull in pulls))
+
+    def line_of(self, number):
+        lines = (self.root / self.PULLS).read_text(encoding="utf-8").split("\n")
+        if lines[-1] == "":
+            lines.pop()
+        return next(
+            place
+            for place, line in enumerate(lines, 1)
+            if json.loads(line)["pull_request"] == number
+        )
 
     def row(self, number, root=REPO):
         rows = check(root).stdout.splitlines()
@@ -226,11 +370,7 @@ class Attribution(Copy):
 
     def test_a_merge_without_evidence_stays_in_the_denominator(self):
         self.edit(303, milestones=[], issues=[], merged_at="2026-12-28T00:00:00Z")
-        (self.root / "docs/reviews/m5/pr-303.jsonl").unlink()
-        manifest = self.root / "docs/evidence/m6/manifest.json"
-        frozen = json.loads(manifest.read_text())
-        frozen["files"] = [file for file in frozen["files"] if "pr-303." not in file["path"]]
-        manifest.write_text(json.dumps(frozen))
+        self._drop_pr_303_record()
         report = check(self.root).stdout
         self.assertIn("111 of 112 PRs merged to `main` have a milestone. Unresolved: #303.", report)
 
@@ -263,18 +403,97 @@ class Attribution(Copy):
             ("decision", {"milestone": 3}),
         ):  # fmt: skip
             for value in values:
-                with self.subTest(field=field, value=str(value)[:60]):
-                    self.setUp()
+                with self.subTest(field=field, value=str(value)[:60]), self.preserve(self.PULLS):
                     self.edit(72, **{field: value})
                     self.refused("docs/evidence/m6/pulls.jsonl:34:")
 
     def test_a_milestone_that_is_not_frozen_is_refused(self):
         self.edit(303, milestones=[{"at": "2026-12-26T08:00:00Z", "milestone": 6}])
-        self.refused("PR 303: M6 is not in the manifest")
+        self.refused(f"{self.PULLS}:{self.line_of(303)}: PR 303: M6 is not in the manifest")
 
     def test_so_is_one_that_did_not_decide(self):
         self.edit(202, milestones=[{"at": "2026-12-23T15:33:00Z", "milestone": 6}])
-        self.refused("PR 202: M6 is not in the manifest")
+        self.refused(f"{self.PULLS}:{self.line_of(202)}: PR 202: M6 is not in the manifest")
+
+    def _drop_pr_303_record(self):
+        (self.root / "docs/reviews/m5/pr-303.jsonl").unlink()
+        manifest = self.root / "docs/evidence/m6/manifest.json"
+        frozen = json.loads(manifest.read_text(encoding="utf-8"))
+        frozen["files"] = [file for file in frozen["files"] if "pr-303." not in file["path"]]
+        manifest.write_text(json.dumps(frozen), encoding="utf-8")
+
+    def test_carried_from_milestone_not_in_manifest_is_refused(self):
+        for number, extra in (
+            (308, {"carried_from": {"milestone": 6, "path": "docs/retros/m5.md"}}),
+            (148, {"carried_from": {"milestone": 6, "path": "x"}}),
+            (303, {"milestones": [], "issues": [], "merged_at": "2026-12-28T00:00:00Z",
+                   "carried_from": {"milestone": 6, "path": "x"}}),
+        ):
+            with (
+                self.subTest(number=number),
+                self.preserve(self.PULLS, "docs/reviews/m5/pr-303.jsonl"),
+            ):
+                if number == 303:
+                    self._drop_pr_303_record()
+                self.edit(number, **extra)
+                self.refused(
+                    f"{self.PULLS}:{self.line_of(number)}: PR {number}: M6 is not in the manifest"
+                )
+
+    def test_issue_milestone_not_in_manifest_up_to_merge_is_refused(self):
+        cases = (
+            (308, "2026-12-27T03:02:51Z", [
+                {"at": "2026-12-23T14:09:00Z", "milestone": 6},
+                {"at": "2026-12-23T14:10:00Z", "milestone": 5},
+            ]),
+            (308, "2026-12-27T03:02:51Z", [
+                {"at": "2026-12-23T14:09:00Z", "milestone": 6},
+                {"at": "2026-12-23T14:10:00Z", "milestone": None},
+            ]),
+            (308, "2026-12-27T03:02:51Z", [
+                {"at": "2026-12-23T14:09:00Z", "milestone": 5},
+                {"at": "2026-12-27T03:02:51Z", "milestone": 6},
+            ]),
+            (303, "2026-12-28T00:00:00Z", [
+                {"at": "2026-12-26T08:00:00Z", "milestone": 6},
+                {"at": "2026-12-26T09:00:00Z", "milestone": None},
+            ]),
+        )
+        for number, merged_at, history in cases:
+            with (
+                self.subTest(number=number, history=history),
+                self.preserve(self.PULLS, "docs/reviews/m5/pr-303.jsonl"),
+            ):
+                extra = {"issues": [{"number": 192, "relation": "closes", "milestones": history}]}
+                if number == 303:
+                    self._drop_pr_303_record()
+                    extra |= {"milestones": [], "merged_at": merged_at}
+                self.edit(number, **extra)
+                self.refused(
+                    f"{self.PULLS}:{self.line_of(number)}: PR {number}: M6 is not in the manifest"
+                )
+
+    def test_post_merge_move_to_unfrozen_milestone_is_ignored(self):
+        moved = [
+            {"at": "2026-12-23T14:09:00Z", "milestone": 5},
+            {"at": "2026-12-27T03:02:52Z", "milestone": 6},
+        ]
+        with self.preserve(self.PULLS):
+            self.edit(308, issues=[{"number": 192, "relation": "closes", "milestones": moved}])
+            self.assertIn("| M5 | M5 |", self.row(308, self.root))
+        with self.preserve(self.PULLS):
+            self.edit(26, milestones=[{"at": "2026-12-27T00:00:00Z", "milestone": 6}])
+            self.assertIn("| M2 | M2 | Date window |", self.row(26, self.root))
+        with self.preserve(self.PULLS):
+            self.edit(
+                148,
+                issues=[{
+                    "number": 192,
+                    "relation": "closes",
+                    "milestones": [{"at": "2026-12-23T14:09:00Z", "milestone": 6}],
+                }],
+            )
+            self.assertEqual(check(self.root).returncode, 0)
 
     def test_a_merge_to_another_branch_counts_nowhere(self):
         self.edit(334, base="release")  # without a record, so it was also named as missing one
