@@ -250,6 +250,25 @@ class Decisions(unittest.TestCase):
             self.assertEqual(verify(PULL, rows, [valid, other]), {A: BUG})
             self.assertIsNone(existing(PULL, rows, [other], {A: BUG}))
 
+    def test_unreadable_author_cannot_hide_a_conflicting_summary(self):
+        rows = {A: finding()}
+        valid = comment(preview(PULL, rows, {A: BUG}))
+        other = comment(preview(PULL, rows, {A: "nit"}), id=61)
+        for identity in (
+            {"author_association": []},
+            {"author_association": "UNKNOWN"},
+            {"user": {"type": 1, "login": "kuangche-james"}},
+            {"user": {"type": "User"}},
+            {"user": {"type": "User", "login": None}},
+            {"user": {"type": "User", "login": " "}},
+        ):
+            comments = [valid, dict(other, **identity)]
+            with self.subTest(identity=identity):
+                with self.assertRaisesRegex(ValueError, "positions 2"):
+                    verify(PULL, rows, comments)
+                with self.assertRaisesRegex(ValueError, "positions 2"):
+                    existing(PULL, rows, comments, {A: BUG})
+
     def test_reordered_rows_preserve_the_same_authorization(self):
         answers = {A: BUG, B: BUG}
         self.assertEqual(

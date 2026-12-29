@@ -137,6 +137,19 @@ def _time(comment, pull):
     return created
 
 
+def known_author(comment):
+    """Recognize GitHub author metadata before discarding unrelated evidence."""
+    user = comment.get("user")
+    return (
+        isinstance(user, dict)
+        and user.get("type") in ("User", "Bot", "Organization", "Mannequin")
+        and comment.get("author_association") in (
+            "OWNER", "COLLABORATOR", "CONTRIBUTOR", "FIRST_TIMER",
+            "FIRST_TIME_CONTRIBUTOR", "MANNEQUIN", "MEMBER", "NONE",
+        )
+    )
+
+
 def _proposals(comments):
     found, bad = [], []
     for index, comment in enumerate(comments, 1):
@@ -152,9 +165,10 @@ def _proposals(comments):
                 continue
             # The agent publishes through the repository owner's GitHub account.
             # A GitHub App may act on its behalf. An app ID alone grants no credit.
-            if not (
-                _owner_account(comment) and comment["user"]["login"] == "kuangche-james"
-            ):
+            login = comment["user"]["login"]
+            if not known_author(comment) or not isinstance(login, str) or not login.strip():
+                raise ValueError
+            if not (_owner_account(comment) and login == "kuangche-james"):
                 continue
             if (
                 not body.replace("\r\n", "\n").startswith(TITLE + "\n")

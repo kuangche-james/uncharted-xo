@@ -165,15 +165,7 @@ def direct_owner(comment):
 
 def unrelated(comment, warnings):
     """Ignore imitations of legacy blocks and submissions, never filter the Step 7 summary."""
-    user = comment.get("user")
-    if (
-        not isinstance(user, dict)
-        or user.get("type") not in ("User", "Bot", "Organization", "Mannequin")
-        or comment.get("author_association") not in (
-            "OWNER", "COLLABORATOR", "CONTRIBUTOR", "FIRST_TIMER",
-            "FIRST_TIME_CONTRIBUTOR", "MANNEQUIN", "MEMBER", "NONE",
-        )
-    ):
+    if not owner_decisions.known_author(comment):
         raise Gap(f"comment {int(comment['id'])}: unverifiable author")
     if _owner_account(comment):
         return False
