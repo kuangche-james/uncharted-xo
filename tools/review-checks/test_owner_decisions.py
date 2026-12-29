@@ -44,6 +44,22 @@ B = "claude:1234567:1:2"
 C = "antigravity:1234567:1:1"
 
 
+def preview(pull, rows, answers):
+    return decisions.preview(
+        pull, rows, answers, evidence=dict.fromkeys(rows, "2029-01-01T00:00:00Z")
+    )
+
+
+def existing(pull, rows, comments, answers):
+    return decisions.existing(
+        pull,
+        rows,
+        comments,
+        answers,
+        evidence=dict.fromkeys(rows, "2029-01-01T00:00:00Z"),
+    )
+
+
 def verify(pull, rows, comments, **options):
     options.setdefault("evidence", dict.fromkeys(rows, "2029-01-01T00:00:00Z"))
     return decisions.verify(pull, rows, comments, **options)
@@ -76,7 +92,7 @@ class Decisions(unittest.TestCase):
 
     def test_mixed_answers_are_explicit_and_do_not_rewrite_resolutions(self):
         rows = {A: finding(), B: dict(finding(), resolution="answered", fixed_in=None)}
-        self.assertEqual(decisions.preview(PULL, {}, {}), "")
+        self.assertEqual(preview(PULL, {}, {}), "")
         for answer in (
             {A: BUG},
             {A: BUG, B: "discuss"},
@@ -84,20 +100,20 @@ class Decisions(unittest.TestCase):
             {A: BUG, B: "reject"},
         ):
             with self.assertRaises(ValueError):
-                decisions.preview(PULL, rows, answer)
-        message = decisions.preview(PULL, rows, {A: BUG, B: "speculative"})
+                preview(PULL, rows, answer)
+        message = preview(PULL, rows, {A: BUG, B: "speculative"})
         self.assertIn("Posted by the agent", message)
         self.assertIn("speculative", message)
         self.assertIn("7654321", message)
         self.assertEqual(rows[B]["resolution"], "answered")
         rows[B]["same_as"] = A
         with self.assertRaises(ValueError):
-            decisions.preview(PULL, rows, {A: BUG, B: "speculative"})
+            preview(PULL, rows, {A: BUG, B: "speculative"})
 
     def test_fallback_needs_a_later_direct_confirmation_of_the_unchanged_comment(self):
         rows = {A: finding()}
         proposal = comment(
-            decisions.preview(PULL, rows, {A: BUG}), performed_via_github_app={"id": 1}
+            preview(PULL, rows, {A: BUG}), performed_via_github_app={"id": 1}
         )
         yes = comment(
             "I confirm decision comment 60.", id=61, created_at=LATER, updated_at=LATER
@@ -129,7 +145,7 @@ class Decisions(unittest.TestCase):
 
     def test_session_approval_binds_an_external_signer_to_the_exact_decision(self):
         rows = {A: finding()}
-        body = decisions.preview(PULL, rows, {A: BUG})
+        body = preview(PULL, rows, {A: BUG})
         with tempfile.TemporaryDirectory() as folder:
             key = Path(folder, "owner")
             subprocess.run(
@@ -154,7 +170,7 @@ class Decisions(unittest.TestCase):
             for changed in (dict(PULL, number=43), dict(PULL, head={"sha": "b" * 40})):
                 with self.assertRaises(ValueError):
                     verify(changed, rows, [proposal], signers=trusted)
-            altered = decisions.preview(PULL, rows, {A: "nit"})
+            altered = preview(PULL, rows, {A: "nit"})
             with self.assertRaises(ValueError):
                 verify(
                     PULL,
@@ -168,23 +184,21 @@ class Decisions(unittest.TestCase):
 
     def test_retry_reuses_the_comment_and_stale_publication_is_refused(self):
         rows = {A: finding()}
-        message = decisions.preview(PULL, rows, {A: BUG})
+        message = preview(PULL, rows, {A: BUG})
         draft = comment(message)
-        self.assertIsNone(decisions.existing(PULL, rows, [], {A: BUG}))
-        self.assertEqual(
-            decisions.existing(PULL, rows, [draft], {A: BUG}), draft["html_url"]
-        )
+        self.assertIsNone(existing(PULL, rows, [], {A: BUG}))
+        self.assertEqual(existing(PULL, rows, [draft], {A: BUG}), draft["html_url"])
         for previous in (
             [draft, draft],
             [dict(draft, updated_at=LATER)],
             [dict(draft, body=message + "!")],
         ):
             with self.assertRaises(ValueError):
-                decisions.existing(PULL, rows, previous, {A: BUG})
+                existing(PULL, rows, previous, {A: BUG})
         with self.assertRaises(ValueError):
-            decisions.existing(PULL, rows, [draft], {A: "nit"})
+            existing(PULL, rows, [draft], {A: "nit"})
         with self.assertRaises(ValueError):
-            decisions.existing(dict(PULL, merged_at=MERGED), rows, [], {A: BUG})
+            existing(dict(PULL, merged_at=MERGED), rows, [], {A: BUG})
 
     def test_377_all_rounds_and_no_inherited_owner_attribution(self):
         rows = {
@@ -215,7 +229,7 @@ class Decisions(unittest.TestCase):
             for key in group
         }
         proposal = comment(
-            decisions.preview(pull, rows, answers), performed_via_github_app={"id": 1}
+            preview(pull, rows, answers), performed_via_github_app={"id": 1}
         )
         yes = comment(
             "I confirm decision comment 60.", id=61, created_at=LATER, updated_at=LATER
@@ -230,7 +244,7 @@ class Decisions(unittest.TestCase):
         rows = {A: finding()}
         args = (hub, 42, "a" * 40, rows, {A: BUG})
         proposal = decisions.inspect_pr(*args, evidence={A: "2029-01-01T00:00:00Z"})
-        self.assertEqual(proposal, decisions.preview(PULL, rows, {A: BUG}))
+        self.assertEqual(proposal, preview(PULL, rows, {A: BUG}))
         hub.comments.append(comment(proposal, performed_via_github_app={"id": 1}))
         self.assertEqual(
             decisions.inspect_pr(*args, evidence={A: "2029-01-01T00:00:00Z"}),
@@ -263,7 +277,7 @@ class Decisions(unittest.TestCase):
 
     def test_unsigned_confirmation_needs_separate_trusted_channels(self):
         rows = {A: finding()}
-        proposal = comment(decisions.preview(PULL, rows, {A: BUG}))
+        proposal = comment(preview(PULL, rows, {A: BUG}))
         yes = comment(
             "I confirm decision comment 60.", id=61, created_at=LATER, updated_at=LATER
         )
@@ -281,8 +295,8 @@ class Decisions(unittest.TestCase):
     def test_reordered_rows_preserve_the_same_authorization(self):
         answers = {A: BUG, B: BUG}
         self.assertEqual(
-            decisions.preview(PULL, {A: finding(), B: finding()}, answers),
-            decisions.preview(PULL, {B: finding(), A: finding()}, answers),
+            preview(PULL, {A: finding(), B: finding()}, answers),
+            preview(PULL, {B: finding(), A: finding()}, answers),
         )
 
     def test_bad_source_cannot_disappear_or_inject_a_decision(self):
@@ -301,7 +315,7 @@ class Decisions(unittest.TestCase):
     def test_unreadable_comments_or_missing_times_keep_the_record_pending(self):
         rows = {A: finding()}
         proposal = comment(
-            decisions.preview(PULL, rows, {A: BUG}), performed_via_github_app={"id": 1}
+            preview(PULL, rows, {A: BUG}), performed_via_github_app={"id": 1}
         )
         yes = comment(
             "I confirm decision comment 60.", id=61, created_at=LATER, updated_at=LATER
@@ -321,7 +335,7 @@ class Decisions(unittest.TestCase):
             A: finding(same_as="pr42-1"),
         }
         proposal = comment(
-            decisions.preview(PULL, rows, {A: BUG}), performed_via_github_app={"id": 1}
+            preview(PULL, rows, {A: BUG}), performed_via_github_app={"id": 1}
         )
         yes = comment(
             "I confirm decision comment 60.", id=61, created_at=LATER, updated_at=LATER
@@ -335,3 +349,65 @@ class Decisions(unittest.TestCase):
         rows["pr42-1"]["summary"] = "Different defect"
         with self.assertRaises(ValueError):
             verify(PULL, rows, [proposal, yes], evidence=evidence)
+
+    def test_live_times_bind_before_the_owner_is_asked_and_on_retry(self):
+        hub = FakeGitHub(dict(PULL, state="open"), [], [])
+        args = (hub, 42, "a" * 40, {A: finding()}, {A: BUG})
+        for bad in ({}, {A: "broken"}, {A: "2100-01-01T00:00:00Z"}):
+            with self.assertRaises(ValueError):
+                decisions.inspect_pr(*args, evidence=bad)
+        body = decisions.inspect_pr(*args, evidence={A: "2029-01-01T00:00:00Z"})
+        hub.comments.append(comment(body))
+        for stamp in (LATER, "2029-01-02T00:00:00Z"):
+            with self.assertRaises(ValueError):
+                decisions.inspect_pr(*args, evidence={A: stamp})
+
+    def test_preserve_old_head_and_reauthorize_only_the_new_one(self):
+        rows = {A: finding()}
+        first = comment(preview(PULL, rows, {A: BUG}))
+        changed = dict(PULL, head={"sha": "b" * 40})
+        self.assertIsNone(existing(changed, rows, [first], {A: BUG}))
+        with self.assertRaises(ValueError):
+            verify(changed, rows, [first])
+        second = comment(
+            preview(changed, rows, {A: BUG}),
+            id=71,
+            performed_via_github_app={"id": 1},
+            created_at=LATER,
+            updated_at=LATER,
+        )
+        reply = comment(
+            "I confirm decision comment 71.",
+            id=72,
+            created_at=MERGED,
+            updated_at=MERGED,
+        )
+        self.assertEqual(verify(changed, rows, [first, second, reply]), {A: BUG})
+
+    def test_app_bot_and_changed_heading_are_never_lost(self):
+        rows = {A: finding()}
+        proposal = comment(
+            preview(PULL, rows, {A: BUG}),
+            user={"type": "Bot", "login": "publisher[bot]"},
+            author_association="NONE",
+            performed_via_github_app={"id": 1},
+        )
+        yes = comment(
+            "I confirm decision comment 60.", id=61, created_at=LATER, updated_at=LATER
+        )
+        self.assertEqual(
+            verify(PULL, rows, [proposal, dict(yes, user=None), yes]), {A: BUG}
+        )
+        altered = dict(proposal, body=proposal["body"].replace("Decision", "Decisions"))
+        with self.assertRaises(ValueError):
+            verify(PULL, rows, [altered, yes])
+        with self.assertRaises(ValueError):
+            existing(PULL, rows, [altered], {A: BUG})
+
+    def test_oversize_body_never_reaches_publication(self):
+        rows = {
+            f"claude:1234567:1:{n}": dict(finding(), summary="x" * 1200)
+            for n in range(1, 56)
+        }
+        with self.assertRaisesRegex(ValueError, "too long"):
+            preview(PULL, rows, dict.fromkeys(rows, BUG))
