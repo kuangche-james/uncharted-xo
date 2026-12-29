@@ -425,11 +425,11 @@ def process(github, folder, pull, result, *, write, auditing, now):
             raise Gap("attempt history differs", "audit failure")
         # Source positions must come from released submissions, never the saved rows.
         published = audit_sources(n, comments, rows(live.findings), findings)
-        reconcile(pull, comments, published, findings)
+        reconcile(pull, comments, published, findings, warnings=result["warnings"])
         return "audit failure" if result["problems"] else "existing"
     if result["problems"]:
         raise Gap("check additional submissions before writing")
-    findings = reconcile(pull, comments, rows(live.findings))
+    findings = reconcile(pull, comments, rows(live.findings), warnings=result["warnings"])
     measure(github, n, live.attempts, findings, result)
     if result["problems"]:
         return "pending reconciliation"

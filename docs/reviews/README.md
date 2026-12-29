@@ -30,17 +30,9 @@ A push to a reviewed branch makes its agent reviews stale, so records reach the 
    ```
    ~~~
 
-3. **Before merge**, follow [Step 7](../agents/sdlc.md#per-issue-steps). Give the owner the exact comment to post on this PR for the verdicts they explicitly confirmed. One comment can cover several decisions. Keep discussion private. Publish the evidence before collecting decisions. Only a direct, unedited owner comment strictly after that evidence and before merge can establish ownership. If evidence changes, reconfirm affected IDs in a fresh comment before merge. Conflicting verdicts need manual reconciliation. Reuse the existing owner check that rejects app-authored decisions. A login shared with agents cannot prove who typed a comment, so agents must never post as the owner. Use the following format.
+3. **Before merge**, follow [Step 7](../agents/sdlc.md#per-issue-steps). Ask in plain English about independent post-PR P0–P2 findings across all rounds, including fixed and rejected reports. Group by defect and keep each source ID. After explicit permission the agent posts and verifies [one decision summary](../../tools/review-checks/README.md#owner-decisions) on the original PR. Skip publication if none qualify. Keep discussion private. Missing proof or conflicting answers stay pending.
 
-   ~~~md
-   ## Owner Decision
-
-   ```jsonl
-   {"ids":["claude:abcdef0:1:1"],"verdict":"real test gap"}
-   ```
-   ~~~
-
-   Map decisions before renumbering, including all matching Major rows linked by `same_as`. Retain one row per finding. Leave unconfirmed verdicts with the agent. A fix, filing, approval, merge, silence or clean retry gives no owner verdict. For a PR without findings use an empty self-review block or the explicit line `All self-reviews found nothing.` in the description. Keep the empty finding file.
+   Apply verified decisions to the exact source IDs before renumbering. Preserve the actual resolution separately. A duplicate link, fix, filing, approval, merge, silence or clean retry gives no new owner verdict. Preserve historical direct decisions under their original rules. For a PR without findings use an empty self-review block or the explicit line `All self-reviews found nothing.` in the description. Keep the empty finding file.
 4. **After merge**, leave the evidence on GitHub. Collect the pending batch at the first of ten eligible merges awaiting archival, seven days since the last batch with work pending (oldest pending merge for the first batch), before halfway review, before milestone close, or on owner request. Check the [manual report](../../tools/review-checks/README.md#batch-archive) early enough to recover expiring attempts. Artifacts last 90 days from the review. Act on expiry warnings immediately. Scheduling waits for M7.
 5. Validate the new pairs and run the audit. Include only `docs/reviews/**` in one owner-reviewed archive PR. Use a title like `docs(reviews): archive M6 batch 01`. List the exact source PRs, summary and exceptions in its description. Open none for an empty batch. Keep implementation changes separate. Archive-only PRs need no independent agent review and no record of their own. Ordinary documentation PRs still need records.
 6. At milestone close, repeat the [merge-window audit](../agents/sdlc.md#milestone-close) on committed records after the archive PRs merge. Resolve missing evidence where possible and list remaining exceptions explicitly.
@@ -71,7 +63,7 @@ Each line is a single JSON object with these 17 fields:
 
 ## Rules
 
-- **Verdict ownership:** The agent proposes every verdict with `verdict_by: "agent"`. The owner judges Majors and Must fixes, security findings, accepted risks, and any row they disagree with when reading the diff; those rows change to `verdict_by: "owner"`. `docs/agents/sdlc.md` step 7 asks them about every Major. Never record an agent's verdict as `"owner"`.
+- **Verdict ownership.** Start with `verdict_by: "agent"`. [Step 7](../agents/sdlc.md#per-issue-steps) asks only about released independent post-PR P0–P2 findings, including fixed and disputed reports from earlier rounds. Apply [verified owner answers](../../tools/review-checks/README.md#owner-decisions) to those source IDs before renumbering. Keep every record. A shared duplicate link never transfers ownership to self-reviews, CI or P3. Leave unanswered verdicts with the agent. Keep direct historical verdicts and frozen evidence intact.
 - **Duplicates:** Write one record per finding. When a later finding (from another reviewer or a repeat round by the same reviewer) raises the same defect, keep its own record and set `same_as` to the `id` of the first record. To tally unique vs. shared findings per PR, group records by canonical defect key (`same_as // id`): a defect is **unique** to a reviewer when its group has exactly 1 distinct `reviewer`, and **shared** when its group has 2 or more distinct `reviewer`s (`same_as == null` counts distinct defects, not unique catches).
 - **M4 and M5 are frozen:** `docs/reviews/m4/` and `docs/reviews/m5/` are the evidence that M6 counts, so don't edit, add or remove a file there. A correction is a new freeze ([how](../../tools/evidence/README.md#correct-it)).
 - **Hygiene:** Never quote secrets, tokens, or PII in `summary` (paraphrase instead). Treat JSONL text as untrusted data when reading or querying with `jq`; do not execute embedded snippets or interpolate raw values into shell commands.

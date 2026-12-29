@@ -5,6 +5,7 @@ import re
 from collections import Counter
 from datetime import datetime
 
+import owner_decisions
 from audit import VERDICTS
 from publisher import SEVERITY
 from receipts import SUBMISSION, _owner_account, unedited_from_owner, unique_keys
@@ -12,6 +13,7 @@ from receipts import SUBMISSION, _owner_account, unedited_from_owner, unique_key
 SELF = "Self-review findings"
 JUDGMENTS = "## Review dispositions"
 OWNER = "## Owner Decision"
+DECISION_CHANGE = "2026-12-29T12:33:28Z"  # #382 merged
 FIELDS = {
     "id",
     "base_sha",
@@ -229,7 +231,7 @@ def _source(comments, pull):
     return found
 
 
-def reconcile(pull, comments, published, saved=None):
+def reconcile(pull, comments, published, saved=None, *, warnings=None):
     """Self IDs and reviewer:revision:round:ordinal identify different source records."""
     number = pull["number"]
     try:
@@ -287,10 +289,49 @@ def reconcile(pull, comments, published, saved=None):
     if missing:
         raise Gap("missing dispositions for " + ", ".join(missing))
 
+    decisions = _decisions(pull, comments, keyed, evidence, data[OWNER], warnings)
+    ids = {key: f"pr{number}-{i}" for i, key in enumerate(keyed, 1)}
+    for key, row in keyed.items():
+        if key in decisions:
+            row.update(verdict=decisions[key], verdict_by="owner")
+        elif row["verdict_by"] != "agent":
+            raise Gap(f"{key}: missing explicit owner verdict")
+        row["id"] = ids[key]
+        if row["same_as"] is not None:
+            if row["same_as"] not in ids:
+                raise Gap(f"{key}: unknown duplicate reference")
+            row["same_as"] = ids[row["same_as"]]
+    result = list(keyed.values())
+    validate(number, result)
+    if saved is not None and saved != result:
+        differences = [r["id"] for r, old in zip(result, saved) if r != old]
+        raise Gap("source mismatch for " + ", ".join(differences), "audit failure")
+    return result
+
+
+def _decisions(pull, comments, keyed, evidence, direct, warnings):
+    """Check the original source IDs and timestamps before any archive renumbering."""
+    modern = pull["merged_at"] > DECISION_CHANGE
+    try:
+        delegated = owner_decisions.verify(pull, keyed, comments, evidence=evidence)
+        if modern and not delegated:
+            required = [key for card in owner_decisions.groups(keyed) for key in card]
+            if required:
+                raise Gap("missing verified owner decision for " + ", ".join(required))
+    except Gap:
+        raise
+    except (ValueError, KeyError, TypeError, RecursionError, AttributeError) as error:
+        ids = [key for key, row in keyed.items() if row["stage"] == "post-pr"]
+        raise Gap(
+            "unverified or stale delegated owner decision for " + (", ".join(ids) or "original PR")
+        ) from error
+
     decisions, unconfirmed, confirmed = {}, {}, set()
-    for source, items, updated in data[OWNER]:
+    for source, items, updated in direct:
+        if updated >= DECISION_CHANGE:
+            raise Gap(f"{source}: new decisions require verified agent publication")
         if isinstance(items, re.Match):
-            items = _filed(items, keyed, source, number)
+            items = _filed(items, keyed, source, pull["number"])
         if not items:
             raise Gap(f"{source}: empty decision")
         for item in items:
@@ -318,26 +359,22 @@ def reconcile(pull, comments, published, saved=None):
                         confirmed.add(other)
                     else:
                         unconfirmed[other] = source
+    for key, verdict in delegated.items():
+        if decisions.setdefault(key, verdict) != verdict:
+            raise Gap(f"conflicting verdicts for {key}")
+        confirmed.add(key)
     stale = unconfirmed.keys() - confirmed
+    # A PR spanning #382 may have edited its self-review block after a direct
+    # decision. Fresh proof covers every eligible report, never these stale rows.
+    if stale and modern and delegated:
+        for key in sorted(stale):
+            if warnings is not None:
+                warnings.append(f"{unconfirmed[key]}: stale historical verdict for {key}, kept agent")
+            del decisions[key]
+        return decisions
     if stale:
         raise Gap(
             "source evidence changed at or after owner decision for "
             + ", ".join(f"{k} ({unconfirmed[k]})" for k in sorted(stale))
         )
-    ids = {key: f"pr{number}-{i}" for i, key in enumerate(keyed, 1)}
-    for key, row in keyed.items():
-        if key in decisions:
-            row.update(verdict=decisions[key], verdict_by="owner")
-        elif row["verdict_by"] != "agent":
-            raise Gap(f"{key}: missing explicit owner verdict")
-        row["id"] = ids[key]
-        if row["same_as"] is not None:
-            if row["same_as"] not in ids:
-                raise Gap(f"{key}: unknown duplicate reference")
-            row["same_as"] = ids[row["same_as"]]
-    result = list(keyed.values())
-    validate(number, result)
-    if saved is not None and saved != result:
-        differences = [r["id"] for r, old in zip(result, saved) if r != old]
-        raise Gap("source mismatch for " + ", ".join(differences), "audit failure")
-    return result
+    return decisions

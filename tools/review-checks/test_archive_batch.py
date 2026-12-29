@@ -277,6 +277,7 @@ class Batch(unittest.TestCase):
             self.assertEqual(report["results"][1]["state"], "ready")
             self.assertEqual(report["audit"], "INCOMPLETE")
 
+    @patch("batch_findings.DECISION_CHANGE", "2030-01-02T00:00:00Z")
     def test_owner_decision_matches_same_major_but_leaves_unanswered_agent(self):
         h = development(
             300,
@@ -360,6 +361,7 @@ class Batch(unittest.TestCase):
             self.assertIn("comment 60", str(r))
         self.assertFalse(list(self.folder.iterdir()))
 
+    @patch("batch_findings.DECISION_CHANGE", "2030-01-02T00:00:00Z")
     def test_rounds_and_timeout_survive_clean_final_head(self):
         h = assigned(author="codex")
         late = begin(h, "@claude review")
@@ -425,6 +427,7 @@ class Batch(unittest.TestCase):
             self.assertEqual(g.pulls(), list(range(101)))
             self.assertIn("page=2", call.call_args.args[1])
 
+    @patch("batch_findings.DECISION_CHANGE", "2030-01-02T00:00:00Z")
     def test_historical_group_requires_all_three_filed_matches(self):
         text = """## Owner Decision
 
@@ -610,6 +613,7 @@ Please record these three findings in the review archive with verdict_by: "owner
             self.assertEqual(g.artifact_names("review-"), ["review-300-example"])
             self.assertEqual(len(g.gaps), 3)
 
+    @patch("batch_findings.DECISION_CHANGE", "2030-01-02T00:00:00Z")
     def test_late_edits_and_same_second_decision_cannot_give_owner_credit(self):
         h = development(300, finding())
         h.comments.append(record("## Owner Decision", {"ids": ["pr300-1"], "verdict": "nit"}))
@@ -653,6 +657,7 @@ Please record these three findings in the review archive with verdict_by: "owner
         h.comments.pop()
         self.assertIn("missing dispositions", str(self.collect(h, auditing=True)))
 
+    @patch("batch_findings.DECISION_CHANGE", "2030-01-02T00:00:00Z")
     def test_order_and_disposition_are_verified_even_with_owner_decision(self):
         from test_publisher import keep, release, result
 
@@ -845,6 +850,7 @@ Please record these three findings in the review archive with verdict_by: "owner
         self.assertIn("missing prior attempt", str(self.collect(h, write=True)))
         self.assertFalse(list(self.folder.iterdir()))
 
+    @patch("batch_findings.DECISION_CHANGE", "2030-01-02T00:00:00Z")
     def test_confirmation_after_edit_must_cover_each_changed_finding(self):
         h = development(300, finding(), finding(seq=2))
         h.comments[0]["updated_at"] = "2030-01-01T13:10:00Z"
