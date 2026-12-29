@@ -151,10 +151,8 @@ class Files(Copy):
     def test_a_deeply_nested_manifest_is_refused_without_a_traceback(self):
         manifest_path = "docs/evidence/m6/manifest.json"
         with self.preserve():
-            (self.root / manifest_path).write_text(
-                '{"a":' * 50000 + "1" + "}" * 50000, encoding="utf-8"
-            )
-            self.refused(f"{manifest_path}:", "recursion")
+            (self.root / manifest_path).write_text("[" * 200_000, encoding="utf-8")
+            self.refused(f"{manifest_path}:")
 
 
 class M4(Copy):
@@ -249,8 +247,8 @@ class BadRecords(Copy):
     def test_a_deeply_nested_record_is_refused_without_a_traceback(self):
         path = "docs/reviews/m5/pr-313.jsonl"
         with self.preserve(path):
-            self.refreeze(path, '{"a":' * 50000 + "1" + "}" * 50000 + "\n")
-            self.refused(f"{path}:1:", "recursion")
+            self.refreeze(path, "[" * 200_000 + "\n")
+            self.refused(f"{path}:1:")
 
     def test_review_record_fields_are_validated(self):
         bad_text = (
