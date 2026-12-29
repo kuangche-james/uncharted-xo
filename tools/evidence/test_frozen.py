@@ -134,6 +134,19 @@ class Files(Copy):
             self.assertNotEqual(updated, text)
             manifest.write_text(updated, encoding="utf-8")
             self.assertEqual(check(self.root).returncode, 0)
+        with self.preserve():
+            manifest = self.root / manifest_path
+            text = manifest.read_text(encoding="utf-8")
+            huge = "1" + "0" * 500 + ".0"
+            updated = text.replace('"version": 1', f'"version": {huge}', 1)
+            self.assertNotEqual(updated, text)
+            manifest.write_text(updated, encoding="utf-8")
+            done = check(self.root)
+            self.assertEqual(done.returncode, 1, done.stderr)
+            self.assertEqual(done.stdout, "")
+            self.assertNotIn("Traceback", done.stderr)
+            self.assertIn("...", done.stderr)
+            self.assertLess(len(done.stderr), 200)
 
     def test_a_deeply_nested_manifest_is_refused_without_a_traceback(self):
         manifest_path = "docs/evidence/m6/manifest.json"
@@ -240,10 +253,13 @@ class BadRecords(Copy):
             self.refused(f"{path}:1:", "recursion")
 
     def test_review_record_fields_are_validated(self):
-        bad_text = ([1], 1, True, None, "", "   ", "\t", "\n", "a\nb", "a\rb")
+        bad_text = (
+            [1], 1, True, None, "", "   ", "\t", "\n", "a\nb", "a\rb",
+            " pr313-1", "pr313-1 ", "pr147-7\ud800", "pr147-7\u2028\x1b[31m",
+        )
         cases = (
             ("id", ({"a": 1}, *bad_text)),
-            ("verdict", bad_text),
+            ("verdict", (*bad_text, "real code bug ", "real bug")),
             ("same_as", tuple(v for v in bad_text if v is not None)),
             ("verdict_by", (None, "", "human", 1, True, ["agent"])),
         )
@@ -389,8 +405,7 @@ class Attribution(Copy):
             ("decision", {"milestone": 3}),
         ):  # fmt: skip
             for value in values:
-                with self.subTest(field=field, value=str(value)[:60]):
-                    self.setUp()
+                with self.subTest(field=field, value=str(value)[:60]), self.preserve(self.PULLS):
                     self.edit(72, **{field: value})
                     self.refused("docs/evidence/m6/pulls.jsonl:34:")
 
@@ -471,6 +486,16 @@ class Attribution(Copy):
         with self.preserve(self.PULLS):
             self.edit(26, milestones=[{"at": "2026-12-27T00:00:00Z", "milestone": 6}])
             self.assertIn("| M2 | M2 | Date window |", self.row(26, self.root))
+        with self.preserve(self.PULLS):
+            self.edit(
+                148,
+                issues=[{
+                    "number": 192,
+                    "relation": "closes",
+                    "milestones": [{"at": "2026-12-23T14:09:00Z", "milestone": 6}],
+                }],
+            )
+            self.assertEqual(check(self.root).returncode, 0)
 
     def test_a_merge_to_another_branch_counts_nowhere(self):
         self.edit(334, base="release")  # without a record, so it was also named as missing one

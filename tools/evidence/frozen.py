@@ -8,6 +8,7 @@ import hashlib
 import json
 import math
 import sys
+import unicodedata
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
@@ -121,14 +122,23 @@ PULL_FIELDS = {
 }
 
 
+VERDICTS = (*REAL, "design note or accepted risk", "nit", "speculative", "hallucinated")
+BAD_CATEGORIES = ("Cc", "Cf", "Cs", "Zl", "Zp")
+
+
 def _is_review_text(value) -> bool:
-    return type(value) is str and value.strip() != "" and "\n" not in value and "\r" not in value
+    return (
+        type(value) is str
+        and value != ""
+        and value == value.strip()
+        and all(unicodedata.category(ch) not in BAD_CATEGORIES for ch in value)
+    )
 
 
 REVIEW_FIELDS = {
     "id": _is_review_text,
     "same_as": lambda value: value is None or _is_review_text(value),
-    "verdict": _is_review_text,
+    "verdict": lambda value: type(value) is str and value in VERDICTS,
     "verdict_by": lambda value: type(value) is str and value in ("agent", "owner"),
 }
 
@@ -162,7 +172,8 @@ def _no_constant(token: str):
 def _finite_float(token: str) -> float:
     value = float(token)
     if not math.isfinite(value):
-        raise ValueError(f"non-finite JSON number {token}")
+        shown = token if len(token) <= 64 else f"{token[:64]}..."
+        raise ValueError(f"non-finite JSON number {shown}")
     return value
 
 
@@ -181,7 +192,8 @@ def _read(root: Path, path: str, needed: tuple[str, ...] = ()) -> list[dict]:
     try:
         lines = (root / path).read_text(encoding="utf-8").split("\n")
     except OSError as error:
-        raise BadRecord(f"{path}: missing or unreadable ({error.strerror or error})") from None
+        reason = error.strerror or "unreadable"
+        raise BadRecord(f"{path}: missing or unreadable ({reason})") from None
     except UnicodeDecodeError as error:
         raise BadRecord(f"{path}: {error}") from None
     if lines[-1] == "":
@@ -481,7 +493,7 @@ def main(root: Path) -> int:
         text = (root / path).read_text(encoding="utf-8")
         manifest = _loads(text)
     except OSError as error:
-        print(f"{path}: missing or unreadable ({error.strerror or error})", file=sys.stderr)
+        print(f"{path}: missing or unreadable ({error.strerror or 'unreadable'})", file=sys.stderr)
         return 1
     except (ValueError, RecursionError) as error:
         print(f"{path}: {error}", file=sys.stderr)
