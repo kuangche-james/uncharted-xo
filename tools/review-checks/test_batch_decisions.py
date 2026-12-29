@@ -47,6 +47,7 @@ class BatchDecisions(unittest.TestCase):
         self.proposal = comment(
             body,
             id=90,
+            html_url=f"https://github.com/{owner_decisions.REPO}/pull/300#issuecomment-90",
             performed_via_github_app={"id": 41},
             created_at=posted,
             updated_at=posted,
@@ -89,6 +90,30 @@ class BatchDecisions(unittest.TestCase):
                 self.assertEqual(good["state"], "ready")
                 if extra:
                     del self.hub.comments[-len(extra) :]
+
+    def test_mismatched_publication_link_blocks_collection_and_audit(self):
+        self.hub.comments.append(self.proposal)
+        url = self.proposal["html_url"]
+        self.proposal["html_url"] = url.replace("/300#", "/999#")
+        self.assertIn(KEY, str(self.collect(write=True)["results"][0]["problems"]))
+        self.assertFalse(list(self.folder.iterdir()))
+        self.proposal["html_url"] = url
+        self.assertEqual(self.collect(write=True)["results"][0]["state"], "archived")
+        self.proposal["html_url"] = url + "1"
+        audit = self.collect(auditing=True)
+        self.assertEqual(audit["audit"], "INCOMPLETE")
+        self.assertIn(KEY, str(audit["results"][0]["problems"]))
+
+    def test_missing_author_positions_survive_collection_and_audit(self):
+        start = len(self.hub.comments) + 1
+        for user in (None, {"type": "User"}):
+            self.hub.comments.append(dict(self.proposal, user=user))
+        repo = Repository(self.hub, development(301))
+        for audit in (False, True):
+            bad, good = batch.collect(repo, self.folder, write=not audit, auditing=audit)["results"]
+            self.assertIn(f"positions {start}, {start + 1}", str(bad["problems"]))
+            self.assertFalse(good["problems"])
+            self.assertFalse((self.folder / "pr-300.jsonl").exists())
 
     def test_changed_root_timestamp_invalidates_approval(self):
         self.hub.comments[-2]["updated_at"] = "2030-01-01T12:01:00Z"

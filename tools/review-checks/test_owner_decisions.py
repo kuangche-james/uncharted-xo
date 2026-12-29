@@ -4,7 +4,7 @@ import unittest
 
 import owner_decisions as decisions
 from fake_github import FakeGitHub
-from test_publisher import comment
+from test_publisher import comment as make_comment
 
 LATER = "2030-01-01T12:01:00Z"
 MERGED = "2030-01-01T12:02:00Z"
@@ -38,6 +38,15 @@ PULL = {
 A = "claude:1234567:1:1"
 B = "claude:1234567:1:2"
 C = "antigravity:1234567:1:1"
+
+
+def comment(body, *, number=42, **changes):
+    item = make_comment(body, **changes)
+    if "html_url" not in changes:
+        item["html_url"] = (
+            f"https://github.com/{decisions.REPO}/pull/{number}#issuecomment-{item['id']}"
+        )
+    return item
 
 
 def preview(pull, rows, answers):
@@ -162,7 +171,7 @@ class Decisions(unittest.TestCase):
     def test_retry_reuses_the_comment_and_stale_publication_is_refused(self):
         rows = {A: finding()}
         message = preview(PULL, rows, {A: BUG})
-        draft = comment(message, html_url=URL)
+        draft = comment(message)
         self.assertIsNone(existing(PULL, rows, [], {A: BUG}))
         self.assertEqual(existing(PULL, rows, [draft], {A: BUG}), draft["html_url"])
         for previous in (
@@ -206,7 +215,7 @@ class Decisions(unittest.TestCase):
             for key in group
         }
         proposal = comment(
-            preview(pull, rows, answers), performed_via_github_app={"id": 1}
+            preview(pull, rows, answers), number=377, performed_via_github_app={"id": 1}
         )
         self.assertEqual(verify(pull, rows, [proposal]), answers)
         with self.assertRaises(ValueError):
@@ -219,7 +228,7 @@ class Decisions(unittest.TestCase):
         args = (hub, 42, "a" * 40, rows, {A: BUG})
         proposal = decisions.inspect_pr(*args, evidence={A: "2029-01-01T00:00:00Z"})
         self.assertEqual(proposal, preview(PULL, rows, {A: BUG}))
-        hub.comments.append(comment(proposal, html_url=URL, performed_via_github_app={"id": 1}))
+        hub.comments.append(comment(proposal, performed_via_github_app={"id": 1}))
         self.assertEqual(
             decisions.inspect_pr(*args, evidence={A: "2029-01-01T00:00:00Z"}),
             URL,

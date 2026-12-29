@@ -196,6 +196,9 @@ def _current(pull, proposals):
         if not match or current:
             raise ValueError("conflicting or malformed decision history")
         if match[1] == pull["head"]["sha"]:
+            url = f"https://github.com/{REPO}/pull/{pull['number']}#issuecomment-{item['id']}"
+            if item.get("html_url") != url:
+                raise ValueError("invalid decision URL, reconcile before retrying")
             current = item
     return current
 
@@ -246,10 +249,7 @@ def existing(pull, rows, comments, answers, *, evidence):
     body = preview(pull, rows, answers, evidence=evidence)
     if item["body"].replace("\r\n", "\n") != body:
         raise ValueError("reconcile previous decision evidence before posting")
-    url = f"https://github.com/{REPO}/pull/{pull['number']}#issuecomment-{item['id']}"
-    if item.get("html_url") != url:
-        raise ValueError("invalid decision URL, reconcile before retrying")
-    return url
+    return item["html_url"]
 
 
 def inspect_pr(github, number, head, rows, answers, *, evidence, check=False):

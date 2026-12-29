@@ -364,7 +364,11 @@ def checked_comments(github, number):
     bad = [
         str(i)
         for i, c in enumerate(comments, 1)
-        if not isinstance(c, dict) or not isinstance(c.get("body"), str)
+        if not isinstance(c, dict)
+        or not isinstance(c.get("body"), str)
+        or not isinstance(c.get("user"), dict)
+        or not isinstance(c["user"].get("login"), str)
+        or not c["user"]["login"].strip()
     ]
     if bad:
         raise Gap("unreadable comments at positions " + ", ".join(bad))
