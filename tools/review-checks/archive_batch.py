@@ -58,7 +58,7 @@ class BatchGitHub(GitHub):
                 and isinstance(item.get("name"), str)
                 and type(item.get("expired")) is bool
             ):
-                valid.append(item)
+                valid.append(dict(item, _position=index))
             else:
                 self.gaps.append(f"Unreadable artifact metadata row {index}")
         return valid
@@ -330,18 +330,20 @@ def check_history(github, pull, now, result, *, existing):
             continue
         if item["name"].startswith("review-attempt-") and item["name"] not in starts:
             raise Gap("attempt artifact without matching check", "missing evidence")
-        if item.get("expires_at"):
-            date = instant(item["expires_at"])
-        elif item.get("created_at"):
-            date = instant(item["created_at"]) + timedelta(days=90)
-        else:
-            date = None
-        if item.get("expired") or (date is not None and date <= now):
+        expired = item.get("expired")
+        date = None
+        if not expired:
+            if item.get("expires_at"):
+                date = instant(item["expires_at"])
+            elif item.get("created_at"):
+                date = instant(item["created_at"]) + timedelta(days=90)
+        if expired or (date is not None and date <= now):
             artifact_id = item.get("id")
             if type(artifact_id) is int and 0 < artifact_id < 2**63:
                 message = f"expired artifact {artifact_id}"
             else:
-                message = f"expired artifact at position {index} (invalid ID)"
+                position = item.get("_position", index)
+                message = f"expired artifact at position {position} (invalid ID)"
             if not existing:
                 raise Gap(message, "missing evidence")
             # Another copy may still verify. Audit the live attempt and seal below.

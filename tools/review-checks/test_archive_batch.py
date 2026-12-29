@@ -426,7 +426,12 @@ class Batch(unittest.TestCase):
         review(h, "claude")
         mark_merged(h)
         self.assert_archivable(h)
-        for metadata in ({"expires_at": MERGE}, {"expired": True}):
+        for metadata in (
+            {"expires_at": MERGE},
+            {"expired": True},
+            {"expired": True, "expires_at": "bad-date"},
+            {"expired": True, "created_at": []},
+        ):
             # As on GitHub, an expired copy is listed but only the live copy downloads.
             old = {"name": h.artifacts[-1]["name"], "id": 21, **metadata}
             with patch.object(Repository, "artifacts", return_value=[*h.artifacts, old]):
@@ -441,12 +446,19 @@ class Batch(unittest.TestCase):
         self.assert_archivable(h)
         old = {"name": h.artifacts[-1]["name"], "expired": True}
         copies = [old, *(dict(old, id=value) for value in ([], True, 1.9, 2**80))]
-        with patch.object(Repository, "artifacts", return_value=[*copies, *h.artifacts]):
-            report = self.collect(h, auditing=True)
-        self.assertEqual(report["audit"], "PASS", report)
+        g = batch.BatchGitHub("example/repo", "token")
+        metadata = [None, *copies, *(dict(a, expired=False) for a in h.artifacts)]
+        with patch.object(g, "_pages", return_value=metadata):
+            repo = Repository(h)
+            repo.artifacts = g.artifacts
+            repo.gaps = g.gaps
+            report = batch.collect(repo, self.folder, auditing=True)
+        self.assertEqual(report["audit"], "INCOMPLETE", report)
+        self.assertEqual(report["errors"], ["Unreadable artifact metadata row 1"])
+        self.assertEqual(report["results"][0]["state"], "existing")
         self.assertEqual(
             report["results"][0]["warnings"],
-            [f"expired artifact at position {i} (invalid ID)" for i in range(1, 6)],
+            [f"expired artifact at position {i} (invalid ID)" for i in range(2, 7)],
         )
 
     def test_expiry_never_substitutes_saved_rows_for_live_evidence(self):
