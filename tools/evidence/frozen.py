@@ -118,6 +118,12 @@ PULL_FIELDS = {
     "decision": _is_note("by", "reason"),
     "files": lambda value: type(value) is list and value != [] and all(map(_is_text, value)),
 }
+REVIEW_FIELDS = {
+    "id": _is_text,
+    "same_as": lambda value: value is None or _is_text(value),
+    "verdict": _is_text,
+    "verdict_by": lambda value: type(value) is str and value in ("agent", "owner"),
+}
 
 
 def _file_problems(root: Path, manifest: dict) -> list[str]:
@@ -142,18 +148,28 @@ def _file_problems(root: Path, manifest: dict) -> list[str]:
     return problems
 
 
+def _no_constant(token: str):
+    raise ValueError(f"nonstandard JSON constant {token}")
+
+
+def _loads(text: str):
+    return json.loads(text, object_pairs_hook=_unique_keys, parse_constant=_no_constant)
+
+
 def _read(root: Path, path: str, needed: tuple[str, ...] = ()) -> list[dict]:
     """The records of a file. One bad record refuses it: a count without it would look complete."""
     records = []
     try:
         lines = (root / path).read_text(encoding="utf-8").split("\n")
+    except OSError as error:
+        raise BadRecord(f"{path}: missing or unreadable ({error.strerror or error})") from None
     except UnicodeDecodeError as error:
         raise BadRecord(f"{path}: {error}") from None
     if lines[-1] == "":
         lines.pop()
     for place, line in enumerate(lines, 1):
         try:
-            record = json.loads(line, object_pairs_hook=_unique_keys)
+            record = _loads(line)
         except ValueError as error:
             raise BadRecord(f"{path}:{place}: {error}") from None
         if type(record) is not dict:
@@ -172,6 +188,14 @@ def _read_pulls(root: Path) -> list[dict]:
         if pull["merged_at"] and pull["merged_at"] < pull["created_at"]:
             raise BadRecord(f"{PULLS}:{place}: merged before it was created")
     return pulls
+
+
+def _read_findings(root: Path, path: str) -> list[dict]:
+    rows = _read(root, path, tuple(REVIEW_FIELDS))
+    for place, row in enumerate(rows, 1):
+        if wrong := [field for field, valid in REVIEW_FIELDS.items() if not valid(row[field])]:
+            raise BadRecord(f"{path}:{place}: invalid {', '.join(wrong)}")
+    return rows
 
 
 def _reached_main(pull: dict) -> bool:
@@ -238,17 +262,17 @@ def _claims(pull: dict, manifest: dict) -> list[Claim]:
     return claims
 
 
-def _origin(pull: dict, delivered: int) -> int:
-    """The first milestone the work belonged to."""
-    changes = [change for issue in pull["issues"] for change in issue["milestones"]]
+def _origin_milestones(pull: dict) -> list[int]:
+    """Every milestone origin considers: pre-merge issue history and carried_from."""
     started = [
         change["milestone"]
-        for change in changes
-        if change["milestone"] and change["at"] <= pull["merged_at"]
+        for issue in pull["issues"]
+        for change in issue["milestones"]
+        if change["milestone"] is not None and change["at"] <= pull["merged_at"]
     ]
     if pull["carried_from"]:
         started.append(pull["carried_from"]["milestone"])
-    return min([*started, delivered])
+    return started
 
 
 def _conflict(claims: list[Claim], last: int) -> str | None:
@@ -262,12 +286,23 @@ def _conflict(claims: list[Claim], last: int) -> str | None:
 
 
 def _inventory(pulls: list[dict], manifest: dict) -> list[str]:
-    merged = [pull for pull in pulls if _reached_main(pull)]
     milestones = [window["milestone"] for window in manifest["milestones"]]
-    rows, conflicts, unresolved = [], [], []
+    rows, conflicts, unresolved, excluded = [], [], [], []
     delivered, carried, decided = Counter(), Counter(), Counter()
-    for pull in merged:
+    for place, pull in enumerate(pulls, 1):
         number = pull["pull_request"]
+        if pull["carried_from"] and pull["carried_from"]["milestone"] not in milestones:
+            found = pull["carried_from"]["milestone"]
+            raise BadRecord(f"{PULLS}:{place}: PR {number}: M{found} is not in the manifest")
+        if pull["merged_at"] is not None:
+            for found in _origin_milestones(pull):
+                if found not in milestones:
+                    raise BadRecord(
+                        f"{PULLS}:{place}: PR {number}: M{found} is not in the manifest"
+                    )
+        if not _reached_main(pull):
+            excluded.append(pull)
+            continue
         start = f"| [#{number}]({PULL_URL}/{number}) | {pull['title']} | {pull['merged_at']} |"
         claims = _claims(pull, manifest)
         if not claims:
@@ -276,9 +311,11 @@ def _inventory(pulls: list[dict], manifest: dict) -> list[str]:
             continue
         for claim in claims:
             if claim.milestone not in milestones:
-                raise BadRecord(f"PR {number}: M{claim.milestone} is not in the manifest")
+                raise BadRecord(
+                    f"{PULLS}:{place}: PR {number}: M{claim.milestone} is not in the manifest"
+                )
         rule, milestone, evidence, confidence = claims[0]
-        origin = _origin(pull, milestone)
+        origin = min([*_origin_milestones(pull), milestone])
         delivered[milestone] += 1
         carried[milestone] += origin != milestone
         decided[rule] += 1
@@ -309,8 +346,7 @@ def _inventory(pulls: list[dict], manifest: dict) -> list[str]:
         "",
         *(
             f"- #{pull['pull_request']}, closed without a merge to `main`: {pull['title']}"
-            for pull in pulls
-            if pull not in merged
+            for pull in excluded
         ),
         "",
         "### Every PR",
@@ -333,7 +369,8 @@ def _gaps(root: Path, pulls: list[dict], manifest: dict) -> list[str]:
         recorded.add((path.name.split(".")[0], kind))
         files, rows = kinds.setdefault(f"{path.parent.name.upper()} {kind}", ([], []))
         files.append(path)
-        rows += _read(root, entry["path"])
+        reader = _read_findings if kind == "findings" else _read
+        rows += reader(root, entry["path"])
     # docs/reviews/README.md: every PR from #141 on, but Dependabot's and archive PRs.
     owed = [
         pull
@@ -369,8 +406,7 @@ def _gaps(root: Path, pulls: list[dict], manifest: dict) -> list[str]:
 def _m4(root: Path, pulls: list[dict]) -> tuple[list[str], list[str]]:
     """M4's published numbers next to the same ones counted again, and which of them differ."""
     ledgers = [f"pr-{number}.jsonl" for number in M4_LEDGERS]
-    needed = ("id", "same_as", "verdict", "verdict_by")
-    rows = [row for name in ledgers for row in _read(root, f"{RECORDS[4]}/{name}", needed)]
+    rows = [row for name in ledgers for row in _read_findings(root, f"{RECORDS[4]}/{name}")]
     groups = {}
     for row in rows:
         groups.setdefault(row["same_as"] or row["id"], []).append(row["verdict"])
@@ -421,7 +457,10 @@ def main(root: Path) -> int:
     path = f"{EVIDENCE}/manifest.json"
     try:
         text = (root / path).read_text(encoding="utf-8")
-        manifest = json.loads(text, object_pairs_hook=_unique_keys)
+        manifest = _loads(text)
+    except OSError as error:
+        print(f"{path}: missing or unreadable ({error.strerror or error})", file=sys.stderr)
+        return 1
     except ValueError as error:
         print(f"{path}: {error}", file=sys.stderr)
         return 1

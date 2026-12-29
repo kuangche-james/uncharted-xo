@@ -43,6 +43,7 @@ class Copy(unittest.TestCase):
         done = check(self.root)
         self.assertEqual(done.returncode, 1, done.stderr)
         self.assertEqual(done.stdout, "")
+        self.assertNotIn("Traceback", done.stderr)
         for word in words:
             self.assertIn(word, done.stderr)
 
@@ -91,6 +92,29 @@ class Files(Copy):
         manifest = self.root / "docs/evidence/m6/manifest.json"
         manifest.write_text(manifest.read_text().replace('"size":', '"size": 1, "size":', 1))
         self.refused("docs/evidence/m6/manifest.json: repeated key")
+
+    def test_a_missing_manifest_is_named_without_a_traceback(self):
+        manifest = self.root / "docs/evidence/m6/manifest.json"
+        manifest.unlink()
+        self.refused("docs/evidence/m6/manifest.json: missing or unreadable")
+        manifest.mkdir()
+        self.refused("docs/evidence/m6/manifest.json: missing or unreadable")
+
+    def test_a_manifest_with_a_nonstandard_json_constant_is_refused(self):
+        manifest_path = "docs/evidence/m6/manifest.json"
+        for token in ("NaN", "Infinity", "-Infinity"):
+            for target, replacement in (
+                ('"version": 1', f'"version": {token}'),
+                ('"version": 1', f'"extra": {token}, "version": 1'),
+            ):
+                with self.subTest(token=token, replacement=replacement):
+                    self.setUp()
+                    manifest = self.root / manifest_path
+                    text = manifest.read_text(encoding="utf-8")
+                    updated = text.replace(target, replacement, 1)
+                    self.assertNotEqual(updated, text)
+                    manifest.write_text(updated, encoding="utf-8")
+                    self.refused(f"{manifest_path}:", token)
 
 
 class M4(Copy):
@@ -150,6 +174,73 @@ class BadRecords(Copy):
         self.refreeze(path, (self.root / path).read_text().rstrip("\n"))
         self.assertIn("| Rows | 687 | 687 |", check(self.root).stdout)
 
+    def test_nonstandard_json_constants_are_refused_in_records(self):
+        cases = (
+            ("docs/reviews/m4/pr-147.jsonl", '"round": 1', '"round": {token}'),
+            ("docs/reviews/m5/pr-313.jsonl", '"round": 1', '"round": {token}'),
+            ("docs/reviews/m5/pr-307.attempts.jsonl", '"major_findings":null',
+             '"major_findings":{token}'),
+            ("docs/evidence/m6/pulls.jsonl", '"updated_at": "2026-12-02T01:07:42Z"',
+             '"updated_at": {token}'),
+        )
+        for path, target, template in cases:
+            for token in ("NaN", "Infinity", "-Infinity"):
+                with self.subTest(path=path, token=token):
+                    self.setUp()
+                    text = (self.root / path).read_text(encoding="utf-8")
+                    updated = text.replace(target, template.format(token=token), 1)
+                    self.assertNotEqual(updated, text)
+                    self.refreeze(path, updated)
+                    self.refused(f"{path}:1:", token)
+        self.setUp()
+        path = "docs/reviews/m5/pr-313.jsonl"
+        rows = [
+            json.loads(line)
+            for line in (self.root / path).read_text(encoding="utf-8").splitlines()
+        ]
+        rows[0]["summary"] = "Reject NaN and Infinity"
+        self.refreeze(path, "".join(json.dumps(row) + "\n" for row in rows))
+        self.assertEqual(check(self.root).returncode, 0)
+
+    def test_review_record_fields_are_validated(self):
+        cases = (
+            ("id", ([1], {"a": 1}, 1, True, None, "")),
+            ("verdict", ([1], 1, True, None, "")),
+            ("same_as", ([1], 1, True, "")),
+            ("verdict_by", (None, "", "human", 1, True, ["agent"])),
+        )
+        for path in ("docs/reviews/m4/pr-147.jsonl", "docs/reviews/m5/pr-313.jsonl"):
+            for field, values in cases:
+                for value in values:
+                    with self.subTest(path=path, field=field, value=value):
+                        self.setUp()
+                        lines = (self.root / path).read_text(encoding="utf-8").splitlines()
+                        rows = [json.loads(line) for line in lines]
+                        self.assertEqual(rows[0]["verdict"], "real code bug")
+                        rows[0][field] = value
+                        self.refreeze(path, "".join(json.dumps(row) + "\n" for row in rows))
+                        self.refused(f"{path}:1: invalid {field}")
+        self.setUp()
+        path = "docs/reviews/m5/pr-313.jsonl"
+        rows = [
+            json.loads(line)
+            for line in (self.root / path).read_text(encoding="utf-8").splitlines()
+        ]
+        del rows[0]["verdict_by"]
+        self.refreeze(path, "".join(json.dumps(row) + "\n" for row in rows))
+        self.refused(f"{path}:1: no verdict_by")
+        for same_as, verdict_by in ((None, "agent"), ("pr313-1", "owner")):
+            with self.subTest(same_as=same_as, verdict_by=verdict_by):
+                self.setUp()
+                rows = [
+                    json.loads(line)
+                    for line in (self.root / path).read_text(encoding="utf-8").splitlines()
+                ]
+                rows[0]["same_as"] = same_as
+                rows[0]["verdict_by"] = verdict_by
+                self.refreeze(path, "".join(json.dumps(row) + "\n" for row in rows))
+                self.assertEqual(check(self.root).returncode, 0)
+
 
 class Attribution(Copy):
     PULLS = "docs/evidence/m6/pulls.jsonl"
@@ -158,6 +249,14 @@ class Attribution(Copy):
         pulls = [json.loads(line) for line in (self.root / self.PULLS).read_text().splitlines()]
         next(pull for pull in pulls if pull["pull_request"] == number).update(fields)
         self.refreeze(self.PULLS, "".join(json.dumps(pull) + "\n" for pull in pulls))
+
+    def line_of(self, number):
+        lines = (self.root / self.PULLS).read_text(encoding="utf-8").splitlines()
+        return next(
+            place
+            for place, line in enumerate(lines, 1)
+            if json.loads(line)["pull_request"] == number
+        )
 
     def row(self, number, root=REPO):
         rows = check(root).stdout.splitlines()
@@ -270,11 +369,76 @@ class Attribution(Copy):
 
     def test_a_milestone_that_is_not_frozen_is_refused(self):
         self.edit(303, milestones=[{"at": "2026-12-26T08:00:00Z", "milestone": 6}])
-        self.refused("PR 303: M6 is not in the manifest")
+        self.refused(f"{self.PULLS}:{self.line_of(303)}: PR 303: M6 is not in the manifest")
 
     def test_so_is_one_that_did_not_decide(self):
         self.edit(202, milestones=[{"at": "2026-12-23T15:33:00Z", "milestone": 6}])
-        self.refused("PR 202: M6 is not in the manifest")
+        self.refused(f"{self.PULLS}:{self.line_of(202)}: PR 202: M6 is not in the manifest")
+
+    def _drop_pr_303_record(self):
+        (self.root / "docs/reviews/m5/pr-303.jsonl").unlink()
+        manifest = self.root / "docs/evidence/m6/manifest.json"
+        frozen = json.loads(manifest.read_text(encoding="utf-8"))
+        frozen["files"] = [file for file in frozen["files"] if "pr-303." not in file["path"]]
+        manifest.write_text(json.dumps(frozen), encoding="utf-8")
+
+    def test_carried_from_milestone_not_in_manifest_is_refused(self):
+        for number, extra in (
+            (308, {"carried_from": {"milestone": 6, "path": "docs/retros/m5.md"}}),
+            (148, {"carried_from": {"milestone": 6, "path": "x"}}),
+            (303, {"milestones": [], "issues": [], "merged_at": "2026-12-28T00:00:00Z",
+                   "carried_from": {"milestone": 6, "path": "x"}}),
+        ):
+            with self.subTest(number=number):
+                self.setUp()
+                if number == 303:
+                    self._drop_pr_303_record()
+                self.edit(number, **extra)
+                self.refused(
+                    f"{self.PULLS}:{self.line_of(number)}: PR {number}: M6 is not in the manifest"
+                )
+
+    def test_issue_milestone_not_in_manifest_up_to_merge_is_refused(self):
+        cases = (
+            (308, "2026-12-27T03:02:51Z", [
+                {"at": "2026-12-23T14:09:00Z", "milestone": 6},
+                {"at": "2026-12-23T14:10:00Z", "milestone": 5},
+            ]),
+            (308, "2026-12-27T03:02:51Z", [
+                {"at": "2026-12-23T14:09:00Z", "milestone": 6},
+                {"at": "2026-12-23T14:10:00Z", "milestone": None},
+            ]),
+            (308, "2026-12-27T03:02:51Z", [
+                {"at": "2026-12-23T14:09:00Z", "milestone": 5},
+                {"at": "2026-12-27T03:02:51Z", "milestone": 6},
+            ]),
+            (303, "2026-12-28T00:00:00Z", [
+                {"at": "2026-12-26T08:00:00Z", "milestone": 6},
+                {"at": "2026-12-26T09:00:00Z", "milestone": None},
+            ]),
+        )
+        for number, merged_at, history in cases:
+            with self.subTest(number=number, history=history):
+                self.setUp()
+                extra = {"issues": [{"number": 192, "relation": "closes", "milestones": history}]}
+                if number == 303:
+                    self._drop_pr_303_record()
+                    extra |= {"milestones": [], "merged_at": merged_at}
+                self.edit(number, **extra)
+                self.refused(
+                    f"{self.PULLS}:{self.line_of(number)}: PR {number}: M6 is not in the manifest"
+                )
+
+    def test_post_merge_move_to_unfrozen_milestone_is_ignored(self):
+        moved = [
+            {"at": "2026-12-23T14:09:00Z", "milestone": 5},
+            {"at": "2026-12-27T03:02:52Z", "milestone": 6},
+        ]
+        self.edit(308, issues=[{"number": 192, "relation": "closes", "milestones": moved}])
+        self.assertIn("| M5 | M5 |", self.row(308, self.root))
+        self.setUp()
+        self.edit(26, milestones=[{"at": "2026-12-27T00:00:00Z", "milestone": 6}])
+        self.assertIn("| M2 | M2 | Date window |", self.row(26, self.root))
 
     def test_a_merge_to_another_branch_counts_nowhere(self):
         self.edit(334, base="release")  # without a record, so it was also named as missing one
