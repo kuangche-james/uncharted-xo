@@ -262,7 +262,9 @@ def reconcile(pull, comments, published, saved=None, *, warnings=None):
     for row in published:
         prefix = f"{row['reviewer']}:{row['reviewed_sha']}:{row['round']}"
         counts[prefix] += 1
-        keyed[f"{prefix}:{counts[prefix]}"] = row
+        key = f"{prefix}:{counts[prefix]}"
+        # Step 7 fingerprints the complete disposition, including its source ID.
+        keyed[key] = dict(row, id=key)
     judged = set()
     for source, items, updated in data[JUDGMENTS]:
         for item in items:
@@ -321,10 +323,15 @@ def _decisions(pull, comments, keyed, evidence, direct, warnings):
     except Gap:
         raise
     except (ValueError, KeyError, TypeError, RecursionError, AttributeError) as error:
+        # A malformed authorization may conceal a conflicting answer. Preserve
+        # the verifier's positions without echoing arbitrary GitHub input.
+        reason = "unverified or stale delegated owner decision"
+        if re.fullmatch(r"unreadable comments at positions [0-9, ]+", str(error)):
+            reason = str(error)
         ids = [key for key, row in keyed.items() if row["stage"] == "post-pr"]
-        raise Gap(
-            "unverified or stale delegated owner decision for " + (", ".join(ids) or "original PR")
-        ) from error
+        roots = {keyed[k]["same_as"] for k in ids}
+        ids.extend(key for key in keyed if key in roots and key not in ids)
+        raise Gap(reason + " for " + (", ".join(ids) or "original PR")) from error
 
     decisions, unconfirmed, confirmed = {}, {}, set()
     for source, items, updated in direct:
@@ -364,9 +371,9 @@ def _decisions(pull, comments, keyed, evidence, direct, warnings):
             raise Gap(f"conflicting verdicts for {key}")
         confirmed.add(key)
     stale = unconfirmed.keys() - confirmed
-    # A PR spanning #382 may have edited its self-review block after a direct
-    # decision. Fresh proof covers every eligible report, never these stale rows.
-    if stale and modern and delegated:
+    # On a PR spanning #382 all eligible reports have now been verified.
+    # Stale historical answers outside today's scope need no new cards.
+    if stale and modern:
         for key in sorted(stale):
             if warnings is not None:
                 warnings.append(f"{unconfirmed[key]}: stale historical verdict for {key}, kept agent")

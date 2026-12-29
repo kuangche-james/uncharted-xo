@@ -1,5 +1,6 @@
 """Exercise the Step 7 publication through collection and a fresh source audit."""
 
+import json
 import os
 import tempfile
 import unittest
@@ -8,7 +9,7 @@ from unittest.mock import patch
 
 import archive_batch as batch
 import owner_decisions
-from archive import archive
+from archive import _rows
 from test_archive_batch import Repository, development, finding, mark_merged, record
 from test_audit import review
 from test_publisher import assigned, comment
@@ -24,25 +25,26 @@ class BatchDecisions(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, {"XO_TRUSTED_DECISION_APP_ID": "41"}))
         h = self.hub = assigned(author="codex")
         review(h, "claude", "P2")
-        mark_merged(h)
+        submission = json.loads(h.artifacts[-1]["text"])
+        (published,) = _rows(300, submission, h.comments[-1]["html_url"], 1)
+        h.pull["merged_at"] = None
         h.pull["base"]["repo"]["full_name"] = owner_decisions.REPO
         root = finding(severity_raw="Must fix", severity="major")
-        h.comments[-1] = record("Self-review findings", root)
         fix = {
+            "id": KEY,
             "verdict": "real code bug",
             "resolution": "fixed",
             "fixed_in": "1234567",
             "introduced": "this-pr",
             "same_as": root["id"],
         }
-        h.comments.append(record("## Review dispositions", dict(fix, id=KEY)))
-        (published,) = batch.rows(archive(h, 300).findings)
+        disposition = record("## Review dispositions", fix)
         rows = {root["id"]: root, KEY: dict(published, **fix)}
         body = owner_decisions.preview(
             h.pull,
             rows,
             {KEY: "speculative"},
-            evidence={key: h.comments[-1]["updated_at"] for key in rows},
+            evidence={key: disposition["updated_at"] for key in rows},
         )
         posted, confirmed = "2030-01-01T13:20:00Z", "2030-01-01T13:21:00Z"
         self.proposal = comment(
@@ -58,6 +60,10 @@ class BatchDecisions(unittest.TestCase):
             created_at=confirmed,
             updated_at=confirmed,
         )
+
+        mark_merged(h)
+        h.comments[-1] = record("Self-review findings", root)
+        h.comments.append(disposition)
 
     def collect(self, *others, **options):
         return batch.collect(Repository(self.hub, *others), self.folder, **options)
@@ -121,3 +127,30 @@ class BatchDecisions(unittest.TestCase):
         self.assertEqual(self.collect(auditing=True)["audit"], "PASS")
         old["body"] = old["body"].replace("speculative", "nit")
         self.assertIn("conflicting verdicts", str(self.collect(auditing=True)))
+
+    def test_transition_without_eligible_findings_needs_no_publication(self):
+        h = development(300, finding())
+        h.comments.append(
+            record(
+                "## Owner Decision",
+                {"ids": ["pr300-1"], "verdict": "nit"},
+                id=88,
+                created_at="2026-12-28T11:51:40Z",
+            )
+        )
+        result = batch.collect(Repository(h), self.folder, write=True)["results"][0]
+        self.assertEqual(result["state"], "archived", result)
+        self.assertIn("pr300-1", str(result["warnings"]))
+        (saved,) = batch.rows((self.folder / "pr-300.jsonl").read_text())
+        self.assertEqual(saved, finding())
+
+    def test_report_unreadable_decision_positions_without_comment_text(self):
+        h = development(300)
+        for value in (None, "bad", 1 << 100):
+            h.comments.append(dict(self.proposal, id=value))
+        bad, good = batch.collect(Repository(h, development(301)), self.folder)[
+            "results"
+        ]
+        self.assertEqual(good["state"], "ready")
+        self.assertIn("positions 2, 3, 4", str(bad["problems"]))
+        self.assertNotIn("xo-owner-verdicts", str(bad["problems"]))
