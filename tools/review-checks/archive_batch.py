@@ -15,7 +15,7 @@ from archive import _rows, archive, reviewed_commits, save
 from assign import MARK, Unassigned, checks_of
 from attempts import REPOSITORY, ROUTE, attempt_name, record_of
 from audit import audit
-from batch_findings import Gap, direct_owner, reconcile, review_comments, rows, validate
+from batch_findings import Gap, direct_owner, reconcile, rows, unrelated, validate
 from client import GitHub
 from docs_only import docs_only
 from publisher import COMMANDS, STOP, STOPS, Refused
@@ -362,7 +362,7 @@ def check_submissions(comments, attempts, result, refused=()):
                 "missing evidence",
             )
         match = SUBMISSION.fullmatch(c["body"].strip())
-        if not match:
+        if not match or unrelated(c, result.setdefault("warnings", [])):
             continue
         reference = f"issue_comment/{c['id']}"
         if match[1] == "antigravity" and reference in refused and direct_owner(c):
@@ -410,7 +410,7 @@ def process(github, folder, pull, result, *, write, auditing, now):
         if not auditing:
             return "pending reconciliation" if result["problems"] else "existing"
     refused = check_history(github, pull, now, result)
-    comments = list(review_comments(github.issue_comments(n), result["warnings"]))
+    comments = github.issue_comments(n)
     if auditing:
         _, problems = audit(github, folder, n)
         result["problems"].extend(problems)

@@ -8,7 +8,7 @@ from datetime import datetime
 import owner_decisions
 from audit import VERDICTS
 from publisher import SEVERITY
-from receipts import SUBMISSION, _owner_account, unedited_from_owner, unique_keys
+from receipts import _owner_account, unedited_from_owner, unique_keys
 
 SELF = "Self-review findings"
 JUDGMENTS = "## Review dispositions"
@@ -163,41 +163,33 @@ def direct_owner(comment):
     return "performed_via_github_app" in comment and unedited_from_owner(comment)
 
 
-def review_comments(comments, warnings):
-    """Discard unrelated imitations without losing publisher release markers."""
-    for comment in comments:
-        text = comment["body"].strip()
-        if (
-            text.partition("\n")[0].strip() in (SELF, JUDGMENTS, OWNER)
-            or SUBMISSION.fullmatch(text)
-        ):
-            user = comment.get("user")
-            if (
-                not isinstance(user, dict)
-                or user.get("type") not in ("User", "Bot", "Organization", "Mannequin")
-                or comment.get("author_association") not in (
-                    "OWNER", "COLLABORATOR", "CONTRIBUTOR", "FIRST_TIMER",
-                    "FIRST_TIME_CONTRIBUTOR", "MANNEQUIN", "MEMBER", "NONE",
-                )
-            ):
-                raise Gap(f"comment {int(comment['id'])}: unverifiable author")
-            if not _owner_account(comment):
-                warnings.append(f"ignored unrelated review comment {int(comment['id'])}")
-                continue
-        yield comment
+def unrelated(comment, warnings):
+    """Ignore imitations of legacy blocks and submissions, never filter Step 7 proof."""
+    user = comment.get("user")
+    if (
+        not isinstance(user, dict)
+        or user.get("type") not in ("User", "Bot", "Organization", "Mannequin")
+        or comment.get("author_association") not in (
+            "OWNER", "COLLABORATOR", "CONTRIBUTOR", "FIRST_TIMER",
+            "FIRST_TIME_CONTRIBUTOR", "MANNEQUIN", "MEMBER", "NONE",
+        )
+    ):
+        raise Gap(f"comment {int(comment['id'])}: unverifiable author")
+    if _owner_account(comment):
+        return False
+    warnings.append(f"ignored unrelated review comment {int(comment['id'])}")
+    return True
 
 
-def _source(comments, pull):
+def _source(comments, pull, warnings):
     """Only accept the record blocks. Private discussion isn't archive evidence."""
     found = {SELF: [], JUDGMENTS: [], OWNER: []}
     for comment in comments:
         head, _, body = comment["body"].strip().partition("\n")
-        if head.strip() not in found:
+        if head.strip() not in found or unrelated(comment, warnings):
             continue
         head = head.strip()
         source = f"comment {int(comment['id'])}"
-        if not _owner_account(comment):
-            raise Gap(f"{source}: unauthorized record")
         updated = comment["updated_at"]
         if not re.fullmatch(r"[0-9-]{10}T[0-9:]{8}Z", updated):
             raise Gap(f"{source}: invalid timestamp")
@@ -234,8 +226,10 @@ def _source(comments, pull):
 def reconcile(pull, comments, published, saved=None, *, warnings=None):
     """Self IDs and reviewer:revision:round:ordinal identify different source records."""
     number = pull["number"]
+    if warnings is None:
+        warnings = []
     try:
-        data = _source(comments, pull)
+        data = _source(comments, pull, warnings)
     except Gap as error:
         if error.state == "missing evidence":
             raise
@@ -273,6 +267,8 @@ def reconcile(pull, comments, published, saved=None, *, warnings=None):
                 raise Gap(f"{source}: duplicate or unmatched disposition")
             if item["verdict"] not in VERDICTS:
                 raise Gap(f"{source}: invalid verdict for {key}")
+            if item["same_as"] is not None and not isinstance(item["same_as"], str):
+                raise Gap(f"{source}: invalid duplicate reference for {key}")
             keyed[key].update({k: item[k] for k in JUDGED})
             judged.add(key)
             evidence[key] = max(updated, evidence.get(key, ""))
@@ -375,8 +371,7 @@ def _decisions(pull, comments, keyed, evidence, direct, warnings):
     # Stale historical answers outside today's scope need no new cards.
     if stale and modern:
         for key in sorted(stale):
-            if warnings is not None:
-                warnings.append(f"{unconfirmed[key]}: stale historical verdict for {key}, kept agent")
+            warnings.append(f"{unconfirmed[key]}: stale historical verdict for {key}, kept agent")
             del decisions[key]
         return decisions
     if stale:

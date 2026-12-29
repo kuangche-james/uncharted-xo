@@ -154,3 +154,38 @@ class BatchDecisions(unittest.TestCase):
         self.assertEqual(good["state"], "ready")
         self.assertIn("positions 2, 3, 4", str(bad["problems"]))
         self.assertNotIn("xo-owner-verdicts", str(bad["problems"]))
+
+    def test_verifier_sees_original_positions_and_altered_app_proposals(self):
+        h = self.hub
+        h.comments.extend([self.proposal, self.reply])
+        self.assertEqual(self.collect(write=True)["results"][0]["state"], "archived")
+        h.comments.insert(
+            0, record("Self-review findings", id=85, author_association="NONE")
+        )
+        h.comments.append(
+            dict(
+                self.proposal,
+                id=92,
+                user={"login": "publisher[bot]", "type": "Bot"},
+                author_association="NONE",
+                body=self.proposal["body"].replace(
+                    owner_decisions.TITLE, "## Owner Decision"
+                ),
+            )
+        )
+        expected = f"unreadable comments at positions {len(h.comments)}"
+        self.assertIn(
+            expected, str(self.collect(auditing=True)["results"][0]["problems"])
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = batch.collect(Repository(h), Path(tmp), write=True)["results"][0]
+            self.assertIn(expected, str(bad["problems"]))
+            self.assertFalse(list(Path(tmp).iterdir()))
+
+    def test_malformed_duplicate_reference_names_the_source(self):
+        disposition = self.hub.comments[-1]
+        disposition["body"] = disposition["body"].replace('"pr300-1"', '["pr300-1"]')
+        self.hub.comments.extend([self.proposal, self.reply])
+        bad, good = self.collect(development(301), write=True)["results"]
+        self.assertIn(KEY, str(bad["problems"]))
+        self.assertEqual(good["state"], "archived")
