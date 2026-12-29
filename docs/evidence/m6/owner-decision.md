@@ -8,17 +8,9 @@ Dry runs for [#374](https://github.com/kuangche-james/uncharted-xo/issues/374) u
 
 **Reconcile.** At `aaaaaaa`, CI passes but Claude's review is sealed. Keep the self-review findings private. After release, a body-only P3 naming nit (`pr9001-4`) still needs a reply and the self-review comment is missing. Reply to the P1 with the timeout test and leave it open for the owner. Answer the P3 once, post the held rows in the [archive format](../../reviews/README.md#archive-prs), then check both on GitHub. Refresh the review lines and disclosure with reviews and manual checks as they occur. A released P1 can make the advisory review check red even when CI is green.
 
-**First card.** Show the PR link, head, results, remaining risk and current preview. Two defects need decisions.
+**Owner Decision Required.** Show the PR link, reviewed SHA, checks, risk and preview. Claude's P1 (`claude:aaaaaaa:1:1`, later `pr9001-3`) is the only question. The two self-reviews caught the same Major deadline bug, fixed before opening the PR. Keep both agent verdicts. Claude's P3 needs no card.
 
-> **Was the missing deadline a real bug?** `pr9001-1` and `pr9001-2` cover the same Major. Both self-reviews found a stalled feed could delay all captures. The test hung before the fix and now reaches fallback. The deadline was fixed before opening the PR. I recommend agreeing with **real code bug**. A slow but healthy feed can now use older data.
->
-> Agree · Disagree · Request more evidence · Request changes · Discuss · Defer
-
-The owner agrees. The next card covers Claude’s P1, `pr9001-3`. The agent rejected it as speculative because a timeout test retained the last snapshot. The owner defers, then selects **Hold** on the final card. No merge.
-
-**Private handoff.** PR 9001 at `aaaaaaa`. IDs 1 and 2 agreed real code bug, fixed, deadline test. ID 3 deferred, speculative, timeout test and Claude’s review. Keep the preview with the note. Next, revisit ID 3.
-
-**Resume and discuss.** A description edit added a test result. Refresh the preview even though the SHA is unchanged. Keep the answer for IDs 1 and 2. If that part of the note is missing and no explicit answer survives, leave those verdicts with the agent and ask again.
+**Private handoff.** The owner defers ID 3 and chooses Hold. Save PR 9001, `aaaaaaa`, the speculative verdict, timeout test, reviewed IDs, preview and next action privately. On resume, recheck the diff, CI and evidence and refresh the preview after a body edit. Resume at ID 3.
 
 > **Do you agree with keeping ID 3 speculative?** I recommend that verdict for now. The test preserved the snapshot, but it only exercised a connection timeout. A read timeout might behave differently. Testing that path costs another run and would settle the risk of losing data.
 >
@@ -26,7 +18,7 @@ The owner agrees. The next card covers Claude’s P1, `pr9001-3`. The agent reje
 
 The owner chooses **Discuss**, asks about a partial response, then requests evidence. The agent reproduces a read timeout after one chunk and shows the empty cache. The agent recommends **real code bug** instead. The owner explicitly agrees with the revised verdict and requests a fix.
 
-**Follow through.** Preserve the cache, rerun the regression test, verification and applicable self-reviews, push `bbbbbbb` and update the PR. The previous review is stale. Flag it to the owner and withhold readiness. The owner starts Claude again. After release, check CI, replies, review summaries and the new preview. Only ID 3 has changed evidence. Show the new passing test and reconfirm that decision.
+**Follow through.** Preserve the cache, rerun the regression test, verification and applicable self-reviews, push `bbbbbbb` and update the PR. The previous review is stale. Flag it to the owner and withhold readiness. The owner starts Claude again. After release, check CI, replies, review summaries and the new preview. Show the new passing test and reconfirm ID 3. The owner says “I agree the read timeout was a bug.” Summarize the finding and actual fix. After “Yes, post that decision”, the agent publishes the [authorized comment](../../../tools/review-checks/README.md#owner-decisions), checks the evidence and returns the link. If proof is missing, request the short direct confirmation and wait. A retry reuses the same comment.
 
 ```text
 fix(analytics): bound slow feed downloads (#9001)
@@ -63,9 +55,9 @@ Arch checks skipped locally because the HUD and setup did not change.
 - **Human review & verification:** Owner inspected the timeout test results.
 ```
 
-**Final card.** “PR 9001 at `bbbbbbb` passed CI and Claude’s review. Both bugs are fixed and agreed. Slow feeds can still serve older data. No decisions remain. Are you ready to merge the preview above?” Offer **Ready for me to merge / Request changes / Hold / Discuss**. The owner merges.
+**Final card.** “PR 9001 at `bbbbbbb` passed CI and Claude’s review. Both bugs are fixed. You confirmed the read timeout. Slow feeds can still serve older data. No decisions remain. Are you ready to merge the preview above?” Offer **Ready for me to merge / Request changes / Hold / Discuss**. The owner merges.
 
-**Step 8.** Archive IDs 1–3 as `real code bug`, `verdict_by: "owner"`, `resolution: "fixed"`. ID 2 points to ID 1 via `same_as`. Keep ID 4 as `nit`, `verdict_by: "agent"`, `resolution: "answered"`. Had the owner left ID 3 unanswered, its verdict would stay with the agent even after a readiness answer.
+**Step 8.** Archive IDs 1–3 as `real code bug`, `resolution: "fixed"`. IDs 1 and 2 retain agent verdicts. Only ID 3 has `verdict_by: "owner"`. ID 2 points to ID 1 via `same_as`. Keep ID 4 as `nit`, `verdict_by: "agent"`, `resolution: "answered"`. Had the owner left ID 3 unanswered, its verdict would stay with the agent even after a readiness answer.
 
 ## Docs-only archive PR 9002
 
@@ -85,7 +77,7 @@ Archive audit and CI passed. Fast checks selected no suites for these paths.
 
 ## Reviews
 
-Owner checked three owner verdicts, one agent verdict and the duplicate link.
+Owner checked one owner verdict, three agent verdicts and the duplicate link.
 
 ## AI Disclosure
 
@@ -96,7 +88,7 @@ Owner checked three owner verdicts, one agent verdict and the duplicate link.
 - **Human review & verification:** Owner compared all four rows with the review comments.
 ```
 
-**Chat fallback.** Show the PR link and preview. With no Majors or other judgment calls, ask just the final question in chat and wait for a reply.
+**Chat fallback.** Show the PR link and preview. With no independent P0–P2 findings, ask just the final question in chat and wait for a reply.
 
 > PR 9002 at `ccccccc` passed CI. Review assignment was skipped. No outstanding decisions or known remaining risks. Are you ready to merge?
 >
