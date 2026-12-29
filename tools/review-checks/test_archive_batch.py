@@ -421,6 +421,36 @@ class Batch(unittest.TestCase):
         h.artifacts.pop(0)
         self.assertIn("missing start", str(self.collect(h)))
 
+    def test_expired_copy_does_not_override_a_verified_archive(self):
+        h = assigned(author="codex")
+        review(h, "claude")
+        mark_merged(h)
+        self.assert_archivable(h)
+        for metadata in ({"expires_at": MERGE}, {"expired": True}):
+            # As on GitHub, an expired copy is listed but only the live copy downloads.
+            old = {"name": h.artifacts[-1]["name"], "id": 21, **metadata}
+            with patch.object(Repository, "artifacts", return_value=[*h.artifacts, old]):
+                report = self.collect(h, auditing=True)
+                self.assertEqual(report["audit"], "PASS", report)
+                self.assertIn("expired artifact 21", str(report["results"][0]["warnings"]))
+
+    def test_expiry_never_substitutes_saved_rows_for_live_evidence(self):
+        h = assigned(author="codex")
+        review(h, "claude")
+        mark_merged(h)
+        self.assert_archivable(h)
+        before = {p: p.read_bytes() for p in self.folder.iterdir()}
+        for item in list(h.artifacts):
+            h.artifacts.remove(item)
+            old = {"name": item["name"], "id": 22, "expired": True, "expires_at": MERGE}
+            with patch.object(Repository, "artifacts", return_value=[*h.artifacts, old]):
+                report = self.collect(h, auditing=True)
+                h.artifacts.append(item)
+                self.assertEqual(report["audit"], "INCOMPLETE")
+                self.assertIn("expired artifact 22", str(report["results"][0]["warnings"]))
+                self.assertRegex(str(report["results"][0]["problems"]), "attempt|findings")
+        self.assertEqual(before, {p: p.read_bytes() for p in self.folder.iterdir()})
+
     def test_pagination(self):
         g = batch.BatchGitHub("example/repo", "token")
         with patch.object(g, "_call", side_effect=[list(range(100)), [100]]) as call:

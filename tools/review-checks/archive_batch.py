@@ -284,7 +284,7 @@ def measure(github, number, attempts, findings, result):
     )
 
 
-def check_history(github, pull, now, result):
+def check_history(github, pull, now, result, *, existing):
     """An artifact can outlast a check, and a check can outlast its artifact."""
     number = pull["number"]
     commits, replaced = reviewed_commits(github, number)
@@ -335,10 +335,15 @@ def check_history(github, pull, now, result):
         elif item.get("created_at"):
             date = instant(item["created_at"]) + timedelta(days=90)
         else:
-            continue
-        deadlines.append(date)
-        if item.get("expired") or date <= now:
-            raise Gap(f"expired artifact {int(item['id'])}", "missing evidence")
+            date = None
+        if item.get("expired") or (date is not None and date <= now):
+            message = f"expired artifact {int(item['id'])}"
+            if not existing:
+                raise Gap(message, "missing evidence")
+            # Another copy may still verify. Audit the live attempt and seal below.
+            result["warnings"].append(message)
+        elif date is not None:
+            deadlines.append(date)
     deadlines.extend(
         instant(r["started_at"] or r["captured_at"]) + timedelta(days=90) for r in records
     )
@@ -423,7 +428,7 @@ def process(github, folder, pull, result, *, write, auditing, now):
         if not auditing:
             return "pending reconciliation" if result["problems"] else "existing"
     comments = checked_comments(github, n)
-    refused = check_history(github, pull, now, result)
+    refused = check_history(github, pull, now, result, existing=existing)
     if auditing:
         _, problems = audit(github, folder, n)
         result["problems"].extend(problems)
