@@ -328,8 +328,6 @@ def check_history(github, pull, now, result, *, existing):
     for index, item in enumerate(github.artifacts(), 1):
         if not re.match(rf"review-(?:attempt-)?{number}-[0-9a-f]{{40}}-", item["name"]):
             continue
-        if item["name"].startswith("review-attempt-") and item["name"] not in starts:
-            raise Gap("attempt artifact without matching check", "missing evidence")
         expired = item.get("expired")
         date = None
         if not expired:
@@ -350,6 +348,8 @@ def check_history(github, pull, now, result, *, existing):
             result["warnings"].append(message)
         elif date is not None:
             deadlines.append(date)
+        if item["name"].startswith("review-attempt-") and item["name"] not in starts:
+            raise Gap("attempt artifact without matching check", "missing evidence")
     deadlines.extend(
         instant(r["started_at"] or r["captured_at"]) + timedelta(days=90) for r in records
     )

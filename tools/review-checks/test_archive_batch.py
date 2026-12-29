@@ -439,6 +439,15 @@ class Batch(unittest.TestCase):
                 self.assertEqual(report["audit"], "PASS", report)
                 self.assertIn("expired artifact 21", str(report["results"][0]["warnings"]))
 
+    def test_expired_orphan_start_keeps_its_warning_and_blocks_audit(self):
+        self.assert_archivable(self.one)
+        orphan = {"name": f"review-attempt-300-{'c' * 40}-lost", "expired": True, "id": 23}
+        with patch.object(Repository, "artifacts", return_value=[orphan]):
+            report = self.collect(self.one, auditing=True)
+        self.assertEqual(report["audit"], "INCOMPLETE")
+        self.assertIn("without matching check", str(report["results"][0]["problems"]))
+        self.assertIn("expired artifact 23", report["results"][0]["warnings"])
+
     def test_bad_expired_copy_ids_do_not_hide_verified_evidence(self):
         h = assigned(author="codex")
         review(h, "claude")
