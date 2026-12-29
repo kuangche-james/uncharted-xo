@@ -143,6 +143,13 @@ wait
                 self.assertEqual(self.suites("passed"), {"review-checks"})
                 (self.repo / path).unlink()
 
+    def test_archive_staging_checks_use_the_repository_ignore_rules(self):
+        self.write(".gitignore", "new-rule/\n")
+        self.commit()
+
+        self.assertEqual(self.run_checks(), 0, self.out)
+        self.assertEqual(self.suites("passed"), {"review-checks"})
+
     def test_a_path_no_suite_claims_runs_everything(self):
         self.write("somewhere/new.sh", "true\n")
         self.commit()
