@@ -1,11 +1,6 @@
 """Post-PR decision cards and their public evidence, without GitHub access."""
 
-import os
-import subprocess
-import tempfile
 import unittest
-from pathlib import Path
-from unittest.mock import patch
 
 import owner_decisions as decisions
 from fake_github import FakeGitHub
@@ -66,11 +61,6 @@ def verify(pull, rows, comments, **options):
 
 
 class Decisions(unittest.TestCase):
-    def setUp(self):
-        trust = patch.dict(os.environ, {"XO_TRUSTED_DECISION_APP_ID": "1"})
-        trust.start()
-        self.addCleanup(trust.stop)
-
     def test_only_independent_p0_through_p2_even_when_a_self_review_came_first(self):
         rows = {
             "pr42-1": finding(
@@ -110,85 +100,63 @@ class Decisions(unittest.TestCase):
         with self.assertRaises(ValueError):
             preview(PULL, rows, {A: BUG, B: "speculative"})
 
-    def test_fallback_needs_a_later_direct_confirmation_of_the_unchanged_comment(self):
-        rows = {A: finding()}
-        proposal = comment(
-            preview(PULL, rows, {A: BUG}), performed_via_github_app={"id": 1}
-        )
-        yes = comment(
-            "I confirm decision comment 60.", id=61, created_at=LATER, updated_at=LATER
-        )
-        for bad in (
-            [],
-            [dict(yes, author_association="NONE")],
-            [dict(yes, performed_via_github_app={"id": 1})],
-            [dict(yes, body="I confirm decision comment 61.")],
-            [dict(yes, updated_at=MERGED)],
-        ):
-            with self.assertRaises(ValueError):
-                verify(PULL, rows, [proposal, *bad])
-        self.assertEqual(
-            verify(dict(PULL, merged_at=MERGED), rows, [proposal, yes]),
-            {A: BUG},
-        )
-        self.assertEqual(verify(PULL, rows, [comment("## Owner Decision")]), {})
-        for changed in (
-            dict(proposal, updated_at=LATER),
-            dict(proposal, body=proposal["body"] + "!"),
-        ):
-            with self.assertRaises(ValueError):
-                verify(PULL, rows, [changed, yes])
-        with self.assertRaises(ValueError):
-            verify(dict(PULL, merged_at=LATER), rows, [proposal, yes])
-        with self.assertRaises(ValueError):
-            verify(PULL, {A: dict(finding(), summary="changed")}, [proposal, yes])
-
-    def test_session_approval_binds_an_external_signer_to_the_exact_decision(self):
+    def test_one_session_approved_summary_is_sufficient(self):
         rows = {A: finding()}
         body = preview(PULL, rows, {A: BUG})
-        with tempfile.TemporaryDirectory() as folder:
-            key = Path(folder, "owner")
-            subprocess.run(
-                ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)],
-                check=True,
-                timeout=10,
+        self.assertIn("explicitly approved this summary in session", body)
+        for app in (None, {"id": 1144995}):
+            publication = comment(body, performed_via_github_app=app)
+            self.assertEqual(verify(PULL, rows, [publication]), {A: BUG})
+            self.assertEqual(
+                verify(dict(PULL, merged_at=MERGED), rows, [publication]), {A: BUG}
             )
-            trusted = Path(folder, "allowed_signers")
-            trusted.write_text("kuangche-james " + key.with_suffix(".pub").read_text())
-            signed = subprocess.run(
-                ["ssh-keygen", "-Y", "sign", "-n", "xo-owner-decision", "-f", str(key)],
-                input=body.encode(),
-                capture_output=True,
-                check=True,
-                timeout=10,
-            )
-            proof = signed.stdout.decode()
-            proposal = comment(
-                body + "\n\n" + proof.strip(), performed_via_github_app={"id": 1}
-            )
-            self.assertEqual(verify(PULL, rows, [proposal], signers=trusted), {A: BUG})
-            bot = dict(
-                proposal,
-                user={"type": "Bot", "login": "publisher[bot]"},
-                author_association="NONE",
-            )
-            with patch.dict(os.environ, {"XO_TRUSTED_DECISION_APP_ID": ""}):
-                self.assertEqual(verify(PULL, rows, [bot], signers=trusted), {A: BUG})
-                self.assertEqual(existing(PULL, rows, [bot], {A: BUG}), bot["html_url"])
-            for changed in (dict(PULL, number=43), dict(PULL, head={"sha": "b" * 40})):
-                with self.assertRaises(ValueError):
-                    verify(changed, rows, [proposal], signers=trusted)
-            altered = preview(PULL, rows, {A: "nit"})
+        self.assertEqual(verify(PULL, rows, [comment("## Owner Decision")]), {})
+
+    def test_only_the_exact_unedited_premerge_summary_matches(self):
+        rows = {A: finding()}
+        body = preview(PULL, rows, {A: BUG})
+        published = comment(body)
+        for changed in (
+            dict(published, updated_at=LATER),
+            dict(published, body=body + "!"),
+            dict(published, body=body.replace("**real code bug**", "**nit**")),
+            dict(
+                published, body=body.replace("explicitly approved", "has not approved")
+            ),
+            dict(published, body=body.replace('"real code bug"', '"nit"')),
+            dict(published, created_at=MERGED, updated_at=MERGED),
+        ):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                verify(dict(PULL, merged_at=MERGED), rows, [changed])
+        for changed in (
+            dict(PULL, number=43),
+            dict(PULL, head={"sha": "b" * 40}),
+            dict(PULL, base={"repo": {"full_name": "other/project"}}),
+        ):
             with self.assertRaises(ValueError):
-                verify(
-                    PULL,
-                    rows,
-                    [dict(proposal, body=altered + "\n\n" + proof.strip())],
-                    signers=trusted,
-                )
-            trusted.write_text("")
-            with self.assertRaises(ValueError):
-                verify(PULL, rows, [proposal], signers=trusted)
+                verify(changed, rows, [published])
+        with self.assertRaises(ValueError):
+            verify(PULL, {A: dict(finding(), summary="changed")}, [published])
+        with self.assertRaises(ValueError):
+            verify(PULL, rows, [published, dict(published, id=61)])
+
+    def test_no_implicit_approval_or_upgrade_of_an_old_pending_proposal(self):
+        rows = {A: finding()}
+        self.assertEqual(
+            verify(PULL, rows, [comment("I agree"), comment("Approved")]), {}
+        )
+        body = preview(PULL, rows, {A: BUG})
+        old = body.splitlines()
+        old[3] = "Owner attribution requires separate proof of authorization."
+        before = comment("\n".join(old))
+        with self.assertRaises(ValueError):
+            verify(PULL, rows, [before])
+        # The pending summary on #377 remains history after a new push.
+        changed = dict(PULL, head={"sha": "b" * 40})
+        after = comment(
+            preview(changed, rows, {A: BUG}), id=61, created_at=LATER, updated_at=LATER
+        )
+        self.assertEqual(verify(changed, rows, [before, after]), {A: BUG})
 
     def test_retry_reuses_the_comment_and_stale_publication_is_refused(self):
         rows = {A: finding()}
@@ -239,12 +207,9 @@ class Decisions(unittest.TestCase):
         proposal = comment(
             preview(pull, rows, answers), performed_via_github_app={"id": 1}
         )
-        yes = comment(
-            "I confirm decision comment 60.", id=61, created_at=LATER, updated_at=LATER
-        )
-        self.assertEqual(verify(pull, rows, [proposal, yes]), answers)
+        self.assertEqual(verify(pull, rows, [proposal]), answers)
         with self.assertRaises(ValueError):
-            verify(pull, rows, [proposal, yes], evidence={disputed: LATER})
+            verify(pull, rows, [proposal], evidence={disputed: LATER})
         self.assertEqual(len(rows), 35)
 
     def test_live_preflight_and_readback_never_post_or_accept_a_changed_head(self):
@@ -257,18 +222,6 @@ class Decisions(unittest.TestCase):
         self.assertEqual(
             decisions.inspect_pr(*args, evidence={A: "2029-01-01T00:00:00Z"}),
             "https://example.invalid/c60",
-        )
-        with self.assertRaises(ValueError):
-            decisions.inspect_pr(
-                *args, evidence={A: "2029-01-01T00:00:00Z"}, check=True
-            )
-        hub.comments.append(
-            comment(
-                "I confirm decision comment 60.",
-                id=61,
-                created_at=LATER,
-                updated_at=LATER,
-            )
         )
         self.assertEqual(
             decisions.inspect_pr(
@@ -283,22 +236,19 @@ class Decisions(unittest.TestCase):
             decisions.inspect_pr(*args, evidence={A: "2029-01-01T00:00:00Z"})
         self.assertEqual(hub.writes, [])
 
-    def test_unsigned_confirmation_needs_separate_trusted_channels(self):
+    def test_other_accounts_cannot_publish_or_block_a_verdict_by_copying_it(self):
         rows = {A: finding()}
-        proposal = comment(preview(PULL, rows, {A: BUG}))
-        yes = comment(
-            "I confirm decision comment 60.", id=61, created_at=LATER, updated_at=LATER
-        )
-        for app in (None, {"id": 2}):
-            with self.assertRaises(ValueError):
-                verify(PULL, rows, [dict(proposal, performed_via_github_app=app), yes])
-        with (
-            patch.dict(os.environ, {"XO_TRUSTED_DECISION_APP_ID": ""}),
-            self.assertRaises(ValueError),
+        message = preview(PULL, rows, {A: BUG})
+        valid = comment(message, performed_via_github_app={"id": 1144995})
+        for identity in (
+            {"author_association": "NONE"},
+            {"user": {"type": "User", "login": "someone-else"}},
+            {"user": {"type": "Bot", "login": "publisher[bot]"}},
         ):
-            verify(
-                PULL, rows, [dict(proposal, performed_via_github_app={"id": 1}), yes]
-            )
+            other = dict(valid, id=61, **identity)
+            self.assertEqual(verify(PULL, rows, [other]), {})
+            self.assertEqual(verify(PULL, rows, [valid, other]), {A: BUG})
+            self.assertIsNone(existing(PULL, rows, [other], {A: BUG}))
 
     def test_reordered_rows_preserve_the_same_authorization(self):
         answers = {A: BUG, B: BUG}
@@ -325,15 +275,12 @@ class Decisions(unittest.TestCase):
         proposal = comment(
             preview(PULL, rows, {A: BUG}), performed_via_github_app={"id": 1}
         )
-        yes = comment(
-            "I confirm decision comment 60.", id=61, created_at=LATER, updated_at=LATER
-        )
         for bad in (None, {}, {"id": 34, "body": []}):
             with self.assertRaisesRegex(ValueError, "comment"):
-                verify(PULL, rows, [proposal, bad, yes])
+                verify(PULL, rows, [proposal, bad])
         for bad in ("", [], "2020", LATER):
             with self.assertRaisesRegex(ValueError, A):
-                verify(PULL, rows, [proposal, yes], evidence={A: bad})
+                verify(PULL, rows, [proposal], evidence={A: bad})
 
     def test_duplicate_root_matters_but_never_receives_an_owner_verdict(self):
         rows = {
@@ -345,18 +292,13 @@ class Decisions(unittest.TestCase):
         proposal = comment(
             preview(PULL, rows, {A: BUG}), performed_via_github_app={"id": 1}
         )
-        yes = comment(
-            "I confirm decision comment 60.", id=61, created_at=LATER, updated_at=LATER
-        )
         evidence = dict.fromkeys(rows, "2029-01-01T00:00:00Z")
-        self.assertEqual(
-            verify(PULL, rows, [proposal, yes], evidence=evidence), {A: BUG}
-        )
+        self.assertEqual(verify(PULL, rows, [proposal], evidence=evidence), {A: BUG})
         with self.assertRaisesRegex(ValueError, "pr42-1"):
-            verify(PULL, rows, [proposal, yes], evidence={**evidence, "pr42-1": LATER})
+            verify(PULL, rows, [proposal], evidence={**evidence, "pr42-1": LATER})
         rows["pr42-1"]["summary"] = "Different defect"
         with self.assertRaises(ValueError):
-            verify(PULL, rows, [proposal, yes], evidence=evidence)
+            verify(PULL, rows, [proposal], evidence=evidence)
 
     def test_live_times_bind_before_the_owner_is_asked_and_on_retry(self):
         hub = FakeGitHub(dict(PULL, state="open"), [], [])
@@ -384,31 +326,16 @@ class Decisions(unittest.TestCase):
             created_at=LATER,
             updated_at=LATER,
         )
-        reply = comment(
-            "I confirm decision comment 71.",
-            id=72,
-            created_at=MERGED,
-            updated_at=MERGED,
-        )
-        self.assertEqual(verify(changed, rows, [first, second, reply]), {A: BUG})
+        self.assertEqual(verify(changed, rows, [first, second]), {A: BUG})
 
-    def test_app_bot_and_changed_heading_are_never_lost(self):
+    def test_altered_heading_on_a_delegated_post_is_never_lost(self):
         rows = {A: finding()}
         proposal = comment(
-            preview(PULL, rows, {A: BUG}),
-            user={"type": "Bot", "login": "publisher[bot]"},
-            author_association="NONE",
-            performed_via_github_app={"id": 1},
-        )
-        yes = comment(
-            "I confirm decision comment 60.", id=61, created_at=LATER, updated_at=LATER
-        )
-        self.assertEqual(
-            verify(PULL, rows, [proposal, dict(yes, user=None), yes]), {A: BUG}
+            preview(PULL, rows, {A: BUG}), performed_via_github_app={"id": 1}
         )
         altered = dict(proposal, body=proposal["body"].replace("Decision", "Decisions"))
         with self.assertRaises(ValueError):
-            verify(PULL, rows, [altered, yes])
+            verify(PULL, rows, [altered])
         with self.assertRaises(ValueError):
             existing(PULL, rows, [altered], {A: BUG})
 

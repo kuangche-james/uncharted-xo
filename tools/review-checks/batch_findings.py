@@ -164,7 +164,7 @@ def direct_owner(comment):
 
 
 def unrelated(comment, warnings):
-    """Ignore imitations of legacy blocks and submissions, never filter Step 7 proof."""
+    """Ignore imitations of legacy blocks and submissions, never filter the Step 7 summary."""
     user = comment.get("user")
     if (
         not isinstance(user, dict)
