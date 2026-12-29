@@ -325,7 +325,7 @@ def check_history(github, pull, now, result, *, existing):
     starts = {attempt_name(r) for r in records}
     deadlines = []
 
-    for item in github.artifacts():
+    for index, item in enumerate(github.artifacts(), 1):
         if not re.match(rf"review-(?:attempt-)?{number}-[0-9a-f]{{40}}-", item["name"]):
             continue
         if item["name"].startswith("review-attempt-") and item["name"] not in starts:
@@ -337,7 +337,11 @@ def check_history(github, pull, now, result, *, existing):
         else:
             date = None
         if item.get("expired") or (date is not None and date <= now):
-            message = f"expired artifact {int(item['id'])}"
+            artifact_id = item.get("id")
+            if type(artifact_id) is int and 0 < artifact_id < 2**63:
+                message = f"expired artifact {artifact_id}"
+            else:
+                message = f"expired artifact at position {index} (invalid ID)"
             if not existing:
                 raise Gap(message, "missing evidence")
             # Another copy may still verify. Audit the live attempt and seal below.

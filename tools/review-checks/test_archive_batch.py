@@ -434,6 +434,21 @@ class Batch(unittest.TestCase):
                 self.assertEqual(report["audit"], "PASS", report)
                 self.assertIn("expired artifact 21", str(report["results"][0]["warnings"]))
 
+    def test_bad_expired_copy_ids_do_not_hide_verified_evidence(self):
+        h = assigned(author="codex")
+        review(h, "claude")
+        mark_merged(h)
+        self.assert_archivable(h)
+        old = {"name": h.artifacts[-1]["name"], "expired": True}
+        copies = [old, *(dict(old, id=value) for value in ([], True, 1.9, 2**80))]
+        with patch.object(Repository, "artifacts", return_value=[*copies, *h.artifacts]):
+            report = self.collect(h, auditing=True)
+        self.assertEqual(report["audit"], "PASS", report)
+        self.assertEqual(
+            report["results"][0]["warnings"],
+            [f"expired artifact at position {i} (invalid ID)" for i in range(1, 6)],
+        )
+
     def test_expiry_never_substitutes_saved_rows_for_live_evidence(self):
         h = assigned(author="codex")
         review(h, "claude")
