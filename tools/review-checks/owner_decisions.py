@@ -246,7 +246,10 @@ def existing(pull, rows, comments, answers, *, evidence):
     body = preview(pull, rows, answers, evidence=evidence)
     if item["body"].replace("\r\n", "\n") != body:
         raise ValueError("reconcile previous decision evidence before posting")
-    return item["html_url"]
+    url = f"https://github.com/{REPO}/pull/{pull['number']}#issuecomment-{item['id']}"
+    if item.get("html_url") != url:
+        raise ValueError("invalid decision URL, reconcile before retrying")
+    return url
 
 
 def inspect_pr(github, number, head, rows, answers, *, evidence, check=False):

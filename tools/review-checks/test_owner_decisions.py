@@ -26,6 +26,7 @@ def finding(priority="P2", *, stage="post-pr", reviewer="claude", same_as=None):
     }
 
 
+URL = "https://github.com/kuangche-james/uncharted-xo/pull/42#issuecomment-60"
 BUG = "real code bug"
 PULL = {
     "number": 42,
@@ -161,7 +162,7 @@ class Decisions(unittest.TestCase):
     def test_retry_reuses_the_comment_and_stale_publication_is_refused(self):
         rows = {A: finding()}
         message = preview(PULL, rows, {A: BUG})
-        draft = comment(message)
+        draft = comment(message, html_url=URL)
         self.assertIsNone(existing(PULL, rows, [], {A: BUG}))
         self.assertEqual(existing(PULL, rows, [draft], {A: BUG}), draft["html_url"])
         for previous in (
@@ -218,16 +219,16 @@ class Decisions(unittest.TestCase):
         args = (hub, 42, "a" * 40, rows, {A: BUG})
         proposal = decisions.inspect_pr(*args, evidence={A: "2029-01-01T00:00:00Z"})
         self.assertEqual(proposal, preview(PULL, rows, {A: BUG}))
-        hub.comments.append(comment(proposal, performed_via_github_app={"id": 1}))
+        hub.comments.append(comment(proposal, html_url=URL, performed_via_github_app={"id": 1}))
         self.assertEqual(
             decisions.inspect_pr(*args, evidence={A: "2029-01-01T00:00:00Z"}),
-            "https://example.invalid/c60",
+            URL,
         )
         self.assertEqual(
             decisions.inspect_pr(
                 *args, evidence={A: "2029-01-01T00:00:00Z"}, check=True
             ),
-            "https://example.invalid/c60",
+            URL,
         )
         with self.assertRaisesRegex(ValueError, A):
             decisions.inspect_pr(*args, evidence={A: LATER}, check=True)
@@ -235,6 +236,20 @@ class Decisions(unittest.TestCase):
         with self.assertRaises(ValueError):
             decisions.inspect_pr(*args, evidence={A: "2029-01-01T00:00:00Z"})
         self.assertEqual(hub.writes, [])
+
+    def test_bad_publication_link_never_becomes_a_new_draft_or_verified_link(self):
+        hub = FakeGitHub(dict(PULL, state="open"), [], [])
+        args = (hub, 42, "a" * 40, {A: finding()}, {A: BUG})
+        evidence = {A: "2029-01-01T00:00:00Z"}
+        body = decisions.inspect_pr(*args, evidence=evidence)
+        for link in (None, "", " ", 5, URL + "1"):
+            hub.comments[:] = [comment(body, html_url=link)]
+            for check in (False, True):
+                with (
+                    self.subTest(link=link, check=check),
+                    self.assertRaisesRegex(ValueError, "decision URL"),
+                ):
+                    decisions.inspect_pr(*args, evidence=evidence, check=check)
 
     def test_other_accounts_cannot_publish_or_block_a_verdict_by_copying_it(self):
         rows = {A: finding()}
