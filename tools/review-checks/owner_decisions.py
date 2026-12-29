@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import re
 import subprocess
 import tempfile
@@ -20,14 +21,57 @@ REPO = "kuangche-james/uncharted-xo"
 def groups(rows):
     """One card per defect, with only the independent reports eligible for attribution."""
     cards = {}
+    bad = []
     for key, row in rows.items():
-        if (
-            row["stage"] == "post-pr"
-            and row["reviewer"] in REVIEWERS
-            and row["severity_raw"] in ("P0", "P1", "P2")
-        ):
-            cards.setdefault(row["same_as"] or key, []).append(key)
-    return list(cards.values())
+        try:
+            if (
+                row["stage"] in ("self-review", "ci", "owner")
+                and row["reviewer"] not in REVIEWERS
+            ):
+                continue
+            priority = row["severity_raw"]
+            prefix = f"{row['reviewer']}:{row['reviewed_sha']}:{row['round']}:"
+            fix = row["fixed_in"]
+            resolution = row["resolution"]
+            pattern = {"fixed": r"[a-f0-9]{7}", "filed": r"#[1-9][0-9]*"}.get(
+                resolution
+            )
+            root = row["same_as"]
+            if not (
+                row["stage"] == "post-pr"
+                and row["reviewer"] in REVIEWERS
+                and priority in ("P0", "P1", "P2", "P3")
+                and type(row["round"]) is int
+                and 0 < row["round"] < 2**63
+                and key.startswith(prefix)
+                and re.fullmatch(r"[a-z]+:[a-f0-9]{7}:[1-9][0-9]*:[1-9][0-9]*", key)
+                and row["verdict_by"] == "agent"
+                and row["verdict"] in VERDICTS
+                and isinstance(row["summary"], str)
+                and row["summary"].strip()
+                and (
+                    re.fullmatch(pattern, fix)
+                    if pattern
+                    else (
+                        resolution in ("open", "accepted-risk", "answered")
+                        and fix is None
+                    )
+                )
+                and (root is None or rows[root]["same_as"] is None)
+            ):
+                raise ValueError
+            if priority != "P3":
+                cards.setdefault(root or key, []).append(key)
+        except (KeyError, ValueError, TypeError, AttributeError):
+            bad.append(str(key))
+    # An incomplete set would silently omit questions from an owner's authorization.
+    if bad:
+        raise ValueError("invalid source rows: " + ", ".join(bad))
+    return sorted(sorted(card) for card in cards.values())
+
+
+def _scope(rows, keys):
+    return set(keys) | {rows[key]["same_as"] or key for key in keys}
 
 
 def preview(pull, rows, answers):
@@ -40,19 +84,12 @@ def preview(pull, rows, answers):
         raise ValueError("clarify every eligible verdict before publication")
     if not keys:
         return ""
-    for key in keys:
-        row = rows[key]
-        prefix = f"{row['reviewer']}:{row['reviewed_sha']}:{row['round']}:"
-        if (
-            not key.startswith(prefix)
-            or not re.fullmatch(r"[a-z]+:[a-f0-9]{7}:[1-9][0-9]*:[1-9][0-9]*", key)
-            or row["verdict_by"] != "agent"
-            or row["verdict"] not in VERDICTS
-        ):
-            raise ValueError("invalid source ID or disposition")
     head = pull["head"]["sha"]
-    if pull["base"]["repo"]["full_name"] != REPO or not re.fullmatch(
-        "[0-9a-f]{40}", head
+    if (
+        type(pull["number"]) is not int
+        or pull["number"] <= 0
+        or pull["base"]["repo"]["full_name"] != REPO
+        or not re.fullmatch("[0-9a-f]{40}", head)
     ):
         raise ValueError("wrong repository or head")
     lines = [
@@ -74,7 +111,9 @@ def preview(pull, rows, answers):
                 f"- {row['severity_raw']} `{summary}` — **{verdict}** "
                 f"({row['resolution']}{fix}) · `{key}`"
             )
-    snapshot = json.dumps({key: rows[key] for key in keys}, sort_keys=True)
+    snapshot = json.dumps(
+        {key: rows[key] for key in _scope(rows, keys)}, sort_keys=True, allow_nan=False
+    )
     fingerprint = hashlib.sha256(snapshot.encode()).hexdigest()
     lines += [
         "",
@@ -98,9 +137,25 @@ def _time(comment, pull):
 
 
 def _proposals(comments):
-    return [
-        c for c in comments if c["body"].strip().startswith(TITLE) and _owner_account(c)
-    ]
+    found, bad = [], []
+    for index, comment in enumerate(comments, 1):
+        try:
+            if not isinstance(comment["body"], str):
+                raise TypeError
+            if comment["body"].strip().startswith(TITLE) and _owner_account(comment):
+                if (
+                    comment["user"]["login"] != "kuangche-james"
+                    or type(comment["id"]) is not int
+                    or not 0 < comment["id"] < 2**63
+                ):
+                    raise ValueError
+                found.append(comment)
+        except (KeyError, ValueError, TypeError, AttributeError):
+            bad.append(str(index))
+    if bad:
+        # An unreadable body could hide a conflicting decision.
+        raise ValueError("unreadable comments at positions " + ", ".join(bad))
+    return found
 
 
 def _check_signature(body, signature, signers):
@@ -136,7 +191,7 @@ def _check_signature(body, signature, signers):
         raise ValueError("cannot verify session authorization") from None
 
 
-def verify(pull, rows, comments, *, evidence=None, signers=None):
+def verify(pull, rows, comments, *, evidence, signers=None):
     """Return only verified owner verdicts. Leave legacy comments to the existing reader."""
     proposals = _proposals(comments)
     if not proposals:
@@ -153,11 +208,16 @@ def verify(pull, rows, comments, *, evidence=None, signers=None):
     )
     if not isinstance(answers, dict) or body != preview(pull, rows, answers):
         raise ValueError("decision scope or evidence changed")
-    if evidence is not None and any(
-        key not in evidence or evidence[key] >= proposal["created_at"]
-        for key in answers
-    ):
-        raise ValueError("missing or newer dispositions")
+    bad = []
+    for key in _scope(rows, answers):
+        try:
+            stamp = datetime.strptime(evidence[key], "%Y-%m-%dT%H:%M:%SZ")
+            if stamp >= created:
+                raise ValueError
+        except (KeyError, TypeError, ValueError):
+            bad.append(key)
+    if bad:
+        raise ValueError("missing or newer evidence for " + ", ".join(sorted(bad)))
     if marker:
         _check_signature(
             body,
@@ -165,10 +225,20 @@ def verify(pull, rows, comments, *, evidence=None, signers=None):
             signers or Path.home() / ".config/uncharted-xo/allowed_signers",
         )
         return answers
+    # The trusted operator opts in only when the agent has app-only access.
+    app = proposal.get("performed_via_github_app")
+    if not (
+        isinstance(app, dict)
+        and type(app.get("id")) is int
+        and app["id"] > 0
+        and str(app["id"]) == os.environ.get("XO_TRUSTED_DECISION_APP_ID")
+    ):
+        raise ValueError("no trusted separation between publisher and owner")
     confirmation = f"I confirm decision comment {proposal['id']}."
     for reply in comments:
         if (
             reply["body"].strip() == confirmation
+            and reply.get("user", {}).get("login") == "kuangche-james"
             and "performed_via_github_app" in reply
             and unedited_from_owner(reply)
             and _time(reply, pull) > created
@@ -200,7 +270,7 @@ def existing(pull, rows, comments, answers):
     raise ValueError("reconcile previous decision evidence before posting")
 
 
-def inspect_pr(github, number, head, rows, answers, *, check=False):
+def inspect_pr(github, number, head, rows, answers, *, evidence, check=False):
     """Read-only guard around the agent's authorized post. Return Markdown or an existing URL."""
     comments = github.issue_comments(number)
     pull = github.pull_request(number)
@@ -209,6 +279,8 @@ def inspect_pr(github, number, head, rows, answers, *, check=False):
     if not groups(rows) and not answers and not _proposals(comments):
         return ""
     url = existing(pull, rows, comments, answers)
-    if check and (not url or verify(pull, rows, comments) != answers):
+    if check and (
+        not url or verify(pull, rows, comments, evidence=evidence) != answers
+    ):
         raise ValueError("missing owner authorization")
     return url or preview(pull, rows, answers)

@@ -1,9 +1,11 @@
 """Post-PR decision cards and their public evidence, without GitHub access."""
 
+import os
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import owner_decisions as decisions
 from fake_github import FakeGitHub
@@ -42,7 +44,17 @@ B = "claude:1234567:1:2"
 C = "antigravity:1234567:1:1"
 
 
+def verify(pull, rows, comments, **options):
+    options.setdefault("evidence", dict.fromkeys(rows, "2029-01-01T00:00:00Z"))
+    return decisions.verify(pull, rows, comments, **options)
+
+
 class Decisions(unittest.TestCase):
+    def setUp(self):
+        trust = patch.dict(os.environ, {"XO_TRUSTED_DECISION_APP_ID": "1"})
+        trust.start()
+        self.addCleanup(trust.stop)
+
     def test_only_independent_p0_through_p2_even_when_a_self_review_came_first(self):
         rows = {
             "pr42-1": finding(
@@ -59,7 +71,7 @@ class Decisions(unittest.TestCase):
             C: finding("P1", reviewer="antigravity", same_as="pr42-1"),
             "claude:1234567:1:3": finding("P3"),
         }
-        self.assertEqual(decisions.groups(rows), [[A, C], [B]])
+        self.assertEqual(decisions.groups(rows), [[C, A], [B]])
         self.assertEqual(decisions.groups({"pr42-1": rows["pr42-1"]}), [])
 
     def test_mixed_answers_are_explicit_and_do_not_rewrite_resolutions(self):
@@ -98,26 +110,22 @@ class Decisions(unittest.TestCase):
             [dict(yes, updated_at=MERGED)],
         ):
             with self.assertRaises(ValueError):
-                decisions.verify(PULL, rows, [proposal, *bad])
+                verify(PULL, rows, [proposal, *bad])
         self.assertEqual(
-            decisions.verify(dict(PULL, merged_at=MERGED), rows, [proposal, yes]),
+            verify(dict(PULL, merged_at=MERGED), rows, [proposal, yes]),
             {A: BUG},
         )
-        self.assertEqual(
-            decisions.verify(PULL, rows, [comment("## Owner Decision")]), {}
-        )
+        self.assertEqual(verify(PULL, rows, [comment("## Owner Decision")]), {})
         for changed in (
             dict(proposal, updated_at=LATER),
             dict(proposal, body=proposal["body"] + "!"),
         ):
             with self.assertRaises(ValueError):
-                decisions.verify(PULL, rows, [changed, yes])
+                verify(PULL, rows, [changed, yes])
         with self.assertRaises(ValueError):
-            decisions.verify(dict(PULL, merged_at=LATER), rows, [proposal, yes])
+            verify(dict(PULL, merged_at=LATER), rows, [proposal, yes])
         with self.assertRaises(ValueError):
-            decisions.verify(
-                PULL, {A: dict(finding(), summary="changed")}, [proposal, yes]
-            )
+            verify(PULL, {A: dict(finding(), summary="changed")}, [proposal, yes])
 
     def test_session_approval_binds_an_external_signer_to_the_exact_decision(self):
         rows = {A: finding()}
@@ -142,15 +150,13 @@ class Decisions(unittest.TestCase):
             proposal = comment(
                 body + "\n\n" + proof.strip(), performed_via_github_app={"id": 1}
             )
-            self.assertEqual(
-                decisions.verify(PULL, rows, [proposal], signers=trusted), {A: BUG}
-            )
+            self.assertEqual(verify(PULL, rows, [proposal], signers=trusted), {A: BUG})
             for changed in (dict(PULL, number=43), dict(PULL, head={"sha": "b" * 40})):
                 with self.assertRaises(ValueError):
-                    decisions.verify(changed, rows, [proposal], signers=trusted)
+                    verify(changed, rows, [proposal], signers=trusted)
             altered = decisions.preview(PULL, rows, {A: "nit"})
             with self.assertRaises(ValueError):
-                decisions.verify(
+                verify(
                     PULL,
                     rows,
                     [dict(proposal, body=altered + "\n\n" + proof.strip())],
@@ -158,7 +164,7 @@ class Decisions(unittest.TestCase):
                 )
             trusted.write_text("")
             with self.assertRaises(ValueError):
-                decisions.verify(PULL, rows, [proposal], signers=trusted)
+                verify(PULL, rows, [proposal], signers=trusted)
 
     def test_retry_reuses_the_comment_and_stale_publication_is_refused(self):
         rows = {A: finding()}
@@ -208,25 +214,32 @@ class Decisions(unittest.TestCase):
             for group in decisions.groups(rows)
             for key in group
         }
-        proposal = comment(decisions.preview(pull, rows, answers))
+        proposal = comment(
+            decisions.preview(pull, rows, answers), performed_via_github_app={"id": 1}
+        )
         yes = comment(
             "I confirm decision comment 60.", id=61, created_at=LATER, updated_at=LATER
         )
-        self.assertEqual(decisions.verify(pull, rows, [proposal, yes]), answers)
+        self.assertEqual(verify(pull, rows, [proposal, yes]), answers)
         with self.assertRaises(ValueError):
-            decisions.verify(pull, rows, [proposal, yes], evidence={disputed: LATER})
+            verify(pull, rows, [proposal, yes], evidence={disputed: LATER})
         self.assertEqual(len(rows), 35)
 
     def test_live_preflight_and_readback_never_post_or_accept_a_changed_head(self):
         hub = FakeGitHub(dict(PULL, state="open"), [], [])
         rows = {A: finding()}
         args = (hub, 42, "a" * 40, rows, {A: BUG})
-        proposal = decisions.inspect_pr(*args)
+        proposal = decisions.inspect_pr(*args, evidence={A: "2029-01-01T00:00:00Z"})
         self.assertEqual(proposal, decisions.preview(PULL, rows, {A: BUG}))
-        hub.comments.append(comment(proposal))
-        self.assertEqual(decisions.inspect_pr(*args), "https://example.invalid/c60")
+        hub.comments.append(comment(proposal, performed_via_github_app={"id": 1}))
+        self.assertEqual(
+            decisions.inspect_pr(*args, evidence={A: "2029-01-01T00:00:00Z"}),
+            "https://example.invalid/c60",
+        )
         with self.assertRaises(ValueError):
-            decisions.inspect_pr(*args, check=True)
+            decisions.inspect_pr(
+                *args, evidence={A: "2029-01-01T00:00:00Z"}, check=True
+            )
         hub.comments.append(
             comment(
                 "I confirm decision comment 60.",
@@ -236,9 +249,89 @@ class Decisions(unittest.TestCase):
             )
         )
         self.assertEqual(
-            decisions.inspect_pr(*args, check=True), "https://example.invalid/c60"
+            decisions.inspect_pr(
+                *args, evidence={A: "2029-01-01T00:00:00Z"}, check=True
+            ),
+            "https://example.invalid/c60",
         )
+        with self.assertRaisesRegex(ValueError, A):
+            decisions.inspect_pr(*args, evidence={A: LATER}, check=True)
         hub.pull["head"] = {"sha": "b" * 40}
         with self.assertRaises(ValueError):
-            decisions.inspect_pr(*args)
+            decisions.inspect_pr(*args, evidence={A: "2029-01-01T00:00:00Z"})
         self.assertEqual(hub.writes, [])
+
+    def test_unsigned_confirmation_needs_separate_trusted_channels(self):
+        rows = {A: finding()}
+        proposal = comment(decisions.preview(PULL, rows, {A: BUG}))
+        yes = comment(
+            "I confirm decision comment 60.", id=61, created_at=LATER, updated_at=LATER
+        )
+        for app in (None, {"id": 2}):
+            with self.assertRaises(ValueError):
+                verify(PULL, rows, [dict(proposal, performed_via_github_app=app), yes])
+        with (
+            patch.dict(os.environ, {"XO_TRUSTED_DECISION_APP_ID": ""}),
+            self.assertRaises(ValueError),
+        ):
+            verify(
+                PULL, rows, [dict(proposal, performed_via_github_app={"id": 1}), yes]
+            )
+
+    def test_reordered_rows_preserve_the_same_authorization(self):
+        answers = {A: BUG, B: BUG}
+        self.assertEqual(
+            decisions.preview(PULL, {A: finding(), B: finding()}, answers),
+            decisions.preview(PULL, {B: finding(), A: finding()}, answers),
+        )
+
+    def test_bad_source_cannot_disappear_or_inject_a_decision(self):
+        for bad in (
+            None,
+            {},
+            finding(["P2"]),
+            dict(finding(), round="1"),
+            dict(finding(), round=1 << 80),
+            dict(finding(), round=float("nan")),
+            dict(finding(), fixed_in="bad\n@mention"),
+        ):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, B):
+                decisions.groups({A: finding(), B: bad})
+
+    def test_unreadable_comments_or_missing_times_keep_the_record_pending(self):
+        rows = {A: finding()}
+        proposal = comment(
+            decisions.preview(PULL, rows, {A: BUG}), performed_via_github_app={"id": 1}
+        )
+        yes = comment(
+            "I confirm decision comment 60.", id=61, created_at=LATER, updated_at=LATER
+        )
+        for bad in (None, {}, {"id": 34, "body": []}):
+            with self.assertRaisesRegex(ValueError, "comment"):
+                verify(PULL, rows, [proposal, bad, yes])
+        for bad in ("", [], "2020", LATER):
+            with self.assertRaisesRegex(ValueError, A):
+                verify(PULL, rows, [proposal, yes], evidence={A: bad})
+
+    def test_duplicate_root_matters_but_never_receives_an_owner_verdict(self):
+        rows = {
+            "pr42-1": finding(
+                "High", stage="self-review", reviewer="failure-path-check"
+            ),
+            A: finding(same_as="pr42-1"),
+        }
+        proposal = comment(
+            decisions.preview(PULL, rows, {A: BUG}), performed_via_github_app={"id": 1}
+        )
+        yes = comment(
+            "I confirm decision comment 60.", id=61, created_at=LATER, updated_at=LATER
+        )
+        evidence = dict.fromkeys(rows, "2029-01-01T00:00:00Z")
+        self.assertEqual(
+            verify(PULL, rows, [proposal, yes], evidence=evidence), {A: BUG}
+        )
+        with self.assertRaisesRegex(ValueError, "pr42-1"):
+            verify(PULL, rows, [proposal, yes], evidence={**evidence, "pr42-1": LATER})
+        rows["pr42-1"]["summary"] = "Different defect"
+        with self.assertRaises(ValueError):
+            verify(PULL, rows, [proposal, yes], evidence=evidence)
