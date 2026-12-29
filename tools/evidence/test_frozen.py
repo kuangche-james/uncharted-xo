@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -38,6 +39,18 @@ class Copy(unittest.TestCase):
         entry = next(entry for entry in frozen["files"] if entry["path"] == path)
         entry |= {"size": len(content), "sha256": hashlib.sha256(content).hexdigest()}
         manifest.write_text(json.dumps(frozen))
+
+    @contextmanager
+    def preserve(self, *paths):
+        saved = {
+            rel: (self.root / rel).read_bytes()
+            for rel in {*paths, "docs/evidence/m6/manifest.json"}
+        }
+        try:
+            yield
+        finally:
+            for rel, content in saved.items():
+                (self.root / rel).write_bytes(content)
 
     def refused(self, *words):
         done = check(self.root)
@@ -102,19 +115,33 @@ class Files(Copy):
 
     def test_a_manifest_with_a_nonstandard_json_constant_is_refused(self):
         manifest_path = "docs/evidence/m6/manifest.json"
-        for token in ("NaN", "Infinity", "-Infinity"):
+        for token in ("NaN", "Infinity", "-Infinity", "1e309", "-1e309"):
             for target, replacement in (
                 ('"version": 1', f'"version": {token}'),
                 ('"version": 1', f'"extra": {token}, "version": 1'),
             ):
-                with self.subTest(token=token, replacement=replacement):
-                    self.setUp()
+                with self.subTest(token=token, replacement=replacement), self.preserve():
                     manifest = self.root / manifest_path
                     text = manifest.read_text(encoding="utf-8")
                     updated = text.replace(target, replacement, 1)
                     self.assertNotEqual(updated, text)
                     manifest.write_text(updated, encoding="utf-8")
                     self.refused(f"{manifest_path}:", token)
+        with self.preserve():
+            manifest = self.root / manifest_path
+            text = manifest.read_text(encoding="utf-8")
+            updated = text.replace('"version": 1', '"extra": 1.5, "version": 1', 1)
+            self.assertNotEqual(updated, text)
+            manifest.write_text(updated, encoding="utf-8")
+            self.assertEqual(check(self.root).returncode, 0)
+
+    def test_a_deeply_nested_manifest_is_refused_without_a_traceback(self):
+        manifest_path = "docs/evidence/m6/manifest.json"
+        with self.preserve():
+            (self.root / manifest_path).write_text(
+                '{"a":' * 50000 + "1" + "}" * 50000, encoding="utf-8"
+            )
+            self.refused(f"{manifest_path}:", "recursion")
 
 
 class M4(Copy):
@@ -192,31 +219,38 @@ class BadRecords(Copy):
              '"updated_at": {token}'),
         )
         for path, target, template in cases:
-            for token in ("NaN", "Infinity", "-Infinity"):
-                with self.subTest(path=path, token=token):
-                    self.setUp()
+            for token in ("NaN", "Infinity", "-Infinity", "1e309", "-1e309"):
+                with self.subTest(path=path, token=token), self.preserve(path):
                     text = (self.root / path).read_text(encoding="utf-8")
                     updated = text.replace(target, template.format(token=token), 1)
                     self.assertNotEqual(updated, text)
                     self.refreeze(path, updated)
                     self.refused(f"{path}:1:", token)
-        self.setUp()
         path = "docs/reviews/m5/pr-313.jsonl"
-        self._edit_first_row(path, lambda row: row.update(summary="Reject NaN and Infinity"))
-        self.assertEqual(check(self.root).returncode, 0)
+        with self.preserve(path):
+            self._edit_first_row(
+                path, lambda row: row.update(summary="Reject NaN and Infinity", round=1.5)
+            )
+            self.assertEqual(check(self.root).returncode, 0)
+
+    def test_a_deeply_nested_record_is_refused_without_a_traceback(self):
+        path = "docs/reviews/m5/pr-313.jsonl"
+        with self.preserve(path):
+            self.refreeze(path, '{"a":' * 50000 + "1" + "}" * 50000 + "\n")
+            self.refused(f"{path}:1:", "recursion")
 
     def test_review_record_fields_are_validated(self):
+        bad_text = ([1], 1, True, None, "", "   ", "\t", "\n", "a\nb", "a\rb")
         cases = (
-            ("id", ([1], {"a": 1}, 1, True, None, "")),
-            ("verdict", ([1], 1, True, None, "")),
-            ("same_as", ([1], 1, True, "")),
+            ("id", ({"a": 1}, *bad_text)),
+            ("verdict", bad_text),
+            ("same_as", tuple(v for v in bad_text if v is not None)),
             ("verdict_by", (None, "", "human", 1, True, ["agent"])),
         )
         for path in ("docs/reviews/m4/pr-147.jsonl", "docs/reviews/m5/pr-313.jsonl"):
             for field, values in cases:
                 for value in values:
-                    with self.subTest(path=path, field=field, value=value):
-                        self.setUp()
+                    with self.subTest(path=path, field=field, value=value), self.preserve(path):
 
                         def mutate(row, field=field, value=value):
                             self.assertEqual(row["verdict"], "real code bug")
@@ -224,13 +258,12 @@ class BadRecords(Copy):
 
                         self._edit_first_row(path, mutate)
                         self.refused(f"{path}:1: invalid {field}")
-        self.setUp()
         path = "docs/reviews/m5/pr-313.jsonl"
-        self._edit_first_row(path, lambda row: row.pop("verdict_by"))
-        self.refused(f"{path}:1: no verdict_by")
+        with self.preserve(path):
+            self._edit_first_row(path, lambda row: row.pop("verdict_by"))
+            self.refused(f"{path}:1: no verdict_by")
         for same_as, verdict_by in ((None, "agent"), ("pr313-1", "owner")):
-            with self.subTest(same_as=same_as, verdict_by=verdict_by):
-                self.setUp()
+            with self.subTest(same_as=same_as, verdict_by=verdict_by), self.preserve(path):
                 self._edit_first_row(
                     path,
                     lambda row, s=same_as, v=verdict_by: row.update(same_as=s, verdict_by=v),
@@ -247,7 +280,9 @@ class Attribution(Copy):
         self.refreeze(self.PULLS, "".join(json.dumps(pull) + "\n" for pull in pulls))
 
     def line_of(self, number):
-        lines = (self.root / self.PULLS).read_text(encoding="utf-8").splitlines()
+        lines = (self.root / self.PULLS).read_text(encoding="utf-8").split("\n")
+        if lines[-1] == "":
+            lines.pop()
         return next(
             place
             for place, line in enumerate(lines, 1)
@@ -381,8 +416,10 @@ class Attribution(Copy):
             (303, {"milestones": [], "issues": [], "merged_at": "2026-12-28T00:00:00Z",
                    "carried_from": {"milestone": 6, "path": "x"}}),
         ):
-            with self.subTest(number=number):
-                self.setUp()
+            with (
+                self.subTest(number=number),
+                self.preserve(self.PULLS, "docs/reviews/m5/pr-303.jsonl"),
+            ):
                 if number == 303:
                     self._drop_pr_303_record()
                 self.edit(number, **extra)
@@ -410,8 +447,10 @@ class Attribution(Copy):
             ]),
         )
         for number, merged_at, history in cases:
-            with self.subTest(number=number, history=history):
-                self.setUp()
+            with (
+                self.subTest(number=number, history=history),
+                self.preserve(self.PULLS, "docs/reviews/m5/pr-303.jsonl"),
+            ):
                 extra = {"issues": [{"number": 192, "relation": "closes", "milestones": history}]}
                 if number == 303:
                     self._drop_pr_303_record()
@@ -426,11 +465,12 @@ class Attribution(Copy):
             {"at": "2026-12-23T14:09:00Z", "milestone": 5},
             {"at": "2026-12-27T03:02:52Z", "milestone": 6},
         ]
-        self.edit(308, issues=[{"number": 192, "relation": "closes", "milestones": moved}])
-        self.assertIn("| M5 | M5 |", self.row(308, self.root))
-        self.setUp()
-        self.edit(26, milestones=[{"at": "2026-12-27T00:00:00Z", "milestone": 6}])
-        self.assertIn("| M2 | M2 | Date window |", self.row(26, self.root))
+        with self.preserve(self.PULLS):
+            self.edit(308, issues=[{"number": 192, "relation": "closes", "milestones": moved}])
+            self.assertIn("| M5 | M5 |", self.row(308, self.root))
+        with self.preserve(self.PULLS):
+            self.edit(26, milestones=[{"at": "2026-12-27T00:00:00Z", "milestone": 6}])
+            self.assertIn("| M2 | M2 | Date window |", self.row(26, self.root))
 
     def test_a_merge_to_another_branch_counts_nowhere(self):
         self.edit(334, base="release")  # without a record, so it was also named as missing one

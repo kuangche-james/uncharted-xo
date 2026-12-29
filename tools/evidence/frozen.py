@@ -6,6 +6,7 @@ the manifest, since every number is built on these files.
 
 import hashlib
 import json
+import math
 import sys
 from collections import Counter
 from datetime import datetime
@@ -118,10 +119,16 @@ PULL_FIELDS = {
     "decision": _is_note("by", "reason"),
     "files": lambda value: type(value) is list and value != [] and all(map(_is_text, value)),
 }
+
+
+def _is_review_text(value) -> bool:
+    return type(value) is str and value.strip() != "" and "\n" not in value and "\r" not in value
+
+
 REVIEW_FIELDS = {
-    "id": _is_text,
-    "same_as": lambda value: value is None or _is_text(value),
-    "verdict": _is_text,
+    "id": _is_review_text,
+    "same_as": lambda value: value is None or _is_review_text(value),
+    "verdict": _is_review_text,
     "verdict_by": lambda value: type(value) is str and value in ("agent", "owner"),
 }
 
@@ -152,8 +159,20 @@ def _no_constant(token: str):
     raise ValueError(f"nonstandard JSON constant {token}")
 
 
+def _finite_float(token: str) -> float:
+    value = float(token)
+    if not math.isfinite(value):
+        raise ValueError(f"non-finite JSON number {token}")
+    return value
+
+
 def _loads(text: str):
-    return json.loads(text, object_pairs_hook=_unique_keys, parse_constant=_no_constant)
+    return json.loads(
+        text,
+        object_pairs_hook=_unique_keys,
+        parse_constant=_no_constant,
+        parse_float=_finite_float,
+    )
 
 
 def _read(root: Path, path: str, needed: tuple[str, ...] = ()) -> list[dict]:
@@ -170,7 +189,7 @@ def _read(root: Path, path: str, needed: tuple[str, ...] = ()) -> list[dict]:
     for place, line in enumerate(lines, 1):
         try:
             record = _loads(line)
-        except ValueError as error:
+        except (ValueError, RecursionError) as error:
             raise BadRecord(f"{path}:{place}: {error}") from None
         if type(record) is not dict:
             raise BadRecord(f"{path}:{place}: not an object")
@@ -464,7 +483,7 @@ def main(root: Path) -> int:
     except OSError as error:
         print(f"{path}: missing or unreadable ({error.strerror or error})", file=sys.stderr)
         return 1
-    except ValueError as error:
+    except (ValueError, RecursionError) as error:
         print(f"{path}: {error}", file=sys.stderr)
         return 1
     problems = _file_problems(root, manifest)
