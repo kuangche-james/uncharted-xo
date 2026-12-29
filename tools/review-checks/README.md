@@ -233,3 +233,29 @@ It doesn't report extra or repeated rows, because an archive also holds reviews 
 - An archive misses a review that was stopped before it started, on a commit that was then force-pushed away.
 - GitHub runs comment workflows from `main`, so `claude.yml` and `review-checks.yml` can only be tried for real after they are merged. Until then the tests read the files and run the file-layout step.
 - The tests use a fake GitHub, and a local server for `client.py`.
+
+## Owner decisions
+
+Use [Step 7](../../docs/agents/sdlc.md#per-issue-steps) after independent review release. The agent operates [owner_decisions.py](owner_decisions.py) and the GitHub connector. The owner answers in plain English. Only the owner starts reviews or merges.
+
+1. Reconcile the live PR, every released report and the agent's dispositions. Use the original rows before archive renumbering. Key independent reports by `reviewer:reviewed_sha:round:position` (seven-character SHA, one-based position in that review, counting clean review rounds). Use the source ID of the first occurrence for `same_as`. Keep each report, even when a later revision is clean.
+2. Ask one question for each group from `groups(rows)`. Include only independent post-PR P0–P2 reports. A self-review can be the first occurrence without becoming a question or receiving an owner verdict. If no groups remain, skip publication. Explain the consequence, evidence, verdict and actual fix or reply. Resolve confirmed defects here. Answering “yes” to a bug verdict leaves its actual resolution intact. “I reject the fix” needs clarification. Never parse free text as proof or infer a false positive from a rejection.
+3. The agent records a clarified verdict for each eligible source ID in `answers`. Keep discussion, deferrals and incomplete answers private. Summarize for corrections, ask permission for this publication and refresh all inputs. From this directory use the following Python API. `rows` is the source-ID mapping of reconciled records, `number` the PR and `head` the full live commit SHA. Supply `times` from the latest source comments, including duplicate roots, in UTC (`YYYY-MM-DDTHH:MM:SSZ`). The agent supplies these values. No owner JSONL is needed.
+
+```python
+from client import GitHub
+from owner_decisions import groups, inspect_pr
+
+github = GitHub.from_env()
+cards = groups(rows)
+message = inspect_pr(github, number, head, rows, answers, evidence=times)
+```
+
+4. Use a single publisher. An empty result requires no comment. A URL means the exact comment already exists. Otherwise the result is the complete Markdown to authorize. After explicit permission the agent posts the message and proof described below in **one** PR conversation comment. Never sign on behalf of the owner. Re-read the comments after an uncertain write before retrying. Rebuild the inputs from live evidence and run `inspect_pr(github, number, head, rows, answers, evidence=times, check=True)`. Return its URL only after verification. Stop for reconciliation on conflicting, stale, duplicate, missing or edited evidence. Reuse unaffected answers. After a push, keep old comments as history. Reconfirm affected answers and authorize a fresh summary for the new head. Two publications for the same current head or an edited summary require manual reconciliation. If the summary exceeds the single-comment limit, stop before asking for publication and report the size problem.
+5. At archival, call `verify(pull, rows, comments, evidence=times)` with GitHub's merged PR, original comments and the UTC disposition update time per source ID. A verified mapping applies only to those exact IDs. Keep resolution, fix and duplicate links unchanged. No delegated comment returns an empty mapping. Keep earlier direct owner decisions under their original rules and flag conflicts. Verification errors keep the PR pending. Never translate a failed check into an empty decision.
+
+### Proof of authorization
+
+A supported session has an independent owner-controlled signer. It presents the exact Markdown and signs only after the owner authorizes that summary in the session. The agent has no access to the signing key or the approval control. Provision the owner's public key separately on trusted verifiers in `~/.config/uncharted-xo/allowed_signers` in OpenSSH allowed-signers format, principal `kuangche-james`, namespace `xo-owner-decision`. Never load a trust key from the PR. The signer uses the equivalent of `ssh-keygen -Y sign -f OWNER_KEY -n xo-owner-decision` on the UTF-8 message (LF, no trailing newline). Append two line breaks and the armored SSH signature. The verifier checks the repository, PR number, head, evidence fingerprint (including UTC timestamps and duplicate roots), IDs, verdicts and exact rendered wording. The comment must be unedited and predate merge. Only verification runs here. No signer or account access is provisioned by the repository.
+
+Without an independent signer, the agent can post the same authorized summary without a signature. Keep it pending. Give the owner a short reply such as “I confirm decision comment 12345.” using the actual numeric GitHub comment ID. Only the owner may post this separate, later, unedited reply before merge, through the direct owner channel used for review commands. The agent never posts that reply. GitHub exposes the account and app metadata, not the person typing. A trusted operator may set `XO_TRUSTED_DECISION_APP_ID` on the verifier to the numeric GitHub App ID of the publisher only if agents have app-only access and cannot post indistinguishable direct replies. The default rejects unsigned proposals. The confirmation must come from the separate direct channel. If direct credentials are shared, keep attribution pending until independent proof is available. Neither a shared login, agent assertion, review approval nor a merge conveys a verdict.
