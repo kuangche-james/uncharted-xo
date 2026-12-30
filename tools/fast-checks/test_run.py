@@ -27,7 +27,7 @@ echo "$0 $*" >> "$CALLS"
 """
 ALL = {
     "workflows", "review-checks", "fast-checks", "pr-analysis", "shell-standards", "exact-app",
-    "infra", "analytics", "omarchy",
+    "infra", "analytics", "omarchy", "git-hooks",
 }
 
 
@@ -122,6 +122,9 @@ wait
         self.assertEqual(self.run_checks(), 0, self.out)
         self.assertEqual(self.suites("passed"), {"analytics", "omarchy", "exact-app"})
         self.assertIn("omarchy/test/run.sh", self.calls.read_text())
+        self.assertIn("uv sync --locked", self.calls.read_text())
+        self.assertIn("uv run ruff check .", self.calls.read_text())
+        self.assertIn("uv run pytest", self.calls.read_text())
         self.assertNotIn("infra/gcp/test/run.sh", self.calls.read_text())
 
     def test_a_docs_only_change_runs_nothing_and_says_why(self):
@@ -134,11 +137,12 @@ wait
         self.assertEqual(self.calls.read_text(), "")
         self.assertRegex(self.out, r"skipped +omarchy +no change it checks under .*analytics/")
 
-    def test_a_change_to_the_frozen_evidence_runs_the_suite_that_checks_it(self):
+    def test_frozen_evidence_runs_the_suites_that_read_it(self):
         cases = (
-            ("docs/reviews/m4/pr-147.jsonl", {"review-checks", "analytics"}),
-            ("docs/evidence/m6/inventory.md", {"review-checks", "analytics"}),
-            ("docs/reviews/m6/diff-cover-trial/cohort.json", {"review-checks"}),
+            ("tools/evidence/frozen.py", {"review-checks", "git-hooks"}),
+            ("docs/reviews/m4/pr-147.jsonl", {"review-checks", "git-hooks", "analytics"}),
+            ("docs/reviews/m5/pr-313.attempts.jsonl", {"review-checks", "git-hooks", "analytics"}),
+            ("docs/evidence/m6/inventory.md", {"review-checks", "git-hooks", "analytics"}),
         )
         for path, expected in cases:
             with self.subTest(path):
@@ -152,6 +156,11 @@ wait
         self.write(".gitignore", "new-rule/\n")
         self.commit()
 
+        self.assertEqual(self.run_checks(), 0, self.out)
+        self.assertEqual(self.suites("passed"), {"review-checks"})
+
+    def test_trial_cohort_selects_review_checks(self):
+        self.write("docs/reviews/m6/diff-cover-trial/cohort.json", "{}")
         self.assertEqual(self.run_checks(), 0, self.out)
         self.assertEqual(self.suites("passed"), {"review-checks"})
 
@@ -308,6 +317,12 @@ git ls-files --error-unmatch analytics/uv.lock
                     checks.communicate(timeout=30)
                 self.assertEqual(checks.returncode, status)
                 self.assert_stopped()
+
+    def test_hook_change_runs_the_offline_push_suite(self):
+        self.write("tools/git-hooks/pre-push", "true\n")
+        self.assertEqual(self.run_checks(), 0, self.out)
+        self.assertEqual(self.suites("passed"), {"git-hooks"})
+        self.assertIn("unittest discover -s tools/git-hooks", self.calls.read_text())
 
     def test_list_shows_the_choice_and_runs_nothing(self):
         self.write("analytics/uv.lock", "new\n")

@@ -262,3 +262,31 @@ TOOLS
   check $'analytics\nbogus'
   [ "$status" -eq 2 ]
 }
+
+@test "workflow reports the opt-in command without enabling the hook" {
+  mkdir -p "$REPO/tools/git-hooks"
+  touch "$REPO/tools/git-hooks/pre-push"
+  chmod +x "$REPO/tools/git-hooks/pre-push"
+  check workflow
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"git config core.hooksPath tools/git-hooks"* ]]
+  run git -C "$REPO" config --local --get core.hooksPath
+  [ "$status" -eq 1 ]
+  git -C "$REPO" config core.hooksPath tools/git-hooks
+  check workflow
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"pre-push on"* ]]
+}
+
+@test "workflow reports opt-in when gh fails and distinguishes a failed Git probe" {
+  fake gh 'exit 2'
+  check workflow
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"git config core.hooksPath tools/git-hooks"* ]]
+  fake gh 'exit 0'
+  fake git 'if [ "$1" = --version ]; then exit 0; fi; exit 128'
+  check workflow
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cannot locate"* ]]
+  [[ "$output" != *"pre-push off"* ]]
+}
