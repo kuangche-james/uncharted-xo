@@ -15,7 +15,12 @@ EVIDENCE = Path("docs/evidence/m6")
 @pytest.fixture
 def root(tmp_path: Path) -> Path:
     for folder in (EVIDENCE, Path("docs/reviews/m4"), Path("docs/reviews/m5")):
-        shutil.copytree(REPO / folder, tmp_path / folder)
+        source = REPO / folder
+        assert source.resolve() == source
+        copy = shutil.copytree(source, tmp_path / folder, symlinks=True)
+        # Never follow links outside the checkout, including on a later fixture write.
+        for path in copy.rglob("*"):
+            assert not path.is_symlink(), path
     return tmp_path
 
 
@@ -44,8 +49,8 @@ def test_bad_record_stops_before_report_comparison(root: Path, missing: bool) ->
     assert "report.json" not in run.stderr
 
 
-def test_rebuild_checks_both_report_pairs(root: Path) -> None:
-    run = rebuild(root)
+def test_rebuild_checks_both_report_pairs() -> None:
+    run = rebuild(REPO)
     assert run.returncode == 0, run.stderr
     assert run.stdout.startswith("Network denied")
     for name in ("report.json", "report.md", "production-sample.json", "production-sample.md"):
@@ -74,3 +79,14 @@ def test_denominator_drift_fails_without_repair(
     assert run.returncode == 1
     assert name in run.stderr
     assert target.read_bytes() == changed
+
+
+def test_normalized_reference_drift_fails_even_when_report_totals_match(root: Path) -> None:
+    reference = root / EVIDENCE / "normalized.sha256"
+    rows = reference.read_text().splitlines()
+    rows[0] = "0" * 64 + "  merges"
+    reference.write_text("\n".join(rows) + "\n")
+    run = rebuild(root)
+    assert run.returncode == 1
+    assert "normalized.sha256" in run.stderr
+    assert "merges" in run.stderr

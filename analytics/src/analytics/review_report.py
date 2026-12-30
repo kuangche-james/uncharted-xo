@@ -1996,22 +1996,22 @@ def _pilot_notes(root_fd: int, manifest_sha: str) -> list[str]:
 # Reference rows for the #256 freeze, captured with calculation 1.0.0 (#266).
 # A correction to the evidence gets its own manifest and reference values.
 FROZEN_MANIFEST_SHA = "02381a8421f0bcddea1b68bf4286207d941c544c6acc4f8d6cf106e70c924355"
-NORMALIZED_SHA = {
-    "merges": "352ea72d2b0a0d0f3fad00a10b890708419f40a485046b5cb931aad187628ca2",
-    "findings": "f78b806b8fd5be3458ccd6d70722696ab83002ef8f896307e15e4d909fdd4c2c",
-    "events": "88a055ad429c36c2241a6a12ebc57511c64ac09d2fbe7a429399325311d67735",
-    "attempts": "9a4e19e97fc4a973d6dd3be56376da831209e26bb18b4089e161115f5f611c70",
-}
+ROW_REFERENCE = f"{EVIDENCE_DIR}/normalized.sha256"
 
 
-def _check_rows(name: str, frame: pl.DataFrame) -> None:
+def _check_rows(reference: bytes, **tables: pl.DataFrame) -> None:
     """Check every row, including duplicates, independently of Polars group order."""
-    rows = sorted(
-        json.dumps(row, sort_keys=True, allow_nan=False, default=datetime.isoformat)
-        for row in frame.iter_rows(named=True)
-    )
-    if hashlib.sha256("\n".join(rows).encode()).hexdigest() != NORMALIZED_SHA[name]:
-        raise ReviewReportError(f"normalized {name} differ from the frozen calculation")
+    lines = reference.splitlines()
+    if len(lines) != len(tables):
+        raise ReviewReportError(f"{ROW_REFERENCE}: expected {len(tables)} tables")
+    for line, (name, frame) in zip(lines, tables.items(), strict=True):
+        rows = sorted(
+            json.dumps(row, sort_keys=True, allow_nan=False, default=datetime.isoformat)
+            for row in frame.iter_rows(named=True)
+        )
+        digest = hashlib.sha256("\n".join(rows).encode()).hexdigest()
+        if line != f"{digest}  {name}".encode():
+            raise ReviewReportError(f"{ROW_REFERENCE}: normalized {name} differ")
 
 
 def build_report(root: Path) -> dict[str, Any]:
@@ -2020,6 +2020,10 @@ def build_report(root: Path) -> dict[str, Any]:
     try:
         manifest, manifest_sha = _load_manifest(root_fd)
         verified = _verify_manifest_files(root_fd, manifest)
+        reference = (
+            _read_rel_bytes(root_fd, ROW_REFERENCE, max_bytes=1024)
+            if manifest_sha == FROZEN_MANIFEST_SHA else None
+        )
         pilot = _pilot_notes(root_fd, manifest_sha)
     finally:
         os.close(root_fd)
@@ -2029,11 +2033,10 @@ def build_report(root: Path) -> dict[str, Any]:
     attempt_files, events_df = _load_attempt_files(verified)
     attempts_df = _reduce_attempts_df(events_df)
 
-    if manifest_sha == FROZEN_MANIFEST_SHA:
-        _check_rows("merges", pulls_df)
-        _check_rows("findings", findings_df)
-        _check_rows("events", events_df)
-        _check_rows("attempts", attempts_df)
+    if reference is not None:
+        _check_rows(
+            reference, merges=pulls_df, findings=findings_df, events=events_df, attempts=attempts_df
+        )
 
     milestones_out: list[dict[str, Any]] = []
     for window in manifest["milestones"]:
