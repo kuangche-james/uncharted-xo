@@ -62,7 +62,7 @@ def test_snapshot_one_ranks_districts_from_the_youbike_fixture(engine: PulseEngi
     hud = engine.hud_readout()
 
     assert report.snapshot_count == 1
-    assert report.entity_counts == {"YouBike": 72, "Parking": 47, "AirBox": 26}
+    assert report.entity_counts == {"YouBike": 72, "Parking": 47, "AirBox": 24}
     assert report.origins == {"YouBike": "fixture", "Parking": "fixture", "AirBox": "fixture"}
     assert hud.captured_at == T0
     assert hud.citywide_bikes == 936
@@ -77,10 +77,10 @@ def test_snapshot_one_reports_citywide_parking_and_air_quality(engine: PulseEngi
 
     hud = engine.hud_readout()
 
-    # Plain-Python sums over the fixtures: 47 usable lots, 26 Air Sensors in Taipei.
+    # Plain-Python sums over the fixtures: 47 usable lots, 24 Air Sensors in Taipei.
     assert hud.citywide_open_parking == 6242
-    assert hud.citywide_avg_pm25 == pytest.approx(51.0 / 26)
-    assert hud.citywide_avg_temp_c == pytest.approx(716.79 / 26)
+    assert hud.citywide_avg_pm25 == pytest.approx(47.0 / 24)
+    assert hud.citywide_avg_temp_c == pytest.approx(656.04 / 24)
     assert hud.degraded_layers == ()
 
 
@@ -166,8 +166,8 @@ def test_watch_paths_publish_complete_files_with_no_temp_files_left(
     engine.set_state(district="信義區")
     pulse_path, state_path = engine.watch_paths
 
-    # 72 Bike Stations + 47 Parking Lots + 26 Air Sensors.
-    assert pl.scan_parquet(pulse_path).collect(engine="streaming").height == 145
+    # 72 Bike Stations + 47 Parking Lots + 24 Air Sensors.
+    assert pl.scan_parquet(pulse_path).collect(engine="streaming").height == 143
     assert json.loads(state_path.read_text(encoding="utf-8"))["district"] == "信義區"
     assert sorted(p.name for p in (tmp_path / "data").iterdir()) == [
         ".writer.lock",
@@ -265,7 +265,7 @@ def test_a_failing_layer_without_last_good_falls_back_to_its_fixture(
     report = engine.capture_snapshot()
 
     assert report.origins["AirBox"] == "fixture"
-    assert report.entity_counts["AirBox"] == 26
+    assert report.entity_counts["AirBox"] == 24
     assert engine.hud_readout().degraded_layers == ("AirBox",)
 
 
@@ -610,7 +610,7 @@ def test_demo_backfill_never_replaces_an_authentic_snapshot(engine: PulseEngine)
 
     pulse = pl.scan_parquet(engine.watch_paths[0]).collect(engine="streaming")
     at_t0 = pulse.filter(pl.col("captured_at") == T0)
-    assert at_t0.height == 145
+    assert at_t0.height == 143
     assert not at_t0["is_synthetic"].any()
 
 
@@ -764,9 +764,9 @@ def test_mostly_malformed_airbox_falls_back_to_the_fixture(
         hud = engine.hud_readout()
 
     assert report.origins == {"YouBike": "live", "Parking": "live", "AirBox": "fixture"}
-    assert report.entity_counts["AirBox"] == 26
+    assert report.entity_counts["AirBox"] == 24
     assert hud.layer_tags["AirBox"] == "fixture"
-    assert hud.citywide_avg_pm25 == pytest.approx(51 / 26)
+    assert hud.citywide_avg_pm25 == pytest.approx(47 / 24)
 
 
 @pytest.mark.parametrize(("usable", "origin"), [(1, "fixture"), (2, "fixture"), (3, "live")])
@@ -798,6 +798,7 @@ def test_airbox_majority_accepts_zero_pm25_and_ignores_bad_temperature(
     ("change", "origin"),
     [
         ({"gps_lat": 24.211, "gps_lon": 120.609}, "live"),
+        ({"gps_lat": 25.0558, "gps_lon": 121.4611, "s_d0": "bad"}, "live"),
         ({"area": "new_taipei"}, "live"),
         ({"area": "newtaipei"}, "live"),
         ({"area": "NA"}, "fixture"),
@@ -865,7 +866,7 @@ def test_a_rejected_feed_never_replaces_last_good_and_the_next_good_capture_reco
         }
         hud = engine.hud_readout()
         assert hud.citywide_bikes == 936
-        assert hud.citywide_avg_pm25 == pytest.approx(51 / 26)
+        assert hud.citywide_avg_pm25 == pytest.approx(47 / 24)
 
 
 def test_primary_fixtures_keep_partially_usable_rows_even_at_half(

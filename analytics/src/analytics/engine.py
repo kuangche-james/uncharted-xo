@@ -45,6 +45,7 @@ from analytics.transforms import (
     District,
     Layer,
     SourceOrigin,
+    airbox_in_taipei,
     count_live_snapshots,
     parking_lots,
     query_latest_entities,
@@ -58,6 +59,7 @@ PACKAGE_FIXTURES_DIR = Path(__file__).resolve().parents[2] / "fixtures"
 TOP_DISTRICTS = 8
 TEMPORAL_HISTORY_MIN_SNAPSHOTS = 3
 PULSE_FILENAME = "taipei_pulse.parquet"
+AIRBOX_BOUNDARY = "COUNTY_MOI_1140318"
 MAX_SESSION_ID_CHARS = 64  # Marimo's session ids are far shorter (ADR-0006)
 WRITER_LOCK_FILENAME = ".writer.lock"
 
@@ -1007,15 +1009,36 @@ def pinned_scan(path: Path) -> Iterator[pl.LazyFrame]:
     origins were recorded) reads as null."""
     fd = os.open(path, os.O_RDONLY)
     try:
-        yield pl.scan_parquet(f"/dev/fd/{fd}", schema=PULSE_SCHEMA, missing_columns="insert")
+        pinned = f"/dev/fd/{fd}"
+        pulse = pl.scan_parquet(pinned, schema=PULSE_SCHEMA, missing_columns="insert")
+        if pl.read_parquet_metadata(pinned).get("airbox_boundary") != AIRBOX_BOUNDARY:
+            pulse = _check_airbox_history(pulse)
+        yield pulse
     finally:
         os.close(fd)
+
+
+def _check_airbox_history(pulse: pl.LazyFrame) -> pl.LazyFrame:
+    """Check each distinct Air Sensor position once in files from before #325."""
+    airbox = pl.col("layer") == "AirBox"
+    positions = pulse.filter(airbox).select("lat", "lon").unique().collect(engine="streaming")
+    outside = positions.filter(
+        pl.Series(
+            [not airbox_in_taipei(lat, lon) for lat, lon in positions.iter_rows()], dtype=pl.Boolean
+        )
+    )
+    if outside.is_empty():
+        return pulse
+    return pulse.filter(~airbox | ~pl.struct("lat", "lon").is_in(outside.to_struct().implode()))
 
 
 def publish_pulse(frame: pl.DataFrame, path: Path) -> None:
     """Publish Pulse Snapshots to `path` whole, by atomic write-and-rename, sorted by time so
     a query for one snapshot reads only the row groups that hold it."""
-    _atomic_write(path, frame.sort("captured_at", maintain_order=True).write_parquet)
+    ordered = frame.sort("captured_at", maintain_order=True)
+    _atomic_write(
+        path, lambda tmp: ordered.write_parquet(tmp, metadata={"airbox_boundary": AIRBOX_BOUNDARY})
+    )
 
 
 def publish_text(text: str, path: Path) -> None:

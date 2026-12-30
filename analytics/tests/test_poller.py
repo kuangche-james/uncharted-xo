@@ -105,7 +105,7 @@ def test_cli_once_with_fixtures_and_demo_backfill(
     assert exit_code == 0
     pulse = pl.scan_parquet(tmp_path / "data" / "taipei_pulse.parquet").collect(engine="streaming")
     assert pulse["captured_at"].n_unique() == 4
-    assert pulse["is_synthetic"].sum() == 3 * 145  # three synthetic copies of 145 entities
+    assert pulse["is_synthetic"].sum() == 3 * 143  # three synthetic copies of 143 entities
     assert "snapshots=4" in capsys.readouterr().out
 
 
