@@ -32,8 +32,9 @@ class ReviewRecord(unittest.TestCase):
         self.assertIn("self-review", run["output"]["summary"])
 
     def test_382_late_comment_repairs_the_same_check(self):
-        hub = development(382, path="tools/review-checks/publisher.py",
-                          merged_at="2026-12-29T12:33:28Z")
+        hub = development(
+            382, path="tools/review-checks/publisher.py", merged_at="2026-12-29T12:33:28Z"
+        )
         late = hub.comments.pop()
         refresh(hub, 382)
         self.assertEqual(hub.runs[0]["conclusion"], "failure")
@@ -66,7 +67,8 @@ class ReviewRecord(unittest.TestCase):
 
     def test_366_and_381_need_records_even_for_docs_but_archive_and_dependabot_do_not(self):
         for n, path in ((366, "docs/adr/0007.md"), (381, "tools/review-checks/archive_batch.py")):
-            hub = development(n, path=path)
+            # GitHub still returns draft=true for merged PR #381.
+            hub = development(n, path=path, draft=n == 381)
             hub.comments.clear()
             refresh(hub, n)
             self.assertEqual(hub.runs[0]["conclusion"], "failure")
@@ -134,20 +136,40 @@ class ReviewRecord(unittest.TestCase):
         path = Path(__file__).resolve().parents[2] / ".github/workflows/review-checks-record.yml"
         workflow = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
         self.assertEqual(set(workflow["on"]), {"pull_request_target", "issue_comment"})
-        self.assertEqual(set(workflow["on"]["pull_request_target"]["types"]), {
-            "opened", "reopened", "synchronize", "edited", "closed", "ready_for_review",
-            "converted_to_draft", "milestoned", "demilestoned",
-        })
-        self.assertEqual(set(workflow["on"]["issue_comment"]["types"]), {"created", "edited", "deleted"})
-        self.assertEqual(workflow["permissions"], {
-            "contents": "read", "pull-requests": "read", "checks": "write",
-        })
+        self.assertEqual(
+            set(workflow["on"]["pull_request_target"]["types"]),
+            {
+                "opened",
+                "reopened",
+                "synchronize",
+                "edited",
+                "closed",
+                "ready_for_review",
+                "converted_to_draft",
+                "milestoned",
+                "demilestoned",
+            },
+        )
+        self.assertEqual(
+            set(workflow["on"]["issue_comment"]["types"]), {"created", "edited", "deleted"}
+        )
+        self.assertEqual(
+            workflow["permissions"],
+            {
+                "contents": "read",
+                "pull-requests": "read",
+                "checks": "write",
+            },
+        )
         [job] = workflow["jobs"].values()
         self.assertIn("github.event.issue.pull_request", job["if"])
-        self.assertEqual(job["concurrency"], {
-            "group": "review-record-${{ github.event.pull_request.number || github.event.issue.number }}",
-            "queue": "max",
-        })
+        self.assertEqual(
+            job["concurrency"],
+            {
+                "group": "review-record-${{ github.event.pull_request.number || github.event.issue.number }}",
+                "queue": "max",
+            },
+        )
         checkout, check = job["steps"]
         self.assertEqual(checkout["with"]["ref"], "${{ github.event.repository.default_branch }}")
         self.assertEqual(checkout["with"]["persist-credentials"], "false")
@@ -162,41 +184,127 @@ class ReviewRecord(unittest.TestCase):
         review(hub, "claude")
         mark_merged(hub)
         refresh(hub, 300)
-        self.assertEqual([(r["name"], r["conclusion"]) for r in hub.runs],
-                         [("Review: Claude", "success"), ("Review record", "success")])
+        self.assertEqual(
+            [(r["name"], r["conclusion"]) for r in hub.runs],
+            [("Review: Claude", "success"), ("Review record", "success")],
+        )
         repo = Repository(hub)
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory)
             self.assertEqual(collect(repo, folder, write=True)["results"][0]["state"], "archived")
-            before = archive(hub, 300), audit(hub, folder, 300), collect(repo, folder, auditing=True)
+            before = (
+                archive(hub, 300),
+                audit(hub, folder, 300),
+                collect(repo, folder, auditing=True),
+            )
             self.assertEqual(before[2]["audit"], "PASS", before)
             hub.runs.pop()
-            self.assertEqual(before, (archive(hub, 300), audit(hub, folder, 300),
-                                      collect(repo, folder, auditing=True)))
+            self.assertEqual(
+                before,
+                (archive(hub, 300), audit(hub, folder, 300), collect(repo, folder, auditing=True)),
+            )
 
     def test_only_the_owner_counts_and_other_record_types_are_independent(self):
         hub = development(300)
         hub.comments[0]["author_association"] = "CONTRIBUTOR"
         refresh(hub, 300)
         self.assertEqual(hub.runs[0]["conclusion"], "failure")
-        hub.comments += [comment("## Review dispositions\nbroken", id=61),
-                         record("Self-review findings", finding(), id=62)]
+        hub.comments += [
+            comment("## Review dispositions\nbroken", id=61),
+            record("Self-review findings", finding(), id=62),
+        ]
         refresh(hub, 300)
         self.assertEqual(hub.runs[0]["conclusion"], "success")
 
-    def test_two_events_for_one_head_write_once_and_leave_other_pr_alone(self):
+    def test_two_events_for_one_head_create_once_and_leave_other_pr_alone(self):
         hub = development(300)
-        hub.runs.append({"id": 50, "head_sha": hub.pull["head"]["sha"],
-                         "name": "Review record", "external_id": "review-record/v1/301"})
+        hub.runs.append(
+            {
+                "id": 50,
+                "head_sha": hub.pull["head"]["sha"],
+                "name": "Review record",
+                "external_id": "review-record/v1/301",
+            }
+        )
         refresh(hub, 300)
         refresh(hub, 300)
-        self.assertEqual([name for name, _ in hub.writes], ["create_check_run"])
+        self.assertEqual([name for name, _ in hub.writes], ["create_check_run", "update_check_run"])
+        self.assertEqual(hub.writes[-1][1]["id"], hub.runs[-1]["id"])
         self.assertEqual(len(hub.runs), 2)
 
     def test_an_invalid_row_is_not_a_duplicate_publication(self):
-        for row in (None, {}, finding(seq=2, round="bad"), finding(seq=2, summary=[]),
-                    finding(seq=2, round=float("nan")), finding(seq=2, round=10**90)):
+        for row in (
+            None,
+            {},
+            finding(seq=2, round="bad"),
+            finding(seq=2, summary=[]),
+            finding(seq=2, round=float("nan")),
+            finding(seq=2, round=10**90),
+        ):
             with self.subTest(row=row):
                 hub = development(300, finding(), row)
                 refresh(hub, 300)
                 self.assertIn("malformed", hub.runs[0]["output"]["summary"])
+
+    def test_merge_does_not_lift_the_release_rule(self):
+        hub = assigned(author="codex")
+        hub.pull.update(merged=True, state="closed", user={"login": "dev"}, milestone=None)
+        hub.runs[0]["status"] = "in_progress"
+        refresh(hub, 300)
+        self.assertIn("Hold", hub.runs[-1]["output"]["summary"])
+
+    def test_a_briefly_invisible_creation_cannot_duplicate_the_check(self):
+        hub = development(300)
+        read = hub.check_runs
+        delay = [True]
+
+        def delayed(sha):
+            runs = read(sha)
+            if runs and delay:
+                delay.pop()
+                return []
+            return runs
+
+        hub.check_runs = delayed
+        refresh(hub, 300)
+        refresh(hub, 300)
+        self.assertEqual(len(hub.runs), 1)
+
+    def test_a_visible_code_change_counts_even_if_github_caps_the_file_list(self):
+        hub = development(300, path="analytics/workbench.py", changed_files=3001)
+        hub.files += [{"filename": f"docs/{i}.md"} for i in range(2999)]
+        refresh(hub, 300)
+        self.assertEqual(hub.runs[0]["conclusion"], "success")
+
+    def test_unrelated_broken_check_does_not_hide_the_previous_record(self):
+        hub = development(300)
+        refresh(hub, 300)
+        hub.runs.insert(0, {"head_sha": hub.pull["head"]["sha"], "id": 44})
+        hub.pull["milestone"] = None
+        refresh(hub, 300)
+        self.assertEqual(hub.runs[1]["conclusion"], "failure")
+        self.assertEqual(len(hub.runs), 2)
+
+    def test_deleted_account_elsewhere_does_not_hide_a_valid_record(self):
+        hub = development(300)
+        hub.comments.insert(0, comment("thanks", user=None))
+        refresh(hub, 300)
+        self.assertEqual(hub.runs[0]["conclusion"], "success")
+        for key in ("id", "updated_at"):
+            with self.subTest(key=key):
+                hub.comments[1] = record("Self-review findings")
+                del hub.comments[1][key]
+                refresh(hub, 300)
+                self.assertEqual(hub.runs[0]["conclusion"], "failure")
+
+    def test_a_stale_success_does_not_hide_a_later_correction(self):
+        hub = development(300)
+        refresh(hub, 300)
+        old = hub.check_runs(hub.pull["head"]["sha"])
+        hub.pull["milestone"] = None
+        refresh(hub, 300)
+        self.assertEqual(hub.runs[0]["conclusion"], "failure")
+        hub.pull["milestone"] = {"number": 6}
+        hub.check_runs = lambda sha: old
+        refresh(hub, 300)
+        self.assertEqual(hub.runs[0]["conclusion"], "success")

@@ -98,6 +98,10 @@ def changed_paths(github, n):
         or any(not f["filename"] for f in files)
     ):
         raise ValueError()
+    return file_paths(files)
+
+
+def file_paths(files):
     return [f[k] for f in files for k in ("filename", "previous_filename") if k in f]
 
 

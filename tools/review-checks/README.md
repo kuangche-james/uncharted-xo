@@ -92,12 +92,12 @@ Each check has the `external_id` `review-checks/v1/<PR number>/<codex, claude, a
 
 `Review record` is advisory on every ready PR, including documentation. It uses the [batch archive](#batch-archive) exclusions for archive-only changes and Dependabot. It checks for a milestone and the same self-review record the archive accepts. A missing, malformed or duplicate record counts as a gap.
 
-**Hold the findings until every assigned review is released or the owner confirms none will start.** The reminder appears on every open PR that gets this check. After release, publish the [owner account's record](../../docs/reviews/README.md#archive-prs) or, if there were no findings, put `All self-reviews found nothing.` on its own line in the description.
+**Hold the findings until every assigned review is released or the owner confirms none will start.** The reminder stays on the check even after merge. After release, publish the [owner account's record](../../docs/reviews/README.md#archive-prs) or, if there were no findings, put `All self-reviews found nothing.` on its own line in the description.
 
 - A gap stays `queued` while open and becomes `failure` after merge. Closing without merging cancels a pending check.
 - A complete record shows `success`, including after a late correction. This checks publication and format. It cannot tell whether a finding was omitted or a verdict was right.
 
-`review-checks-record.yml` runs from the default branch (`main`) on PR open, reopen, draft or ready transitions, pushes, description edits, milestone changes and closure, and on new, edited or deleted PR conversation comments. Runs serialize by PR and reread the current head. The separate `review-record/v1/<PR number>` ID keeps this check out of reviewer assignment, publication and audit. It never starts a review or posts a comment.
+`review-checks-record.yml` runs from the default branch (`main`) on PR open, reopen, draft or ready transitions, pushes, description edits, milestone changes and closure, and on new, edited or deleted PR conversation comments. Runs serialize by PR and reread the current head. After creation the job waits for the check ID to appear in GitHub's list before the next run. If the list stays stale, the job fails rather than retrying the write. The separate `review-record/v1/<PR number>` ID keeps this check out of reviewer assignment, publication and audit. It never starts a review or posts a comment.
 
 ## Attempts
 
