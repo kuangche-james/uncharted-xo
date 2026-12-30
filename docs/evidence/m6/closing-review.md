@@ -1,6 +1,6 @@
 # M6 closing review
 
-**Draft for [#269](https://github.com/kuangche-james/uncharted-xo/issues/269).** The [spec](https://github.com/kuangche-james/uncharted-xo/issues/225) takes its scope from the 2026-12-27 amendment. Claude completed A. A fresh B review and the two owner decisions remain open. The merged archive has four documented exceptions.
+**Closing evidence for [#269](https://github.com/kuangche-james/uncharted-xo/issues/269).** The [spec](https://github.com/kuangche-james/uncharted-xo/issues/225) takes its scope from the 2026-12-27 amendment. The owner retained one reviewer and separately accepted M6 with four audit exceptions. The archive remains incomplete.
 
 ## Review boundary
 
@@ -9,7 +9,7 @@ The [comparison](https://github.com/kuangche-james/uncharted-xo/compare/dfba8797
 | Round 1 review | Area | Outcome |
 | --- | --- | --- |
 | Claude | A · analytics, Exact and architecture docs | Complete with memory caveat. One P2 and three P3, no P0 or P1. |
-| Antigravity | B · all remaining paths including all tools and pilot modules, workflows, hooks, Omarchy, infrastructure and related docs | Supplemental only. One P1, eight P2 and three P3, no P0. Fresh review pending. |
+| Antigravity | B · all remaining paths including all tools and pilot modules, workflows, hooks, Omarchy, infrastructure and related docs | Fresh review complete. Five P2 and two P3, no P0 or P1. The earlier supplemental pass is separate. |
 | Code review against #225 | Standards and Spec over both areas, with the review guidelines' exclusions | [11 observations](../../reviews/m6/signoff.jsonl) including two references to previously reported defects, no Major |
 
 The reports put the whole Promptfoo pilot in B. This differs from the proposed split but leaves no unassigned changed paths outside the review exclusions. Counting additions and deletions by PR primary author, Claude has 524 of 7,118 lines in A and Antigravity has 380 of 11,375 in B. These are the smallest totals for each area. This estimate omits the generated package lock, binaries and owner-only paths.
@@ -20,7 +20,13 @@ The reports put the whole Promptfoo pilot in B. This differs from the proposed s
 
 Claude reported 618 passing tests across three runs, clean lint and rebuild, and separate numerical and geometry checks. Exact had no changed paths. Project memory automatically supplied plan, policy, freeze notes, earlier issues and mentions of gaps on #353, #366 and #370. Claude reported seeing counts, some IDs and warnings from historical inputs and evidence, with no finding text there. No access to the other area report or M6 finding files was reported. Keep this limitation visible. No live systemd, Feed, VM, macOS or HUD run.
 
-**Antigravity · records 16–27.** The session had previously worked on #383 and #392 and read M6 records and PR findings while reviewing #400. Preserve all observations. That session cannot supply the fresh review required by [milestone review step 3](../../agents/sdlc.md#milestone-review). Only the owner starts the replacement on the same range, isolated from earlier sessions, findings and records. The first pass exercised offline fixtures and the changed Omarchy suites. It did not run the full Promptfoo replay, full Omarchy suite, Arch containers or live Actions. It checked the lock programmatically and exercised compressed fixtures through tests.
+**Antigravity · fresh review, records 28–34.** The owner started a new session with no prior findings or records. Its workspace pointed to the later archive merge `1f5fb96`. The reviewer used the two pinned Git trees and tested a temporary export of `979cfa5`. Only the unchanged AGENTS.md loaded automatically. The later merge changed only excluded review files. The full diff has 181 paths, three more than the reported 178, all accounted for in excluded evidence and review folders. The 91 in-scope paths match.
+
+Five observations repeat #419, #425, #421, #427 and #423, respectively. Each keeps its new priority and links to the earlier finding. The other two are [#432](https://github.com/kuangche-james/uncharted-xo/issues/432) and [#433](https://github.com/kuangche-james/uncharted-xo/issues/433). Four malformed disposition or legacy decision examples lost the source comment in generic collection errors. A second PR remained ready. The dedicated CI workflow omits the staging test's `.gitignore` dependency on both events. Fast checks still select the suite.
+
+Antigravity reported 358 review checks, 23 fast checks, 89 evidence tests and 27 hook tests passing. It skipped tests requiring archived data. Shell suites, actionlint, the full PR analysis and Promptfoo were outside that offline run. The fresh report raised no Major. Its seven findings do not include #418.
+
+**Antigravity · supplemental review, records 16–27.** The earlier session had worked on #383 and #392 and read M6 records and PR findings while reviewing #400. Its observations remain in the tally. Only the fresh session above satisfies [milestone review step 3](../../agents/sdlc.md#milestone-review). The first pass exercised offline fixtures and the changed Omarchy suites. It did not run the full Promptfoo replay, full Omarchy suite, Arch containers or live Actions. It checked the lock programmatically and exercised compressed fixtures through tests.
 
 | Supplemental findings | M7 follow-up |
 | --- | --- |
@@ -84,13 +90,15 @@ Join post-PR rows to completed heads, collapse duplicates and exclude defects al
 
 Keep #354 and #353 under the earlier policy. Of the later 20 code PRs, 19 had one assigned reviewer and each had a completed final review. These were 12 Codex → Claude, five Claude → Antigravity and two Antigravity → Codex. #385 had two assignments and one completion. An unassigned second reviewer creates no failed attempt. #365, #366 and #390 were docs-only.
 
-Of the 65 Major PR rows, 64 were self-reports. The one independent Major was [pr362-25](../../reviews/m6/pr-362.jsonl), where the seal could lose a paid-use report. Antigravity caught it and [9d3e17e](https://github.com/kuangche-james/uncharted-xo/commit/9d3e17e9d06e183d5e06422400b560c739c26c7c) fixed it before merge. No Major has an owner verdict. #397 was a local hook fixture timeout after optional dependency installation, fixed by #399. The closing review identified a separate Major.
+Of the 65 Major PR rows, 64 were self-reports. The one independent Major was [pr362-25](../../reviews/m6/pr-362.jsonl), where the seal could lose a paid-use report. Antigravity caught it and [9d3e17e](https://github.com/kuangche-james/uncharted-xo/commit/9d3e17e9d06e183d5e06422400b560c739c26c7c) fixed it before merge. No Major has an owner verdict. #397 was a local hook fixture timeout after optional dependency installation, fixed by #399. The supplemental pass identified a separate Major.
 
 **Major · [#418](https://github.com/kuangche-james/uncharted-xo/issues/418) (B-1).** If a push supersedes a sealed review before release, the archive counts it anyway. In two offline reproductions on `979cfa5`, the batch asked for a disposition on an unpublished finding or rejected a valid round 1 disposition because an earlier clean seal consumed that round. Either blocks reconciliation. The condition in [archive.py](../../../tools/review-checks/archive.py#L117) dates to #304 under two reviewers. It was already present at the base. The M6 failure is the new batch collector in #377 accepting those rows and round numbers as input to the #382 decision checks. Claude was the sole reviewer of #377 and did not flag this interaction.
 
 The #353 checks contain two such unreleased Codex seals, superseded on `50f1cd8` and pending on `3989f54`. Both artifacts have zero findings. No later published Codex finding on that PR could be misnumbered. No other unfinished attempt in the audit had a seal. The four audit exceptions stand. No incorrect finding or disposition in the audited files has been attributed to this defect.
 
-Count the new batch contract failure as a Major missed on #377 for the ADR-0007 decision. A second reviewer tracing the handoff from a superseded attempt to its next release could have caught it. The evidence cannot establish how likely that was. The original defect also survived two reviewers. This is an agent assessment, pending independent B review and the owner's decision.
+**Reviewer decision.** The closing agent assessed the new batch failure as a Major missed on #377 and recommended restoring two reviewers under [ADR-0007](../../adr/0007-one-reviewer-per-code-pr.md). The underlying seal behavior had already survived two reviewers on #304. A second reviewer could have traced the interrupted release, but its likelihood is unknown. The owner chose to retain one reviewer per code PR after considering #418. This is an explicit decision for this case. The general rollback criteria remain unchanged. [#431](https://github.com/kuangche-james/uncharted-xo/issues/431) tracks prevention.
+
+**Milestone decision.** The owner separately accepted M6 with the four audit exceptions above and #418 open in M7. Neither decision establishes equal reviewer effectiveness or a complete archive. See the [retro](../../retros/m6.md).
 
 ## Data correctness at the reviewed revisions
 
