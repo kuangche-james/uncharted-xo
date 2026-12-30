@@ -766,7 +766,10 @@ class PulseEngine:
         with ExitStack() as stack:
             try:
                 pulse_lf = stack.enter_context(pinned_scan(self._pulse_path))
-            except FileNotFoundError:
+            except FileNotFoundError as error:
+                # A missing boundary while checking old rows must never erase stored history.
+                if error.filename != os.fspath(self._pulse_path):
+                    raise
                 pulse_lf = pl.LazyFrame(schema=PULSE_SCHEMA)
             # A Writer from before #309 could store a reading parse_airbox now rejects. Polars
             # orders NaN above every number, so the limit catches it too.

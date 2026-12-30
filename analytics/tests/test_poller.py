@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import shutil
+import subprocess
+import sys
 import threading
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -134,3 +137,33 @@ def test_cli_rejects_an_interval_that_is_not_a_positive_number(
         main(["--fixtures", "--interval", interval, "--data-dir", str(tmp_path)])
 
     assert exited.value.code == 2
+
+
+def test_missing_boundary_cannot_turn_existing_history_into_a_cold_start(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    args = ["--fixtures", "--once", "--data-dir", str(data)]
+    assert main(args) == 0
+    path = data / "taipei_pulse.parquet"
+    pl.read_parquet(path).write_parquet(path)  # no boundary metadata in a pre-#325 file
+    original = path.read_bytes()
+
+    # Start a fresh Writer from a copy of the package missing its boundary resource.
+    src = tmp_path / "src"
+    shutil.copytree(
+        FIXTURES_DIR.parent / "src" / "analytics",
+        src / "analytics",
+        ignore=shutil.ignore_patterns("*.geojson", "__pycache__"),
+    )
+    (tmp_path / "fixtures").symlink_to(FIXTURES_DIR)
+    run = subprocess.run(
+        [sys.executable, "-m", "analytics.poller", *args],
+        cwd=src,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+    assert run.returncode != 0
+    assert "taipei.geojson" in run.stderr
+    assert path.read_bytes() == original
