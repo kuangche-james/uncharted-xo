@@ -27,7 +27,7 @@ echo "$0 $*" >> "$CALLS"
 """
 ALL = {
     "workflows", "review-checks", "fast-checks", "pr-analysis", "shell-standards", "exact-app",
-    "infra", "analytics", "omarchy",
+    "infra", "analytics", "omarchy", "git-hooks",
 }
 
 
@@ -122,6 +122,9 @@ wait
         self.assertEqual(self.run_checks(), 0, self.out)
         self.assertEqual(self.suites("passed"), {"analytics", "omarchy", "exact-app"})
         self.assertIn("omarchy/test/run.sh", self.calls.read_text())
+        self.assertIn("uv sync --locked", self.calls.read_text())
+        self.assertIn("uv run ruff check .", self.calls.read_text())
+        self.assertIn("uv run pytest", self.calls.read_text())
         self.assertNotIn("infra/gcp/test/run.sh", self.calls.read_text())
 
     def test_a_docs_only_change_runs_nothing_and_says_why(self):
@@ -304,6 +307,12 @@ git ls-files --error-unmatch analytics/uv.lock
                     checks.communicate(timeout=30)
                 self.assertEqual(checks.returncode, status)
                 self.assert_stopped()
+
+    def test_hook_change_runs_the_offline_push_suite(self):
+        self.write("tools/git-hooks/pre-push", "true\n")
+        self.assertEqual(self.run_checks(), 0, self.out)
+        self.assertEqual(self.suites("passed"), {"git-hooks"})
+        self.assertIn("unittest discover -s tools/git-hooks", self.calls.read_text())
 
     def test_list_shows_the_choice_and_runs_nothing(self):
         self.write("analytics/uv.lock", "new\n")

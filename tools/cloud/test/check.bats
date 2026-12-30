@@ -262,3 +262,18 @@ TOOLS
   check $'analytics\nbogus'
   [ "$status" -eq 2 ]
 }
+
+@test "workflow reports the opt-in command without enabling the hook" {
+  mkdir -p "$REPO/tools/git-hooks"
+  touch "$REPO/tools/git-hooks/pre-push"
+  chmod +x "$REPO/tools/git-hooks/pre-push"
+  check workflow
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"git config core.hooksPath tools/git-hooks"* ]]
+  run git -C "$REPO" config --local --get core.hooksPath
+  [ "$status" -eq 1 ]
+  git -C "$REPO" config core.hooksPath tools/git-hooks
+  check workflow
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"pre-push on"* ]]
+}

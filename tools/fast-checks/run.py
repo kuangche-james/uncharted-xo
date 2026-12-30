@@ -15,6 +15,7 @@ import time
 from contextlib import suppress
 from fnmatch import fnmatchcase
 from pathlib import Path
+from typing import NamedTuple
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.append(str(REPO / "tools/evidence"))
@@ -39,6 +40,15 @@ UNREAD = ("docs/*", ".agents/*")
 CHECKED = ("docs/evidence/m6/*", "docs/reviews/m4/*", "docs/reviews/m5/*",
            "docs/reviews/m6/diff-cover-trial/*")
 
+
+class Lint(NamedTuple):
+    """The hook can run this command. Only the full run prepares dependencies."""
+    quick: str
+    full: str | None = None
+
+
+RUFF = "ruff check ."
+
 # Each suite: the paths it depends on, and its commands. `*` crosses folders. A path that no
 # suite names, such as this file, runs them all. Quick suites come first.
 SUITES = {
@@ -46,13 +56,17 @@ SUITES = {
     # 1.7.12 doesn't know GitHub's `queue` key.
     "workflows": (
         [".github/workflows/*"],
-        ["uvx --from actionlint-py==1.7.12.25 --with shellcheck-py==0.12.0.1 actionlint"
-         " -ignore 'unexpected key \"queue\"'"],
+        [Lint("uvx --from actionlint-py==1.7.12.25 --with shellcheck-py==0.12.0.1 actionlint"
+              " -ignore 'unexpected key \"queue\"'")],
     ),
     "fast-checks": (
         ["tools/fast-checks/test_run.py", "tools/evidence/docs_only.py",
          ".github/workflows/fast-checks.yml"],
         ["python3 -B -m unittest discover -s tools/fast-checks"],
+    ),
+    "git-hooks": (
+        ["tools/git-hooks/*"],
+        ["python3 -B -m unittest discover -s tools/git-hooks"],
     ),
     "review-checks": (
         ["tools/review-checks/*", "tools/evidence/*", *CHECKED, ".gitignore",
@@ -63,42 +77,43 @@ SUITES = {
     ),
     "pr-analysis": (
         ["tools/pr-analysis/*", ".github/workflows/analytics-ci.yml"],
-        [f"{SHELLCHECK} tools/pr-analysis/test.sh", "tools/pr-analysis/test.sh"],
+        [Lint(f"{SHELLCHECK} tools/pr-analysis/test.sh"), "tools/pr-analysis/test.sh"],
     ),
     "shell-standards": (
         ["omarchy/*", "infra/*", "exact-app/scripts/*", "tools/shell/*", "tools/cloud/*"],
         # The lint reads this repository, so it doesn't get the stand-in that run() makes.
-        ["env -u GIT_DIR -u GIT_INDEX_FILE tools/shell/shell-lint",
-         f"{SHELLCHECK} tools/shell/cleanup.sh tools/shell/test/run.sh"
-         " tools/cloud/check.sh tools/cloud/test/run.sh",
+        [Lint("env -u GIT_DIR -u GIT_INDEX_FILE tools/shell/shell-lint"),
+         Lint(f"{SHELLCHECK} tools/shell/cleanup.sh tools/shell/test/run.sh"
+              " tools/cloud/check.sh tools/cloud/test/run.sh"),
          "tools/shell/test/run.sh",
          "tools/cloud/test/run.sh"],
     ),
     "exact-app": (
         ["exact-app/*", "analytics/*"],
-        [f"{SHELLCHECK} exact-app/scripts/*.sh exact-app/test/*.sh exact-app/test/*.bats",
+        [Lint(f"{SHELLCHECK} exact-app/scripts/*.sh exact-app/test/*.sh exact-app/test/*.bats"),
          "exact-app/test/run.sh"],
     ),
     "infra": (
         ["infra/*", "tools/shell/*"],
-        [f"{SHELLCHECK} infra/gcp/*.sh infra/gcp/test/run.sh infra/gcp/test/*.bash"
-         " infra/gcp/test/bin/gcloud infra/gcp/test/curl-bin/curl",
+        [Lint(f"{SHELLCHECK} infra/gcp/*.sh infra/gcp/test/run.sh infra/gcp/test/*.bash"
+              " infra/gcp/test/bin/gcloud infra/gcp/test/curl-bin/curl"),
          # One at a time: some of these tests listen on the real ports 5900 and 6080.
          "infra/gcp/test/run.sh"],
     ),
     "analytics": (
         ["analytics/*"],
-        ["cd analytics && uv sync --locked && uv run ruff check .",
+        [Lint(f"cd analytics && .venv/bin/{RUFF}",
+              f"cd analytics && uv sync --locked && uv run {RUFF}"),
          "cd analytics && uv run pytest"],
     ),
     # setup.sh and its tests, which use the analytics environment and exact-app/'s files.
     # capture-evidence.sh reads the image pin.
     "omarchy": (
         ["omarchy/*", "tools/shell/*", "analytics/*", "exact-app/*", "infra/gcp/arch-boxes.pin"],
-        [f"{SHELLCHECK} omarchy/setup.sh omarchy/exact-build.sh omarchy/gate-report.sh"
-         " omarchy/capture-evidence.sh omarchy/bin/* omarchy/hooks/* omarchy/test/*.sh"
-         " omarchy/test/*.bash",
-         f"{SHELLCHECK} -s sh omarchy/config/profile.sh",
+        [Lint(f"{SHELLCHECK} omarchy/setup.sh omarchy/exact-build.sh omarchy/gate-report.sh"
+              " omarchy/capture-evidence.sh omarchy/bin/* omarchy/hooks/* omarchy/test/*.sh"
+              " omarchy/test/*.bash"),
+         Lint(f"{SHELLCHECK} -s sh omarchy/config/profile.sh"),
          "cd analytics && uv sync --locked",
          f"omarchy/test/run.sh {JOBS}"],
     ),
@@ -123,6 +138,14 @@ def changed_paths(base):
 
 def matches(path, patterns):
     return any(fnmatchcase(path, pattern) for pattern in patterns)
+
+
+def quick_lints(paths):
+    for patterns, commands in SUITES.values():
+        if any(matches(path, patterns) for path in paths):
+            for command in commands:
+                if isinstance(command, Lint):
+                    yield command.quick
 
 
 def select(base):
@@ -161,6 +184,8 @@ def run(commands):
         env = NO_GIT | {"GIT_DIR": str(git_dir), "GIT_INDEX_FILE": str(git_dir / "index")}
         before = contents(git_dir)
         for command in commands:
+            if isinstance(command, Lint):
+                command = command.full or command.quick
             failure = run_one(command, env)
             if contents(git_dir) != before:
                 return (f"{failure or f'`{command}` passes'}, but would change the caller's Git"

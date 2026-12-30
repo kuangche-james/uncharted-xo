@@ -81,12 +81,18 @@ need_skills() {
 # check_area AREA: fills in faults, and ci, the GitHub check that runs the same
 # thing on a pull request. What each area's checks are: AGENTS.md.
 check_area() {
-  local as_root=()
+  local as_root=() hook
   case "$1" in
     skills) need_skills ;;
     workflow)
       need_apt git
       need gh "https://github.com/cli/cli#installation"
+      if hook="$(timeout -k 2 "$PROBE_SECONDS" git -C "$REPO" rev-parse --path-format=absolute --git-path hooks/pre-push 2>/dev/null)" &&
+        [[ -x "$hook" && "$hook" -ef "$REPO/tools/git-hooks/pre-push" ]]; then
+        note="pre-push on"
+      else
+        note="project pre-push off. To enable, run git config core.hooksPath tools/git-hooks"
+      fi
       ;;
     analytics)
       ci=analytics
