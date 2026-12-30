@@ -866,3 +866,26 @@ def test_a_rejected_feed_never_replaces_last_good_and_the_next_good_capture_reco
         hud = engine.hud_readout()
         assert hud.citywide_bikes == 936
         assert hud.citywide_avg_pm25 == pytest.approx(51 / 26)
+
+
+def test_primary_fixtures_keep_partially_usable_rows_even_at_half(
+    tmp_path: Path, clock: Clock
+) -> None:
+    fixtures = tmp_path / "fixtures"
+    fixtures.mkdir()
+    stations = json.loads(stations_by_district({"大安區": (0, 2)}))
+    stations[1]["available_rent_bikes"] = "x"
+    (fixtures / "youbike_immediate.json").write_bytes(json.dumps(stations).encode())
+    sensor = {"area": "taipei", "device_id": "a", "gps_lat": 25.03, "gps_lon": 121.54, "s_d0": 8}
+    air = {"feeds": [sensor, {**sensor, "device_id": "b", "s_d0": "x"}]}
+    (fixtures / "airbox_taipei.json.gz").write_bytes(gzip.compress(json.dumps(air).encode()))
+
+    with closing(
+        PulseEngine.from_fixtures(tmp_path / "data", fixtures_dir=fixtures, clock=clock)
+    ) as engine:
+        report = engine.capture_snapshot()
+        for layer in ("YouBike", "AirBox"):
+            assert report.origins[layer] == "fixture"
+            assert report.entity_counts[layer] == 2
+        hud = engine.hud_readout()
+        assert (hud.citywide_bikes, hud.citywide_avg_pm25) == (5, 8)
