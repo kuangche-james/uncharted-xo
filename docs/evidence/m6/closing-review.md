@@ -82,6 +82,8 @@ Of the 65 Major rows, 64 were self-reports. The one independent Major was [pr362
 
 At `979cfa5`, 181 tests passed across the [shared surfaces](../../../analytics/tests/test_surfaces_agree.py), sources, engine, AirBox and poller suites. The HUD's serialized GET /kpi and rendered Marimo map and table read the same temporary Writer snapshot at each step. AirBox showed 24 sensors and mean PM2.5 of 47/24. 萬華區 had no reading or trend. 南港區 had a measured zero.
 
+The wider local run on the documentation branch passed 613 of 618 tests. Two fixture-scale Feed timing tests passed on rerun. The live-scale HUD, Workbench and brushed Workbench reads exceeded 100 ms in both the wider run and a separate run against unchanged main. The latter ran on the same shared host. No timing limit changed. The original CI results above are specific to the linked revisions.
+
 An additional offline run used four eligible records per Layer and injected a timeout only into the tested Layer. Both displays agreed on each value and on fallback tags. Other Layers stayed live.
 
 | Layer and measure | First fallback | Three usable | Two usable | Timeout after success |
