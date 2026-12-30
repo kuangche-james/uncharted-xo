@@ -38,7 +38,10 @@ SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 UNREAD = ("docs/*", ".agents/*")
 # Except these docs, which tools/evidence/ (#256, #341) and analytics/review_report.py (#258) check.
 FROZEN = ("docs/evidence/m6/*", "docs/reviews/m4/*", "docs/reviews/m5/*")
-CHECKED = (*FROZEN, "docs/reviews/m6/diff-cover-trial/*")
+CHECKED = (
+    *FROZEN, "docs/reviews/m6/diff-cover-trial/*",
+    "docs/reviews/README.md", "tools/evidence/diff-cover-trial.md",
+)
 # The analytics suite runs the offline rebuild with the locked Polars installation.
 REBUILD = tuple(f"tools/evidence/{name}.py" for name in (
     "rebuild", "offline", "production_report", "frozen", "production_sample",

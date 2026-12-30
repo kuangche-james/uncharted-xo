@@ -12,6 +12,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 EXAMPLES = HERE / "examples/diff-cover"
+INTAKE = Path("docs/reviews/m6/diff-cover-trial")
 SOURCE = "analytics/src/analytics/"
 # The groups follow from the first byte of the hash, worked out with sha256sum: de, 34, f7, 77.
 GROUPS = {
@@ -329,6 +330,22 @@ def confirmed(before="fail", after="pass"):
     }  # fmt: skip
 
 
+class Checkout(Repository):
+    def test_checkout_preserves_cohort_bytes_with_automatic_line_endings(self):
+        attributes = (HERE.parents[1] / ".gitattributes").read_text()
+        names = ["cohort.json", "cohort-v3.json", "cohort-v10.json"]
+        paths = [(INTAKE / name).as_posix() for name in names]
+        sample = '{\n  "version": 3\n}\n'
+        self.commit({".gitattributes": attributes, **dict.fromkeys(paths, sample)})
+        self.git("config", "core.autocrlf", "true")
+        for path in paths:
+            with self.subTest(snapshot=path):
+                target = self.root / path
+                target.unlink()
+                self.git("checkout-index", "--", path)
+                self.assertEqual(target.read_bytes(), sample.encode())
+
+
 class Report(unittest.TestCase):
     """The committed example, and copies of it with one thing changed."""
 
@@ -360,9 +377,44 @@ class Report(unittest.TestCase):
         for word in words:
             self.assertIn(word, done.stderr)
 
-    def test_the_committed_cohort_can_be_reported(self):
-        done = trial("report", HERE.parents[1] / "docs/reviews/m6/diff-cover-trial/cohort.json")
-        self.assertEqual((done.returncode, done.stderr), (0, ""))
+    def test_the_guides_point_to_the_latest_report_and_every_snapshot_still_works(self):
+        root = HERE.parents[1]
+        folder = root / INTAKE
+        frozen = folder / "cohort.json"
+        third = folder / "cohort-v3.json"
+        paths = {frozen, third, *folder.glob("cohort*.json")}
+        snapshots = {path: json.loads(path.read_bytes()) for path in paths}
+        by_version = sorted(paths, key=lambda p: snapshots[p]["version"])
+        enrolled = []
+        for path in by_version:
+            with self.subTest(snapshot=path.name):
+                done = trial("report", path)
+                self.assertEqual((done.returncode, done.stderr), (0, ""))
+                cohort = snapshots[path]
+                version = cohort["version"]
+                self.assertEqual(path.name, "cohort.json" if version == 2 else f"cohort-v{version}.json")
+                numbers = [entry["pull_request"] for entry in cohort["pull_requests"]]
+                self.assertEqual(numbers[:len(enrolled)], enrolled)
+                if path == frozen:
+                    self.assertEqual(numbers, [386, 389])
+                if path == third:
+                    self.assertEqual(numbers, [386, 389, 392, 396, 398])
+                self.assertIn(f"| Enrolled | {len(numbers)} of 20 |", done.stdout)
+                enrolled = numbers
+
+        current = by_version[-1]
+        command = "python3 -B tools/evidence/diff_cover_trial.py report "
+        index = (folder / "README.md").read_text()
+        self.assertIn(f"]({current.name})", index)
+        self.assertEqual(
+            [line for line in index.splitlines() if line.startswith(command)],
+            [command + (INTAKE / current.name).as_posix()],
+        )
+        guide = (HERE / "diff-cover-trial.md").read_text()
+        records = (root / "docs/reviews/README.md").read_text()
+        self.assertIn(command + (INTAKE / third.name).as_posix(), guide.splitlines())
+        self.assertIn("](../../docs/reviews/m6/diff-cover-trial/README.md)", guide)
+        self.assertIn("](m6/diff-cover-trial/README.md)", records)
 
     def test_the_example_counts_every_pr_and_every_assignment(self):
         self.assertEqual(self.row("Enrolled"), ["5 of 20"])
