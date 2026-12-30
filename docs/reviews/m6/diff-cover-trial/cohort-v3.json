@@ -1,0 +1,179 @@
+{
+  "schema_version": 1,
+  "cohort": "m6",
+  "version": 3,
+  "activated_at": "2026-12-30T05:13:51Z",
+  "pull_requests": [
+    {
+      "pull_request": 386,
+      "enrolled_at": "2026-12-30T05:39:32Z",
+      "state": "merged",
+      "author": "codex",
+      "policy": "ADR-0007",
+      "run_id": 52688427602,
+      "reviews": [
+        {
+          "reviewer": "claude",
+          "status": "completed",
+          "reference": "https://github.com/kuangche-james/uncharted-xo/pull/386#issuecomment-8211625050"
+        }
+      ],
+      "hints_seen_early": false,
+      "coverage": {
+        "status": "misses",
+        "reason": null,
+        "base": "f5c0ffd4ca5a1adc74161d76e131e5a1e06a5131",
+        "head": "7db50defa6a1544d49eff07b7cfe8016a7fc6d9d",
+        "tested": "785c9ccea12aebf0a00c20885801e359995f83ef",
+        "coverage_sha256": "db585966fbbd623f1f08864357e9c055eb49eba2a425f56a0bbd3448ceff7b19",
+        "covered": 24,
+        "measurable": 25,
+        "missed": {
+          "analytics/src/analytics/transforms.py": [
+            305
+          ]
+        }
+      },
+      "follow_up": null,
+      "findings": [],
+      "extra_pushes": 0,
+      "note": null
+    },
+    {
+      "pull_request": 389,
+      "enrolled_at": "2026-12-30T06:38:37Z",
+      "state": "merged",
+      "author": "codex",
+      "policy": "ADR-0007",
+      "run_id": 52696292655,
+      "reviews": [
+        {
+          "reviewer": "claude",
+          "status": "completed",
+          "reference": "https://github.com/kuangche-james/uncharted-xo/pull/389#issuecomment-8212791979"
+        }
+      ],
+      "hints_seen_early": false,
+      "coverage": {
+        "status": "misses",
+        "reason": null,
+        "base": "d20d9596d3d30f7d0183def0c96648ed71e1e4a9",
+        "head": "36a4dcd99aa108b17c96138759db558f3a932e94",
+        "tested": "db501dc4b997da016085bafaf96a589a8490120b",
+        "coverage_sha256": "67ac67dd3ba27bcd299877d7a6bf30757bdf9884bdb51b61c0d14b8389d4af9e",
+        "covered": 64,
+        "measurable": 66,
+        "missed": {
+          "analytics/src/analytics/_taipei.py": [
+            21
+          ],
+          "analytics/src/analytics/engine.py": [
+            777
+          ]
+        }
+      },
+      "follow_up": null,
+      "findings": [],
+      "extra_pushes": 0,
+      "note": null
+    },
+    {
+      "pull_request": 392,
+      "enrolled_at": "2026-12-30T07:08:02Z",
+      "state": "merged",
+      "author": "antigravity",
+      "policy": "ADR-0007",
+      "run_id": null,
+      "reviews": [
+        {
+          "reviewer": "codex",
+          "status": "not_started",
+          "reference": "https://github.com/kuangche-james/uncharted-xo/runs/163099937154"
+        }
+      ],
+      "hints_seen_early": false,
+      "coverage": {
+        "status": "unavailable",
+        "reason": "No Analytics CI run for the first ready head.",
+        "base": null,
+        "head": "0f68b5f36831d92038dfde4636c8c01cbd2500db",
+        "tested": null,
+        "coverage_sha256": null,
+        "covered": null,
+        "measurable": null,
+        "missed": null
+      },
+      "follow_up": null,
+      "findings": [],
+      "extra_pushes": 0,
+      "note": "The first assignment was cancelled on a new push. Later reviews and coverage belong to different heads."
+    },
+    {
+      "pull_request": 396,
+      "enrolled_at": "2026-12-30T09:42:38Z",
+      "state": "merged",
+      "author": "codex",
+      "policy": "ADR-0007",
+      "run_id": 52723593133,
+      "reviews": [
+        {
+          "reviewer": "claude",
+          "status": "completed",
+          "reference": "https://github.com/kuangche-james/uncharted-xo/pull/396#issuecomment-8217093051"
+        }
+      ],
+      "hints_seen_early": false,
+      "coverage": {
+        "status": "no_misses",
+        "reason": null,
+        "base": "177ece3effe3a3ace1b511131933e6971194db2c",
+        "head": "ca31f6e78ad17466251ebf68d55bd10b7b896f25",
+        "tested": "4f6aa63e7f6f257dffa4d056ab8eabb2e7c17a50",
+        "coverage_sha256": "bd2b7c7dd8019399aac9827d4cde874c9280c0d59bacbb8d1c8a6c65039214b3",
+        "covered": 26,
+        "measurable": 26,
+        "missed": {}
+      },
+      "follow_up": null,
+      "findings": [],
+      "extra_pushes": 0,
+      "note": null
+    },
+    {
+      "pull_request": 398,
+      "enrolled_at": "2026-12-30T10:31:07Z",
+      "state": "merged",
+      "author": "codex",
+      "policy": "ADR-0007",
+      "run_id": 52731388931,
+      "reviews": [
+        {
+          "reviewer": "claude",
+          "status": "completed",
+          "reference": "https://github.com/kuangche-james/uncharted-xo/pull/398#issuecomment-8218899963"
+        }
+      ],
+      "hints_seen_early": false,
+      "coverage": {
+        "status": "misses",
+        "reason": null,
+        "base": "9ab1f0f0607efc452d006b2b6c52e3c7b3f643ff",
+        "head": "89510909d26e16a5fab4f29ac782499fd5e7b0db",
+        "tested": "0708f589e2be93366d24dfb63860029560ce6d32",
+        "coverage_sha256": "aa35184f6929cb81175a856bdd16e46351e5252f6d1f9344a6bece25e3259487",
+        "covered": 12,
+        "measurable": 14,
+        "missed": {
+          "analytics/src/analytics/review_report.py": [
+            2006,
+            2014
+          ]
+        }
+      },
+      "follow_up": null,
+      "findings": [],
+      "extra_pushes": 0,
+      "note": null
+    }
+  ]
+}
