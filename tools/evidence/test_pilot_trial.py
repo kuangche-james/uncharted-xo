@@ -1,4 +1,4 @@
-"""Offline replay through the #355 M6 reader, without Promptfoo or Git."""
+"""Offline replay through the #355 M6 reader, without Promptfoo."""
 
 import gzip
 import json
@@ -39,7 +39,7 @@ class Trial(unittest.TestCase):
                 f'<class filename="transforms.py"><line number="{line}" hits="0"/></class></root>'
             ).encode()
             (folder / f"pr-{pr}.xml.gz").write_bytes(gzip.compress(xml))
-            entry.update(pull_request=pr, follow_up=None, findings=[], run_id=INTAKE[pr]["run_id"],
+            entry.update(pull_request=pr, author="codex", follow_up=None, findings=[], run_id=INTAKE[pr]["run_id"],
                          reviews=[{"reviewer": "claude", "reference": "baseline", "status": "completed"}])
             entry["coverage"].update(
                 tested=INTAKE[pr]["tested"], head=head, base=INTAKE[pr]["base"],
@@ -133,3 +133,49 @@ class Trial(unittest.TestCase):
         fallback = next(c for c in controls if c["case"] == "fallback")
         self.assertFalse(fallback["actual"]["valid"])
         self.assertEqual([], fallback["actual"]["protection"])
+
+    def test_disputed_or_contributed_baselines_get_no_credit(self):
+        path = (self.root / COHORT).parent.parent / "pr-386.attempts.jsonl"
+        original = path.read_text()
+        for field in ("head_sha", "reviewer", "contributor", "operational"):
+            with self.subTest(field=field):
+                rows = list(map(json.loads, original.splitlines()))
+                for r in rows:
+                    if field == "contributor":
+                        r["reviewer_contributed"] = True
+                        r["provenance"]["reviewer_contributed"]["declared"] = True
+                    elif field == "operational":
+                        r.update(classification="operational_metadata", expires_at="2027-01-04T00:00:00Z")
+                    else:
+                        r["provenance"][field]["assurance"] = "disputed"
+                        r["provenance"][field]["declared"] = "0" * 40 if field == "head_sha" else "codex"
+                path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+                self.assert_only_first_unverified()
+
+    def test_framework_artifact_cannot_be_claimed_as_a_gap(self):
+        _, controls, _ = trial(self.root)
+        wrong = next(c for c in controls if c["case"] == "framework-gap")
+        self.assertNotEqual(wrong["actual"], wrong["expected"])
+        self.assertFalse(wrong["should_pass"])
+
+    def test_snapshot_preserves_second_case_when_first_xml_is_missing(self):
+        import subprocess
+        from unittest.mock import patch
+
+        import pilot
+
+        folder = (self.root / COHORT).parent
+        (folder / "pr-386.xml.gz").unlink()
+        for args in (["init", "-q"], ["add", "."], ["-c", "user.email=test@example.org",
+                     "-c", "user.name=Test", "-c", "commit.gpgsign=false", "commit", "-qm", "sample"]):
+            subprocess.run(["git", *args], cwd=self.root, env={"PATH": "/usr/bin:/bin"},
+                           check=True, timeout=10)
+        digest = sha256((self.root / COHORT).read_bytes()).hexdigest()
+        with TemporaryDirectory() as tmp, patch.object(pilot, "ROOT", self.root), patch.dict(
+            pilot.SNAPSHOTS, m6=(COHORT, digest)
+        ):
+            pilot.snapshot("m6", Path(tmp))
+            cases, _, summary = trial(Path(tmp))
+        self.assertEqual(1, summary["eligible"])
+        self.assertEqual("unverified", cases[0]["disposition"])
+        self.assertEqual(cases[1]["actual"], cases[1]["expected"])

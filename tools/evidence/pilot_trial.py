@@ -80,7 +80,13 @@ def _recount(root, entry):
             or attempts[0]["attempt_id"] != completed[0]["attempt_id"]
             or completed[0]["attempt_number"] != 1
             or completed[0]["milestone"] != 6
-            or completed[0]["provenance"]["status"]["assurance"] != "verified"):
+            or any(row["classification"] != "sanitized_history"
+                   or row["reviewer_contributed"] is not False
+                   or row["provenance"]["reviewer_contributed"]["assurance"] == "disputed"
+                   or row["reviewer"] == entry["author"]
+                   or any(row["provenance"][field]["assurance"] != "verified"
+                          for field in ("status", "head_sha", "reviewer"))
+                   for row in attempts)):
         raise ValueError(f"#{pr}: missing or ambiguous sealed baseline")
     review = completed[0]
     with gzip.open(folder / f"pr-{pr}.xml.gz") as stream:
@@ -221,6 +227,7 @@ def _score(entry):
     return {
         "valid": valid, "group": follow.get("group"), "shown": follow.get("hints_shown"),
         "status": follow.get("status"), "prompt": follow.get("prompt_version"),
+        "labels": [[f["behavior"], f["verdict"]] for f in entry["findings"]],
         "proof": proof, "defects": sorted(defects) if valid else [],
         "protection": sorted(protection) if valid else [],
     }
@@ -232,11 +239,11 @@ def _controls(root):
     artifact, failed, fallback = examples[:3]
     baseline = {
         "valid": True, "group": "B", "shown": True, "status": "completed", "prompt": 1,
-        "defects": [], "protection": [], "proof": [],
+        "defects": [], "protection": [], "proof": [], "labels": [],
     }
     correct = baseline | {
         "protection": ["airbox-impossible-date"],
-        "proof": [FALLBACK_PROOF],
+        "proof": [FALLBACK_PROOF], "labels": [["airbox-impossible-date", "real test gap"]],
     }
     uncompleted = baseline | {"group": "A", "shown": False, "status": "quota_exhausted"}
 
@@ -254,8 +261,11 @@ def _controls(root):
     def altered(**values):
         return change(mutations=[mutation | values])
 
+    framework = baseline | {"labels": [["marimo-cell-returns", "no test warranted"]]}
+    inverted = artifact | {"findings": [artifact["findings"][0] | {"verdict": "real test gap"}]}
     return [
-        control("framework", artifact, baseline, True),
+        control("framework", artifact, framework, True),
+        control("framework-gap", inverted, framework),
         control("fallback", fallback, correct, True),
         control("failed", failed, uncompleted, True),
         control("mismatch", fallback | {"coverage": examples[4]["coverage"]}, correct),

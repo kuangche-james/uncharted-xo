@@ -122,6 +122,10 @@
       "pass": true
     },
     {
+      "case": "framework-gap",
+      "pass": false
+    },
+    {
       "case": "fallback",
       "pass": true
     },

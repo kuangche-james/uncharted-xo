@@ -1955,7 +1955,7 @@ def _collect_optional_gap_warnings(
 # Pin both separately. A missing or altered receipt must not discard native results.
 PILOT_RECEIPTS = {
     "history": "943f6385899344107512e2b38610221a3a0cf04594a5ab5580e4dec666b3eaf9",
-    "m6": "e5ca596ed1a107a4086e1d0df28004041d09ad3629db8399db6da8b35e8908fa",
+    "m6": "8544104e548feb0b503b75735915b9bd71615648b5fbd0d07ce8611979a2e7c8",
 }
 
 

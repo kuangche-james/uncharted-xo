@@ -68,7 +68,7 @@ def snapshot(cohort, root):
         return data
 
     source = json.loads(copy(manifest, digest))
-    copy(EXAMPLE)
+    copy(EXAMPLE, "27d24fdac5d61307588e82138f0bd8f19dd48757e1f1b2c71728f6f1aa73330c")
     if cohort == "history":
         for entry in source["files"]:
             copy(entry["path"], entry["sha256"])
@@ -81,9 +81,13 @@ def snapshot(cohort, root):
             for suffix in ("diff", "xml"):
                 copy(f"tools/evidence/examples/diff-cover/pr-{pr}.{suffix}.gz")
     else:
+        # An absent sidecar means one unavailable observation. A failed Git
+        # command still aborts the snapshot, since its contents are then unknown.
         for pr in INTAKE:
-            copy(f"docs/reviews/m6/pr-{pr}.attempts.jsonl")
-            copy(f"docs/reviews/m6/diff-cover-trial/pr-{pr}.xml.gz")
+            for path in (f"docs/reviews/m6/pr-{pr}.attempts.jsonl",
+                         f"docs/reviews/m6/diff-cover-trial/pr-{pr}.xml.gz"):
+                if git("ls-tree", "--name-only", head, "--", path):
+                    copy(path)
     return {"manifest": manifest, "version": source["version"], "sha256": digest}
 
 

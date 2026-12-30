@@ -190,8 +190,10 @@ def advisory(root):
     # The warning is an output. The path labels are independent of Groma.
     pull = next(p for p in map(json.loads, (root / "docs/evidence/m6/pulls.jsonl").read_text().splitlines())
                 if p["pull_request"] == 103)
-    warning = any("| `7095dd7` |" in line for line in text.splitlines())
-    results.append(case("groma-103", "groma", {"missing_test_warning": warning},
+    warnings = [line for line in text.splitlines() if line.startswith("| `7095dd7` |")]
+    if len(warnings) != 1:
+        raise ValueError("missing or ambiguous #305 warning for 7095dd7")
+    results.append(case("groma-103", "groma", {"missing_test_warning": True},
                         {"missing_test_warning": missing_test(pull["files"])},
                         pr=103, revision=pull["merge_commit"], evidence=source,
                         disposition="false alarm, advisory", stage="ci", policy="advisory"))

@@ -36,6 +36,12 @@ class HistoryTest(unittest.TestCase):
             table.append(f"| PR {item['pull_request']} | `{cov['base']}` | `{cov['tested']}` |")
         (docs / "pr-analysis.md").write_text("\n".join(table))
 
+    def test_missing_advisory_output_is_not_a_true_negative(self):
+        path = self.root / "docs/evidence/m5/pr-analysis.md"
+        path.write_text(path.read_text().replace("7095dd7", "missing"))
+        with self.assertRaisesRegex(ValueError, "7095dd7"):
+            historical(self.root)
+
     def test_slot_and_finding_reconciliation(self):
         cases, _, summary = historical(self.root)
         self.assertEqual(summary["sample"], [307, 308, 313, 310, 314])

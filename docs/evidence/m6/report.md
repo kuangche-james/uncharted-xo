@@ -150,7 +150,7 @@ Generated from one Polars calculation (`analytics.review_report`) over the froze
 ## Offline Promptfoo pilot (#355)
 
 - [history v1](promptfoo-history.json) with 23 comparisons and 40 separate controls. Known discrepancies in groma-103, checks-496d71a, checks-ae2e46a, checks-87b21ae. No new detection beyond native checks and independent labels. Keep this [replay](promptfoo.md) advisory.
-- [m6 v2](promptfoo-m6.json) with 2 comparisons and 19 separate controls. 0 of 2 enrolled PRs assigned. Follow-up outcomes pending. The effect of hints remains unknown.
+- [m6 v2](promptfoo-m6.json) with 2 comparisons and 20 separate controls. 0 of 2 enrolled PRs assigned. Follow-up outcomes pending. The effect of hints remains unknown.
 
 ## Worked Trace
 
