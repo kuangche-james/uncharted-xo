@@ -188,3 +188,7 @@ Origin is the first milestone the work belonged to. A PR is carried over if that
 Don't edit a frozen file to fix a number. Say what is wrong on an issue, change the file with its size and SHA-256 in the manifest in one PR, raise the manifest's `version`, and print the inventory again, first to a temporary file, because a refused check prints nothing. Git keeps the old version.
 
 The 27 M4 files are the exception: leave them as they are. They are what the M4 retro counted, and the check refuses if its numbers no longer come out. Record a corrected verdict where [#258](https://github.com/kuangche-james/uncharted-xo/issues/258) publishes its own calculation, next to the historical one.
+
+## Offline Promptfoo pilot
+
+[Run one sealed cohort and compare its results](../../docs/evidence/m6/promptfoo.md#repeat-after-disconnecting). The local pilot is advisory. The M6 report reads saved results, so CI needs no Promptfoo installation.

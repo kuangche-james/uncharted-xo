@@ -46,6 +46,6 @@ Versioned float tolerances in `report.json`: `json_float_abs: 1e-6`, `markdown_s
 - **PR `#202` folder mismatch & empty file:** `docs/reviews/m4/pr-202.jsonl` is 0 bytes and stored under `m4/` while PR `#202` is attributed to M5 (`m5_pre_bootstrap`) by an agent decision recorded in `pulls.jsonl`.
 - **Mostly agent-judged historical verdicts:** only `1` real defect group in M4 (`pr147-37`) and `0` in M5 have `verdict_by == "owner"`. Unaudited agent judgments remain separate from `distinct_confirmed_defects`.
 - **Conflicting groups:** `pr147-7`, `pr147-37`, `pr157-21`, `pr166-6`, `pr174-1`, and `pr177-34` hold differing verdicts across contributing rows; historical counts follow first-verdict grouping.
-- **Pending cohorts:** ADR-0007 M6 (`m6_one_reviewer_adr_0007`), the diff-cover pilot (`#341`), and the offline Promptfoo pilot (`#355`) are not yet frozen and are reported as `pending` / `unavailable`, never pooled with M1–M5.
+- **Pending cohorts:** ADR-0007 M6 and #341 follow-up outcomes remain pending. The [offline pilot](promptfoo.md) adds separate, optional receipts to both report forms after the original #258 verification.
 - **Two-file POSIX rename window & unsigned manifest:** `write_reports` preflights and stages both temp files before replacing either, but POSIX cannot swap two files in one atomic syscall; `manifest.json` is SHA-256 integrity-checked rather than cryptographically signed.
 - **No owner time:** owner effort/review duration is intentionally excluded.
