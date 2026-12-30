@@ -232,7 +232,7 @@ GITHUB_REPOSITORY=kuangche-james/uncharted-xo GITHUB_TOKEN=... \
 
 It writes `pr-<n>.attempts.jsonl` with every attempt and its original IDs and times. Only released reviews contribute to `pr-<n>.jsonl` and advance the reviewer's round. A clean release advances the round without adding a finding. A seal that fails or is superseded before release stays in the attempt history only.
 
-The command replaces no file and names any completed review whose findings are gone. `docs/reviews/README.md` says how to complete the rows.
+If a native review or bot comment already shows findings when release is interrupted, reconcile them on the PR before archiving. The command flags the source without assigning a round. It refuses to overwrite different contents and names attempts whose required results are missing. `docs/reviews/README.md` says how to complete the rows.
 
 ## Audit
 

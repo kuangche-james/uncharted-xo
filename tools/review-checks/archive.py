@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from assign import MARK, checks_of
-from attempts import SEALED, attempt_name, record_of
+from attempts import ROUTE, SEALED, attempt_name, record_of
 from client import GitHub
 from publisher import SEVERITY, Refused, inert, matching, sealed_name
 from review_attempts import InvalidRecord, read_jsonl, write_jsonl
@@ -111,20 +111,31 @@ def archive(github, number: int) -> Files:
                     previous = events.setdefault(event["event_id"], event)
                     if previous != event:
                         problems.append(f"Conflicting event for attempt {attempt}.")
-            # A push or failure can end a sealed attempt before release. Only
-            # completed reviews consume a published round, even when clean.
-            if record["status"] != "completed":
-                continue
-            sealed = SEALED.search(run["output"]["summary"] or "")
+            summary = run["output"]["summary"] or ""
+            completed = record["status"] == "completed"
+            sealed = SEALED.search(summary)
             if not sealed:
-                problems.append(f"Missing seal for attempt {attempt}.")
+                if completed:
+                    problems.append(f"Missing seal for attempt {attempt}.")
+                continue
+            # Claude in Actions can publish only through the bot comment.
+            comment = links.get(f"<!-- {MARK}{attempt}")
+            route = ROUTE.search(summary)
+            if not completed and not comment and route and route[1] == "claude_action":
                 continue
             name = sealed_name(number, head_sha, record["reviewer"])
             submission = matching(github.artifact_texts(name), sealed[1])
-            if submission:
-                submissions.append(submission)
-            else:
+            if not submission:
                 problems.append(f"The findings of attempt {attempt} are gone.")
+            elif completed:
+                # Only released reviews advance the round, including clean ones.
+                submissions.append(submission)
+            elif submission["result"]["findings"]:
+                # A native receipt or bot comment can be public before the check
+                # finishes. Flag it for reconciliation without inventing a round.
+                source = submission["result"].get("reference") or comment
+                if source:
+                    problems.append(f"Reconcile findings at {source} for incomplete attempt {attempt}.")
     rows, turns = [], {}
     for submission in sorted(submissions, key=lambda item: item["ended_at"]):
         reviewer = submission["reviewer"]

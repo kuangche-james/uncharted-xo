@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from datetime import timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 from archive import archive, main
 from attempts import record_of
@@ -119,6 +120,22 @@ class Archive(unittest.TestCase):
         push(hub)
         files = merged(hub)
         self.assertEqual(json.loads(files.findings)["reviewed_sha"], HEAD[:7])
+
+    def test_push_after_publication_but_before_check_update_flags_the_comment(self):
+        hub = assigned(author="codex")
+        update = hub.update_check_run
+
+        def interrupt(check_id, **fields):
+            if fields.get("status") == "completed":
+                raise ConnectionError
+            return update(check_id, **fields)
+
+        with patch.object(hub, "update_check_run", interrupt), self.assertRaises(ConnectionError):
+            submit(hub, "claude", result("P1"))
+        push(hub)
+        files = merged(hub)
+        self.assertIn(hub.comments[-1]["html_url"], str(files.problems))
+        self.assertEqual(files.findings, "")
 
     def test_a_lost_result_is_reported_not_skipped(self):
         hub = reviewed()
