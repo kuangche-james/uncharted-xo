@@ -33,7 +33,7 @@ ogr2ogr -f GeoJSON -t_srs EPSG:4326 -lco COORDINATE_PRECISION=9 \
   -where "COUNTYCODE='63000'" city.geojson "/vsizip/$PWD/atlas.zip"
 ```
 
-The bundled file adds the attribution above as a GeoJSON `description`. No edges were simplified. GDAL reported a valid polygon. The Writer compares positions at the file's precision, rounding to integer billionths of a degree. A point on an edge or vertex counts as inside. For other points an odd number of crossings to the east means inside. Only edges spanning the point's latitude band need to be tested. This index never changes the shape.
+The bundled file adds the attribution above as a GeoJSON `description`. No edges were simplified. The package checks the SHA-256 of the UTF-8 file with LF line endings before using the ring. When updating the source, refresh the digest in `_taipei.py` and the `AIRBOX_BOUNDARY` revision in `engine.py` together. GDAL reported a valid polygon. The Writer compares positions at the file's precision, rounding to integer billionths of a degree. A point on an edge or vertex counts as inside. For other points an odd number of crossings to the east means inside. Only edges spanning the point's latitude band need to be tested. This index never changes the shape.
 
 ## Checks against the source
 

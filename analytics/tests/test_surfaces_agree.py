@@ -272,7 +272,10 @@ def test_pre_boundary_history_cannot_put_an_outside_sensor_back_on_either_surfac
     assert "across-river" not in city.map["entity_id"]
     assert city.kpi["sparkline"] == city.trend["value"].to_list() == pytest.approx([47 / 24] * 3)
 
-    writer.capture_snapshot(now=T0 + timedelta(minutes=3))
-    wanhua = look(writer, "AirBox", "萬華區")
-    assert wanhua.kpi["sparkline"] == []
-    assert wanhua.trend is None
+    # The next Writer must publish checked history before serving, even without a new capture.
+    writer.close()
+    with closing(PulseEngine.from_fixtures(path.parent, fixtures_dir=FIXTURES_DIR)) as reopened:
+        assert "across-river" not in pl.read_parquet(path)["entity_id"]
+        wanhua = look(reopened, "AirBox", "萬華區")
+        assert wanhua.kpi["sparkline"] == []
+        assert wanhua.trend is None

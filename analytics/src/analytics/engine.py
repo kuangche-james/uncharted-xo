@@ -365,6 +365,11 @@ class PulseEngine:
         for published in (self._pulse_path, self._state_path):
             for stray in self._config.data_dir.glob(f".{published.name}.*.tmp"):
                 stray.unlink(missing_ok=True)
+        # Upgrade once under the Writer lock, before either Surface needs repeated history reads.
+        if self._pulse_path.exists() and not _has_current_boundary(self._pulse_path):
+            with pinned_scan(self._pulse_path) as checked:
+                history = checked.collect(engine="streaming")
+            publish_pulse(history, self._pulse_path)
         clock = self._clock
         if self._state_path.exists():
             stored = SurfaceState.from_json(self._state_path.read_text(encoding="utf-8"))
@@ -1001,6 +1006,10 @@ def _take_writer_lock(path: Path) -> int:
     return fd
 
 
+def _has_current_boundary(path: Path | str) -> bool:
+    return pl.read_parquet_metadata(path).get("airbox_boundary") == AIRBOX_BOUNDARY
+
+
 @contextmanager
 def pinned_scan(path: Path) -> Iterator[pl.LazyFrame]:
     """A lazy scan of the Parquet file at `path` as it is now, for every query collected
@@ -1014,7 +1023,7 @@ def pinned_scan(path: Path) -> Iterator[pl.LazyFrame]:
     try:
         pinned = f"/dev/fd/{fd}"
         pulse = pl.scan_parquet(pinned, schema=PULSE_SCHEMA, missing_columns="insert")
-        if pl.read_parquet_metadata(pinned).get("airbox_boundary") != AIRBOX_BOUNDARY:
+        if not _has_current_boundary(pinned):
             pulse = _check_airbox_history(pulse)
         yield pulse
     finally:

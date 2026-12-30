@@ -139,7 +139,8 @@ def test_cli_rejects_an_interval_that_is_not_a_positive_number(
     assert exited.value.code == 2
 
 
-def test_missing_boundary_cannot_turn_existing_history_into_a_cold_start(tmp_path: Path) -> None:
+@pytest.mark.parametrize("damage", ["missing", "empty-ring"])
+def test_a_damaged_city_boundary_cannot_erase_existing_history(tmp_path: Path, damage: str) -> None:
     data = tmp_path / "data"
     args = ["--fixtures", "--once", "--data-dir", str(data)]
     assert main(args) == 0
@@ -154,6 +155,10 @@ def test_missing_boundary_cannot_turn_existing_history_into_a_cold_start(tmp_pat
         src / "analytics",
         ignore=shutil.ignore_patterns("*.geojson", "__pycache__"),
     )
+    if damage == "empty-ring":
+        (src / "analytics" / "taipei.geojson").write_text(
+            '{"features":[{"geometry":{"coordinates":[[]]}}]}', encoding="utf-8"
+        )
     (tmp_path / "fixtures").symlink_to(FIXTURES_DIR)
     run = subprocess.run(
         [sys.executable, "-m", "analytics.poller", *args],
