@@ -88,7 +88,9 @@ Join post-PR rows to completed heads, collapse duplicates and exclude defects al
 
 ### M6 under ADR-0007
 
-Keep #354 and #353 under the earlier policy. Of the later 20 code PRs, 19 had one assigned reviewer and each had a completed final review. These were 12 Codex → Claude, five Claude → Antigravity and two Antigravity → Codex. #385 had two assignments and one completion. An unassigned second reviewer creates no failed attempt. #365, #366 and #390 were docs-only.
+Keep #354 and #353 under the earlier policy. Of the 19 later code PRs, 18 had one reviewer and all 18 completed on the final head. These were 11 Codex → Claude, five Claude → Antigravity and two Antigravity → Codex. #385 had two assignments and one completion. An unassigned second reviewer creates no failed attempt.
+
+Classify each merge by [changed paths](../../../tools/evidence/docs_only.py). Four PRs were docs-only (#365, #366, #375 and #390). Claude completed a review of [#375](https://github.com/kuangche-james/uncharted-xo/pull/375), bringing the total across code and documentation to 19 completed single assignments.
 
 Of the 65 Major PR rows, 64 were self-reports. The one independent Major was [pr362-25](../../reviews/m6/pr-362.jsonl), where the seal could lose a paid-use report. Antigravity caught it and [9d3e17e](https://github.com/kuangche-james/uncharted-xo/commit/9d3e17e9d06e183d5e06422400b560c739c26c7c) fixed it before merge. No Major has an owner verdict. #397 was a local hook fixture timeout after optional dependency installation, fixed by #399. The supplemental pass identified a separate Major.
 
