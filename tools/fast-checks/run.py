@@ -86,7 +86,7 @@ SUITES = {
          "infra/gcp/test/run.sh"],
     ),
     "analytics": (
-        ["analytics/*"],
+        ["analytics/*", *FROZEN],
         ["cd analytics && uv sync --locked && uv run ruff check .",
          "cd analytics && uv run pytest"],
     ),

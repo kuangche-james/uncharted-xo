@@ -471,6 +471,23 @@ def main(argv: Sequence[str] | None = None) -> int: ...  # python -m analytics.e
 - **When to copy the Surface Log:** at least 5 s after the last session ends, because verdicts are judged when this runs: an Acknowledgement that lands after the copy leaves its commit *missing*.
 - **Running it again** needs the first run's flags: one left out turns its slot back to `null`. So `docs/evidence/m4/inputs/` keeps the window, probe and bring-up files, and [#140](https://github.com/kuangche-james/uncharted-xo/issues/140) stamped `bringup_wall_minutes` by running this again with `--bringup`. Never edit an output by hand: the manifest would no longer match it.
 
+### M6 review report (`analytics/review_report.py`, #258)
+
+Reads `#256`'s frozen evidence (`docs/evidence/m6/manifest.json`, `pulls.jsonl`, `docs/reviews/m4/`, `docs/reviews/m5/`), runs one versioned Polars calculation, and writes `report.json` and `report.md` verified to agree. Any missing, changed, unlisted, symlinked, or malformed frozen file refuses the entire run and writes nothing.
+
+```python
+def build_report(root: Path) -> dict[str, Any]: ...
+def render_markdown(report: dict[str, Any]) -> str: ...
+def verify_report_agreement(json_text: str, md_text: str) -> list[str]: ...
+def write_reports(root: Path, out_dir: Path) -> dict[str, Any]: ...
+def main(argv: Sequence[str] | None = None) -> int: ...  # python -m analytics.review_report [ROOT] [--out-dir DIR] [--check]
+```
+
+- **Seven policy regimes** (never pooled): `m1_pre_coderabbit`, `m1_coderabbit`, `m2_m3_coderabbit_cubic`, `m4_coderabbit_only`, `m4_coderabbit_codex`, `m5_pre_bootstrap`, `m5_two_reviewers` (plus `m6_one_reviewer` for future snapshots, and pending placeholders for ADR-0007 M6, `#341`, `#355`).
+- **`#284` confirmed defects:** keeps `distinct_confirmed_defects` strictly owner-confirmed (`verdict_by == "owner"`, deduplicated per canonical group, excluding conflicting owner verdicts) separate from `distinct_historical_real_findings`.
+- **Quantiles & units:** UTC elapsed seconds with Polars `quantile(q, interpolation="linear")` for median and p90; exact seconds stored alongside 2-decimal minutes; versioned tolerances in `report.json`.
+- **Power-cut safety:** `write_reports` verifies JSON↔Markdown agreement in memory before touching `out_dir`, holds a non-blocking `flock` on `out_dir`, rejects symlinks, writes each file via temp file + `fsync` + `os.replace`, and `fsync`s `out_dir` (and parent if newly created). `--check` detects drift without overwriting existing outputs.
+
 ---
 
 ## 4. Thin Marimo Workbench Caller (PR 3 — `analytics/workbench.py`)
@@ -555,6 +572,7 @@ Exactly one process, the **Writer** (`python -m analytics.poller --serve`), writ
 | **Workbench window**: Chromium in `--app` mode (M4) | `workbench-window.service`, started by `console-launch` | only its own browser profile, `~/.local/state/workbench-window/` | the Workbench's page on `127.0.0.1:2718` | the open page |
 | **End-to-end driver test**: `python -m analytics.e2e` (M4) | `omarchy/gate-report.sh`, or a person | only `--out-dir` (screenshots, `e2e-summary.json`; without it, the screenshots go to a temporary folder it deletes) and the drive's scratch store; sends `POST /filter` for its baseline and restore, and taps the HUD through Exact's agent drive | `surface_state.json`, `surface_log.jsonl` | the saved selection, its steps' timings and verdicts |
 | **Evidence assembler**: `python -m analytics.evidence` (M4) | `omarchy/capture-evidence.sh` (#138), or a person | only its evidence folder (`sessions.json`, `verdicts.json`, `timings.json`, `manifest.json`) | that folder's captured files, the windows and probe JSON named by flag; nothing in `data/` | none |
+| **M6 review report**: `python -m analytics.review_report` (M6) | a person or CI (`#258`, `#266`) | only `--out-dir` (`report.json`, `report.md`; nothing with `--check`) | `#256`'s frozen files (`docs/evidence/m6/manifest.json`, `pulls.jsonl`, `docs/reviews/m4/`, `docs/reviews/m5/`); nothing in `data/` | none |
 | **`theme-set` hook** | `omarchy-theme-set` | nothing | — | sends `POST /theme/reload` |
 | **Omarchy** | the owner | `~/.local/state/omarchy/current/theme/colors.toml`, `theme.name` | — | — |
 | **One-off CLI**: `poller --once` / `--fixtures` / `--backfill-demo` | a person | same files as the Writer | same as the Writer | its own last good and state |

@@ -140,7 +140,7 @@ wait
                 self.write(path, "text\n")
 
                 self.assertEqual(self.run_checks(), 0, self.out)
-                self.assertEqual(self.suites("passed"), {"review-checks"})
+                self.assertEqual(self.suites("passed"), {"review-checks", "analytics"})
                 (self.repo / path).unlink()
 
     def test_archive_staging_checks_use_the_repository_ignore_rules(self):
