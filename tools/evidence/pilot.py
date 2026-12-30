@@ -105,8 +105,17 @@ def reconcile(cohort, rows, results):
     return differences
 
 
+def pinned_version(config):
+    installed = json.loads((config / "node_modules/promptfoo/package.json").read_bytes())["version"]
+    pin = json.loads((config / "package.json").read_text())["dependencies"]["promptfoo"]
+    if pin != installed:
+        raise ValueError("installed Promptfoo version differs from the pin, repeat npm ci")
+    return installed
+
+
 def replay(cohort):
     deny_network()
+    version = pinned_version(CONFIG)
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         metadata = snapshot(cohort, root)
@@ -125,7 +134,7 @@ def replay(cohort):
             row["pass"] = passed
         return {
             "cohort": cohort, "snapshot": metadata, "config_version": 1,
-            "promptfoo": json.loads((CONFIG / "package.json").read_text())["dependencies"]["promptfoo"],
+            "promptfoo": version,
             "config_sha256": sha256((CONFIG / "assert.mjs").read_bytes()).hexdigest(),
             "lock_sha256": sha256((CONFIG / "package-lock.json").read_bytes()).hexdigest(),
             "discrepancies": differences, "summary": summary, "cases": rows[:len(cases)],

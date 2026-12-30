@@ -29,6 +29,30 @@ def case(name, surface, actual, expected, **fields):
     }
 
 
+def compare_head(findings, head, done, first):
+    """Only two completed reviews on the same head give comparable exposure."""
+    common = len(done) == 2
+    if not common:
+        return {"common": False, "overlap": None, "union": None, "first_count": None, "additional": None}
+    fixed = {f["same_as"] or f["id"] for f in findings
+             if f["stage"] == "self-review" and f["resolution"] == "fixed"}
+    credit = defaultdict(set)
+    for f in findings:
+        group = f["same_as"] or f["id"]
+        if (f["stage"] == "post-pr" and f["reviewed_sha"] and head.startswith(f["reviewed_sha"])
+                and f["verdict_by"] == "owner" and f["verdict"] == "real code bug"
+                and group not in fixed):
+            credit[f["reviewer"]].add(group)
+    left, right = (credit[r] for r in done)
+    return {
+        "common": True,
+        "union": len(left | right),
+        "overlap": len(left & right),
+        "first_count": len(credit[first]) if first in done else None,
+        "additional": len((left | right) - credit[first]) if first in done else None,
+    }
+
+
 def historical(root):
     native = json.loads((root / REPORT).read_text())
     sample = next(c for c in native["cohorts"] if c["cohort_id"] == "m5_production_sample")
@@ -37,9 +61,12 @@ def historical(root):
     statuses = Counter()
     code = set()
     comparisons = []
+    missing = []
     for pr in SAMPLE:
         path = f"docs/reviews/m5/pr-{pr}"
         findings = [json.loads(line) for line in (root / (path + ".jsonl")).read_text().splitlines()]
+        if not any(f["stage"] == "self-review" for f in findings):
+            missing.append(pr)
         # The manifest fixes event order. Pending + terminal is one attempt, never two.
         events = read_jsonl((root / (path + ".attempts.jsonl")).read_text())
         attempts = {e["attempt_id"]: e for e in events}
@@ -52,24 +79,13 @@ def historical(root):
             done = {e["reviewer"] for e in rows if e["status"] == "completed"}
             for reviewer in set(AGENTS) - {author}:
                 directions[f"{author}->{reviewer}"].update(assigned=1, completed=int(reviewer in done))
-            # Only owner-adjudicated code defects visible on this very head can earn credit.
-            credit = defaultdict(set)
-            for f in findings:
-                if (f["stage"] == "post-pr" and head.startswith(f["reviewed_sha"])
-                        and f["verdict_by"] == "owner" and f["verdict"] == "real code bug"):
-                    credit[f["reviewer"]].add(f["same_as"] or f["id"])
             first = FIRST.get(author)
-            common = len(done) == 2
-            union = set().union(*(credit[r] for r in done)) if common else None
             comparisons.append({
-                "pr": pr, "head": head, "author": author, "first": first, "common": common,
+                "pr": pr, "head": head, "author": author, "first": first,
                 "completed": sorted(done), "attempts": [
                     [r["reviewer"], r["attempt_number"], r["status"], r["attempt_id"]] for r in rows
                 ],
-                "union": len(union) if common else None,
-                "overlap": len(set.intersection(*(credit[r] for r in done))) if common else None,
-                "first_count": len(credit[first]) if common and first else None,
-                "additional": len(union - credit[first]) if common and first else None,
+                **compare_head(findings, head, done, first),
                 "automation_readiness_seconds": None,
             })
         for f in findings:
@@ -104,8 +120,8 @@ def historical(root):
         "heads": comparisons, "directions": directions,
         "blinded_pairs": {f"{a}+{b}": "deferred" for a, b in combinations(AGENTS, 2)},
         "precision": rate(0, 0), "recall": rate(0, 0), "false_positive_rate": rate(0, 0),
-        "cost_per_confirmed_defect": None, "missing_self_review_prs": [307, 314],
-        "self_review_completeness": rate(3, 5),
+        "cost_per_confirmed_defect": None, "missing_self_review_prs": missing,
+        "self_review_completeness": rate(len(SAMPLE) - len(missing), len(SAMPLE)),
     }
     cases.extend(advisory(root))
     checks = defect_replay(root)
