@@ -139,7 +139,7 @@ def discover(github, report):
             if not merged:
                 opened.update(dict.fromkeys(sources, n))
             elif all(
-                re.fullmatch(r"docs/reviews/m[0-9]+/pr-[0-9]+(?:\.attempts)?\.jsonl", p)
+                re.fullmatch(r"docs/reviews/m[0-9]+/(?:pr-[0-9]+(?:\.attempts)?\.jsonl|diff-cover-trial/.+)", p)
                 for p in paths
             ):
                 report["excluded"][n] = "archive only"

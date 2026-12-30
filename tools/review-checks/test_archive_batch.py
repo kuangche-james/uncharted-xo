@@ -192,6 +192,7 @@ class Batch(unittest.TestCase):
             development(302, milestone=None),
             development(303, user={"login": "dependabot[bot]"}),
             development(304, path="docs/reviews/m6/pr-300.jsonl"),
+            development(308, path="docs/reviews/m6/diff-cover-trial/cohort.json"),
             development(305, merged_at="2029-12-31T12:00:00Z"),
             development(306, milestone={"number": 5}),
             development(
@@ -199,7 +200,7 @@ class Batch(unittest.TestCase):
             ),
         ]
         report = self.collect(*hubs, self.one)
-        self.assertEqual(set(report["excluded"]), {303, 304})
+        self.assertEqual(set(report["excluded"]), {303, 304, 308})
         self.assertEqual(
             [r["state"] for r in report["results"]],
             ["ready", "in progress", "pending reconciliation"],

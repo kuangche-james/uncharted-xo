@@ -1,0 +1,271 @@
+{
+  "schema_version": 1,
+  "cohort": "example",
+  "version": 1,
+  "activated_at": "2026-12-01T00:00:00Z",
+  "pull_requests": [
+    {
+      "pull_request": 156,
+      "enrolled_at": "2026-12-02T00:00:00Z",
+      "state": "merged",
+      "author": "claude",
+      "policy": "example",
+      "run_id": null,
+      "reviews": [
+        {
+          "reviewer": "antigravity",
+          "status": "completed",
+          "reference": null
+        },
+        {
+          "reviewer": "codex",
+          "status": "completed",
+          "reference": null
+        }
+      ],
+      "hints_seen_early": false,
+      "coverage": {
+        "status": "misses",
+        "reason": null,
+        "base": "1bf90525887e0553fc3a458b2b9996b7c507defe",
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "tested": "a4b7dda9742a2a638b7c8f7e1d6476bfc21c52f8",
+        "coverage_sha256": "440dab54e9d59849fb714722af73fbfc1e7ae10667e8d146ff19b3a4854c5285",
+        "covered": 35,
+        "measurable": 39,
+        "missed": {
+          "analytics/src/analytics/workbench.py": [
+            186,
+            217,
+            224,
+            270
+          ]
+        }
+      },
+      "follow_up": {
+        "decision": "accepted",
+        "comment_id": 3,
+        "reviewer": "codex",
+        "group": "B",
+        "hints_shown": true,
+        "status": "completed",
+        "invocations": 1,
+        "reference": null,
+        "model": null,
+        "prompt_version": 1
+      },
+      "findings": [
+        {
+          "id": "156-1",
+          "behavior": "marimo-cell-returns",
+          "summary": "Tests for the return lines of Marimo cells, which Marimo never runs as functions",
+          "same_as": null,
+          "verdict": "no test warranted",
+          "verdict_by": "agent",
+          "resolution": "answered",
+          "reproducer": null,
+          "test": null,
+          "mutations": []
+        }
+      ],
+      "extra_pushes": 0,
+      "note": "Real coverage counts and XML. The rest is made up."
+    },
+    {
+      "pull_request": 9001,
+      "enrolled_at": "2026-12-03T00:00:00Z",
+      "state": "merged",
+      "author": "claude",
+      "policy": "example",
+      "run_id": null,
+      "reviews": [
+        {
+          "reviewer": "antigravity",
+          "status": "completed",
+          "reference": null
+        },
+        {
+          "reviewer": "codex",
+          "status": "completed",
+          "reference": null
+        }
+      ],
+      "hints_seen_early": false,
+      "coverage": {
+        "status": "misses",
+        "reason": null,
+        "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "head": "cccccccccccccccccccccccccccccccccccccccc",
+        "tested": "dddddddddddddddddddddddddddddddddddddddd",
+        "coverage_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "covered": 1,
+        "measurable": 2,
+        "missed": {
+          "analytics/src/analytics/e2e.py": [
+            134
+          ]
+        }
+      },
+      "follow_up": {
+        "decision": "accepted",
+        "comment_id": 3,
+        "reviewer": "codex",
+        "group": "A",
+        "hints_shown": false,
+        "status": "quota_exhausted",
+        "invocations": 1,
+        "reference": null,
+        "model": null,
+        "prompt_version": 1
+      },
+      "findings": [],
+      "extra_pushes": 0,
+      "note": "Made up."
+    },
+    {
+      "pull_request": 307,
+      "enrolled_at": "2026-12-04T00:00:00Z",
+      "state": "merged",
+      "author": "claude",
+      "policy": "example",
+      "run_id": null,
+      "reviews": [
+        {
+          "reviewer": "antigravity",
+          "status": "completed",
+          "reference": null
+        },
+        {
+          "reviewer": "codex",
+          "status": "completed",
+          "reference": null
+        }
+      ],
+      "hints_seen_early": false,
+      "coverage": {
+        "status": "misses",
+        "reason": null,
+        "base": "8e1182eb67ad84cc0ebe225ee195db1b8bf004c5",
+        "head": "5505b8dd0e21f48482bac62a19d2c0c03aafffce",
+        "tested": "5f5b031eee6d8e31f6b213deb9e14f7aaa64886d",
+        "coverage_sha256": "17a9b880780e43f05735c8be2e905053ef3c8a09a878dcec502209fe056604fd",
+        "covered": 59,
+        "measurable": 61,
+        "missed": {
+          "analytics/src/analytics/transforms.py": [
+            214,
+            215
+          ]
+        }
+      },
+      "follow_up": {
+        "decision": "accepted",
+        "comment_id": 2,
+        "reviewer": "codex",
+        "group": "B",
+        "hints_shown": true,
+        "status": "completed",
+        "invocations": 1,
+        "reference": null,
+        "model": null,
+        "prompt_version": 1
+      },
+      "findings": [
+        {
+          "id": "307-1",
+          "behavior": "airbox-impossible-date",
+          "summary": "An AirBox version with an impossible date must fall back to the newest sensor time",
+          "same_as": null,
+          "verdict": "real test gap",
+          "verdict_by": "agent",
+          "resolution": "open",
+          "reproducer": null,
+          "test": {
+            "name": "test_an_impossible_version_date_falls_back_to_the_sensor_time",
+            "command": "uv run pytest tests/test_airbox.py",
+            "merged_in": null,
+            "revision": null
+          },
+          "mutations": [
+            {
+              "id": "307-1-a",
+              "description": "Remove the handler for an impossible date in _airbox_time",
+              "expected_failure": "ValueError: month must be in 1..12 instead of the fallback time",
+              "revision": "5f5b031eee6d8e31f6b213deb9e14f7aaa64886d",
+              "correct": "pass",
+              "existing": "pass",
+              "with_new": "fail",
+              "intended_reason": true,
+              "restored": "pass",
+              "equivalent": false
+            }
+          ]
+        }
+      ],
+      "extra_pushes": 0,
+      "note": "Real coverage and mutation run. The rest is made up."
+    },
+    {
+      "pull_request": 9002,
+      "enrolled_at": "2026-12-05T00:00:00Z",
+      "state": "merged",
+      "author": "claude",
+      "policy": "example",
+      "run_id": null,
+      "reviews": [
+        {
+          "reviewer": "antigravity",
+          "status": "completed",
+          "reference": null
+        }
+      ],
+      "hints_seen_early": false,
+      "coverage": {
+        "status": "no_misses",
+        "reason": null,
+        "base": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "head": "ffffffffffffffffffffffffffffffffffffffff",
+        "tested": "1111111111111111111111111111111111111111",
+        "coverage_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "covered": 1,
+        "measurable": 1,
+        "missed": {}
+      },
+      "follow_up": null,
+      "findings": [],
+      "extra_pushes": 0,
+      "note": "Made up."
+    },
+    {
+      "pull_request": 9003,
+      "enrolled_at": "2026-12-06T00:00:00Z",
+      "state": "merged",
+      "author": "claude",
+      "policy": "example",
+      "run_id": null,
+      "reviews": [
+        {
+          "reviewer": "antigravity",
+          "status": "completed",
+          "reference": null
+        }
+      ],
+      "hints_seen_early": false,
+      "coverage": {
+        "status": "stale",
+        "reason": "the tested merge has another head: 5555555555555555555555555555555555555555",
+        "base": null,
+        "head": "3333333333333333333333333333333333333333",
+        "tested": "4444444444444444444444444444444444444444",
+        "coverage_sha256": null,
+        "covered": null,
+        "measurable": null,
+        "missed": null
+      },
+      "follow_up": null,
+      "findings": [],
+      "extra_pushes": 0,
+      "note": "Made up."
+    }
+  ]
+}
