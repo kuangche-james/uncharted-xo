@@ -393,14 +393,17 @@ class Report(unittest.TestCase):
                     self.assertIn("| Enrolled | 5 of 20 |", done.stdout)
 
         current = max(snapshots, key=lambda path: json.loads(path.read_bytes())["version"])
-        guide = (HERE / "diff-cover-trial.md").read_text()
         command = "python3 -B tools/evidence/diff_cover_trial.py report "
+        index = (folder / "README.md").read_text()
         self.assertEqual(
-            [line for line in guide.splitlines() if line.startswith(command)],
+            [line for line in index.splitlines() if line.startswith(command)],
             [command + (INTAKE / current.name).as_posix()],
         )
+        guide = (HERE / "diff-cover-trial.md").read_text()
         records = (root / "docs/reviews/README.md").read_text()
-        self.assertIn(f"](m6/diff-cover-trial/{current.name})", records)
+        self.assertIn(command + (INTAKE / third.name).as_posix(), guide.splitlines())
+        self.assertIn("](../../docs/reviews/m6/diff-cover-trial/README.md)", guide)
+        self.assertIn("](m6/diff-cover-trial/README.md)", records)
 
     def test_the_example_counts_every_pr_and_every_assignment(self):
         self.assertEqual(self.row("Enrolled"), ["5 of 20"])

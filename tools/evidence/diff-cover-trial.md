@@ -2,7 +2,7 @@
 
 [Issue #341](https://github.com/kuangche-james/uncharted-xo/issues/341) asks two things: what a second look adds to a PR's original review, and whether naming the changed lines that no test ran makes that second look better. It is advisory. It adds no check, blocks no merge and starts no session by itself. [Demonstration](../../docs/evidence/m6/diff-cover-trial.md)
 
-[diff_cover_trial.py](diff_cover_trial.py) has three commands. All work offline, and each exits 1 without an answer when it can't give one.
+[diff_cover_trial.py](diff_cover_trial.py) has three commands. All work offline, and each exits 1 without an answer when it can't give one. For the current intake, use the [snapshot index](../../docs/reviews/m6/diff-cover-trial/README.md). The report example here reproduces the five-PR M6 handoff.
 
 ```sh
 python3 -B tools/evidence/diff_cover_trial.py check HEAD TESTED coverage.xml > check.json
@@ -36,7 +36,7 @@ The agent that drives the PR does all of this, except where the owner is named.
 
 ## The cohort
 
-Use [cohort v3](../../docs/reviews/m6/diff-cover-trial/cohort-v3.json) for the M7 handoff. The [v2 snapshot](../../docs/reviews/m6/diff-cover-trial/cohort.json) stays at its original path because the saved [Promptfoo replay](../../docs/evidence/m6/promptfoo.md) checks its digest. Keep each coverage report alongside the cohort as `pr-<n>.xml.gz`. GitHub's copy expires after a day. In the next [batch archive PR](../../docs/reviews/README.md#archive-prs), copy the current intake to `cohort-v<N>.json` with the next version number (v4 after v3). Set `version` to that number and keep all previous enrollments. Update the report command and the links in both guides. The report test checks each snapshot and the latest version named by the guides.
+Use [cohort v3](../../docs/reviews/m6/diff-cover-trial/cohort-v3.json) for the M7 handoff. The [v2 snapshot](../../docs/reviews/m6/diff-cover-trial/cohort.json) stays at its original path because the saved [Promptfoo replay](../../docs/evidence/m6/promptfoo.md) checks its digest. Keep each coverage report alongside the cohort as `pr-<n>.xml.gz`. GitHub's copy expires after a day. In the next [batch archive PR](../../docs/reviews/README.md#archive-prs), copy the current intake to `cohort-v<N>.json` with the next version number (v4 after v3). Set `version` to that number and keep all previous enrollments. In that same archive PR, update the link and report command in the snapshot index beside the files. The test runs every snapshot and checks that the index names the latest version. The M6 example above stays at v3.
 
 [The example](examples/diff-cover/cohort.json) shows a filled one. Only the coverage of #156 and #307 and the mutation run of #307 are real, as each `note` says, and none of it counts.
 
