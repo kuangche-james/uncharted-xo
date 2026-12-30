@@ -382,19 +382,30 @@ class Report(unittest.TestCase):
         folder = root / INTAKE
         frozen = folder / "cohort.json"
         third = folder / "cohort-v3.json"
-        snapshots = sorted({frozen, third, *folder.glob("cohort*.json")})
-        for path in snapshots:
+        paths = {frozen, third, *folder.glob("cohort*.json")}
+        snapshots = {path: json.loads(path.read_bytes()) for path in paths}
+        by_version = sorted(paths, key=lambda p: snapshots[p]["version"])
+        enrolled = []
+        for path in by_version:
             with self.subTest(snapshot=path.name):
                 done = trial("report", path)
                 self.assertEqual((done.returncode, done.stderr), (0, ""))
+                cohort = snapshots[path]
+                version = cohort["version"]
+                self.assertEqual(path.name, "cohort.json" if version == 2 else f"cohort-v{version}.json")
+                numbers = [entry["pull_request"] for entry in cohort["pull_requests"]]
+                self.assertEqual(numbers[:len(enrolled)], enrolled)
                 if path == frozen:
-                    self.assertIn("| Enrolled | 2 of 20 |", done.stdout)
+                    self.assertEqual(numbers, [386, 389])
                 if path == third:
-                    self.assertIn("| Enrolled | 5 of 20 |", done.stdout)
+                    self.assertEqual(numbers, [386, 389, 392, 396, 398])
+                self.assertIn(f"| Enrolled | {len(numbers)} of 20 |", done.stdout)
+                enrolled = numbers
 
-        current = max(snapshots, key=lambda path: json.loads(path.read_bytes())["version"])
+        current = by_version[-1]
         command = "python3 -B tools/evidence/diff_cover_trial.py report "
         index = (folder / "README.md").read_text()
+        self.assertIn(f"]({current.name})", index)
         self.assertEqual(
             [line for line in index.splitlines() if line.startswith(command)],
             [command + (INTAKE / current.name).as_posix()],
