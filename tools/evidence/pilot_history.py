@@ -1,0 +1,223 @@
+"""Independent checks of selected saved #258 outputs, never a new production sample."""
+
+import gzip
+import json
+import re
+from collections import Counter, defaultdict
+from hashlib import sha256
+from itertools import combinations, permutations
+
+from diff_cover_trial import read_hits
+from review_attempts import read_jsonl
+
+SAMPLE = [307, 308, 313, 310, 314]  # #241 register, in merge order
+FIRST = {"claude": "antigravity", "codex": "claude"}  # retrospective ADR-0007
+AGENTS = ("antigravity", "claude", "codex")
+REPORT = "docs/evidence/m6/report.json"
+
+
+def rate(n, d):
+    return {"numerator": n, "denominator": d, "rate": n / d if d else None}
+
+
+def case(name, surface, actual, expected, **fields):
+    return {
+        "case": name, "surface": surface, "pr": None, "revision": None,
+        "stage": "post-pr", "reviewer": None, "attempt": None, "policy": "m5_two_reviewers",
+        "evidence": REPORT, "disposition": "compare", "exclusions": [],
+        "actual": actual, "expected": expected, **fields,
+    }
+
+
+def historical(root):
+    native = json.loads((root / REPORT).read_text())
+    sample = next(c for c in native["cohorts"] if c["cohort_id"] == "m5_production_sample")
+    cases = [case("merge-order", "selection", sample["pull_requests"], SAMPLE)]
+    directions = {f"{a}->{b}": Counter(assigned=0, completed=0) for a, b in permutations(AGENTS, 2)}
+    statuses = Counter()
+    code = set()
+    comparisons = []
+    for pr in SAMPLE:
+        path = f"docs/reviews/m5/pr-{pr}"
+        findings = [json.loads(line) for line in (root / (path + ".jsonl")).read_text().splitlines()]
+        # The manifest fixes event order. Pending + terminal is one attempt, never two.
+        events = read_jsonl((root / (path + ".attempts.jsonl")).read_text())
+        attempts = {e["attempt_id"]: e for e in events}
+        by_head = defaultdict(list)
+        for event in attempts.values():
+            statuses[event["status"]] += 1
+            by_head[event["head_sha"]].append(event)
+        for head, rows in by_head.items():
+            author = rows[0]["primary_author"]
+            done = {e["reviewer"] for e in rows if e["status"] == "completed"}
+            for reviewer in set(AGENTS) - {author}:
+                directions[f"{author}->{reviewer}"].update(assigned=1, completed=int(reviewer in done))
+            # Only owner-adjudicated code defects visible on this very head can earn credit.
+            credit = defaultdict(set)
+            for f in findings:
+                if (f["stage"] == "post-pr" and head.startswith(f["reviewed_sha"])
+                        and f["verdict_by"] == "owner" and f["verdict"] == "real code bug"):
+                    credit[f["reviewer"]].add(f["same_as"] or f["id"])
+            first = FIRST.get(author)
+            common = len(done) == 2
+            union = set().union(*(credit[r] for r in done)) if common else None
+            comparisons.append({
+                "pr": pr, "head": head, "author": author, "first": first, "common": common,
+                "completed": sorted(done), "attempts": [
+                    [r["reviewer"], r["attempt_number"], r["status"], r["attempt_id"]] for r in rows
+                ],
+                "union": len(union) if common else None,
+                "overlap": len(set.intersection(*(credit[r] for r in done))) if common else None,
+                "first_count": len(credit[first]) if common and first else None,
+                "additional": len(union - credit[first]) if common and first else None,
+                "automation_readiness_seconds": None,
+            })
+        for f in findings:
+            if f["stage"] != "self-review" or f["verdict"] != "real code bug":
+                continue
+            group = f["same_as"] or f["id"]
+            code.add(group)
+            cases.append(case(
+                f["id"], "self-review", f["reviewer"], {
+                    "pr313-13": "ponytail-review", "pr313-12": "ponytail-review",
+                    "pr313-1": "mattpocock-skills:code-review",
+                    "pr313-2": "mattpocock-skills:code-review",
+                    "pr310-17": "ponytail-review",
+                }.get(f["id"], "failure-path-check"),
+                pr=pr, stage="self-review", reviewer=f["reviewer"], revision=f["reviewed_sha"],
+                evidence=path + ".jsonl", attempt=f["round"], disposition=f["resolution"],
+                group=group, exclusions=["agent verdict", "no independent miss inferred"],
+            ))
+    confirmed = sum(row["union"] or 0 for row in comparisons)
+    cases.extend([
+        case("step4-groups", "self-review", sample["findings"]["historical_buckets"]["real_code_bug"],
+             len(code), stage="self-review"),
+        case("step6-union", "independent", sample["distinct_confirmed_defects"]["post_pr_only"],
+             confirmed),
+        case("attempts", "independent",
+             [sample["attempts"][k] for k in ("started", "completed", "timed_out")],
+             [statuses.total(), statuses["completed"], statuses["timed_out"]]),
+    ])
+    summary = {
+        "sample": SAMPLE, "attempts": statuses.total(), "timed_out": statuses["timed_out"],
+        "step4_code_groups": len(code), "common_heads": sum(r["common"] for r in comparisons),
+        "heads": comparisons, "directions": directions,
+        "blinded_pairs": {f"{a}+{b}": "deferred" for a, b in combinations(AGENTS, 2)},
+        "precision": rate(0, 0), "recall": rate(0, 0), "false_positive_rate": rate(0, 0),
+        "cost_per_confirmed_defect": None, "missing_self_review_prs": [307, 314],
+        "self_review_completeness": rate(3, 5),
+    }
+    cases.extend(advisory(root))
+    checks = defect_replay(root)
+    cases.extend(checks)
+    positive = [r for r in checks if r["expected"] == "defective"]
+    negative = [r for r in checks if r["expected"] == "fixed"]
+    summary["checks"] = {
+        "recall": rate(sum(r["actual"] == "defective" for r in positive), len(positive)),
+        "false_positive_rate": rate(sum(r["actual"] == "defective" for r in negative), len(negative)),
+    }
+    return cases, controls(cases), summary
+
+
+def recount(diff, xml):
+    """The demonstration saved full-context diffs. Count additions, skipping context."""
+    hits = read_hits(xml)
+    measured = []
+    number = None
+    for line in diff.decode().split("\n"):
+        if line.startswith("diff --git "):
+            number = None
+        elif line.startswith("+++ b/") and number is None:
+            path = line[6:]
+        elif line.startswith("@@ "):
+            number = int(line.split()[2].split(",")[0])
+        elif number is not None and line.startswith(("+", " ")):
+            if line.startswith("+") and number in hits[path]:
+                measured.append(hits[path][number])
+            number += 1
+    return [sum(n > 0 for n in measured), len(measured)]
+
+
+def advisory(root):
+    source = "docs/evidence/m5/pr-analysis.md"
+    text = (root / source).read_text()
+    example = root / "tools/evidence/examples/diff-cover"
+    # Only the published historical XML and diff are real. Ignore simulated reviews.
+    records = json.loads((example / "cohort.json").read_text())["pull_requests"]
+    results = []
+    for pr, digest in (
+        (156, "41b33649fd1eb24352ac2917f790650c12626eb8a026fc427e0c0ff67ae47b4b"),
+        (307, "49b63c170fff3d35c8b127f27ac3bad792ac1e0fa61358d4d271de7dd8521e4a"),
+    ):
+        cov = next(r["coverage"] for r in records if r["pull_request"] == pr)
+        base, tested = re.search(rf"PR {pr}(?:, live)? \| `(\w+)` \| `(\w+)`", text).groups()
+        covered, total = re.search(rf"PR {pr}(?:, live)? \| (\d+) of (\d+)", text).groups()
+        diff = (example / f"pr-{pr}.diff.gz").read_bytes()
+        xml = gzip.decompress((example / f"pr-{pr}.xml.gz").read_bytes())
+        results.append(case(
+            f"coverage-{pr}", "diff-cover",
+            [base, tested, sha256(diff).hexdigest(), cov["coverage_sha256"], int(covered), int(total)],
+            [cov["base"], cov["tested"], digest, sha256(xml).hexdigest(),
+             *recount(gzip.decompress(diff), xml)],
+            pr=pr, revision=tested, policy="advisory", evidence=source, stage="ci",
+        ))
+    # The warning is an output. The path labels are independent of Groma.
+    pull = next(p for p in map(json.loads, (root / "docs/evidence/m6/pulls.jsonl").read_text().splitlines())
+                if p["pull_request"] == 103)
+    warning = any("| `7095dd7` |" in line for line in text.splitlines())
+    production = "exact-app/app.contract" in pull["files"]
+    tests = "exact-app/app.test.contract" in pull["files"]
+    results.append(case("groma-103", "groma", {"missing_test_warning": warning},
+                        {"missing_test_warning": production and not tests},
+                        pr=103, revision=pull["merge_commit"], evidence=source,
+                        disposition="false alarm, advisory", stage="ci", policy="advisory"))
+    return results
+
+
+def defect_replay(root):
+    source = "docs/evidence/m5/defect-replay.md"
+    text = (root / source).read_text()
+    results = []
+    # Regression-test labels from #290, revealed only to this offline comparison.
+    for pr, revision, label in (
+        (147, "496d71a", "defective"), (147, "ae2e46a", "defective"), (147, "d31df04", "fixed"),
+        (166, "87b21ae", "defective"), (166, "cb93be1", "fixed"),
+    ):
+        row = next(line for line in text.splitlines() if line.startswith(f"| `{revision}` |"))
+        old, new = row.split("|")[3:5]
+        if not all(re.fullmatch(r"\d+ passed", result.strip()) for result in (old, new)):
+            raise ValueError(f"#290 {revision}: unknown outcome, recheck both suites")
+        results.append(case(f"checks-{revision}", "checks", "fixed", label, pr=pr,
+                            revision=revision, evidence=source, stage="ci", policy="defect replay",
+                            disposition="missed failure" if label == "defective" else "true negative",
+                            exclusions=["unrelated Omarchy execution error"]))
+    return results
+
+
+def controls(cases):
+    """Deliberately corrupt one field of each known answer. Never enter observed totals."""
+    fixtures = []
+    def pair(surface, name, correct, wrong):
+        for passed, value in ((True, correct), (False, wrong)):
+            fixtures.append(case(f"{name}-{'valid' if passed else 'invalid'}", surface,
+                                 value, correct, policy="control", should_pass=passed,
+                                 exclusions=["control"], evidence="tools/evidence/pilot_history.py"))
+
+    coverage = next(c["expected"] for c in cases if c["case"] == "coverage-307")
+    for i, field in enumerate(("base", "tested", "diff", "xml", "covered", "measurable")):
+        changed = coverage.copy()
+        changed[i] = 0 if i >= 4 else "0" * len(changed[i])
+        pair("diff-cover", field, coverage, changed)
+    pair("diff-cover", "skipped", None, 100)
+    pair("groma", "mixed", ["production", "test"], ["production", "production"])
+    pair("self-review", "skipped-skill", [], ["skipped"])
+    pair("self-review", "unknown-skill", [], ["unknown"])
+    pair("self-review", "fixed-before-pr", {"misses": []}, {"misses": ["pr313-1"]})
+    pair("independent", "same-head-union", ["A"], ["A", "A"])
+    pair("independent", "unequal-heads", None, 0)
+    pair("independent", "failed-assignment", 10, 9)
+    pair("checks", "known-bug", "defective", "fixed")
+    for status in ("unnecessary block", "execution error", "skip", "missing"):
+        pair("checks", status, status, "false alarm")
+    pair("checks", "advisory-block", False, True)
+    return fixtures

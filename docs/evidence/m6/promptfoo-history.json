@@ -1,0 +1,954 @@
+{
+  "cases": [
+    {
+      "actual": [
+        307,
+        308,
+        313,
+        310,
+        314
+      ],
+      "attempt": null,
+      "case": "merge-order",
+      "cohort": "history",
+      "disposition": "compare",
+      "evidence": "docs/evidence/m6/report.json",
+      "exclusions": [],
+      "expected": [
+        307,
+        308,
+        313,
+        310,
+        314
+      ],
+      "pass": true,
+      "policy": "m5_two_reviewers",
+      "pr": null,
+      "reviewer": null,
+      "revision": null,
+      "stage": "post-pr",
+      "surface": "selection"
+    },
+    {
+      "actual": "failure-path-check",
+      "attempt": 1,
+      "case": "pr308-10",
+      "cohort": "history",
+      "disposition": "filed",
+      "evidence": "docs/reviews/m5/pr-308.jsonl",
+      "exclusions": [
+        "agent verdict",
+        "no independent miss inferred"
+      ],
+      "expected": "failure-path-check",
+      "group": "pr308-10",
+      "pass": true,
+      "policy": "m5_two_reviewers",
+      "pr": 308,
+      "reviewer": "failure-path-check",
+      "revision": "b0fd731",
+      "stage": "self-review",
+      "surface": "self-review"
+    },
+    {
+      "actual": "failure-path-check",
+      "attempt": 1,
+      "case": "pr308-11",
+      "cohort": "history",
+      "disposition": "filed",
+      "evidence": "docs/reviews/m5/pr-308.jsonl",
+      "exclusions": [
+        "agent verdict",
+        "no independent miss inferred"
+      ],
+      "expected": "failure-path-check",
+      "group": "pr308-11",
+      "pass": true,
+      "policy": "m5_two_reviewers",
+      "pr": 308,
+      "reviewer": "failure-path-check",
+      "revision": "b0fd731",
+      "stage": "self-review",
+      "surface": "self-review"
+    },
+    {
+      "actual": "failure-path-check",
+      "attempt": 1,
+      "case": "pr308-12",
+      "cohort": "history",
+      "disposition": "answered",
+      "evidence": "docs/reviews/m5/pr-308.jsonl",
+      "exclusions": [
+        "agent verdict",
+        "no independent miss inferred"
+      ],
+      "expected": "failure-path-check",
+      "group": "pr308-12",
+      "pass": true,
+      "policy": "m5_two_reviewers",
+      "pr": 308,
+      "reviewer": "failure-path-check",
+      "revision": "b0fd731",
+      "stage": "self-review",
+      "surface": "self-review"
+    },
+    {
+      "actual": "mattpocock-skills:code-review",
+      "attempt": 1,
+      "case": "pr313-1",
+      "cohort": "history",
+      "disposition": "fixed",
+      "evidence": "docs/reviews/m5/pr-313.jsonl",
+      "exclusions": [
+        "agent verdict",
+        "no independent miss inferred"
+      ],
+      "expected": "mattpocock-skills:code-review",
+      "group": "pr313-1",
+      "pass": true,
+      "policy": "m5_two_reviewers",
+      "pr": 313,
+      "reviewer": "mattpocock-skills:code-review",
+      "revision": "e1bb7b1",
+      "stage": "self-review",
+      "surface": "self-review"
+    },
+    {
+      "actual": "mattpocock-skills:code-review",
+      "attempt": 1,
+      "case": "pr313-2",
+      "cohort": "history",
+      "disposition": "fixed",
+      "evidence": "docs/reviews/m5/pr-313.jsonl",
+      "exclusions": [
+        "agent verdict",
+        "no independent miss inferred"
+      ],
+      "expected": "mattpocock-skills:code-review",
+      "group": "pr313-2",
+      "pass": true,
+      "policy": "m5_two_reviewers",
+      "pr": 313,
+      "reviewer": "mattpocock-skills:code-review",
+      "revision": "e1bb7b1",
+      "stage": "self-review",
+      "surface": "self-review"
+    },
+    {
+      "actual": "failure-path-check",
+      "attempt": 1,
+      "case": "pr313-8",
+      "cohort": "history",
+      "disposition": "fixed",
+      "evidence": "docs/reviews/m5/pr-313.jsonl",
+      "exclusions": [
+        "agent verdict",
+        "no independent miss inferred"
+      ],
+      "expected": "failure-path-check",
+      "group": "pr313-8",
+      "pass": true,
+      "policy": "m5_two_reviewers",
+      "pr": 313,
+      "reviewer": "failure-path-check",
+      "revision": "7a10bed",
+      "stage": "self-review",
+      "surface": "self-review"
+    },
+    {
+      "actual": "failure-path-check",
+      "attempt": 1,
+      "case": "pr313-9",
+      "cohort": "history",
+      "disposition": "fixed",
+      "evidence": "docs/reviews/m5/pr-313.jsonl",
+      "exclusions": [
+        "agent verdict",
+        "no independent miss inferred"
+      ],
+      "expected": "failure-path-check",
+      "group": "pr313-9",
+      "pass": true,
+      "policy": "m5_two_reviewers",
+      "pr": 313,
+      "reviewer": "failure-path-check",
+      "revision": "7a10bed",
+      "stage": "self-review",
+      "surface": "self-review"
+    },
+    {
+      "actual": "ponytail-review",
+      "attempt": 1,
+      "case": "pr313-12",
+      "cohort": "history",
+      "disposition": "fixed",
+      "evidence": "docs/reviews/m5/pr-313.jsonl",
+      "exclusions": [
+        "agent verdict",
+        "no independent miss inferred"
+      ],
+      "expected": "ponytail-review",
+      "group": "pr313-9",
+      "pass": true,
+      "policy": "m5_two_reviewers",
+      "pr": 313,
+      "reviewer": "ponytail-review",
+      "revision": "7a10bed",
+      "stage": "self-review",
+      "surface": "self-review"
+    },
+    {
+      "actual": "ponytail-review",
+      "attempt": 2,
+      "case": "pr313-13",
+      "cohort": "history",
+      "disposition": "fixed",
+      "evidence": "docs/reviews/m5/pr-313.jsonl",
+      "exclusions": [
+        "agent verdict",
+        "no independent miss inferred"
+      ],
+      "expected": "ponytail-review",
+      "group": "pr313-13",
+      "pass": true,
+      "policy": "m5_two_reviewers",
+      "pr": 313,
+      "reviewer": "ponytail-review",
+      "revision": "bd104fb",
+      "stage": "self-review",
+      "surface": "self-review"
+    },
+    {
+      "actual": "failure-path-check",
+      "attempt": 1,
+      "case": "pr310-10",
+      "cohort": "history",
+      "disposition": "fixed",
+      "evidence": "docs/reviews/m5/pr-310.jsonl",
+      "exclusions": [
+        "agent verdict",
+        "no independent miss inferred"
+      ],
+      "expected": "failure-path-check",
+      "group": "pr310-10",
+      "pass": true,
+      "policy": "m5_two_reviewers",
+      "pr": 310,
+      "reviewer": "failure-path-check",
+      "revision": "2907cce",
+      "stage": "self-review",
+      "surface": "self-review"
+    },
+    {
+      "actual": "ponytail-review",
+      "attempt": 2,
+      "case": "pr310-17",
+      "cohort": "history",
+      "disposition": "fixed",
+      "evidence": "docs/reviews/m5/pr-310.jsonl",
+      "exclusions": [
+        "agent verdict",
+        "no independent miss inferred"
+      ],
+      "expected": "ponytail-review",
+      "group": "pr310-10",
+      "pass": true,
+      "policy": "m5_two_reviewers",
+      "pr": 310,
+      "reviewer": "ponytail-review",
+      "revision": "38cdde6",
+      "stage": "self-review",
+      "surface": "self-review"
+    },
+    {
+      "actual": 9,
+      "attempt": null,
+      "case": "step4-groups",
+      "cohort": "history",
+      "disposition": "compare",
+      "evidence": "docs/evidence/m6/report.json",
+      "exclusions": [],
+      "expected": 9,
+      "pass": true,
+      "policy": "m5_two_reviewers",
+      "pr": null,
+      "reviewer": null,
+      "revision": null,
+      "stage": "self-review",
+      "surface": "self-review"
+    },
+    {
+      "actual": 0,
+      "attempt": null,
+      "case": "step6-union",
+      "cohort": "history",
+      "disposition": "compare",
+      "evidence": "docs/evidence/m6/report.json",
+      "exclusions": [],
+      "expected": 0,
+      "pass": true,
+      "policy": "m5_two_reviewers",
+      "pr": null,
+      "reviewer": null,
+      "revision": null,
+      "stage": "post-pr",
+      "surface": "independent"
+    },
+    {
+      "actual": [
+        14,
+        12,
+        2
+      ],
+      "attempt": null,
+      "case": "attempts",
+      "cohort": "history",
+      "disposition": "compare",
+      "evidence": "docs/evidence/m6/report.json",
+      "exclusions": [],
+      "expected": [
+        14,
+        12,
+        2
+      ],
+      "pass": true,
+      "policy": "m5_two_reviewers",
+      "pr": null,
+      "reviewer": null,
+      "revision": null,
+      "stage": "post-pr",
+      "surface": "independent"
+    },
+    {
+      "actual": [
+        "1bf90525887e0553fc3a458b2b9996b7c507defe",
+        "a4b7dda9742a2a638b7c8f7e1d6476bfc21c52f8",
+        "41b33649fd1eb24352ac2917f790650c12626eb8a026fc427e0c0ff67ae47b4b",
+        "440dab54e9d59849fb714722af73fbfc1e7ae10667e8d146ff19b3a4854c5285",
+        35,
+        39
+      ],
+      "attempt": null,
+      "case": "coverage-156",
+      "cohort": "history",
+      "disposition": "compare",
+      "evidence": "docs/evidence/m5/pr-analysis.md",
+      "exclusions": [],
+      "expected": [
+        "1bf90525887e0553fc3a458b2b9996b7c507defe",
+        "a4b7dda9742a2a638b7c8f7e1d6476bfc21c52f8",
+        "41b33649fd1eb24352ac2917f790650c12626eb8a026fc427e0c0ff67ae47b4b",
+        "440dab54e9d59849fb714722af73fbfc1e7ae10667e8d146ff19b3a4854c5285",
+        35,
+        39
+      ],
+      "pass": true,
+      "policy": "advisory",
+      "pr": 156,
+      "reviewer": null,
+      "revision": "a4b7dda9742a2a638b7c8f7e1d6476bfc21c52f8",
+      "stage": "ci",
+      "surface": "diff-cover"
+    },
+    {
+      "actual": [
+        "8e1182eb67ad84cc0ebe225ee195db1b8bf004c5",
+        "5f5b031eee6d8e31f6b213deb9e14f7aaa64886d",
+        "49b63c170fff3d35c8b127f27ac3bad792ac1e0fa61358d4d271de7dd8521e4a",
+        "17a9b880780e43f05735c8be2e905053ef3c8a09a878dcec502209fe056604fd",
+        59,
+        61
+      ],
+      "attempt": null,
+      "case": "coverage-307",
+      "cohort": "history",
+      "disposition": "compare",
+      "evidence": "docs/evidence/m5/pr-analysis.md",
+      "exclusions": [],
+      "expected": [
+        "8e1182eb67ad84cc0ebe225ee195db1b8bf004c5",
+        "5f5b031eee6d8e31f6b213deb9e14f7aaa64886d",
+        "49b63c170fff3d35c8b127f27ac3bad792ac1e0fa61358d4d271de7dd8521e4a",
+        "17a9b880780e43f05735c8be2e905053ef3c8a09a878dcec502209fe056604fd",
+        59,
+        61
+      ],
+      "pass": true,
+      "policy": "advisory",
+      "pr": 307,
+      "reviewer": null,
+      "revision": "5f5b031eee6d8e31f6b213deb9e14f7aaa64886d",
+      "stage": "ci",
+      "surface": "diff-cover"
+    },
+    {
+      "actual": {
+        "missing_test_warning": true
+      },
+      "attempt": null,
+      "case": "groma-103",
+      "cohort": "history",
+      "disposition": "false alarm, advisory",
+      "evidence": "docs/evidence/m5/pr-analysis.md",
+      "exclusions": [],
+      "expected": {
+        "missing_test_warning": false
+      },
+      "pass": false,
+      "policy": "advisory",
+      "pr": 103,
+      "reviewer": null,
+      "revision": "7095dd79ca6b38d0d6dd3a01f129c82a57c715f6",
+      "stage": "ci",
+      "surface": "groma"
+    },
+    {
+      "actual": "fixed",
+      "attempt": null,
+      "case": "checks-496d71a",
+      "cohort": "history",
+      "disposition": "missed failure",
+      "evidence": "docs/evidence/m5/defect-replay.md",
+      "exclusions": [
+        "unrelated Omarchy execution error"
+      ],
+      "expected": "defective",
+      "pass": false,
+      "policy": "defect replay",
+      "pr": 147,
+      "reviewer": null,
+      "revision": "496d71a",
+      "stage": "ci",
+      "surface": "checks"
+    },
+    {
+      "actual": "fixed",
+      "attempt": null,
+      "case": "checks-ae2e46a",
+      "cohort": "history",
+      "disposition": "missed failure",
+      "evidence": "docs/evidence/m5/defect-replay.md",
+      "exclusions": [
+        "unrelated Omarchy execution error"
+      ],
+      "expected": "defective",
+      "pass": false,
+      "policy": "defect replay",
+      "pr": 147,
+      "reviewer": null,
+      "revision": "ae2e46a",
+      "stage": "ci",
+      "surface": "checks"
+    },
+    {
+      "actual": "fixed",
+      "attempt": null,
+      "case": "checks-d31df04",
+      "cohort": "history",
+      "disposition": "true negative",
+      "evidence": "docs/evidence/m5/defect-replay.md",
+      "exclusions": [
+        "unrelated Omarchy execution error"
+      ],
+      "expected": "fixed",
+      "pass": true,
+      "policy": "defect replay",
+      "pr": 147,
+      "reviewer": null,
+      "revision": "d31df04",
+      "stage": "ci",
+      "surface": "checks"
+    },
+    {
+      "actual": "fixed",
+      "attempt": null,
+      "case": "checks-87b21ae",
+      "cohort": "history",
+      "disposition": "missed failure",
+      "evidence": "docs/evidence/m5/defect-replay.md",
+      "exclusions": [
+        "unrelated Omarchy execution error"
+      ],
+      "expected": "defective",
+      "pass": false,
+      "policy": "defect replay",
+      "pr": 166,
+      "reviewer": null,
+      "revision": "87b21ae",
+      "stage": "ci",
+      "surface": "checks"
+    },
+    {
+      "actual": "fixed",
+      "attempt": null,
+      "case": "checks-cb93be1",
+      "cohort": "history",
+      "disposition": "true negative",
+      "evidence": "docs/evidence/m5/defect-replay.md",
+      "exclusions": [
+        "unrelated Omarchy execution error"
+      ],
+      "expected": "fixed",
+      "pass": true,
+      "policy": "defect replay",
+      "pr": 166,
+      "reviewer": null,
+      "revision": "cb93be1",
+      "stage": "ci",
+      "surface": "checks"
+    }
+  ],
+  "cohort": "history",
+  "config_sha256": "bccdbede3ef08b2352fa16a5f77b9b8ad10d1d89af31a68bd85b4b9f394302e5",
+  "config_version": 1,
+  "controls": [
+    {
+      "case": "base-valid",
+      "pass": true
+    },
+    {
+      "case": "base-invalid",
+      "pass": false
+    },
+    {
+      "case": "tested-valid",
+      "pass": true
+    },
+    {
+      "case": "tested-invalid",
+      "pass": false
+    },
+    {
+      "case": "diff-valid",
+      "pass": true
+    },
+    {
+      "case": "diff-invalid",
+      "pass": false
+    },
+    {
+      "case": "xml-valid",
+      "pass": true
+    },
+    {
+      "case": "xml-invalid",
+      "pass": false
+    },
+    {
+      "case": "covered-valid",
+      "pass": true
+    },
+    {
+      "case": "covered-invalid",
+      "pass": false
+    },
+    {
+      "case": "measurable-valid",
+      "pass": true
+    },
+    {
+      "case": "measurable-invalid",
+      "pass": false
+    },
+    {
+      "case": "skipped-valid",
+      "pass": true
+    },
+    {
+      "case": "skipped-invalid",
+      "pass": false
+    },
+    {
+      "case": "mixed-valid",
+      "pass": true
+    },
+    {
+      "case": "mixed-invalid",
+      "pass": false
+    },
+    {
+      "case": "skipped-skill-valid",
+      "pass": true
+    },
+    {
+      "case": "skipped-skill-invalid",
+      "pass": false
+    },
+    {
+      "case": "unknown-skill-valid",
+      "pass": true
+    },
+    {
+      "case": "unknown-skill-invalid",
+      "pass": false
+    },
+    {
+      "case": "fixed-before-pr-valid",
+      "pass": true
+    },
+    {
+      "case": "fixed-before-pr-invalid",
+      "pass": false
+    },
+    {
+      "case": "same-head-union-valid",
+      "pass": true
+    },
+    {
+      "case": "same-head-union-invalid",
+      "pass": false
+    },
+    {
+      "case": "unequal-heads-valid",
+      "pass": true
+    },
+    {
+      "case": "unequal-heads-invalid",
+      "pass": false
+    },
+    {
+      "case": "failed-assignment-valid",
+      "pass": true
+    },
+    {
+      "case": "failed-assignment-invalid",
+      "pass": false
+    },
+    {
+      "case": "known-bug-valid",
+      "pass": true
+    },
+    {
+      "case": "known-bug-invalid",
+      "pass": false
+    },
+    {
+      "case": "unnecessary block-valid",
+      "pass": true
+    },
+    {
+      "case": "unnecessary block-invalid",
+      "pass": false
+    },
+    {
+      "case": "execution error-valid",
+      "pass": true
+    },
+    {
+      "case": "execution error-invalid",
+      "pass": false
+    },
+    {
+      "case": "skip-valid",
+      "pass": true
+    },
+    {
+      "case": "skip-invalid",
+      "pass": false
+    },
+    {
+      "case": "missing-valid",
+      "pass": true
+    },
+    {
+      "case": "missing-invalid",
+      "pass": false
+    },
+    {
+      "case": "advisory-block-valid",
+      "pass": true
+    },
+    {
+      "case": "advisory-block-invalid",
+      "pass": false
+    }
+  ],
+  "discrepancies": [
+    "groma-103",
+    "checks-496d71a",
+    "checks-ae2e46a",
+    "checks-87b21ae"
+  ],
+  "lock_sha256": "60f4b5cbd1fd0554250fa526e86520eb1400b683b569a3e2f3eacb0057e1818f",
+  "promptfoo": "0.128.0",
+  "snapshot": {
+    "manifest": "docs/evidence/m6/manifest.json",
+    "sha256": "02381a8421f0bcddea1b68bf4286207d941c544c6acc4f8d6cf106e70c924355",
+    "version": 1
+  },
+  "summary": {
+    "attempts": 14,
+    "blinded_pairs": {
+      "antigravity+claude": "deferred",
+      "antigravity+codex": "deferred",
+      "claude+codex": "deferred"
+    },
+    "checks": {
+      "false_positive_rate": {
+        "denominator": 2,
+        "numerator": 0,
+        "rate": 0.0
+      },
+      "recall": {
+        "denominator": 3,
+        "numerator": 0,
+        "rate": 0.0
+      }
+    },
+    "common_heads": 6,
+    "cost_per_confirmed_defect": null,
+    "directions": {
+      "antigravity->claude": {
+        "assigned": 2,
+        "completed": 2
+      },
+      "antigravity->codex": {
+        "assigned": 2,
+        "completed": 2
+      },
+      "claude->antigravity": {
+        "assigned": 2,
+        "completed": 2
+      },
+      "claude->codex": {
+        "assigned": 2,
+        "completed": 2
+      },
+      "codex->antigravity": {
+        "assigned": 2,
+        "completed": 2
+      },
+      "codex->claude": {
+        "assigned": 2,
+        "completed": 2
+      }
+    },
+    "false_positive_rate": {
+      "denominator": 0,
+      "numerator": 0,
+      "rate": null
+    },
+    "heads": [
+      {
+        "additional": 0,
+        "attempts": [
+          [
+            "claude",
+            1,
+            "completed",
+            "b05943d0-979f-4feb-9857-081e6c1abe31"
+          ],
+          [
+            "antigravity",
+            1,
+            "timed_out",
+            "fc725cab-9488-4579-bb3d-97b569eb2333"
+          ],
+          [
+            "antigravity",
+            2,
+            "timed_out",
+            "18295d9f-da02-42da-bf69-8e5dda165087"
+          ],
+          [
+            "antigravity",
+            3,
+            "completed",
+            "9bde13c6-5b2d-49aa-9d18-7ed9d2f44f99"
+          ]
+        ],
+        "author": "codex",
+        "automation_readiness_seconds": null,
+        "common": true,
+        "completed": [
+          "antigravity",
+          "claude"
+        ],
+        "first": "claude",
+        "first_count": 0,
+        "head": "5505b8dd0e21f48482bac62a19d2c0c03aafffce",
+        "overlap": 0,
+        "pr": 307,
+        "union": 0
+      },
+      {
+        "additional": 0,
+        "attempts": [
+          [
+            "codex",
+            1,
+            "completed",
+            "9cf85c37-7133-427f-9664-fb08e593ccb5"
+          ],
+          [
+            "antigravity",
+            1,
+            "completed",
+            "ce816a2a-baa5-4162-94f3-e38e953c9556"
+          ]
+        ],
+        "author": "claude",
+        "automation_readiness_seconds": null,
+        "common": true,
+        "completed": [
+          "antigravity",
+          "codex"
+        ],
+        "first": "antigravity",
+        "first_count": 0,
+        "head": "8fd7236809f4ef77db6baebea30561e00caa8010",
+        "overlap": 0,
+        "pr": 308,
+        "union": 0
+      },
+      {
+        "additional": 0,
+        "attempts": [
+          [
+            "antigravity",
+            1,
+            "completed",
+            "88a0e945-5bb4-44f2-957c-f348f450715a"
+          ],
+          [
+            "codex",
+            1,
+            "completed",
+            "92e5271a-2afa-4988-99a2-5a9201d0a1b2"
+          ]
+        ],
+        "author": "claude",
+        "automation_readiness_seconds": null,
+        "common": true,
+        "completed": [
+          "antigravity",
+          "codex"
+        ],
+        "first": "antigravity",
+        "first_count": 0,
+        "head": "733949eede6492060484fd381b372aebeb562418",
+        "overlap": 0,
+        "pr": 313,
+        "union": 0
+      },
+      {
+        "additional": null,
+        "attempts": [
+          [
+            "codex",
+            1,
+            "completed",
+            "696aa12e-6e21-4922-83ed-afab62dd42c1"
+          ],
+          [
+            "claude",
+            1,
+            "completed",
+            "2c04c448-1831-4848-882f-dd9284e66251"
+          ]
+        ],
+        "author": "antigravity",
+        "automation_readiness_seconds": null,
+        "common": true,
+        "completed": [
+          "claude",
+          "codex"
+        ],
+        "first": null,
+        "first_count": null,
+        "head": "23418dd6934989f31e137a9e4904ee1f3ca2605c",
+        "overlap": 0,
+        "pr": 310,
+        "union": 0
+      },
+      {
+        "additional": null,
+        "attempts": [
+          [
+            "claude",
+            1,
+            "completed",
+            "5ae59e8a-ba0b-47fb-9a52-0ed1a148de5d"
+          ],
+          [
+            "codex",
+            1,
+            "completed",
+            "d36aca48-6b4b-4b71-8646-169fb494143d"
+          ]
+        ],
+        "author": "antigravity",
+        "automation_readiness_seconds": null,
+        "common": true,
+        "completed": [
+          "claude",
+          "codex"
+        ],
+        "first": null,
+        "first_count": null,
+        "head": "f9e909ffb42cdc1f196af7d8617b832fe7c34e01",
+        "overlap": 0,
+        "pr": 310,
+        "union": 0
+      },
+      {
+        "additional": 0,
+        "attempts": [
+          [
+            "claude",
+            1,
+            "completed",
+            "86460c12-a9df-44ca-b467-dfaafa4f0117"
+          ],
+          [
+            "antigravity",
+            1,
+            "completed",
+            "501c9bcf-81aa-4fd2-a912-72a104812ba1"
+          ]
+        ],
+        "author": "codex",
+        "automation_readiness_seconds": null,
+        "common": true,
+        "completed": [
+          "antigravity",
+          "claude"
+        ],
+        "first": "claude",
+        "first_count": 0,
+        "head": "6da9d8787858360f363bdb9310d96367dc58ceee",
+        "overlap": 0,
+        "pr": 314,
+        "union": 0
+      }
+    ],
+    "missing_self_review_prs": [
+      307,
+      314
+    ],
+    "precision": {
+      "denominator": 0,
+      "numerator": 0,
+      "rate": null
+    },
+    "recall": {
+      "denominator": 0,
+      "numerator": 0,
+      "rate": null
+    },
+    "sample": [
+      307,
+      308,
+      313,
+      310,
+      314
+    ],
+    "self_review_completeness": {
+      "denominator": 5,
+      "numerator": 3,
+      "rate": 0.6
+    },
+    "step4_code_groups": 9,
+    "timed_out": 2
+  }
+}

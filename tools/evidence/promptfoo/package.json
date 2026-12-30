@@ -1,0 +1,7 @@
+{
+  "name": "promptfoo-pilot",
+  "private": true,
+  "dependencies": {
+    "promptfoo": "0.128.0"
+  }
+}
