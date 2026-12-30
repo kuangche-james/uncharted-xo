@@ -604,7 +604,7 @@ class PulseEngine:
             frame: pl.DataFrame | None = None
             try:
                 frame = LAYER_TABLE[layer].parse(
-                    payload.primary, payload.secondary, captured_at, origin != primary
+                    payload.primary, payload.secondary, captured_at, origin != primary, origin
                 )
             except Exception as error:  # noqa: BLE001 - a feed fault degrades one Layer only
                 LOG.warning("%s Layer: %s payload failed to parse: %r", layer, origin, error)

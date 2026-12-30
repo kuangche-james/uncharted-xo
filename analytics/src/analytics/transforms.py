@@ -148,10 +148,21 @@ def _feed_count(value: object) -> int | None:
     return int(number)
 
 
-def parse_youbike(raw_json: bytes, captured_at: datetime, *, is_fallback: bool = False) -> pl.DataFrame:
+def _require_majority(layer: Layer, usable: int, eligible: int) -> None:
+    """Too few usable records would make the live citywide totals misleading."""
+    if 2 * usable <= eligible:
+        raise ValueError(f"{layer} Feed has {usable} of {eligible} eligible records usable")
+
+
+def parse_youbike(
+    raw_json: bytes, captured_at: datetime, *, is_fallback: bool = False, live: bool = False
+) -> pl.DataFrame:
     """YouBike 2.0 payload -> one Pulse Snapshot row per Bike Station."""
     # A malformed record costs only itself: without a readable sno it names no Bike Station.
-    records = [r for r in json.loads(raw_json) if isinstance(r, dict) and _feed_text(r.get("sno"))]
+    eligible = [
+        r for r in json.loads(raw_json) if not (isinstance(r, dict) and _feed_text(r.get("act")) == "0")
+    ]
+    records = [r for r in eligible if isinstance(r, dict) and _feed_text(r.get("sno"))]
     stations = pl.DataFrame(
         {
             "entity_id": [_feed_text(r["sno"]) for r in records],
@@ -169,6 +180,8 @@ def parse_youbike(raw_json: bytes, captured_at: datetime, *, is_fallback: bool =
     # A Bike Station has no other reading, so without one usable count the Feed is broken: fall back.
     if stations.height and stations["available"].is_null().all():
         raise ValueError("YouBike Feed has no usable bike count")
+    if live:
+        _require_majority("YouBike", stations["available"].count(), len(eligible))
     feed_at = _newest_time(stations["read_at"], captured_at)
     # A station reporting more bikes than docks counts as full, keeping Bike Fill in 0..1.
     bike_fill = (pl.col("available") / pl.col("capacity")).clip(0.0, 1.0)
@@ -286,7 +299,27 @@ def _airbox_number(value: object) -> float | None:
     return float(value) if abs(value) < FEED_NUMBER_LIMIT else None
 
 
-def parse_airbox(raw: bytes, captured_at: datetime, *, is_fallback: bool = False) -> pl.DataFrame:
+def _outside_taipei(record: object) -> bool:
+    """Only a known other city or a valid position can rule out a malformed record."""
+    if not isinstance(record, dict):
+        return False
+    # Other city labels observed inside the bounds (Taipei Feed research and #192 tests).
+    # Unknown labels such as "NA" don't confirm a city.
+    if record.get("area") in ("new_taipei", "newtaipei", "kaohsiung", "taichuang"):
+        return True
+    lat = _airbox_number(record.get("gps_lat"))
+    lon = _airbox_number(record.get("gps_lon"))
+    if lat is None or lon is None or abs(lat) > 90 or abs(lon) > 180:
+        return False
+    return not (
+        WGS84_LAT_BOUNDS[0] <= lat <= WGS84_LAT_BOUNDS[1]
+        and WGS84_LON_BOUNDS[0] <= lon <= WGS84_LON_BOUNDS[1]
+    )
+
+
+def parse_airbox(
+    raw: bytes, captured_at: datetime, *, is_fallback: bool = False, live: bool = False
+) -> pl.DataFrame:
     """AirBox payload (plain or gzipped JSON) -> one Pulse Snapshot row per Air Sensor in Taipei."""
     payload = json.loads(gzip.decompress(raw) if raw[:2] == GZIP_MAGIC else raw)
     # A malformed record costs only itself: without a readable device_id it names no Air Sensor.
@@ -312,6 +345,10 @@ def parse_airbox(raw: bytes, captured_at: datetime, *, is_fallback: bool = False
     # When Air Sensors report PM2.5 but no value is usable, the Feed itself is broken: fall back.
     if sensors["pm25"].is_null().all() and sensors["reported_pm25"].any():
         raise ValueError("AirBox Feed has no usable PM2.5 reading")
+    if live:
+        eligible = sum(not _outside_taipei(f) for f in payload["feeds"])
+        usable = sensors["pm25"].count() + (~sensors["reported_pm25"]).sum()
+        _require_majority("AirBox", usable, eligible)
     feed_at = _airbox_time(payload.get("version"))
     if feed_at is None or feed_at > captured_at + FEED_CLOCK_SLACK:
         feed_at = _newest_time([feed_at, *sensors["read_at"]], captured_at)
@@ -594,11 +631,11 @@ def synthesize_demo_backfill(
     return pl.concat(frames).select(list(PULSE_SCHEMA)).sort("captured_at")
 
 
-type LayerParser = Callable[[bytes, bytes | None, datetime, bool], pl.DataFrame]
+type LayerParser = Callable[[bytes, bytes | None, datetime, bool, SourceOrigin], pl.DataFrame]
 
 
 def _parse_parking_payload(
-    primary: bytes, secondary: bytes | None, captured_at: datetime, is_fallback: bool
+    primary: bytes, secondary: bytes | None, captured_at: datetime, is_fallback: bool, _origin: SourceOrigin
 ) -> pl.DataFrame:
     if secondary is None:
         raise ValueError("Parking payload needs TCMSV metadata")
@@ -612,7 +649,7 @@ class LayerSpec:
     fixture: str
     feed_zone: timezone
     url: str
-    parse: LayerParser  # (primary, secondary, captured_at, is_fallback) -> Pulse Snapshot rows
+    parse: LayerParser  # (primary, secondary, captured_at, is_fallback, origin) -> Pulse Snapshot rows
     entity_metric: str  # Pulse Snapshot column that measures one Entity
     entity_title: str
     district_metric: str  # District Pulse column the Spatial Anomaly is scored on
@@ -627,8 +664,8 @@ LAYER_TABLE: dict[Layer, LayerSpec] = {
         feed_zone=TAIPEI,
         fixture="youbike_immediate.json",
         url="https://tcgbusfs.blob.core.windows.net/dotapp/youbike/v2/youbike_immediate.json",
-        parse=lambda primary, _, captured_at, is_fallback: parse_youbike(
-            primary, captured_at, is_fallback=is_fallback
+        parse=lambda primary, _, captured_at, is_fallback, origin: parse_youbike(
+            primary, captured_at, is_fallback=is_fallback, live=origin == "live"
         ),
         entity_metric="bike_fill",
         entity_title="Bike Fill",
@@ -653,8 +690,8 @@ LAYER_TABLE: dict[Layer, LayerSpec] = {
         feed_zone=UTC,
         fixture="airbox_taipei.json.gz",
         url="https://pm25.lass-net.org/data/last-all-airbox.json",
-        parse=lambda primary, _, captured_at, is_fallback: parse_airbox(
-            primary, captured_at, is_fallback=is_fallback
+        parse=lambda primary, _, captured_at, is_fallback, origin: parse_airbox(
+            primary, captured_at, is_fallback=is_fallback, live=origin == "live"
         ),
         entity_metric="pm25",
         entity_title="PM2.5 (µg/m³)",
