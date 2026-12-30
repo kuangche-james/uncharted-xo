@@ -132,6 +132,7 @@ EXPECTED_SECTIONS: tuple[str, ...] = (
     "M5 Cohorts (#241)",
     "Attempts by Reviewer",
     "Pending Cohorts",
+    "Offline Promptfoo pilot (#355)",
     "Worked Trace",
     "Warnings & Optional Gaps",
 )
@@ -160,14 +161,6 @@ PENDING_COHORTS: tuple[dict[str, Any], ...] = (
     {
         "cohort_id": "m6_diff_cover_pilot_341",
         "description": "Prospective M6 diff-cover trial cohort (#341), never pooled with M1-M5",
-        "status": "pending",
-        "coverage": "unavailable",
-        "distinct_confirmed_defects": None,
-        "distinct_historical_real_findings": None,
-    },
-    {
-        "cohort_id": "m6_promptfoo_pilot_355",
-        "description": "Offline Promptfoo evaluation pilot (#355), never pooled with M1-M5",
         "status": "pending",
         "coverage": "unavailable",
         "distinct_confirmed_defects": None,
@@ -1954,7 +1947,50 @@ def _collect_optional_gap_warnings(
             )
     for item in report["pending_cohorts"]:
         warnings.append(f"pending cohort {item['cohort_id']}: {item['coverage']}")
+    warnings.extend(note for note in report["offline_pilot"] if " unavailable " in note)
     return warnings
+
+
+# Receipts are optional, frozen observations, never inputs to the Polars metrics.
+# Pin both separately. A missing or altered receipt must not discard native results.
+PILOT_RECEIPTS = {
+    "history": "943f6385899344107512e2b38610221a3a0cf04594a5ab5580e4dec666b3eaf9",
+    "m6": "8544104e548feb0b503b75735915b9bd71615648b5fbd0d07ce8611979a2e7c8",
+}
+
+
+def _pilot_notes(root_fd: int, manifest_sha: str) -> list[str]:
+    notes = []
+    for cohort, digest in PILOT_RECEIPTS.items():
+        name = f"promptfoo-{cohort}.json"
+        try:
+            data = _read_rel_bytes(root_fd, f"{EVIDENCE_DIR}/{name}")
+            if hashlib.sha256(data).hexdigest() != digest:
+                raise ReviewReportError("unverified receipt")
+            receipt = json.loads(data)
+            if cohort == "history" and receipt["snapshot"]["sha256"] != manifest_sha:
+                raise ReviewReportError("different freeze")
+        except ReviewReportError:
+            notes.append(f"{cohort} unavailable (missing or mismatched receipt or snapshot).")
+            continue
+        summary = receipt["summary"]
+        if cohort == "history":
+            detail = (
+                f"Known discrepancies in {', '.join(receipt['discrepancies'])}. "
+                "No new detection beyond native checks and independent labels. "
+                "Keep this [replay](promptfoo.md) advisory."
+            )
+        else:
+            detail = (
+                f"{summary['assigned']} of {summary['intake']} enrolled PRs assigned. "
+                "Follow-up outcomes pending. The effect of hints remains unknown."
+            )
+        notes.append(
+            f"[{cohort} v{receipt['snapshot']['version']}]({name}) with "
+            f"{len(receipt['cases'])} comparisons and {len(receipt['controls'])} "
+            f"separate controls. {detail}"
+        )
+    return notes
 
 
 def build_report(root: Path) -> dict[str, Any]:
@@ -1963,6 +1999,7 @@ def build_report(root: Path) -> dict[str, Any]:
     try:
         manifest, manifest_sha = _load_manifest(root_fd)
         verified = _verify_manifest_files(root_fd, manifest)
+        pilot = _pilot_notes(root_fd, manifest_sha)
     finally:
         os.close(root_fd)
 
@@ -2066,6 +2103,7 @@ def build_report(root: Path) -> dict[str, Any]:
         "milestones": milestones_out,
         "policies": policies_out,
         "cohorts": cohorts_out,
+        "offline_pilot": pilot,
         "pending_cohorts": [dict(item) for item in PENDING_COHORTS],
         "m4_reference_cohorts": _m4_reference_cohorts(pub17, pulls_df, pr_files, findings_df),
         "trace": _build_trace(pub17, pulls_df, findings_df, attempts_df),
@@ -2455,6 +2493,9 @@ def render_markdown(report: dict[str, Any]) -> str:
             )
         )
 
+    lines += ["", "## Offline Promptfoo pilot (#355)", ""]
+    lines.extend(f"- {note}" for note in report["offline_pilot"])
+
     trace = report["trace"]
     lines += ["", "## Worked Trace", "", *_worked_trace_bullets(trace), ""]
     lines += [_md_row(HDR_TRACE_CONF), _md_sep(len(HDR_TRACE_CONF))]
@@ -2694,6 +2735,7 @@ def verify_report_agreement(json_text: str, md_text: str) -> list[str]:
         expected_table_counts = {
             "M4 Reference Cohorts": 2,
             "Worked Trace": 2,
+            "Offline Promptfoo pilot (#355)": 0,
             "Warnings & Optional Gaps": 0,
         }
         for heading in EXPECTED_SECTIONS:
@@ -3093,6 +3135,10 @@ def verify_report_agreement(json_text: str, md_text: str) -> list[str]:
                 mismatches, f"Pending.{cid}.hist", item["distinct_historical_real_findings"], row[4]
             )
 
+        _check_exact_bullets(
+            mismatches, "Offline pilot", ["- " + row for row in report["offline_pilot"]],
+            _section_bullets(md_text, "Offline Promptfoo pilot (#355)"),
+        )
         # Worked Trace (inline bullets + count==len checks + confirmed table + stale table)
         trace = report["trace"]
         med_tr = trace["m4_published_17_code_median"]

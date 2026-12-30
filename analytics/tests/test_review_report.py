@@ -946,7 +946,6 @@ def test_build_report_separates_seven_policies_cohorts_and_confirmed_defects(
     assert set(pending.keys()) == {
         "m6_one_reviewer_adr_0007",
         "m6_diff_cover_pilot_341",
-        "m6_promptfoo_pilot_355",
     }
     for row in pending.values():
         assert row["status"] == "pending"
@@ -2036,3 +2035,19 @@ def test_build_report_excludes_disputed_status_from_authoritative_counts(tmp_pat
     assert c6_att["disputed_status_attempts"] == 1
 
 
+
+
+def test_pilot_receipts_stay_separate_and_optional(tmp_path: Path) -> None:
+    root = _copy_frozen(tmp_path)
+    report = build_report(root)
+    assert len(report["offline_pilot"]) == 2
+    assert "groma-103" in report["offline_pilot"][0]
+    md = render_markdown(report)
+    assert not verify_report_agreement(json.dumps(report), md)
+    assert verify_report_agreement(json.dumps(report), md.replace("groma-103", "removed"))
+    (root / "docs/evidence/m6/promptfoo-history.json").write_text("{}")
+    degraded = build_report(root)
+    assert degraded["cohorts"] == report["cohorts"]
+    assert "unavailable" in degraded["offline_pilot"][0]
+    assert any("history unavailable" in warning for warning in degraded["warnings"])
+    assert degraded["offline_pilot"][1] == report["offline_pilot"][1]

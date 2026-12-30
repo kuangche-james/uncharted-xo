@@ -1,0 +1,371 @@
+{
+  "cases": [
+    {
+      "actual": {
+        "base": "f5c0ffd4ca5a1adc74161d76e131e5a1e06a5131",
+        "coverage_sha256": "db585966fbbd623f1f08864357e9c055eb49eba2a425f56a0bbd3448ceff7b19",
+        "head": "7db50defa6a1544d49eff07b7cfe8016a7fc6d9d",
+        "measurable": 25,
+        "missed": {
+          "analytics/src/analytics/transforms.py": [
+            305
+          ]
+        },
+        "reviewers": [
+          "claude"
+        ],
+        "run_id": 52688427602,
+        "sealed": true,
+        "status": "misses",
+        "tested": "785c9ccea12aebf0a00c20885801e359995f83ef"
+      },
+      "attempt": 1,
+      "case": "intake-386",
+      "cohort": "m6",
+      "disposition": "waiting for the owner",
+      "evidence": "docs/reviews/m6/diff-cover-trial/cohort.json",
+      "exclusions": [
+        "no follow-up"
+      ],
+      "expected": {
+        "base": "f5c0ffd4ca5a1adc74161d76e131e5a1e06a5131",
+        "coverage_sha256": "db585966fbbd623f1f08864357e9c055eb49eba2a425f56a0bbd3448ceff7b19",
+        "head": "7db50defa6a1544d49eff07b7cfe8016a7fc6d9d",
+        "measurable": 25,
+        "missed": {
+          "analytics/src/analytics/transforms.py": [
+            305
+          ]
+        },
+        "reviewers": [
+          "claude"
+        ],
+        "run_id": 52688427602,
+        "sealed": true,
+        "status": "misses",
+        "tested": "785c9ccea12aebf0a00c20885801e359995f83ef"
+      },
+      "pass": true,
+      "policy": "ADR-0007",
+      "pr": 386,
+      "reviewer": "claude",
+      "revision": "7db50defa6a1544d49eff07b7cfe8016a7fc6d9d",
+      "stage": "intake",
+      "surface": "diff-cover"
+    },
+    {
+      "actual": {
+        "base": "d20d9596d3d30f7d0183def0c96648ed71e1e4a9",
+        "coverage_sha256": "67ac67dd3ba27bcd299877d7a6bf30757bdf9884bdb51b61c0d14b8389d4af9e",
+        "head": "36a4dcd99aa108b17c96138759db558f3a932e94",
+        "measurable": 66,
+        "missed": {
+          "analytics/src/analytics/_taipei.py": [
+            21
+          ],
+          "analytics/src/analytics/engine.py": [
+            777
+          ]
+        },
+        "reviewers": [
+          "claude"
+        ],
+        "run_id": 52696292655,
+        "sealed": true,
+        "status": "misses",
+        "tested": "db501dc4b997da016085bafaf96a589a8490120b"
+      },
+      "attempt": 1,
+      "case": "intake-389",
+      "cohort": "m6",
+      "disposition": "waiting for the owner",
+      "evidence": "docs/reviews/m6/diff-cover-trial/cohort.json",
+      "exclusions": [
+        "no follow-up"
+      ],
+      "expected": {
+        "base": "d20d9596d3d30f7d0183def0c96648ed71e1e4a9",
+        "coverage_sha256": "67ac67dd3ba27bcd299877d7a6bf30757bdf9884bdb51b61c0d14b8389d4af9e",
+        "head": "36a4dcd99aa108b17c96138759db558f3a932e94",
+        "measurable": 66,
+        "missed": {
+          "analytics/src/analytics/_taipei.py": [
+            21
+          ],
+          "analytics/src/analytics/engine.py": [
+            777
+          ]
+        },
+        "reviewers": [
+          "claude"
+        ],
+        "run_id": 52696292655,
+        "sealed": true,
+        "status": "misses",
+        "tested": "db501dc4b997da016085bafaf96a589a8490120b"
+      },
+      "pass": true,
+      "policy": "ADR-0007",
+      "pr": 389,
+      "reviewer": "claude",
+      "revision": "36a4dcd99aa108b17c96138759db558f3a932e94",
+      "stage": "intake",
+      "surface": "diff-cover"
+    }
+  ],
+  "cohort": "m6",
+  "config_sha256": "bccdbede3ef08b2352fa16a5f77b9b8ad10d1d89af31a68bd85b4b9f394302e5",
+  "config_version": 1,
+  "controls": [
+    {
+      "case": "framework",
+      "pass": true
+    },
+    {
+      "case": "framework-gap",
+      "pass": false
+    },
+    {
+      "case": "fallback",
+      "pass": true
+    },
+    {
+      "case": "failed",
+      "pass": true
+    },
+    {
+      "case": "mismatch",
+      "pass": false
+    },
+    {
+      "case": "duplicate",
+      "pass": false
+    },
+    {
+      "case": "early",
+      "pass": false
+    },
+    {
+      "case": "leaked",
+      "pass": false
+    },
+    {
+      "case": "withheld",
+      "pass": false
+    },
+    {
+      "case": "redraw",
+      "pass": false
+    },
+    {
+      "case": "dropped",
+      "pass": false
+    },
+    {
+      "case": "existing",
+      "pass": false
+    },
+    {
+      "case": "wrong-test",
+      "pass": false
+    },
+    {
+      "case": "wrong-revision",
+      "pass": false
+    },
+    {
+      "case": "wrong-mutation",
+      "pass": false
+    },
+    {
+      "case": "wrong-reason",
+      "pass": false
+    },
+    {
+      "case": "survived",
+      "pass": false
+    },
+    {
+      "case": "flaky",
+      "pass": false
+    },
+    {
+      "case": "unrelated",
+      "pass": false
+    },
+    {
+      "case": "false-bug",
+      "pass": false
+    }
+  ],
+  "discrepancies": [],
+  "lock_sha256": "60f4b5cbd1fd0554250fa526e86520eb1400b683b569a3e2f3eacb0057e1818f",
+  "promptfoo": "0.128.0",
+  "snapshot": {
+    "manifest": "docs/reviews/m6/diff-cover-trial/cohort.json",
+    "sha256": "7d2f192d4e4e783e03d3027a892f2a8c224abe5e1dba6edef8a9f80240322c2d",
+    "version": 2
+  },
+  "summary": {
+    "assigned": 0,
+    "automation_readiness_seconds": {
+      "36a4dcd99aa108b17c96138759db558f3a932e94": null,
+      "7db50defa6a1544d49eff07b7cfe8016a7fc6d9d": null
+    },
+    "completed": 0,
+    "cost_per_confirmed_defect": null,
+    "difference_B_minus_A": {
+      "defects": null,
+      "protection": null
+    },
+    "eligible": 2,
+    "evidence_completeness": {
+      "denominator": 2,
+      "numerator": 2,
+      "rate": 1.0
+    },
+    "groups": {
+      "A": {
+        "assigned": 0,
+        "completed": 0,
+        "defects_assigned": {
+          "denominator": 0,
+          "numerator": 0,
+          "rate": null
+        },
+        "defects_completed": {
+          "denominator": 0,
+          "numerator": 0,
+          "rate": null
+        },
+        "defects_unknown": 0,
+        "duplicate_rate": {
+          "denominator": 0,
+          "numerator": 0,
+          "rate": null
+        },
+        "extra_pushes": 0,
+        "false_positive_rate": {
+          "denominator": 0,
+          "numerator": 0,
+          "rate": null
+        },
+        "invocations": 0,
+        "invocations_per_defect": {
+          "denominator": 0,
+          "numerator": 0,
+          "rate": null
+        },
+        "merged_tests": 0,
+        "missing": 0,
+        "mutations": {
+          "blocked": 0,
+          "equivalent": 0,
+          "existing protection": 0,
+          "flaky": 0,
+          "invalid": 0,
+          "new protection": 0,
+          "not run": 0,
+          "reason unknown": 0,
+          "survived": 0,
+          "unrelated failure": 0
+        },
+        "precision": {
+          "denominator": 0,
+          "numerator": 0,
+          "rate": null
+        },
+        "protection_assigned": {
+          "denominator": 0,
+          "numerator": 0,
+          "rate": null
+        },
+        "protection_completed": {
+          "denominator": 0,
+          "numerator": 0,
+          "rate": null
+        },
+        "protection_unknown": 0,
+        "recall": {
+          "denominator": 0,
+          "numerator": 0,
+          "rate": null
+        },
+        "test_gaps": 0,
+        "unnecessary": 0
+      },
+      "B": {
+        "assigned": 0,
+        "completed": 0,
+        "defects_assigned": {
+          "denominator": 0,
+          "numerator": 0,
+          "rate": null
+        },
+        "defects_completed": {
+          "denominator": 0,
+          "numerator": 0,
+          "rate": null
+        },
+        "defects_unknown": 0,
+        "duplicate_rate": {
+          "denominator": 0,
+          "numerator": 0,
+          "rate": null
+        },
+        "extra_pushes": 0,
+        "false_positive_rate": {
+          "denominator": 0,
+          "numerator": 0,
+          "rate": null
+        },
+        "invocations": 0,
+        "invocations_per_defect": {
+          "denominator": 0,
+          "numerator": 0,
+          "rate": null
+        },
+        "merged_tests": 0,
+        "missing": 0,
+        "mutations": {
+          "blocked": 0,
+          "equivalent": 0,
+          "existing protection": 0,
+          "flaky": 0,
+          "invalid": 0,
+          "new protection": 0,
+          "not run": 0,
+          "reason unknown": 0,
+          "survived": 0,
+          "unrelated failure": 0
+        },
+        "precision": {
+          "denominator": 0,
+          "numerator": 0,
+          "rate": null
+        },
+        "protection_assigned": {
+          "denominator": 0,
+          "numerator": 0,
+          "rate": null
+        },
+        "protection_completed": {
+          "denominator": 0,
+          "numerator": 0,
+          "rate": null
+        },
+        "protection_unknown": 0,
+        "recall": {
+          "denominator": 0,
+          "numerator": 0,
+          "rate": null
+        },
+        "test_gaps": 0,
+        "unnecessary": 0
+      }
+    },
+    "intake": 2,
+    "limits": "No assigned follow-ups in v2. No estimate of hints or added value is possible. Run and merge identifiers come from #341. Squash diffs proxy the tested changes. No independent positive or negative reference population for recall or false positives.",
+    "missing": 0
+  }
+}
