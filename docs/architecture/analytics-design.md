@@ -86,14 +86,14 @@ STORED_ORIGINS: tuple[str, ...] = ("live", "last_good", "fixture")  # an `empty`
 
 # The one Layer table: everything that differs between Layers, from Feed to chart title. It lives here,
 # beside the parsers it names, so the engine's LayerSources and the Workbench read one source (#18).
-type LayerParser = Callable[[bytes, bytes | None, datetime, bool], pl.DataFrame]  # (primary, secondary, captured_at, is_fallback)
+type LayerParser = Callable[[bytes, bytes | None, datetime, bool, SourceOrigin], pl.DataFrame]  # (primary, secondary, captured_at, is_fallback, origin)
 
 @dataclass(frozen=True, slots=True)
 class LayerSpec:
     fixture: str                       # e.g. "youbike_immediate.json"
     feed_zone: timezone                # local date on both Surfaces
     url: str                           # live Feed
-    parse: LayerParser                 # (primary, secondary, captured_at, is_fallback) -> Pulse Snapshot rows
+    parse: LayerParser                 # (primary, secondary, captured_at, is_fallback, origin) -> Pulse Snapshot rows
     entity_metric: str                 # Pulse Snapshot column measuring one Entity: bike_fill / parking_saturation / pm25
     entity_title: str
     district_metric: str               # District Pulse column scored for Spatial Anomaly: rebalancing_urgency / parking_saturation / avg_pm25
@@ -127,7 +127,7 @@ def load_theme_palette(theme_path: Path | None = None) -> ThemePalette: ...
 
 ```python
 # analytics/transforms.py
-def parse_youbike(raw_json: bytes, captured_at: datetime, *, is_fallback: bool = False) -> pl.DataFrame: ...
+def parse_youbike(raw_json: bytes, captured_at: datetime, *, is_fallback: bool = False, live: bool = False) -> pl.DataFrame: ...
 def parking_lots(meta_json: bytes) -> pl.DataFrame: ...  # usable TCMSV metadata lots, one row each
 def parse_parking(
     avail_json: bytes,
@@ -136,7 +136,7 @@ def parse_parking(
     *,
     is_fallback: bool = False,
 ) -> pl.DataFrame: ...
-def parse_airbox(raw: bytes, captured_at: datetime, *, is_fallback: bool = False) -> pl.DataFrame: ...
+def parse_airbox(raw: bytes, captured_at: datetime, *, is_fallback: bool = False, live: bool = False) -> pl.DataFrame: ...
 # Transparently accepts either plain UTF-8 JSON (live last-all-airbox.json) or gzipped JSON (raw[:2] == b"\x1f\x8b" offline fixture)
 def assemble_pulse_snapshot(frames: Sequence[pl.DataFrame]) -> pl.DataFrame: ...
 def summarize_district_pulses(
@@ -522,6 +522,7 @@ if every view cell saw the same non-empty state_id:
 - **Per-Layer fault isolation:** `capture_snapshot` fetches all 3 **Layers** concurrently across 3 worker threads; a failing **Layer** falls back `live -> last_good -> fixture` and appears in `degraded_layers` / `origins`. Each Pulse Snapshot stores its **Layer Origin** in the `origin` column, so `hud_readout`, `GET /kpi` and `workbench_view` return `layer_origins` from the stored file, in any process. Only if live, last-good, and fixture all fail for every **Layer** does `capture_snapshot` raise `RuntimeError`.
 - **Feed deadline (#194).** Each live download has a 30-second monotonic deadline covering connection, headers and body. HTTPX still allows 5 seconds to connect and 10 seconds of read inactivity. The Writer starts a short-lived process for each download so it can stop even a blocked lookup or a trickling response. On expiry it kills and reaps the process, discards partial data and follows the usual fallback for that Layer. Parking availability and uncached metadata are separate downloads, so a stop during capture can wait for both budgets plus processing and publication.
 - **Feed age (#183).** Store the newest `updateTime` of the **Bike Stations** kept and Parking availability `data.UPDATETIME` (both Taipei, UTC+8) in UTC. AirBox uses its UTC `version`, or the newest readable `timestamp` of the **Air Sensors** it keeps when `version` is unreadable or in the future. A time more than five minutes after `captured_at` (`FEED_CLOCK_SLACK`: the capture is stamped before the fetch, and clocks differ) counts only when the Feed has no earlier one, so one wrong future time can't make an old Feed look current ([#342](https://github.com/kuangche-james/uncharted-xo/issues/342)). Compare each live Feed with `captured_at`. Over one hour yields `old YYYY-MM-DD` in the Feed's own time zone. An absent or unreadable time yields `time unknown`. Exactly one hour and future times produce no warning. A pre-#183 file reads both new columns as null and keeps its original status. Both Surfaces use `layer_tags` for the warning or fallback origin. Age leaves rows, history counts, fallback selection and timing checks unchanged.
+- **Live Feed majority ([#357](https://github.com/kuangche-james/uncharted-xo/issues/357)).** Before replacing the last good payload, require more than half of eligible records to be usable. Count records before dropping malformed fields. YouBike excludes explicitly inactive stations (`act=0`). An active station needs a readable ID, a position in bounds, positive capacity and a usable bike count. AirBox excludes known other cities and valid WGS84 positions outside the bounds. A sensor needs a readable ID, `area=taipei`, a position in bounds and a usable PM2.5 value if reported. Absent or null PM2.5 means no reading. Zero is valid for both Feeds. Optional fields do not affect eligibility or usability. On rejection use the usual Layer fallback. On acceptance keep the per-record rules below. Fixture and last good reads and Parking keep their existing rules.
 - **Malformed AirBox records ([#309](https://github.com/kuangche-james/uncharted-xo/issues/309)).** `parse_airbox` lets a malformed record or reading cost only itself. It drops a record that isn't an object, has no readable `device_id` (text or a whole number), or has an unusable coordinate. An unusable PM2.5, temperature, humidity or `SiteName` is stored as null, and the **Air Sensor** keeps its other readings. A usable number is a JSON number under 1,000,000 in size, so text (even `"12.5"`), `true`, `NaN`, infinities and values large enough to overflow an average never reach `/kpi`. The engine's reads of the stored file apply the same limit, because a Writer from before this fix could have stored such a reading. The **Layer** still falls back when the payload isn't valid UTF-8 JSON, when no record is usable, or when unusable values leave it with no PM2.5 at all (a Feed that simply reports none stays live).
 - **Malformed YouBike and Parking records ([#343](https://github.com/kuangche-james/uncharted-xo/issues/343)).** The same rule: a malformed record costs only itself. Both parsers drop a record that isn't an object, has no readable or an empty id (`sno`, `id`), or has an unusable position or capacity. A usable count is a whole number from 0 to 999,999. Unlike AirBox, these Feeds may send a number as text (`tw97x` always does). An unusable bike count is stored as null and the **Bike Station** stays; an unusable `availablecar` drops the **Parking Lot**, because the count is its only reading. An unreadable name is null. `HttpxTaipeiSource` accepts and caches metadata by the same rule (`parking_lots`), as long as more than half its lots are usable, so a lot malformed there stays out until the next refetch, at most an hour. The **Layer** still falls back when no record is usable, or when YouBike is left with no usable bike count at all, a renamed field included.
 - **Loopback security & theme safety:** `serve_http` rejects any `host != "127.0.0.1"` with `ValueError`. `load_theme_palette` never raises on missing/corrupt `colors.toml` (returns Tokyo Night with `is_fallback=True`).
