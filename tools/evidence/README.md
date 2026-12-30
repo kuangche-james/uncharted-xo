@@ -114,7 +114,9 @@ Every other merge is eligible: application, infrastructure, CI, tests and mixed 
 5. **Keep the first five.** Publish an extension separately, over every expected assignment. At least 80% of them must be completed.
 6. **List PRs closed without a merge separately.** They are never in the sample.
 
-The rules come from the owner's [evaluation decision](https://github.com/kuangche-james/uncharted-xo/issues/211#issuecomment-8026965929) and [#225](https://github.com/kuangche-james/uncharted-xo/issues/225). The code covers only which merges count. [#260](https://github.com/kuangche-james/uncharted-xo/issues/260) publishes the five and checks whether they need an extension.
+The rules come from the owner's [evaluation decision](https://github.com/kuangche-james/uncharted-xo/issues/211#issuecomment-8026965929) and [#225](https://github.com/kuangche-james/uncharted-xo/issues/225). [production_report.py](production_report.py) audits the ten slots on the frozen sample for [#260](https://github.com/kuangche-james/uncharted-xo/issues/260). [Results](../../docs/evidence/m6/production-sample.md) · [Verification, limits and repeat commands](../../docs/evidence/m6/production-verification.md)
+
+Run `python3 -B tools/evidence/production_report.py` from the repository root for Markdown, or add `--json` for attempt IDs and all exclusions. It checks the pinned manifest and each input it reads. A bad input exits 1 with no report. A coverage shortfall prints the five, exits 1 and leaves extension to the owner.
 
 ### Limits
 
