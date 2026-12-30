@@ -139,6 +139,6 @@ python3 -B tools/evidence/diff_cover_trial.py report docs/reviews/m6/diff-cover-
 1. [#409](https://github.com/kuangche-james/uncharted-xo/issues/409) · The Surface Log command waits for a verdict. With a future pending commit, 0.1 seconds exited 3, but nan and inf both needed an external stop after 1.5 seconds. Reject non-finite timeouts so a caller cannot wait indefinitely.
 2. [#410](https://github.com/kuangche-james/uncharted-xo/issues/410) · The log reader should skip unreadable lines. A 10,000-level array between valid objects raised RecursionError and hid later entries. Handle that decoder failure per line so subsequent verdicts remain readable.
 
-**Verdict** — Bound the wait and isolate unreadable lines. Both paths predate M6 in #130. See the [audit records](../../reviews/m6/audit.jsonl).
+**Verdict** — Bound the wait and isolate unreadable lines. Both paths predate M6 in [PR #147](https://github.com/kuangche-james/uncharted-xo/pull/147) for issue #130. See the [audit records](../../reviews/m6/audit.jsonl).
 
 **Scope and limits** — Traced startup, deployment and cleanup scripts, network boundaries, desktop services, Exact inputs, Writer storage, capture, shutdown, evidence tools and workflows. Reproduced the two cases in disposable folders. No live GCP deployment, physical HUD, remote desktop or live Feed run was performed. This was a review of execution paths, without a line-by-line reread of generated data and vendored dependencies.
