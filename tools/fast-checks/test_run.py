@@ -135,7 +135,8 @@ wait
         self.assertRegex(self.out, r"skipped +omarchy +no change it checks under .*analytics/")
 
     def test_a_change_to_the_frozen_evidence_runs_the_suite_that_checks_it(self):
-        for path in ("docs/reviews/m4/pr-147.jsonl", "docs/evidence/m6/inventory.md"):
+        for path in ("docs/reviews/m4/pr-147.jsonl", "docs/evidence/m6/inventory.md",
+                     "docs/reviews/m6/diff-cover-trial/cohort.json"):  # fmt: skip
             with self.subTest(path):
                 self.write(path, "text\n")
 
