@@ -104,9 +104,9 @@ def test_get_kpi_ignores_an_unusable_reading_stored_by_an_older_writer(
     body = dispatch_http(engine, "GET", "/kpi").body
 
     json.dumps(body, allow_nan=False)  # raises on NaN or an infinity
-    # The other 25 sensors' readings, which sum to 51 (this one read 0.0).
-    assert body["citywide_avg_pm25"] == pytest.approx(51 / 25)
-    assert body["sparkline"] == pytest.approx([51 / 25] * 3)
+    # The other 23 sensors' readings, which sum to 47 (this one read 0.0).
+    assert body["citywide_avg_pm25"] == pytest.approx(47 / 23)
+    assert body["sparkline"] == pytest.approx([47 / 23] * 3)
 
 
 def filter_body(**fields: object) -> bytes:

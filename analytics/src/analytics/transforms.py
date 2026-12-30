@@ -13,6 +13,8 @@ from typing import Literal
 
 import polars as pl
 
+from analytics._taipei import in_taipei_city
+
 type Layer = Literal["YouBike", "Parking", "AirBox"]
 type District = Literal[
     "中正區", "大同區", "中山區", "松山區", "大安區", "萬華區",
@@ -311,9 +313,17 @@ def _outside_taipei(record: object) -> bool:
     lon = _airbox_number(record.get("gps_lon"))
     if lat is None or lon is None or abs(lat) > 90 or abs(lon) > 180:
         return False
-    return not (
-        WGS84_LAT_BOUNDS[0] <= lat <= WGS84_LAT_BOUNDS[1]
+    return not airbox_in_taipei(lat, lon)
+
+
+def airbox_in_taipei(lat: float | None, lon: float | None) -> bool:
+    """Use the same map bounds and city boundary for incoming and previously stored readings."""
+    return (
+        lat is not None
+        and lon is not None
+        and WGS84_LAT_BOUNDS[0] <= lat <= WGS84_LAT_BOUNDS[1]
         and WGS84_LON_BOUNDS[0] <= lon <= WGS84_LON_BOUNDS[1]
+        and in_taipei_city(lat, lon)
     )
 
 
@@ -322,10 +332,14 @@ def parse_airbox(
 ) -> pl.DataFrame:
     """AirBox payload (plain or gzipped JSON) -> one Pulse Snapshot row per Air Sensor in Taipei."""
     payload = json.loads(gzip.decompress(raw) if raw[:2] == GZIP_MAGIC else raw)
-    # A malformed record costs only itself: without a readable device_id it names no Air Sensor.
-    feeds = [f for f in payload["feeds"] if isinstance(f, dict) and _feed_text(f.get("device_id"))]
-    # The Taipei bounds also cover parts of New Taipei, so the Feed's own city decides (#192).
-    feeds = [f for f in feeds if f.get("area") == "taipei"]
+    # Confirmed out-of-city sensors never count against the live majority (#357).
+    # Malformed records still count, even when they cannot name or locate a sensor.
+    eligible = [f for f in payload["feeds"] if not _outside_taipei(f)]
+    feeds = [
+        f
+        for f in eligible
+        if isinstance(f, dict) and f.get("area") == "taipei" and _feed_text(f.get("device_id"))
+    ]
     sensors = pl.DataFrame(
         {
             "entity_id": [_feed_text(f["device_id"]) for f in feeds],
@@ -346,9 +360,8 @@ def parse_airbox(
     if sensors["pm25"].is_null().all() and sensors["reported_pm25"].any():
         raise ValueError("AirBox Feed has no usable PM2.5 reading")
     if live:
-        eligible = sum(not _outside_taipei(f) for f in payload["feeds"])
         usable = sensors["pm25"].count() + (~sensors["reported_pm25"]).sum()
-        _require_majority("AirBox", usable, eligible)
+        _require_majority("AirBox", usable, len(eligible))
     feed_at = _airbox_time(payload.get("version"))
     if feed_at is None or feed_at > captured_at + FEED_CLOCK_SLACK:
         feed_at = _newest_time([feed_at, *sensors["read_at"]], captured_at)

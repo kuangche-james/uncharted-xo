@@ -45,6 +45,7 @@ from analytics.transforms import (
     District,
     Layer,
     SourceOrigin,
+    airbox_in_taipei,
     count_live_snapshots,
     parking_lots,
     query_latest_entities,
@@ -58,6 +59,7 @@ PACKAGE_FIXTURES_DIR = Path(__file__).resolve().parents[2] / "fixtures"
 TOP_DISTRICTS = 8
 TEMPORAL_HISTORY_MIN_SNAPSHOTS = 3
 PULSE_FILENAME = "taipei_pulse.parquet"
+AIRBOX_BOUNDARY = "COUNTY_MOI_1140318"
 MAX_SESSION_ID_CHARS = 64  # Marimo's session ids are far shorter (ADR-0006)
 WRITER_LOCK_FILENAME = ".writer.lock"
 
@@ -363,6 +365,11 @@ class PulseEngine:
         for published in (self._pulse_path, self._state_path):
             for stray in self._config.data_dir.glob(f".{published.name}.*.tmp"):
                 stray.unlink(missing_ok=True)
+        # Upgrade once under the Writer lock, before either Surface needs repeated history reads.
+        if self._pulse_path.exists() and not _has_current_boundary(self._pulse_path):
+            with pinned_scan(self._pulse_path) as checked:
+                history = checked.collect(engine="streaming")
+            publish_pulse(history, self._pulse_path)
         clock = self._clock
         if self._state_path.exists():
             stored = SurfaceState.from_json(self._state_path.read_text(encoding="utf-8"))
@@ -764,7 +771,10 @@ class PulseEngine:
         with ExitStack() as stack:
             try:
                 pulse_lf = stack.enter_context(pinned_scan(self._pulse_path))
-            except FileNotFoundError:
+            except FileNotFoundError as error:
+                # A missing boundary while checking old rows must never erase stored history.
+                if error.filename != os.fspath(self._pulse_path):
+                    raise
                 pulse_lf = pl.LazyFrame(schema=PULSE_SCHEMA)
             # A Writer from before #309 could store a reading parse_airbox now rejects. Polars
             # orders NaN above every number, so the limit catches it too.
@@ -996,6 +1006,10 @@ def _take_writer_lock(path: Path) -> int:
     return fd
 
 
+def _has_current_boundary(path: Path | str) -> bool:
+    return pl.read_parquet_metadata(path).get("airbox_boundary") == AIRBOX_BOUNDARY
+
+
 @contextmanager
 def pinned_scan(path: Path) -> Iterator[pl.LazyFrame]:
     """A lazy scan of the Parquet file at `path` as it is now, for every query collected
@@ -1007,15 +1021,36 @@ def pinned_scan(path: Path) -> Iterator[pl.LazyFrame]:
     origins were recorded) reads as null."""
     fd = os.open(path, os.O_RDONLY)
     try:
-        yield pl.scan_parquet(f"/dev/fd/{fd}", schema=PULSE_SCHEMA, missing_columns="insert")
+        pinned = f"/dev/fd/{fd}"
+        pulse = pl.scan_parquet(pinned, schema=PULSE_SCHEMA, missing_columns="insert")
+        if not _has_current_boundary(pinned):
+            pulse = _check_airbox_history(pulse)
+        yield pulse
     finally:
         os.close(fd)
+
+
+def _check_airbox_history(pulse: pl.LazyFrame) -> pl.LazyFrame:
+    """Check each distinct Air Sensor position once in files from before #325."""
+    airbox = pl.col("layer") == "AirBox"
+    positions = pulse.filter(airbox).select("lat", "lon").unique().collect(engine="streaming")
+    outside = positions.filter(
+        pl.Series(
+            [not airbox_in_taipei(lat, lon) for lat, lon in positions.iter_rows()], dtype=pl.Boolean
+        )
+    )
+    if outside.is_empty():
+        return pulse
+    return pulse.filter(~airbox | ~pl.struct("lat", "lon").is_in(outside.to_struct().implode()))
 
 
 def publish_pulse(frame: pl.DataFrame, path: Path) -> None:
     """Publish Pulse Snapshots to `path` whole, by atomic write-and-rename, sorted by time so
     a query for one snapshot reads only the row groups that hold it."""
-    _atomic_write(path, frame.sort("captured_at", maintain_order=True).write_parquet)
+    ordered = frame.sort("captured_at", maintain_order=True)
+    _atomic_write(
+        path, lambda tmp: ordered.write_parquet(tmp, metadata={"airbox_boundary": AIRBOX_BOUNDARY})
+    )
 
 
 def publish_text(text: str, path: Path) -> None:
