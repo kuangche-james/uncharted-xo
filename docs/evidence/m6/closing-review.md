@@ -1,6 +1,6 @@
 # M6 closing review
 
-**Draft for [#269](https://github.com/kuangche-james/uncharted-xo/issues/269).** The [spec](https://github.com/kuangche-james/uncharted-xo/issues/225) takes its scope from the 2026-12-27 amendment. Both area reports and the two owner decisions remain open. The merged archive has four documented exceptions.
+**Draft for [#269](https://github.com/kuangche-james/uncharted-xo/issues/269).** The [spec](https://github.com/kuangche-james/uncharted-xo/issues/225) takes its scope from the 2026-12-27 amendment. Claude completed A. A fresh B review and the two owner decisions remain open. The merged archive has four documented exceptions.
 
 ## Review boundary
 
@@ -8,13 +8,27 @@ The [comparison](https://github.com/kuangche-james/uncharted-xo/compare/dfba8797
 
 | Round 1 review | Area | Outcome |
 | --- | --- | --- |
-| Claude, chosen by owner | A · analytics, Exact, analytics design and the Promptfoo pilot including pilot modules and tests | Awaiting private report |
-| Antigravity, chosen by owner | B · remaining paths including review tools, other evidence tools, hooks, workflows, Omarchy, infrastructure and related docs | Awaiting private report |
+| Claude | A · analytics, Exact and architecture docs | Complete with memory caveat. One P2 and three P3, no P0 or P1. |
+| Antigravity | B · all remaining paths including all tools and pilot modules, workflows, hooks, Omarchy, infrastructure and related docs | Supplemental only. One P1, eight P2 and three P3, no P0. Fresh review pending. |
 | Code review against #225 | Standards and Spec over both areas, with the review guidelines' exclusions | [11 observations](../../reviews/m6/signoff.jsonl) including two references to previously reported defects, no Major |
 
-The split moves the pilot next to analytics to balance the work. Counting additions and deletions by PR primary author, Claude has 524 of 8,181 lines in A and Antigravity has 380 of 10,312 in B. These are the smallest totals for each area. This estimate omits the generated package lock, binary files and the owner-only paths. The lock remains in A.
+The reports put the whole Promptfoo pilot in B. This differs from the proposed split but leaves no unassigned changed paths outside the review exclusions. Counting additions and deletions by PR primary author, Claude has 524 of 7,118 lines in A and Antigravity has 380 of 11,375 in B. These are the smallest totals for each area. This estimate omits the generated package lock, binaries and owner-only paths.
 
-Use separate fresh read-only sessions on included subscriptions. Only the owner starts them. Keep both isolated from the records and from one another until both finish. A PR review of an archive cannot stand in for either report.
+### Owner-started reviews
+
+**Claude · records 12–15.** On healthy loopback Feeds a stop sent to the Writer alone saved three live Layers. A process-group stop saved three fixture Layers with correct fallback labels ([#415](https://github.com/kuangche-james/uncharted-xo/issues/415)). This simulates service shutdown. A late timeout for an older head can erase a newer completion, the reverse case of [#407](https://github.com/kuangche-james/uncharted-xo/issues/407). Record 13 points to record 9. Duplicated Parking inputs multiplied 6,242 available spaces to 24,968 ([#416](https://github.com/kuangche-james/uncharted-xo/issues/416)). A clock step back of eight hours delayed metadata refresh until hour nine ([#417](https://github.com/kuangche-james/uncharted-xo/issues/417)). All three new cases reproduced locally. There is no evidence that live Feeds repeated IDs.
+
+Claude reported 618 passing tests across three runs, clean lint and rebuild, and separate numerical and geometry checks. Exact had no changed paths. Project memory automatically supplied plan, policy, freeze notes, earlier issues and mentions of gaps on #353, #366 and #370. Claude reported seeing counts, some IDs and warnings from historical inputs and evidence, with no finding text there. No access to the other area report or M6 finding files was reported. Keep this limitation visible. No live systemd, Feed, VM, macOS or HUD run.
+
+**Antigravity · records 16–27.** The session had previously worked on #383 and #392 and read M6 records and PR findings while reviewing #400. Preserve all observations. That session cannot supply the fresh review required by [milestone review step 3](../../agents/sdlc.md#milestone-review). Only the owner starts the replacement on the same range, isolated from earlier sessions, findings and records. The first pass exercised offline fixtures and the changed Omarchy suites. It did not run the full Promptfoo replay, full Omarchy suite, Arch containers or live Actions. It checked the lock programmatically and exercised compressed fixtures through tests.
+
+| Supplemental findings | M7 follow-up |
+| --- | --- |
+| B-1 to B-3 | Unreleased seals [#418](https://github.com/kuangche-james/uncharted-xo/issues/418), replaced submissions [#419](https://github.com/kuangche-james/uncharted-xo/issues/419) and unrelated advisory refreshes [#420](https://github.com/kuangche-james/uncharted-xo/issues/420) |
+| B-4 to B-7 | Same-second ordering [#421](https://github.com/kuangche-james/uncharted-xo/issues/421), deadline comparison [#422](https://github.com/kuangche-james/uncharted-xo/issues/422), open Dependabot PRs in merged counts [#423](https://github.com/kuangche-james/uncharted-xo/issues/423) and false duplicate counts [#424](https://github.com/kuangche-james/uncharted-xo/issues/424) |
+| B-8 to B-12 | Workflow guide [#425](https://github.com/kuangche-james/uncharted-xo/issues/425), attempt start validation [#426](https://github.com/kuangche-james/uncharted-xo/issues/426), advisory consistency [#427](https://github.com/kuangche-james/uncharted-xo/issues/427), optional hook documentation [#428](https://github.com/kuangche-james/uncharted-xo/issues/428) and invalid answer keys [#429](https://github.com/kuangche-james/uncharted-xo/issues/429) |
+
+The local publisher and batch fixtures reproduced B-1, B-2, B-6 and B-7. Reversing same-second events changed a completed slot to pending. No such pair appeared in the five frozen sample PRs or the archived M6 attempts. Advisory and decision fixtures reproduced B-10 and B-12. The [second workflow ran](https://github.com/kuangche-james/uncharted-xo/actions/runs/52754433825) on `pull_request_target`. Its exact repository allow list remains unverified.
 
 ### Standards
 
@@ -70,7 +84,13 @@ Join post-PR rows to completed heads, collapse duplicates and exclude defects al
 
 Keep #354 and #353 under the earlier policy. Of the later 20 code PRs, 19 had one assigned reviewer and each had a completed final review. These were 12 Codex → Claude, five Claude → Antigravity and two Antigravity → Codex. #385 had two assignments and one completion. An unassigned second reviewer creates no failed attempt. #365, #366 and #390 were docs-only.
 
-Of the 65 Major rows, 64 were self-reports. The one independent Major was [pr362-25](../../reviews/m6/pr-362.jsonl), where the seal could lose a paid-use report. Antigravity caught it and [9d3e17e](https://github.com/kuangche-james/uncharted-xo/commit/9d3e17e9d06e183d5e06422400b560c739c26c7c) fixed it before merge. No Major has an owner verdict. #397 was a local hook fixture timeout after optional dependency installation, fixed by #399. The completed checks have identified no confirmed Major that passed a single reviewer. This assessment remains open until both area reports arrive.
+Of the 65 Major PR rows, 64 were self-reports. The one independent Major was [pr362-25](../../reviews/m6/pr-362.jsonl), where the seal could lose a paid-use report. Antigravity caught it and [9d3e17e](https://github.com/kuangche-james/uncharted-xo/commit/9d3e17e9d06e183d5e06422400b560c739c26c7c) fixed it before merge. No Major has an owner verdict. #397 was a local hook fixture timeout after optional dependency installation, fixed by #399. The closing review identified a separate Major.
+
+**Major · [#418](https://github.com/kuangche-james/uncharted-xo/issues/418) (B-1).** If a push supersedes a sealed review before release, the archive counts it anyway. In two offline reproductions on `979cfa5`, the batch asked for a disposition on an unpublished finding or rejected a valid round 1 disposition because an earlier clean seal consumed that round. Either blocks reconciliation. The condition in [archive.py](../../../tools/review-checks/archive.py#L117) dates to #304 under two reviewers. It was already present at the base. The M6 failure is the new batch collector in #377 accepting those rows and round numbers as input to the #382 decision checks. Claude was the sole reviewer of #377 and did not flag this interaction.
+
+The #353 checks contain two such unreleased Codex seals, superseded on `50f1cd8` and pending on `3989f54`. Both artifacts have zero findings. No later published Codex finding on that PR could be misnumbered. No other unfinished attempt in the audit had a seal. The four audit exceptions stand. No incorrect finding or disposition in the audited files has been attributed to this defect.
+
+Count the new batch contract failure as a Major missed on #377 for the ADR-0007 decision. A second reviewer tracing the handoff from a superseded attempt to its next release could have caught it. The evidence cannot establish how likely that was. The original defect also survived two reviewers. This is an agent assessment, pending independent B review and the owner's decision.
 
 ## Data correctness at the reviewed revisions
 
