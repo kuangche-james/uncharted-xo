@@ -8,14 +8,31 @@ from batch_findings import DuplicatePublication, Gap, record_blocks, self_review
 from client import GitHub
 
 
-def _existing(github, sha, key):
+def _cancel(github, check_id, reason):
+    github.update_check_run(
+        check_id,
+        status="completed",
+        conclusion="cancelled",
+        output={"title": "Review record cancelled", "summary": reason},
+    )
+
+
+def _latest(github, sha, key):
+    """A previous job may have died after creating a check but before it was visible."""
+    matches = []
     for position, run in enumerate(github.check_runs(sha), 1):
-        if not isinstance(run, dict) or "external_id" not in run:
+        if not isinstance(run, dict) or "external_id" not in run or type(run.get("id")) is not int:
             print(f"Unreadable check at position {position}")
             continue
         if run["external_id"] == key:
-            return run
-    return None
+            matches.append(run)
+    if not matches:
+        return None
+    latest = max(run["id"] for run in matches)
+    for run in matches:
+        if run["id"] != latest and run.get("conclusion") != "cancelled":
+            _cancel(github, run["id"], "A newer check covers this PR head.")
+    return latest
 
 
 def _publication_gap(pull, comments):
@@ -34,22 +51,15 @@ def _publication_gap(pull, comments):
     return None
 
 
-def refresh(github, number):
-    pull = github.pull_request(number)
-    if dependabot(pull):
-        return
-    sha = pull["head"]["sha"]
-    key = f"review-record/v1/{number}"
-    previous = _existing(github, sha, key)
+def _report(github, pull):
     if not pull["merged"] and (pull["draft"] or pull["state"] == "closed"):
-        if previous and previous["status"] != "completed":
-            github.update_check_run(previous["id"], status="completed", conclusion="cancelled")
-        return
+        return None
+    number = pull["number"]
     files = github.pull_request_files(number)
     missing = []
     if archive_only(file_paths(files)):
         if files and len(files) == pull["changed_files"]:
-            return
+            return None
         # GitHub lists at most 3,000 files. Never infer an exemption from a prefix.
         missing.append("complete file list")
     if not pull["milestone"]:
@@ -69,9 +79,26 @@ def refresh(github, number):
         "\n\nHold self-review findings until all assigned reviews are released "
         "or the owner confirms none will start."
     )
+    return fields
+
+
+def refresh(github, number):
+    pull = github.pull_request(number)
+    if dependabot(pull):
+        return
+    sha = pull["head"]["sha"]
+    key = f"review-record/v1/{number}"
+    previous = _latest(github, sha, key)
+    fields = _report(github, pull)
+    # Check again after the PR reads in case the first list was stale.
+    previous = previous or _latest(github, sha, key)
+    if fields is None:
+        if previous:
+            _cancel(github, previous, "PR no longer eligible.")
+        return
     if previous:
         # The list may still show an older result. Always apply the live PR state.
-        github.update_check_run(previous["id"], **fields)
+        github.update_check_run(previous, **fields)
         return
     created = github.create_check_run(name="Review record", head_sha=sha, external_id=key, **fields)
     # GitHub's list can lag a write (#319). Keep the PR lock until the next
@@ -79,8 +106,7 @@ def refresh(github, number):
     for delay in (0, 1, 2, 4, 8, 16):
         if delay:
             time.sleep(delay)
-        visible = _existing(github, sha, key)
-        if visible and visible["id"] == created["id"]:
+        if _latest(github, sha, key) == created["id"]:
             return
     raise RuntimeError("Review record was created but is still absent from the check list")
 

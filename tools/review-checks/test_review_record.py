@@ -3,6 +3,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import yaml
 
@@ -308,3 +309,43 @@ class ReviewRecord(unittest.TestCase):
         hub.check_runs = lambda sha: old
         refresh(hub, 300)
         self.assertEqual(hub.runs[0]["conclusion"], "success")
+
+    def test_retargeting_to_archive_only_cancels_the_old_check(self):
+        hub = development(300, state="open", merged=False, merged_at=None)
+        hub.comments.clear()
+        refresh(hub, 300)
+        hub.files = [{"filename": "docs/reviews/m6/pr-300.jsonl"}]
+        refresh(hub, 300)
+        [run] = hub.runs
+        self.assertEqual(run["conclusion"], "cancelled")
+
+    def test_stale_completion_cannot_prevent_cancellation(self):
+        hub = development(300, state="open", merged=False, merged_at=None)
+        refresh(hub, 300)
+        stale = hub.check_runs(hub.pull["head"]["sha"])
+        hub.comments.clear()
+        refresh(hub, 300)
+        hub.pull["state"] = "closed"
+        hub.check_runs = lambda sha: stale
+        refresh(hub, 300)
+        self.assertEqual(hub.runs[0]["conclusion"], "cancelled")
+
+    def test_a_stale_empty_list_on_the_next_event_does_not_create_again(self):
+        hub = development(300)
+        refresh(hub, 300)
+        hub.pull["milestone"] = None
+        read = hub.check_runs
+        delay = [True]
+        hub.check_runs = lambda sha: [] if delay and delay.pop() else read(sha)
+        with patch("review_record.time.sleep"):
+            refresh(hub, 300)
+        [run] = hub.runs
+        self.assertEqual(run["conclusion"], "failure")
+
+    def test_two_visible_writes_converge_to_one_active_result(self):
+        hub = development(300)
+        refresh(hub, 300)
+        hub.runs.append(dict(hub.runs[0], id=2))
+        hub.comments.clear()
+        refresh(hub, 300)
+        self.assertCountEqual([r["conclusion"] for r in hub.runs], ["failure", "cancelled"])
