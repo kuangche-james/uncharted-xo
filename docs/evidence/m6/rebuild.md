@@ -1,6 +1,6 @@
 # Verify both M6 reports from a clean clone
 
-[Issue #266](https://github.com/kuangche-james/uncharted-xo/issues/266) · [Tested revision](https://github.com/kuangche-james/uncharted-xo/commit/c54b5593a981be7d7c009513b21738ae048edf32) · [Command](../../../tools/evidence/rebuild.py) · [Failure cases](../../../analytics/tests/test_rebuild.py)
+[Issue #266](https://github.com/kuangche-james/uncharted-xo/issues/266) · [Tested revision](https://github.com/kuangche-james/uncharted-xo/commit/0e884ca587a1be66a772e835b401dd43e7a4f038) · [Command](../../../tools/evidence/rebuild.py) · [Failure cases](../../../analytics/tests/test_rebuild.py)
 
 On 2026-12-30 a fresh clone reproduced all four files byte for byte. The [delivery and review report](report.md) counted 112 merges. The [production sample](production-sample.md) counted 10 completed reviews in 10 required slots across five merges. All four reference files kept their original SHA-256 digests and the working tree stayed clean.
 
@@ -24,6 +24,10 @@ Require exit 0 and both `OK` lines. The first pair can match even if the second 
 ## Comparison and limits
 
 Counts, cohort membership, exclusions and rendered decimals must match exactly (absolute tolerance 0 for the saved files). Within the #258 report, calculation 1.0.0 uses absolute tolerances of 0.000001 for JSON floats, 0.1 seconds, 0.01 minutes and 0.0001 for Markdown rates. Even a formatting change within those bounds fails the file comparison.
+
+The [calculation](../../../analytics/src/analytics/review_report.py) also checks 112 merge rows, 1,124 findings, 66 events and 33 reduced attempts for the pinned manifest. Calculation 1.0.0 hashes each table separately. Serialize each row with Python's `json.dumps` using sorted keys, ISO timestamps and no non-finite numbers. Sort those strings, keeping duplicates, join with LF without a trailing LF, encode as UTF-8 and take SHA-256.
+
+To see why the row check matters, in a disposable clone add one second to the `elapsed_seconds` calculation only for PR #333 and rerun the command. In the experiment this changed 109 to 110 seconds without affecting any published aggregate. The command reported `normalized merges differ` and all four files kept their digests.
 
 The check used Debian 13 x86-64, Git 2.56.1, uv 0.13.9, CPython 3.12.14, Polars 2.2.0 and libseccomp 2.6.0. A second run under `strace -f -e trace=seccomp,network` showed both IP probes returning `EPERM` and no connection attempts.
 
