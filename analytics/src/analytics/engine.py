@@ -10,6 +10,8 @@ import fcntl
 import json
 import logging
 import os
+import subprocess
+import sys
 import tempfile
 import time
 import uuid
@@ -125,7 +127,7 @@ class _NoLayerSource:
         """Holds no cache to drop."""
 
 
-HTTP_TIMEOUT = httpx.Timeout(10.0, connect=5.0)
+FEED_DEADLINE_SECONDS = 30.0
 PARKING_METADATA_TTL = timedelta(hours=1)
 
 
@@ -142,7 +144,7 @@ class HttpxTaipeiSource:
         *,
         clock: Callable[[], datetime] | None = None,
     ) -> None:
-        self._client = client or httpx.Client(timeout=HTTP_TIMEOUT)
+        self._client = client
         self._clock = clock or utc_now
         self._metadata: tuple[datetime, bytes] | None = None
         self._metadata_lock = Lock()
@@ -177,9 +179,21 @@ class HttpxTaipeiSource:
                 self._metadata = None
 
     def _get(self, url: str) -> bytes:
-        response = self._client.get(url)
-        response.raise_for_status()
-        return response.content
+        if self._client is not None:  # injected offline transport
+            return self._client.get(url).raise_for_status().content
+
+        # A thread blocked in HTTPX cannot be cancelled. subprocess.run uses a
+        # monotonic timeout and kills and reaps the child before raising.
+        try:
+            result = subprocess.run(
+                [sys.executable, "-I", "-m", "analytics._feed", url],
+                stdout=subprocess.PIPE,
+                timeout=FEED_DEADLINE_SECONDS,
+                check=True,
+            )
+        except subprocess.TimeoutExpired as error:
+            raise httpx.TimeoutException(f"{url} exceeded {error.timeout}s") from error
+        return result.stdout
 
 
 @dataclass(frozen=True, slots=True)
