@@ -90,3 +90,38 @@ def test_normalized_reference_drift_fails_even_when_report_totals_match(root: Pa
     assert run.returncode == 1
     assert "normalized.sha256" in run.stderr
     assert "merges" in run.stderr
+
+
+def test_network_is_denied_at_the_first_manifest_read() -> None:
+    # Observe the real command in a child. An audit hook runs before the open,
+    # even for os.open relative to a directory descriptor. No connection is made.
+    probe = """
+import runpy, socket, sys
+from pathlib import Path
+
+def check(event, args):
+    if event != "open" or not str(args[0]).endswith("manifest.json"):
+        return
+    for family in (socket.AF_INET, socket.AF_INET6):
+        try:
+            with socket.socket(family):
+                raise AssertionError(f"socket allowed for {family.name}")
+        except PermissionError:
+            pass
+    print("verified socket denial")
+
+sys.argv = sys.argv[1:]
+sys.path.insert(0, str(Path(sys.argv[0]).parent))
+sys.addaudithook(check)
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+    run = subprocess.run(
+        [sys.executable, "-B", "-c", probe, REPO / "tools/evidence/rebuild.py"],
+        env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
+        capture_output=True,
+        check=False,
+        text=True,
+        timeout=60,
+    )
+    assert run.returncode == 0, run.stderr
+    assert "verified socket denial" in run.stdout
