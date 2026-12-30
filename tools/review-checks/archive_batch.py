@@ -98,7 +98,22 @@ def changed_paths(github, n):
         or any(not f["filename"] for f in files)
     ):
         raise ValueError()
+    return file_paths(files)
+
+
+def file_paths(files):
     return [f[k] for f in files for k in ("filename", "previous_filename") if k in f]
+
+
+def dependabot(pull):
+    return pull["user"]["login"] == "dependabot[bot]"
+
+
+def archive_only(paths):
+    return all(
+        re.fullmatch(r"docs/reviews/m[0-9]+/(?:pr-[0-9]+(?:\.attempts)?\.jsonl|diff-cover-trial/.+)", p)
+        for p in paths
+    )
 
 
 def discover(github, report):
@@ -128,7 +143,7 @@ def discover(github, report):
                 start < instant(merged) and (not end or instant(merged) <= instant(end))
             ):
                 continue
-            if item["user"]["login"] == "dependabot[bot]":
+            if dependabot(item):
                 report["excluded"][n] = "Dependabot"
                 continue
             pull = github.pull_request(n)
@@ -138,10 +153,7 @@ def discover(github, report):
             sources = {int(m[1]) for path in paths if (m := PAIR.fullmatch(path))}
             if not merged:
                 opened.update(dict.fromkeys(sources, n))
-            elif all(
-                re.fullmatch(r"docs/reviews/m[0-9]+/(?:pr-[0-9]+(?:\.attempts)?\.jsonl|diff-cover-trial/.+)", p)
-                for p in paths
-            ):
+            elif archive_only(paths):
                 report["excluded"][n] = "archive only"
                 if sources and (
                     len(sources) > 1 or re.search(r"\bbatch\b", item["title"], re.IGNORECASE)

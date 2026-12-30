@@ -10,6 +10,7 @@ python3 -B -m unittest discover -s tools/review-checks -v
 
 | File | What it does |
 | --- | --- |
+| `review_record.py` | Checks the milestone and self-review publication independently of reviewer assignment. |
 | `assign.py` | Selects the reviewers and makes their waiting checks. `.github/workflows/review-checks.yml` runs it from `main` when a PR is opened, reopened, marked ready, edited or pushed to. |
 | `publisher.py` | Starts, seals, releases and stops reviews. `.github/workflows/claude.yml` runs it from `main` on the owner's comments. |
 | `receipts.py` | Finds the result of a Codex review or a signed-in session on the PR |
@@ -86,6 +87,17 @@ The owner settles it by correcting the description, or the commits. That runs th
 The checks are named `Review: Codex`, `Review: Claude` and `Review: Antigravity`. A completed review can be a `failure`, because it found a Major. Another one, `Review assignment`, appears only when the PR is held (`failure`, then `success` once settled) or is docs-only (`skipped`).
 
 Each check has the `external_id` `review-checks/v1/<PR number>/<codex, claude, antigravity or assignment>/<UUID>`. The UUID is the assignment: made once per PR, head and reviewer, and kept on every retry. Running `assign.py` again on the same commit keeps the checks and their results, and creates only what is missing.
+
+## Review record
+
+`Review record` is advisory on every ready PR, including documentation. It uses the [batch archive](#batch-archive) exclusions for archive-only changes and Dependabot. It checks for a milestone and the same self-review record the archive accepts. A missing, malformed or duplicate record counts as a gap.
+
+**Hold the findings until every assigned review is released or the owner confirms none will start.** The reminder stays on the check even after merge. After release, publish the [owner account's record](../../docs/reviews/README.md#archive-prs) or, if there were no findings, put `All self-reviews found nothing.` on its own line in the description.
+
+- A gap stays `queued` while open and becomes `failure` after merge. Closing without merging, returning to draft or changing the base to leave only archive files cancels an existing check. A merged PR is checked even if GitHub still marks it as a draft.
+- A complete record shows `success`, including after a late correction. This checks publication and format. It cannot tell whether a finding was omitted or a verdict was right.
+
+`review-checks-record.yml` runs from the default branch (`main`) on PR open, reopen, draft or ready transitions, pushes, description edits, milestone changes and closure, and on new, edited or deleted PR conversation comments. Runs serialize by PR and reread the current head. After creation the job waits for the check ID to appear in GitHub's list before the next run. If the list stays stale, the job fails without retrying the write. If interrupted runs leave multiple checks, the next refresh cancels older ones and updates the newest. The separate `review-record/v1/<PR number>` ID keeps this check out of reviewer assignment, publication and audit. It never starts a review or posts a comment.
 
 ## Attempts
 
