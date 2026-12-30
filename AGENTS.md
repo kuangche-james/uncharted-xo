@@ -30,7 +30,7 @@ Run `python3 -B tools/fast-checks/run.py` from the repo root before opening a PR
 ## Python (`analytics/`)
 
 - **Setup:** `cd analytics && uv sync --locked`
-- **Test (offline):** `cd analytics && uv run pytest` — tests read only committed `analytics/fixtures/` and `tmp_path`.
+- **Test (offline):** `cd analytics && uv run pytest` — tests read only committed `analytics/fixtures/` and `tmp_path`. The M6 report and rebuild tests also read the committed inputs and references in `docs/evidence/m6/`, `docs/reviews/m4/` and `docs/reviews/m5/`. Change only copies under `tmp_path`.
 - **Lint:** `cd analytics && uv run ruff check .`
 
 ## Advisory PR analysis

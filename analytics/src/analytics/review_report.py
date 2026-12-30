@@ -1993,12 +1993,37 @@ def _pilot_notes(root_fd: int, manifest_sha: str) -> list[str]:
     return notes
 
 
+# Reference rows for the #256 freeze, captured with calculation 1.0.0 (#266).
+# A correction to the evidence gets its own manifest and reference values.
+FROZEN_MANIFEST_SHA = "02381a8421f0bcddea1b68bf4286207d941c544c6acc4f8d6cf106e70c924355"
+ROW_REFERENCE = f"{EVIDENCE_DIR}/normalized.sha256"
+
+
+def _check_rows(reference: bytes, **tables: pl.DataFrame) -> None:
+    """Check every row, including duplicates, independently of Polars group order."""
+    lines = reference.splitlines()
+    if len(lines) != len(tables):
+        raise ReviewReportError(f"{ROW_REFERENCE}: expected {len(tables)} tables")
+    for line, (name, frame) in zip(lines, tables.items(), strict=True):
+        rows = sorted(
+            json.dumps(row, sort_keys=True, allow_nan=False, default=datetime.isoformat)
+            for row in frame.iter_rows(named=True)
+        )
+        digest = hashlib.sha256("\n".join(rows).encode()).hexdigest()
+        if line != f"{digest}  {name}".encode():
+            raise ReviewReportError(f"{ROW_REFERENCE}: normalized {name} differ")
+
+
 def build_report(root: Path) -> dict[str, Any]:
     """Validate #256's frozen evidence under root and compute the M6 report with Polars."""
     root_fd = _open_dir_nofollow(root, allow_root_symlink=True)
     try:
         manifest, manifest_sha = _load_manifest(root_fd)
         verified = _verify_manifest_files(root_fd, manifest)
+        reference = (
+            _read_rel_bytes(root_fd, ROW_REFERENCE, max_bytes=1024)
+            if manifest_sha == FROZEN_MANIFEST_SHA else None
+        )
         pilot = _pilot_notes(root_fd, manifest_sha)
     finally:
         os.close(root_fd)
@@ -2007,6 +2032,11 @@ def build_report(root: Path) -> dict[str, Any]:
     pr_files, findings_df = _load_review_files(verified)
     attempt_files, events_df = _load_attempt_files(verified)
     attempts_df = _reduce_attempts_df(events_df)
+
+    if reference is not None:
+        _check_rows(
+            reference, merges=pulls_df, findings=findings_df, events=events_df, attempts=attempts_df
+        )
 
     milestones_out: list[dict[str, Any]] = []
     for window in manifest["milestones"]:

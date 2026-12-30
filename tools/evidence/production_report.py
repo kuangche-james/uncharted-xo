@@ -215,6 +215,10 @@ def render_markdown(report: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+def render_json(report: dict) -> str:
+    return json.dumps(report, indent=2) + "\n"
+
+
 def main(root: Path) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -227,7 +231,7 @@ def main(root: Path) -> int:
         print(error, file=sys.stderr)
         return 1
     if args.json:
-        print(json.dumps(report, indent=2))
+        print(render_json(report), end="")
     else:
         print(render_markdown(report), end="")
     return int(report["coverage"]["ask_owner"])

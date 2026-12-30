@@ -153,6 +153,8 @@ The live records are written by [`tools/review-checks/`](../review-checks/README
 
 ## Frozen M1–M5 evidence
 
+[Rebuild both M6 reports offline](../../docs/evidence/m6/rebuild.md) (#266) with `analytics/.venv/bin/python -B tools/evidence/rebuild.py` after installing the locked analytics dependencies.
+
 [Issue #256](https://github.com/kuangche-james/uncharted-xo/issues/256) fixes what every M6 number is built on. [Recorded results and tested revision](../../docs/evidence/m6/frozen-evidence.md)
 
 ```sh
