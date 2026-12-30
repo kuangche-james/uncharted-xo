@@ -10,8 +10,6 @@ import fcntl
 import json
 import logging
 import os
-import subprocess
-import sys
 import tempfile
 import time
 import uuid
@@ -26,9 +24,9 @@ from pathlib import Path
 from threading import Condition, Event, Lock, Thread
 from typing import Literal, NamedTuple, Protocol
 
-import httpx
 import polars as pl
 
+from analytics._feed import download
 from analytics.surface_log import (
     SURFACE_LOG_FILENAME,
     Cause,
@@ -127,7 +125,6 @@ class _NoLayerSource:
         """Holds no cache to drop."""
 
 
-FEED_DEADLINE_SECONDS = 30.0
 PARKING_METADATA_TTL = timedelta(hours=1)
 
 
@@ -138,13 +135,7 @@ class HttpxTaipeiSource:
     unless the engine rejects a Parking payload built on it.
     """
 
-    def __init__(
-        self,
-        client: httpx.Client | None = None,
-        *,
-        clock: Callable[[], datetime] | None = None,
-    ) -> None:
-        self._client = client
+    def __init__(self, *, clock: Callable[[], datetime] | None = None) -> None:
         self._clock = clock or utc_now
         self._metadata: tuple[datetime, bytes] | None = None
         self._metadata_lock = Lock()
@@ -154,7 +145,7 @@ class HttpxTaipeiSource:
         secondary = spec.secondary_url
         return RawLayerPayload(
             layer,
-            self._get(spec.url),
+            download(spec.url),
             None if secondary is None else self._parking_metadata(secondary),
         )
 
@@ -162,7 +153,7 @@ class HttpxTaipeiSource:
         with self._metadata_lock:
             now = self._clock()
             if self._metadata is None or now - self._metadata[0] >= PARKING_METADATA_TTL:
-                body = self._get(url)
+                body = download(url)
                 # Cache only metadata parse_parking can use; a bad body is retried next capture.
                 # One malformed lot costs only itself, but a mostly broken body would be served for
                 # an hour. About 97% of the live lots are usable.
@@ -177,23 +168,6 @@ class HttpxTaipeiSource:
         if LAYER_TABLE[layer].secondary_url is not None:
             with self._metadata_lock:
                 self._metadata = None
-
-    def _get(self, url: str) -> bytes:
-        if self._client is not None:  # injected offline transport
-            return self._client.get(url).raise_for_status().content
-
-        # A thread blocked in HTTPX cannot be cancelled. subprocess.run uses a
-        # monotonic timeout and kills and reaps the child before raising.
-        try:
-            result = subprocess.run(
-                [sys.executable, "-I", "-m", "analytics._feed", url],
-                stdout=subprocess.PIPE,
-                timeout=FEED_DEADLINE_SECONDS,
-                check=True,
-            )
-        except subprocess.TimeoutExpired as error:
-            raise httpx.TimeoutException(f"{url} exceeded {error.timeout}s") from error
-        return result.stdout
 
 
 @dataclass(frozen=True, slots=True)
