@@ -148,6 +148,12 @@ def _feed_count(value: object) -> int | None:
     return int(number)
 
 
+def _require_majority(layer: Layer, usable: int, eligible: int) -> None:
+    """Too few usable records would make the live citywide totals misleading."""
+    if 2 * usable <= eligible:
+        raise ValueError(f"{layer} Feed has {usable} of {eligible} eligible records usable")
+
+
 def parse_youbike(
     raw_json: bytes, captured_at: datetime, *, is_fallback: bool = False, live: bool = False
 ) -> pl.DataFrame:
@@ -174,8 +180,8 @@ def parse_youbike(
     # A Bike Station has no other reading, so without one usable count the Feed is broken: fall back.
     if stations.height and stations["available"].is_null().all():
         raise ValueError("YouBike Feed has no usable bike count")
-    if live and 2 * stations["available"].count() <= len(eligible):
-        raise ValueError("YouBike Feed lacks a usable majority")
+    if live:
+        _require_majority("YouBike", stations["available"].count(), len(eligible))
     feed_at = _newest_time(stations["read_at"], captured_at)
     # A station reporting more bikes than docks counts as full, keeping Bike Fill in 0..1.
     bike_fill = (pl.col("available") / pl.col("capacity")).clip(0.0, 1.0)
@@ -297,7 +303,9 @@ def _outside_taipei(record: object) -> bool:
     """Only a known other city or a valid position can rule out a malformed record."""
     if not isinstance(record, dict):
         return False
-    if record.get("area") in ("new_taipei", "kaohsiung", "taichuang"):
+    # Other city labels observed inside the bounds (Taipei Feed research and #192 tests).
+    # Unknown labels such as "NA" don't confirm a city.
+    if record.get("area") in ("new_taipei", "newtaipei", "kaohsiung", "taichuang"):
         return True
     lat = _airbox_number(record.get("gps_lat"))
     lon = _airbox_number(record.get("gps_lon"))
@@ -340,8 +348,7 @@ def parse_airbox(
     if live:
         eligible = sum(not _outside_taipei(f) for f in payload["feeds"])
         usable = sensors["pm25"].count() + (~sensors["reported_pm25"]).sum()
-        if 2 * usable <= eligible:
-            raise ValueError("AirBox Feed lacks a usable majority")
+        _require_majority("AirBox", usable, eligible)
     feed_at = _airbox_time(payload.get("version"))
     if feed_at is None or feed_at > captured_at + FEED_CLOCK_SLACK:
         feed_at = _newest_time([feed_at, *sensors["read_at"]], captured_at)

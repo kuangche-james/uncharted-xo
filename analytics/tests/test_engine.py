@@ -770,7 +770,7 @@ def test_mostly_malformed_airbox_falls_back_to_the_fixture(
 
 
 @pytest.mark.parametrize(("usable", "origin"), [(1, "fixture"), (2, "fixture"), (3, "live")])
-def test_airbox_majority_excludes_other_cities_and_accepts_zero_pm25(
+def test_airbox_majority_accepts_zero_pm25_and_ignores_bad_temperature(
     tmp_path: Path, clock: Clock, usable: int, origin: str
 ) -> None:
     sensors = [
@@ -784,12 +784,6 @@ def test_airbox_majority_excludes_other_cities_and_accepts_zero_pm25(
         }
         for i, value in enumerate([0, 6, 3, 12])
     ]
-    sensors.extend(
-        [
-            {**sensors[0], "device_id": "outside", "gps_lat": 24.211, "gps_lon": 120.609},
-            {**sensors[0], "device_id": "neighbor", "area": "new_taipei"},
-        ]
-    )
     source = FlakySource()
     source.payloads["AirBox"] = json.dumps({"feeds": sensors}).encode()
     with closing(live_engine(tmp_path, source, clock)) as engine:
@@ -798,6 +792,28 @@ def test_airbox_majority_excludes_other_cities_and_accepts_zero_pm25(
         if origin == "live":
             assert report.entity_counts["AirBox"] == 4
             assert engine.hud_readout().citywide_avg_pm25 == 3
+
+
+@pytest.mark.parametrize(
+    ("change", "origin"),
+    [
+        ({"gps_lat": 24.211, "gps_lon": 120.609}, "live"),
+        ({"area": "new_taipei"}, "live"),
+        ({"area": "newtaipei"}, "live"),
+        ({"area": "NA"}, "fixture"),
+        ({"gps_lon": 999}, "fixture"),
+        ({"device_id": []}, "fixture"),
+    ],
+)
+def test_airbox_excludes_only_confirmed_out_of_city_sensors(
+    tmp_path: Path, clock: Clock, change: dict[str, object], origin: str
+) -> None:
+    sensor = {"area": "taipei", "device_id": "a", "gps_lat": 25.03, "gps_lon": 121.54, "s_d0": 8}
+    other = {**sensor, "device_id": "b", **change}
+    source = FlakySource()
+    source.payloads["AirBox"] = json.dumps({"feeds": [sensor, other]}).encode()
+    with closing(live_engine(tmp_path, source, clock)) as engine:
+        assert engine.capture_snapshot().origins["AirBox"] == origin
 
 
 def test_a_rejected_feed_never_replaces_last_good_and_the_next_good_capture_recovers(
