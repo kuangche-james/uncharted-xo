@@ -37,6 +37,8 @@ class ProductionReport(unittest.TestCase):
         done = next(r for r in rows if r["reviewer"] == "claude" and r["status"] == "completed")
         head = done["head_sha"]
         self.assertEqual(review_slot("claude", "0" * 40, rows)["outcome"], "missing")
+        unassessed = {**done, "major_findings": None}
+        self.assertEqual(review_slot("claude", head, [unassessed])["outcome"], "unknown")
         done["major_findings"] = 1
         self.assertEqual(review_slot("claude", head, rows)["outcome"], "completed")
         for key in ("head_sha", "reviewer", "status", "primary_author"):

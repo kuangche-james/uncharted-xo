@@ -6,13 +6,16 @@
 
 ## How to repeat the audit
 
-From the repository root, offline with Python 3.12 or later, run these commands. The tests also check the committed JSON and Markdown against the rebuilt results.
+From the repository root, offline with Bash and Python 3.12 or later, run these commands. The tests also check the committed JSON and Markdown against the rebuilt results.
 
-```sh
+```bash
+(
+set -eo pipefail
 python3 -B tools/evidence/frozen.py | diff docs/evidence/m6/inventory.md -
 python3 -B tools/evidence/production_report.py | diff docs/evidence/m6/production-sample.md -
 python3 -B tools/evidence/production_report.py --json | diff docs/evidence/m6/production-sample.json -
 python3 -B -m unittest discover -s tools/evidence -p test_production_report.py
+)
 ```
 
 On 2026-12-30, the [selector](../../../tools/evidence/production_sample.py) received the merge times and recorded paths from [the freeze](manifest.json). Of 116 closed PRs, #22, #23, #24 and #148 never merged to main. Of the 112 merges, 84 were setup and #304 was bootstrap. Before the fifth eligible merge, only #306 and #312 were excluded after bootstrap, both for documentation. PR #313 fixed a malformed AirBox record before #310 merged. The planned fixes #183, #192 and #193 landed first, second and fourth with the planned authors.
@@ -20,11 +23,20 @@ On 2026-12-30, the [selector](../../../tools/evidence/production_sample.py) rece
 For an online cross-check, repeat [the GitHub selection](../m5/production-sample.md#repeat) through #352. The merge times and paths of all 28 frozen merges from #304 on matched GitHub REST on 2026-12-30, including `previous_filename` when present. For each selected PR, the head returned by GitHub also matched the second parent of the merge commit in [pulls.jsonl](pulls.jsonl). The [audit](../../../tools/evidence/production_report.py) pins these heads for shallow checkouts. The checks ran on those revisions before GitHub created the merge commits.
 
 ```sh
+(
+set -eu
 for pr in 307 308 313 310 314; do
-  gh api "repos/{owner}/{repo}/pulls/$pr" --jq '.head.sha'
+  remote=$(timeout 60 gh api "repos/{owner}/{repo}/pulls/$pr" --jq '.head.sha')
   merge=$(jq -r --argjson pr "$pr" 'select(.pull_request==$pr).merge_commit' docs/evidence/m6/pulls.jsonl)
-  git rev-parse "$merge^2"
+  parent=$(git rev-parse --verify "$merge^2")
+  saved=$(jq -r --argjson pr "$pr" '.cases[] | select(.pr==$pr).head' docs/evidence/m6/production-sample.json)
+  if [ "$remote" != "$parent" ] || [ "$remote" != "$saved" ]; then
+    echo "PR $pr has inconsistent head revisions" >&2
+    exit 1
+  fi
+  echo "PR $pr matches $saved"
 done
+)
 ```
 
 ### Both paths of every rename
@@ -51,9 +63,12 @@ for p in map(json.loads, (folder / "pulls.jsonl").read_text().splitlines()):
         merges.append(dict(pull_request=p["pull_request"], merged_at=p["merged_at"], files=files))
 result = select_sample(merges, 304)
 saved = json.loads((folder / "production-sample.json").read_text())
-assert result["sample"] == [case["pr"] for case in saved["cases"]]
-assert result["later"] == saved["later"]
-assert result["excluded"] == {int(pr): reason for pr, reason in saved["excluded"].items()}
+if result != {
+    "sample": [case["pr"] for case in saved["cases"]],
+    "later": saved["later"],
+    "excluded": {int(pr): reason for pr, reason in saved["excluded"].items()},
+}:
+    raise SystemExit("Selection or exclusions changed")
 print("All choices match")
 PY
 ```
