@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import shutil
+import stat
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -19,6 +25,7 @@ from analytics.review_report import (
 
 REPO = Path(__file__).resolve().parents[2]
 MANIFEST_REL = "docs/evidence/m6/manifest.json"
+PULLS_REL = "docs/evidence/m6/pulls.jsonl"
 FROZEN_DIRS = ("docs/evidence/m6", "docs/reviews/m4", "docs/reviews/m5")
 
 
@@ -27,6 +34,37 @@ def _copy_frozen(tmp_path: Path) -> Path:
     for rel in FROZEN_DIRS:
         shutil.copytree(REPO / rel, root / rel)
     return root
+
+
+def _refreeze_file(root: Path, rel: str, content: bytes) -> None:
+    target = root / rel
+    target.write_bytes(content)
+    manifest_path = root / MANIFEST_REL
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    entry = next((item for item in manifest["files"] if item["path"] == rel), None)
+    if entry is None:
+        manifest["files"].append(
+            {"path": rel, "size": len(content), "sha256": hashlib.sha256(content).hexdigest()}
+        )
+    else:
+        entry["size"] = len(content)
+        entry["sha256"] = hashlib.sha256(content).hexdigest()
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+
+def _make_attempt_event(
+    *,
+    base: dict,
+    event_id: str = "11111111-1111-4111-8111-111111111111",
+    attempt_id: str = "22222222-2222-4222-8222-222222222222",
+    **overrides,
+) -> dict:
+    return {
+        **base,
+        "event_id": event_id,
+        "attempt_id": attempt_id,
+        **overrides,
+    }
 
 
 def test_build_report_returns_versioned_metadata_for_valid_frozen_evidence(tmp_path: Path) -> None:
@@ -46,6 +84,10 @@ def test_build_report_returns_versioned_metadata_for_valid_frozen_evidence(tmp_p
     assert report["manifest"]["file_count"] == 69
     assert report["manifest"]["last_pull_request"] == 352
     assert report["manifest"]["main_at"] == "a550580"
+    assert "milestone_closing_reviews" not in report
+    assert any("PR 334,337" in w for w in report["warnings"])
+    assert any("PR 350" in w for w in report["warnings"])
+    assert any("PR 202" in w for w in report["warnings"])
 
 
 @pytest.mark.parametrize(
@@ -92,8 +134,10 @@ def test_build_report_refuses_duplicate_manifest_entry(tmp_path: Path) -> None:
         build_report(root)
 
 
-def test_build_report_refuses_symlink_and_path_traversal_in_manifest(tmp_path: Path) -> None:
-    root = _copy_frozen(tmp_path)
+def test_build_report_refuses_symlink_traversal_noncanonical_and_out_of_allowlist(
+    tmp_path: Path,
+) -> None:
+    root = _copy_frozen(tmp_path / "symlink")
     outside = tmp_path / "outside.jsonl"
     outside.write_text("", encoding="utf-8")
     target = root / "docs/reviews/m5/pr-313.jsonl"
@@ -103,24 +147,47 @@ def test_build_report_refuses_symlink_and_path_traversal_in_manifest(tmp_path: P
     with pytest.raises(ReviewReportError, match="symlink"):
         build_report(root)
 
-    root2 = _copy_frozen(tmp_path / "traversal")
-    manifest_path = root2 / MANIFEST_REL
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    manifest["files"][0]["path"] = "../outside.jsonl"
-    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
-
-    with pytest.raises(ReviewReportError, match="unsafe path"):
-        build_report(root2)
+    for idx, bad_path in enumerate(
+        [
+            "../outside.jsonl",
+            "docs/reviews/m4//signoff.jsonl",
+            "docs/./reviews/m4/signoff.jsonl",
+            "docs/reviews/m4/signoff.jsonl/",
+            "docs/evidence/m6/report.md",
+            "README.md",
+        ]
+    ):
+        root_bad = _copy_frozen(tmp_path / f"bad_{idx}")
+        manifest_path = root_bad / MANIFEST_REL
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["files"][0]["path"] = bad_path
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        with pytest.raises(ReviewReportError, match="unsafe path"):
+            build_report(root_bad)
 
 
 @pytest.mark.parametrize(
     "bad_text",
     [
+        "[]",
+        "{}",
+        '{"version": "1"}',
         '{"version": NaN}',
+        '{"version": 1e400}',
+        f'{{"version": {2**63}}}',
         '{"version": 1, "version": 1}',
         "[" * 200_000,
     ],
-    ids=["nan-constant", "duplicate-key", "deep-nesting"],
+    ids=[
+        "non-object",
+        "missing-field",
+        "wrong-type",
+        "nan-constant",
+        "huge-float",
+        "huge-int",
+        "duplicate-key",
+        "deep-nesting",
+    ],
 )
 def test_build_report_refuses_invalid_manifest_json(tmp_path: Path, bad_text: str) -> None:
     root = _copy_frozen(tmp_path)
@@ -130,16 +197,25 @@ def test_build_report_refuses_invalid_manifest_json(tmp_path: Path, bad_text: st
         build_report(root)
 
 
-def _refreeze_file(root: Path, rel: str, content: bytes) -> None:
-    import hashlib
-
-    (root / rel).write_bytes(content)
-    manifest_path = root / MANIFEST_REL
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    entry = next(item for item in manifest["files"] if item["path"] == rel)
-    entry["size"] = len(content)
-    entry["sha256"] = hashlib.sha256(content).hexdigest()
-    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+def test_build_report_refuses_bad_manifest_metadata_and_duplicate_milestones(
+    tmp_path: Path,
+) -> None:
+    mutations = [
+        lambda m: m["github"].update({"main_at": "[a550580](https://evil.example)"}),
+        lambda m: m["github"].update({"main_at": "a550580\x1b[31m"}),
+        lambda m: m["github"].update({"extracted_from": "not-a-date"}),
+        lambda m: m["github"].update({"api_version": "2022/11/28"}),
+        lambda m: m["files"][0].update({"sha256": "z" * 64}),
+        lambda m: m["milestones"].append({"milestone": 5, "closed_at": "2026-12-30T00:00:00Z"}),
+    ]
+    for idx, mutate in enumerate(mutations):
+        root = _copy_frozen(tmp_path / f"meta_{idx}")
+        manifest_path = root / MANIFEST_REL
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        mutate(manifest)
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        with pytest.raises(ReviewReportError, match=MANIFEST_REL):
+            build_report(root)
 
 
 def test_build_report_computes_per_milestone_delivery_quantiles_and_populations(
@@ -209,22 +285,127 @@ def test_build_report_returns_null_delivery_time_for_empty_milestone(tmp_path: P
         assert m6["delivery_time"][key]["coverage"] == "unavailable"
 
 
+def test_build_report_single_pr_milestone_and_zero_denominator_completeness(
+    tmp_path: Path,
+) -> None:
+    root = _copy_frozen(tmp_path)
+    manifest_path = root / MANIFEST_REL
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["milestones"].append({"milestone": 6, "closed_at": "2026-12-30T00:00:00Z"})
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    lines = (root / PULLS_REL).read_text(encoding="utf-8").splitlines()
+    m6_doc_pr = {
+        "pull_request": 401,
+        "title": "docs(m6): single archive PR",
+        "bot": False,
+        "base": "main",
+        "created_at": "2026-12-28T00:00:00Z",
+        "closed_at": "2026-12-28T00:10:00Z",
+        "merged_at": "2026-12-28T00:10:00Z",
+        "updated_at": "2026-12-28T00:10:00Z",
+        "merge_commit": "0" * 40,
+        "milestones": [{"at": "2026-12-28T00:00:00Z", "milestone": 6}],
+        "issues": [],
+        "named_in": None,
+        "carried_from": None,
+        "decision": None,
+        "files": ["docs/reviews/m5/pr-352.jsonl"],
+    }
+    lines.append(json.dumps(m6_doc_pr))
+    _refreeze_file(root, PULLS_REL, ("\n".join(lines) + "\n").encode("utf-8"))
+
+    report = build_report(root)
+    m6 = next(row for row in report["milestones"] if row["milestone"] == 6)
+    all_m = m6["delivery_time"]["all_merged"]
+    assert all_m["median_seconds"] == pytest.approx(600.0, abs=1e-6)
+    assert all_m["p90_seconds"] == pytest.approx(600.0, abs=1e-6)
+    assert m6["findings"]["completeness"] == {"numerator": None, "denominator": None, "rate": None}
+    assert m6["attempts"]["completeness"] == {"numerator": None, "denominator": None, "rate": None}
+
+    # Confirm coderabbit_exclusive_bugs is null (not 0) when pub17 has no observed finding files.
+    import polars as pl
+
+    from analytics.review_report import _m4_reference_cohorts, _pub17_frame
+
+    empty_pulls = _pub17_frame(
+        pl.DataFrame(
+            [
+                {
+                    "pull_request": 147,
+                    "m4_code": True,
+                    "elapsed_seconds": 100.0,
+                }
+            ]
+        )
+    )
+    empty_findings = pl.DataFrame(
+        [],
+        schema={
+            "pull_request": pl.Int64,
+            "source_file": pl.String,
+            "row_index": pl.Int64,
+            "id": pl.String,
+            "group_id": pl.String,
+            "reviewer": pl.String,
+            "stage": pl.String,
+            "severity": pl.String,
+            "verdict": pl.String,
+            "verdict_by": pl.String,
+            "resolution": pl.String,
+            "is_real": pl.Boolean,
+        },
+    )
+    assert (
+        _m4_reference_cohorts(empty_pulls, empty_pulls, {}, empty_findings)[
+            "published_17_code_prs"
+        ]["coderabbit_exclusive_bugs"]
+        is None
+    )
+
+
+def _valid_pull_row() -> dict:
+    return json.loads((REPO / PULLS_REL).read_text(encoding="utf-8").splitlines()[0])
+
+
+@pytest.mark.parametrize(
+    ("bad_line", "pattern"),
+    [
+        ("[]", "not an object"),
+        ("{}", "no pull_request"),
+        (json.dumps({**_valid_pull_row(), "pull_request": "bad"}), "invalid pull_request"),
+        ('{"pull_request": NaN}', "nonstandard JSON constant"),
+        (json.dumps({**_valid_pull_row(), "pull_request": 2**63}), "invalid pull_request"),
+    ],
+    ids=["non-object", "missing-field", "wrong-type", "nan-constant", "huge-int"],
+)
+def test_build_report_refuses_bad_pull_json_records(
+    tmp_path: Path, bad_line: str, pattern: str
+) -> None:
+    root = _copy_frozen(tmp_path)
+    lines = (root / PULLS_REL).read_text(encoding="utf-8").splitlines()
+    lines[0] = bad_line
+    _refreeze_file(root, PULLS_REL, ("\n".join(lines) + "\n").encode("utf-8"))
+
+    with pytest.raises(ReviewReportError, match=pattern):
+        build_report(root)
+
+
 def test_build_report_refuses_bad_pull_records(tmp_path: Path) -> None:
     root = _copy_frozen(tmp_path)
-    pulls_rel = "docs/evidence/m6/pulls.jsonl"
-    lines = (root / pulls_rel).read_text(encoding="utf-8").splitlines()
+    lines = (root / PULLS_REL).read_text(encoding="utf-8").splitlines()
     first = json.loads(lines[0])
     first["merged_at"] = "2020-01-01T00:00:00Z"
     lines[0] = json.dumps(first)
-    _refreeze_file(root, pulls_rel, ("\n".join(lines) + "\n").encode("utf-8"))
+    _refreeze_file(root, PULLS_REL, ("\n".join(lines) + "\n").encode("utf-8"))
 
     with pytest.raises(ReviewReportError, match="merged before it was created"):
         build_report(root)
 
     root2 = _copy_frozen(tmp_path / "dup")
-    lines2 = (root2 / pulls_rel).read_text(encoding="utf-8").splitlines()
+    lines2 = (root2 / PULLS_REL).read_text(encoding="utf-8").splitlines()
     lines2.append(lines2[0])
-    _refreeze_file(root2, pulls_rel, ("\n".join(lines2) + "\n").encode("utf-8"))
+    _refreeze_file(root2, PULLS_REL, ("\n".join(lines2) + "\n").encode("utf-8"))
 
     with pytest.raises(ReviewReportError, match="listed twice"):
         build_report(root2)
@@ -311,10 +492,6 @@ def test_build_report_computes_findings_conflicts_and_m4_retro_targets(tmp_path:
     assert m5_revs["codex"]["distinct_real"] == 2
     assert m5_revs["codex"]["unique_real"] == 1
 
-    closing = {row["milestone"]: row for row in report["milestone_closing_reviews"]}
-    assert closing[4] == {"milestone": 4, "signoff_rows": 15, "audit_rows": 7}
-    assert closing[5] == {"milestone": 5, "signoff_rows": 30, "audit_rows": 1}
-
 
 def test_build_report_distinguishes_empty_finding_file_from_missing_record(
     tmp_path: Path,
@@ -342,17 +519,64 @@ def test_build_report_distinguishes_empty_finding_file_from_missing_record(
     assert missing_m5["findings"]["completeness"]["denominator"] == 26
 
 
-def test_build_report_refuses_bad_finding_record(tmp_path: Path) -> None:
-    root = _copy_frozen(tmp_path)
+def test_build_report_refuses_bad_finding_records_and_scales_same_as(tmp_path: Path) -> None:
     rel = "docs/reviews/m5/pr-313.jsonl"
-    lines = (root / rel).read_text(encoding="utf-8").splitlines()
-    row = json.loads(lines[0])
-    row["same_as"] = row["id"]
-    lines[0] = json.dumps(row)
-    _refreeze_file(root, rel, ("\n".join(lines) + "\n").encode("utf-8"))
+    for idx, (mutator, pattern) in enumerate(
+        [
+            (lambda rows: rows.__setitem__(0, "[]"), "not an object"),
+            (lambda rows: rows.__setitem__(0, "{}"), "no id"),
+            (lambda rows: rows.__setitem__(0, '{"id": NaN}'), "nonstandard JSON constant"),
+            (lambda rows: rows.__setitem__(0, json.dumps({**json.loads(rows[0]), "verdict": 123})), "invalid verdict"),
+            (
+                lambda rows: rows.__setitem__(0, json.dumps({**json.loads(rows[0]), "reviewer": "bad|rev"})),
+                "invalid reviewer",
+            ),
+            (
+                lambda rows: rows.__setitem__(0, json.dumps({**json.loads(rows[0]), "same_as": json.loads(rows[0])["id"]})),
+                "same_as cycle",
+            ),
+            (lambda rows: rows.append(rows[0]), "duplicate finding id"),
+        ]
+    ):
+        root = _copy_frozen(tmp_path / f"f_{idx}")
+        lines = (root / rel).read_text(encoding="utf-8").splitlines()
+        mutator(lines)
+        _refreeze_file(root, rel, ("\n".join(lines) + "\n").encode("utf-8"))
+        with pytest.raises(ReviewReportError, match=pattern):
+            build_report(root)
 
-    with pytest.raises(ReviewReportError, match="same_as cycle"):
-        build_report(root)
+    # Unicode digit PR filename rejected cleanly (no raw ValueError traceback).
+    uni_root = _copy_frozen(tmp_path / "unicode_pr")
+    _refreeze_file(uni_root, "docs/reviews/m4/pr-\u00b2.jsonl", b"")
+    with pytest.raises(ReviewReportError, match="unrecognized record filename"):
+        build_report(uni_root)
+
+    # Large same_as chain resolves in linear time via memoization.
+    chain_root = _copy_frozen(tmp_path / "chain")
+    chain_rows = [
+        {
+            "id": f"pr313-{i}",
+            "reviewer": "codex",
+            "stage": "post-pr",
+            "severity": "minor",
+            "verdict": "real code bug",
+            "verdict_by": "agent",
+            "resolution": "fixed",
+            "same_as": None if i == 0 else f"pr313-{i - 1}",
+        }
+        for i in range(4000)
+    ]
+    _refreeze_file(
+        chain_root,
+        rel,
+        ("\n".join(json.dumps(r) for r in reversed(chain_rows)) + "\n").encode("utf-8"),
+    )
+    start = time.monotonic()
+    chain_report = build_report(chain_root)
+    elapsed = time.monotonic() - start
+    assert elapsed < 5.0
+    m5 = next(r for r in chain_report["milestones"] if r["milestone"] == 5)
+    assert m5["findings"]["coverage"] == "partial"
 
 
 def test_build_report_reduces_m5_attempts_and_marks_m1_to_m4_unavailable(tmp_path: Path) -> None:
@@ -367,6 +591,7 @@ def test_build_report_reduces_m5_attempts_and_marks_m1_to_m4_unavailable(tmp_pat
         assert attempts["completed"] is None
         assert attempts["timed_out"] is None
         assert attempts["made_stale"] is None
+        assert attempts["unattributed_reviewer_attempts"] is None
         assert attempts["completeness"]["rate"] is None
 
     att = by_ms[5]["attempts"]
@@ -386,6 +611,7 @@ def test_build_report_reduces_m5_attempts_and_marks_m1_to_m4_unavailable(tmp_pat
     assert att["made_stale_invalidated_after_completion"] == 4
     assert att["assignments_total"] == 30
     assert att["assignments_final_head"] == 24
+    assert att["unattributed_reviewer_attempts"] == 0
     assert att["other_statuses"] == {
         "pending": 0,
         "failed": 0,
@@ -413,17 +639,15 @@ def test_build_report_distinguishes_retry_empty_attempt_file_and_missing_attempt
     rel = "docs/reviews/m5/pr-313.attempts.jsonl"
     rows = [json.loads(line) for line in (retry_root / rel).read_text(encoding="utf-8").splitlines()]
     base = next(r for r in rows if r["status"] == "completed" and r["reviewer"] == "codex")
-    retry_event = {
-        **base,
-        "event_id": "11111111-1111-4111-8111-111111111111",
-        "attempt_id": "22222222-2222-4222-8222-222222222222",
-        "attempt_number": 2,
-        "retry_of": base["attempt_id"],
-        "captured_at": "2026-12-27T04:00:00Z",
-        "started_at": "2026-12-27T03:59:00Z",
-        "ended_at": "2026-12-27T04:00:00Z",
-        "status": "completed",
-    }
+    retry_event = _make_attempt_event(
+        base=base,
+        attempt_number=2,
+        retry_of=base["attempt_id"],
+        captured_at="2026-12-27T04:00:00Z",
+        started_at="2026-12-27T03:59:00Z",
+        ended_at="2026-12-27T04:00:00Z",
+        status="completed",
+    )
     rows.append(retry_event)
     _refreeze_file(retry_root, rel, ("\n".join(json.dumps(r) for r in rows) + "\n").encode("utf-8"))
     retry_att = next(r for r in build_report(retry_root)["milestones"] if r["milestone"] == 5)[
@@ -433,6 +657,7 @@ def test_build_report_distinguishes_retry_empty_attempt_file_and_missing_attempt
     assert retry_att["retries"] == 4
     assert retry_att["assignments_total"] == 30
     assert retry_att["assignments_final_head"] == 24
+    assert retry_att["final_head_completion_rate"] == {"numerator": 24, "denominator": 24, "rate": 1.0}
 
     empty_root = _copy_frozen(tmp_path / "empty")
     _refreeze_file(empty_root, rel, b"")
@@ -463,8 +688,7 @@ def test_build_report_returns_null_rates_for_empty_only_attempts_and_rejects_bad
     tmp_path: Path,
 ) -> None:
     empty_all = _copy_frozen(tmp_path / "empty_all")
-    manifest_path = empty_all / MANIFEST_REL
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest = json.loads((empty_all / MANIFEST_REL).read_text(encoding="utf-8"))
     for item in list(manifest["files"]):
         if item["path"].endswith(".attempts.jsonl"):
             _refreeze_file(empty_all, item["path"], b"")
@@ -475,13 +699,128 @@ def test_build_report_returns_null_rates_for_empty_only_attempts_and_rejects_bad
     assert att["attempt_completion_rate"]["rate"] is None
     assert att["final_head_completion_rate"]["rate"] is None
 
-    bad = _copy_frozen(tmp_path / "bad_attempt")
     rel = "docs/reviews/m5/pr-313.attempts.jsonl"
-    lines = (bad / rel).read_text(encoding="utf-8").splitlines()
-    lines.append(lines[0])
-    _refreeze_file(bad, rel, ("\n".join(lines) + "\n").encode("utf-8"))
+    raw_lines = (REPO / rel).read_text(encoding="utf-8").splitlines()
+    base = json.loads(raw_lines[0])
+    bad_cases = [
+        ("[]", "not an object"),
+        ("{}", "no event_id"),
+        ('{"event_id": NaN}', "nonstandard JSON constant"),
+        (json.dumps(_make_attempt_event(base=base, pull_request=2**63)), "invalid pull_request"),
+        (json.dumps(_make_attempt_event(base=base, head_sha=None)), "invalid head_sha"),
+        (json.dumps(_make_attempt_event(base=base, provenance="bad")), "invalid provenance"),
+        (
+            json.dumps(
+                _make_attempt_event(
+                    base=base,
+                    attempt_number=3,
+                    retry_of=base["attempt_id"],
+                )
+            ),
+            "invalid retry_of target",
+        ),
+    ]
+    for idx, (extra_line, pattern) in enumerate(bad_cases):
+        bad = _copy_frozen(tmp_path / f"bad_att_{idx}")
+        lines = [*raw_lines, extra_line]
+        _refreeze_file(bad, rel, ("\n".join(lines) + "\n").encode("utf-8"))
+        with pytest.raises(ReviewReportError, match=pattern):
+            build_report(bad)
+
+    # Repeated event_id in same file
+    dup_root = _copy_frozen(tmp_path / "dup_eid")
+    _refreeze_file(dup_root, rel, ("\n".join([*raw_lines, raw_lines[0]]) + "\n").encode("utf-8"))
     with pytest.raises(ReviewReportError, match="repeated event_id"):
-        build_report(bad)
+        build_report(dup_root)
+
+    # Cross-file duplicate attempt_id rejected
+    xdup = _copy_frozen(tmp_path / "xdup")
+    rel_314 = "docs/reviews/m5/pr-314.attempts.jsonl"
+    rows_314 = [json.loads(line) for line in (xdup / rel_314).read_text(encoding="utf-8").splitlines()]
+    collision = _make_attempt_event(
+        base=rows_314[0],
+        event_id="99999999-9999-4999-8999-999999999999",
+        attempt_id=base["attempt_id"],
+        assignment_id=rows_314[0]["assignment_id"],
+    )
+    rows_314.append(collision)
+    _refreeze_file(xdup, rel_314, ("\n".join(json.dumps(r) for r in rows_314) + "\n").encode("utf-8"))
+    with pytest.raises(ReviewReportError, match="cross-file duplicate attempt_id"):
+        build_report(xdup)
+
+
+def test_build_report_handles_fractional_timestamps_ambiguous_head_and_null_reviewer(
+    tmp_path: Path,
+) -> None:
+    root = _copy_frozen(tmp_path)
+    rel = "docs/reviews/m5/pr-313.attempts.jsonl"
+    rows = [json.loads(line) for line in (root / rel).read_text(encoding="utf-8").splitlines()]
+    base = next(r for r in rows if r["status"] == "completed" and r["reviewer"] == "codex")
+
+    # Fractional second AFTER whole second in the same second must win (not lexicographic 'Z' > '.').
+    whole_event = _make_attempt_event(
+        base=base,
+        event_id="33333333-3333-4333-8333-333333333333",
+        attempt_id=base["attempt_id"],
+        captured_at="2026-12-27T04:00:00Z",
+        status="completed",
+    )
+    frac_event = _make_attempt_event(
+        base=base,
+        event_id="44444444-4444-4444-8444-444444444444",
+        attempt_id=base["attempt_id"],
+        captured_at="2026-12-27T04:00:00.500Z",
+        status="superseded",
+    )
+    # Late ambiguous receipt with null head_sha must NOT wipe out final_head_sha.
+    ambig_event = _make_attempt_event(
+        base=base,
+        event_id="55555555-5555-4555-8555-555555555555",
+        attempt_id="66666666-6666-4666-8666-666666666666",
+        assignment_id="77777777-7777-4777-8777-777777777777",
+        attempt_number=None,
+        retry_of=None,
+        head_sha=None,
+        captured_at="2026-12-27T05:00:00Z",
+        status="ambiguous",
+        provenance={
+            **base["provenance"],
+            "head_sha": {"assurance": "disputed", "declared": base["head_sha"], "method": "github_api", "reference": "r", "verified_at": "2026-12-27T05:00:00Z"},
+        },
+    )
+    # Disputed superseded attempt with reviewer=None renders as null, never "None".
+    null_rev_event = _make_attempt_event(
+        base=base,
+        event_id="88888888-8888-4888-8888-888888888888",
+        attempt_id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        assignment_id="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        attempt_number=1,
+        retry_of=None,
+        reviewer=None,
+        captured_at="2026-12-27T04:30:00Z",
+        status="superseded",
+        provenance={
+            **base["provenance"],
+            "reviewer": {"assurance": "disputed", "declared": "codex", "method": "github_api", "reference": "r", "verified_at": "2026-12-27T04:30:00Z"},
+        },
+    )
+    rows.extend([frac_event, whole_event, ambig_event, null_rev_event])
+    _refreeze_file(root, rel, ("\n".join(json.dumps(r) for r in rows) + "\n").encode("utf-8"))
+
+    report = build_report(root)
+    att = next(r for r in report["milestones"] if r["milestone"] == 5)["attempts"]
+    assert att["made_stale_superseded"] == 3
+    assert att["completed"] == 27
+    # 24 original final-head assignments + 1 new disputed assignment on the final head.
+    assert att["assignments_final_head"] == 25
+    assert att["completed_on_final_head"] == 23
+    assert att["other_statuses"]["ambiguous"] == 1
+    assert att["unattributed_reviewer_attempts"] == 1
+
+    md_text = render_markdown(report)
+    assert "| 313 | null | aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa | superseded |" in md_text
+    assert "| None |" not in md_text
+    assert verify_report_agreement(json.dumps(report, indent=2, sort_keys=True) + "\n", md_text) == []
 
 
 def test_build_report_separates_seven_policies_cohorts_and_confirmed_defects(
@@ -507,7 +846,8 @@ def test_build_report_separates_seven_policies_cohorts_and_confirmed_defects(
     m4_only = policies["m4_coderabbit_only"]
     assert m4_only["distinct_confirmed_defects"]["all_stages"] == 0
     assert m4_only["distinct_historical_real_findings"]["all_stages"] == 28
-    assert m4_only["distinct_historical_real_findings"]["post_pr_only"] == 14
+    # Excludes pr142-2 (mixed self-review + post-pr).
+    assert m4_only["distinct_historical_real_findings"]["post_pr_only"] == 13
 
     m4_codex = policies["m4_coderabbit_codex"]
     assert m4_codex["shared_defects_counted_once"] is True
@@ -524,15 +864,19 @@ def test_build_report_separates_seven_policies_cohorts_and_confirmed_defects(
         "real_test_gap": 0,
     }
     assert m4_codex["distinct_historical_real_findings"]["all_stages"] == 316
-    assert m4_codex["distinct_historical_real_findings"]["post_pr_only"] == 81
+    # Excludes pr155-1 (mixed self-review + post-pr).
+    assert m4_codex["distinct_historical_real_findings"]["post_pr_only"] == 80
     assert m4_codex["distinct_historical_real_findings"]["agent_assessed_groups"] == 315
     assert m4_codex["distinct_historical_real_findings"]["owner_confirmed_groups"] == 1
+    assert m4_codex["distinct_historical_real_findings"]["owner_disputed_or_overruled_groups"] == 0
     assert len(m4_codex["distinct_historical_real_findings"]["conflicting_groups"]) == 6
 
     assert policies["m5_pre_bootstrap"]["distinct_confirmed_defects"]["all_stages"] == 0
     assert 202 in policies["m5_pre_bootstrap"]["findings"]["empty_record_prs"]
     assert policies["m5_two_reviewers"]["distinct_confirmed_defects"]["all_stages"] == 0
     assert policies["m5_two_reviewers"]["distinct_confirmed_defects"]["post_pr_only"] == 0
+    # Excludes pr316-17 (mixed self-review + post-pr).
+    assert policies["m5_two_reviewers"]["distinct_historical_real_findings"]["post_pr_only"] == 3
 
     cohorts = {row["cohort_id"]: row for row in report["cohorts"]}
     assert cohorts["m5_production_sample"]["pull_requests"] == [307, 308, 313, 310, 314]
@@ -553,29 +897,52 @@ def test_build_report_separates_seven_policies_cohorts_and_confirmed_defects(
         assert row["status"] == "pending"
         assert row["coverage"] == "unavailable"
         assert row["distinct_confirmed_defects"] is None
+        assert row["distinct_historical_real_findings"] is None
 
 
-def test_build_report_flags_disputed_owner_verdict_and_isolates_m6_policy(
-    tmp_path: Path,
-) -> None:
+def test_build_report_owner_accounting_trace_isolation_and_m6_policy(tmp_path: Path) -> None:
     root = _copy_frozen(tmp_path)
     rel = "docs/reviews/m5/pr-313.jsonl"
     rows = [json.loads(line) for line in (root / rel).read_text(encoding="utf-8").splitlines()]
+    # Disputed owner group (real + design note) on rows[0]/rows[1]
     rows[0]["verdict"] = "real code bug"
     rows[0]["verdict_by"] = "owner"
     rows[1]["same_as"] = rows[0]["id"]
     rows[1]["verdict"] = "design note or accepted risk"
     rows[1]["verdict_by"] = "owner"
+    # Confirmed owner group in M5 must NOT leak into trace.m4_owner_confirmed_defects.
+    rows[2]["verdict"] = "real code bug"
+    rows[2]["verdict_by"] = "owner"
     _refreeze_file(root, rel, ("\n".join(json.dumps(r) for r in rows) + "\n").encode("utf-8"))
 
-    # Add a synthetic M6 milestone and PR to prove forward policy isolation.
+    # Add finding file for unmerged PR #148 (must not leak into milestones/traces).
+    _refreeze_file(
+        root,
+        "docs/reviews/m4/pr-148.jsonl",
+        (
+            json.dumps(
+                {
+                    "id": "pr148-1",
+                    "reviewer": "codex",
+                    "stage": "post-pr",
+                    "severity": "major",
+                    "verdict": "real code bug",
+                    "verdict_by": "owner",
+                    "resolution": "open",
+                    "same_as": None,
+                }
+            )
+            + "\n"
+        ).encode("utf-8"),
+    )
+
+    # Add synthetic M6 milestone and PR to prove forward policy and cohort isolation.
     manifest_path = root / MANIFEST_REL
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest["milestones"].append({"milestone": 6, "closed_at": "2026-12-30T00:00:00Z"})
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
 
-    pulls_rel = "docs/evidence/m6/pulls.jsonl"
-    pulls_lines = (root / pulls_rel).read_text(encoding="utf-8").splitlines()
+    pulls_lines = (root / PULLS_REL).read_text(encoding="utf-8").splitlines()
     m6_pr = {
         "pull_request": 400,
         "title": "feat(m6): synthetic forward PR",
@@ -594,17 +961,27 @@ def test_build_report_flags_disputed_owner_verdict_and_isolates_m6_policy(
         "files": ["analytics/src/analytics/review_report.py"],
     }
     pulls_lines.append(json.dumps(m6_pr))
-    _refreeze_file(root, pulls_rel, ("\n".join(pulls_lines) + "\n").encode("utf-8"))
+    _refreeze_file(root, PULLS_REL, ("\n".join(pulls_lines) + "\n").encode("utf-8"))
 
     report = build_report(root)
     policies = {row["policy_id"]: row for row in report["policies"]}
-    assert policies["m5_two_reviewers"]["merged_prs"] == 27
-    assert policies["m5_two_reviewers"]["distinct_confirmed_defects"]["all_stages"] == 0
-    assert rows[0]["id"] in policies["m5_two_reviewers"]["findings"]["disputed_owner_groups"]
+    m5_two = policies["m5_two_reviewers"]
+    assert m5_two["merged_prs"] == 27
+    assert m5_two["distinct_confirmed_defects"]["all_stages"] == 1
+    assert rows[0]["id"] in m5_two["findings"]["disputed_owner_groups"]
+    hist = m5_two["distinct_historical_real_findings"]
+    assert hist["agent_assessed_groups"] + hist["owner_confirmed_groups"] + hist[
+        "owner_disputed_or_overruled_groups"
+    ] == hist["all_stages"]
+    assert hist["owner_disputed_or_overruled_groups"] >= 1
     assert policies["m6_one_reviewer"]["merged_prs"] == 1
     cohorts = {row["cohort_id"]: row for row in report["cohorts"]}
     for cid in ("m5_production_sample", "m5_later_eligible", "m5_other_reviewed"):
         assert 400 not in cohorts[cid]["pull_requests"]
+    # Neither M5 PR 313 nor unmerged PR 148 leaked into M4 confirmed trace.
+    assert [item["group_id"] for item in report["trace"]["m4_owner_confirmed_defects"]["items"]] == [
+        "pr147-37"
+    ]
 
 
 def test_build_report_never_collects_or_emits_owner_time_fields(tmp_path: Path) -> None:
@@ -667,7 +1044,7 @@ def test_build_report_includes_worked_source_record_traces(tmp_path: Path) -> No
     assert med17["count"] == 17
     assert med17["median_seconds"] == pytest.approx(5998.0, abs=1e-6)
     assert med17["median_pr"] == 166
-    assert med17["source_file"] == "docs/evidence/m6/pulls.jsonl"
+    assert med17["source_file"] == PULLS_REL
     assert med17["sorted_prs"][8] == {"pull_request": 166, "elapsed_seconds": 5998.0}
 
 
@@ -678,88 +1055,69 @@ def test_render_markdown_and_verify_report_agreement_detect_every_drift(tmp_path
 
     assert verify_report_agreement(json_text, md_text) == []
 
-    # Integer count changed
-    bad_count = md_text.replace("| M1 | 10 | 0 |", "| M1 | 11 | 0 |", 1)
-    assert bad_count != md_text
-    assert verify_report_agreement(json_text, bad_count)
+    mutations = [
+        lambda s: s.replace("| M1 | 10 | 0 |", "| M1 | 11 | 0 |", 1),
+        lambda s: s.replace("24/26 (0.9231)", "23/26 (0.9231)", 1),
+        lambda s: s.replace(
+            "| M1 | 10 | 0 | 3135.0 | 52.25 | 20850.7 | 347.51 | null |",
+            "| M1 | 10 | 0 | 3135.0 | 52.25 | 20850.7 | 347.51 | 0 |",
+            1,
+        ),
+        lambda s: s.replace("5998.0", "5998.5", 1),
+        lambda s: "\n".join(ln for ln in s.splitlines() if not ln.startswith("| m1_pre_coderabbit |")) + "\n",
+        lambda s: s.replace(
+            "| m5_two_reviewers | 27 |",
+            "| m5_extra | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | null | null |\n| m5_two_reviewers | 27 |",
+            1,
+        ),
+        lambda s: s.replace(
+            "| m1_pre_coderabbit | 2 |",
+            "| m1_pre_coderabbit | 2 | null | null | null | null | null | null | null | null | null | null | null | 41.83 | 55.53 | null | null |\n| m1_pre_coderabbit | 2 |",
+            1,
+        ),
+        lambda s: s.replace(
+            "| M4_retro_27 | coderabbit | 68 | 65 | 3 | 50 | 13 | 2 |",
+            "| M4_retro_27 | coderabbit | 68 | 65 | 3 | 51 | 13 | 2 |",
+            1,
+        ),
+        lambda s: s.replace(
+            "| M5 | antigravity | 16 | 3 | 12 | 11 | 4 | 1 | 0 | 1 |",
+            "| M5 | antigravity | 16 | 3 | 12 | 11 | 5 | 1 | 0 | 1 |",
+            1,
+        ),
+        lambda s: s.replace(
+            "| M5 | 11/12 (0.9167) | 350 | none | 324 | 33 | 3 | 28 | 24 |",
+            "| M5 | 11/12 (0.9167) | 350 | none | 324 | 33 | 3 | 27 | 24 |",
+            1,
+        ),
+        lambda s: s.replace(
+            "- m4_owner_confirmed_defects: count=1",
+            "- m4_owner_confirmed_defects: count=1\n- m4_owner_confirmed_defects: count=2",
+            1,
+        ),
+        lambda s: s.replace(
+            "- m5_attempts_made_stale: count=5",
+            "- m5_attempts_made_stale: count=4",
+            1,
+        ),
+        lambda s: s.replace("- M5 missing attempt records: PR 350", "- M5 missing attempt records: PR 351", 1),
+        lambda s: s.replace("| Field | Value |", "| Key | Value |", 1),
+        lambda s: s.replace("| M1 | 10 | 0 |", "| M1 | 1_0 | 0 |", 1),
+        lambda s: s.replace("| M1 | 10 | 0 |", "| M1 | \u0661\u0660 | 0 |", 1),
+    ]
+    for mutate in mutations:
+        mutated = mutate(md_text)
+        assert mutated != md_text
+        assert verify_report_agreement(json_text, mutated)
 
-    # Numerator/denominator changed
-    bad_ratio = md_text.replace("24/26 (0.9231)", "23/26 (0.9231)", 1)
-    assert bad_ratio != md_text
-    assert verify_report_agreement(json_text, bad_ratio)
-
-    # null replaced by 0
-    bad_null = md_text.replace("| M1 | 10 | 0 | 3135.0 | 52.25 | 20850.7 | 347.51 | null |",
-                               "| M1 | 10 | 0 | 3135.0 | 52.25 | 20850.7 | 347.51 | 0 |", 1)
-    assert bad_null != md_text
-    assert verify_report_agreement(json_text, bad_null)
-
-    # Float shifted past tolerance
-    bad_float = md_text.replace("5998.0", "5998.5", 1)
-    assert bad_float != md_text
-    assert verify_report_agreement(json_text, bad_float)
-
-    # Missing row
-    lines = [line for line in md_text.splitlines() if not line.startswith("| m1_pre_coderabbit |")]
-    bad_row = "\n".join(lines) + "\n"
-    assert bad_row != md_text
-    assert verify_report_agreement(json_text, bad_row)
-
-    # Extra row injected into a table
-    extra_row = md_text.replace(
-        "| m5_two_reviewers | 27 |",
-        "| m5_extra_policy | 0 | 0 | 0 | 0 | 0 | 0 | 0 | null | null |\n| m5_two_reviewers | 27 |",
-        1,
+    # Tampered tolerance and missing required keys return mismatches cleanly (no exception).
+    bad_tol = json.loads(json_text)
+    bad_tol["tolerances"]["markdown_seconds_abs"] = 1e9
+    assert verify_report_agreement(json.dumps(bad_tol), md_text)
+    assert verify_report_agreement(
+        json.dumps({"tolerances": report["tolerances"]}),
+        md_text,
     )
-    assert extra_row != md_text
-    assert verify_report_agreement(json_text, extra_row)
-
-    # Duplicate row injected into a table
-    dup_row = md_text.replace(
-        "| m1_pre_coderabbit | 2 |",
-        "| m1_pre_coderabbit | 2 | null | null | null | null | null | null | null | null |\n"
-        "| m1_pre_coderabbit | 2 |",
-        1,
-    )
-    assert dup_row != md_text
-    assert verify_report_agreement(json_text, dup_row)
-
-    # Mutated cell in Findings per Review
-    bad_fpr = md_text.replace(
-        "| M4_retro_27 | coderabbit | 68 | 65 | 3 | 50 | 13 | 2 |",
-        "| M4_retro_27 | coderabbit | 68 | 65 | 3 | 51 | 13 | 2 |",
-        1,
-    )
-    assert bad_fpr != md_text
-    assert verify_report_agreement(json_text, bad_fpr)
-
-    # Mutated cell in M5 Attempts by Reviewer
-    bad_att_rev = md_text.replace(
-        "| antigravity | 16 | 3 | 12 | 11 | 4 | 1 | 0 |",
-        "| antigravity | 16 | 3 | 12 | 11 | 5 | 1 | 0 |",
-        1,
-    )
-    assert bad_att_rev != md_text
-    assert verify_report_agreement(json_text, bad_att_rev)
-
-    # Mutated Worked Trace summary bullets
-    bad_conf_bullet = md_text.replace(
-        "- m4_owner_confirmed_defects: count=1",
-        "- m4_owner_confirmed_defects: count=2",
-        1,
-    )
-    assert bad_conf_bullet != md_text
-    assert verify_report_agreement(json_text, bad_conf_bullet)
-
-    bad_stale_bullet = md_text.replace(
-        "- m5_attempts_made_stale: count=5",
-        "- m5_attempts_made_stale: count=4",
-        1,
-    )
-    assert bad_stale_bullet != md_text
-    assert verify_report_agreement(json_text, bad_stale_bullet)
-
-    # Invalid JSON
     assert verify_report_agreement("{bad", md_text)
 
 
@@ -773,12 +1131,14 @@ def test_write_reports_publishes_atomically_and_preserves_existing_on_failure(
     md_path = out_dir / "report.md"
     assert json_path.is_file()
     assert md_path.is_file()
+    assert stat.S_IMODE(json_path.stat().st_mode) & 0o444 == 0o444
+    assert stat.S_IMODE(md_path.stat().st_mode) & 0o444 == 0o444
     saved_json = json_path.read_text(encoding="utf-8")
     saved_md = md_path.read_text(encoding="utf-8")
     assert json.loads(saved_json) == report
     assert verify_report_agreement(saved_json, saved_md) == []
 
-    # Corrupt frozen file: existing outputs must stay untouched.
+    # Corrupt frozen file: existing outputs stay untouched.
     (root / "docs/reviews/m4/pr-147.jsonl").write_text("corrupt\n", encoding="utf-8")
     with pytest.raises(ReviewReportError):
         write_reports(root, out_dir)
@@ -791,23 +1151,23 @@ def test_write_reports_publishes_atomically_and_preserves_existing_on_failure(
     with pytest.raises(ReviewReportError, match="symlink"):
         write_reports(_copy_frozen(tmp_path / "clean2"), link_dir)
 
-    # Symlinked target file refused.
-    sym_out = tmp_path / "sym_target"
-    sym_out.mkdir()
-    outside = tmp_path / "outside.json"
-    outside.write_text("keep", encoding="utf-8")
-    (sym_out / "report.json").symlink_to(outside)
+    # Symlinked report.md must refuse BEFORE overwriting existing report.json.
+    sym_md_dir = tmp_path / "sym_md"
+    sym_md_dir.mkdir()
+    keep_json = sym_md_dir / "report.json"
+    keep_json.write_text("keep-json", encoding="utf-8")
+    outside = tmp_path / "outside.md"
+    outside.write_text("keep-outside", encoding="utf-8")
+    (sym_md_dir / "report.md").symlink_to(outside)
     with pytest.raises(ReviewReportError, match="symlink"):
-        write_reports(_copy_frozen(tmp_path / "clean3"), sym_out)
-    assert outside.read_text(encoding="utf-8") == "keep"
+        write_reports(_copy_frozen(tmp_path / "clean3"), sym_md_dir)
+    assert keep_json.read_text(encoding="utf-8") == "keep-json"
+    assert outside.read_text(encoding="utf-8") == "keep-outside"
 
 
-def test_cli_generates_reports_refuses_corruption_and_checks_without_overwriting(
+def test_cli_generates_reports_warns_handles_fifo_and_readonly_dir(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    import subprocess
-    import sys
-
     root = _copy_frozen(tmp_path)
     out_dir = tmp_path / "cli_out"
 
@@ -819,25 +1179,27 @@ def test_cli_generates_reports_refuses_corruption_and_checks_without_overwriting
         timeout=60,
     )
     assert done.returncode == 0, done.stderr
+    assert "WARNING:" in done.stderr
+    assert "PR 334,337" in done.stderr
+    assert "PR 350" in done.stderr
     assert (out_dir / "report.json").is_file()
     assert (out_dir / "report.md").is_file()
 
     assert main([str(root), "--out-dir", str(out_dir), "--check"]) == 0
-    capsys.readouterr()
+    checked = capsys.readouterr()
+    assert "WARNING:" in checked.err
 
     # Drift in report.md fails --check without overwriting either file.
     md_path = out_dir / "report.md"
     original_md = md_path.read_text(encoding="utf-8")
     drifted_md = original_md.replace("24/26 (0.9231)", "23/26 (0.9231)", 1)
-    assert drifted_md != original_md
     md_path.write_text(drifted_md, encoding="utf-8")
-
     assert main([str(root), "--out-dir", str(out_dir), "--check"]) == 1
     captured = capsys.readouterr()
     assert "report.md" in captured.err
     assert md_path.read_text(encoding="utf-8") == drifted_md
 
-    # Drift in report.json (denominator change) fails --check without overwriting.
+    # Drift in report.json fails --check without overwriting.
     md_path.write_text(original_md, encoding="utf-8")
     json_path = out_dir / "report.json"
     original_json = json_path.read_text(encoding="utf-8")
@@ -845,18 +1207,38 @@ def test_cli_generates_reports_refuses_corruption_and_checks_without_overwriting
     drifted_obj["milestones"][4]["findings"]["completeness"]["denominator"] = 27
     drifted_json = json.dumps(drifted_obj, indent=2, sort_keys=True) + "\n"
     json_path.write_text(drifted_json, encoding="utf-8")
-
     assert main([str(root), "--out-dir", str(out_dir), "--check"]) == 1
     captured = capsys.readouterr()
     assert "report.json" in captured.err
     assert json_path.read_text(encoding="utf-8") == drifted_json
 
-    # Missing output file fails --check without recreating it.
-    json_path.unlink()
-    assert main([str(root), "--out-dir", str(out_dir), "--check"]) == 1
-    captured = capsys.readouterr()
-    assert "report.json" in captured.err
-    assert not json_path.exists()
+    # FIFO in --check is refused immediately without hanging.
+    fifo_dir = tmp_path / "fifo_out"
+    fifo_dir.mkdir()
+    os.mkfifo(fifo_dir / "report.json")
+    (fifo_dir / "report.md").write_text("", encoding="utf-8")
+    fifo_done = subprocess.run(
+        [sys.executable, "-m", "analytics.review_report", str(root), "--out-dir", str(fifo_dir), "--check"],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    assert fifo_done.returncode == 1
+    assert "not a regular file" in fifo_done.stderr
+
+    # Read-only / missing parent path returns 1 cleanly with no traceback.
+    ro_parent = tmp_path / "ro_file"
+    ro_parent.write_text("blocker", encoding="utf-8")
+    ro_done = subprocess.run(
+        [sys.executable, "-m", "analytics.review_report", str(root), "--out-dir", str(ro_parent / "sub")],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    assert ro_done.returncode == 1
+    assert "Traceback" not in ro_done.stderr
 
     # Corrupted manifest writes nothing to a new directory and prints no traceback.
     bad_out = tmp_path / "bad_out"

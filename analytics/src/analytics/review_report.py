@@ -4,6 +4,9 @@ Reads the frozen M1-M5 evidence from #256 (`docs/evidence/m6/manifest.json`, `pu
 `docs/reviews/m4/`, `docs/reviews/m5/`), runs one versioned Polars calculation, and emits one report
 in two forms (`report.json` and `report.md`) verified to agree.
 
+Validation mirrors the schemas in `tools/evidence/` intentionally instead of importing from outside
+`analytics/`, because `analytics/` is packaged independently (`analytics/pyproject.toml`).
+
 Any missing, changed, unlisted, symlinked, or malformed frozen file refuses the entire run and
 writes nothing: per CODING_STANDARDS.md ("A bad record costs only itself"), a partial tally of
 frozen evidence would look like a complete report.
@@ -19,12 +22,12 @@ import json
 import math
 import os
 import re
+import secrets
 import stat
 import sys
-import tempfile
 import unicodedata
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -40,6 +43,9 @@ TOLERANCES: dict[str, float] = {
     "markdown_seconds_abs": 0.1,
     "markdown_rate_abs": 0.0001,
 }
+MAX_FILE_BYTES = 16 * 1024 * 1024
+MAX_TOTAL_BYTES = 128 * 1024 * 1024
+MAX_INT_DIGITS = 18
 
 EVIDENCE_DIR = "docs/evidence/m6"
 MANIFEST_PATH = f"{EVIDENCE_DIR}/manifest.json"
@@ -67,7 +73,9 @@ BUCKET_KEYS: dict[str, str] = {
     "real doc error": "real_doc_error",
     "real test gap": "real_test_gap",
 }
-BAD_CATEGORIES = ("Cc", "Cf", "Cs", "Zl", "Zp")
+BUCKET_ORDER: tuple[str, ...] = ("real_code_bug", "real_doc_error", "real_test_gap")
+DISALLOWED_UNICODE_CATEGORIES = ("Cc", "Cf", "Cs", "Zl", "Zp")
+REVIEWER_FORBIDDEN_CHARS = frozenset("|<>[]")
 AGENTS: tuple[str, ...] = ("codex", "claude", "antigravity")
 ATTEMPT_STATUSES: tuple[str, ...] = (
     "pending",
@@ -79,7 +87,7 @@ ATTEMPT_STATUSES: tuple[str, ...] = (
     "ambiguous",
     "superseded",
 )
-OTHER_STATUSES: tuple[str, ...] = (
+NON_TERMINAL_OR_FAILED_STATUSES: tuple[str, ...] = (
     "pending",
     "failed",
     "quota_exhausted",
@@ -88,6 +96,12 @@ OTHER_STATUSES: tuple[str, ...] = (
 )
 UUID4_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
 SHA40_RE = re.compile(r"[0-9a-f]{40}")
+SHA64_RE = re.compile(r"[0-9a-f]{64}")
+MAIN_AT_RE = re.compile(r"[0-9a-f]{7,40}")
+API_VERSION_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+ASCII_PR_RE = re.compile(r"[1-9][0-9]{0,5}")
+ASCII_INT_RE = re.compile(r"-?[0-9]{1,18}")
+ASCII_FLOAT_RE = re.compile(r"-?[0-9]{1,18}(?:\.[0-9]{1,12})?")
 UTC_ANY_RE = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z"
 )
@@ -128,9 +142,63 @@ PENDING_COHORTS: tuple[dict[str, Any], ...] = (
     },
 )
 
+# Exact headers checked in both render_markdown and verify_report_agreement.
+HDR_METADATA = ["Field", "Value"]
+HDR_MILESTONES = [
+    "Milestone", "Merged", "Carried over", "Median (s)", "Median (min)", "P90 (s)", "P90 (min)",
+    "Finding completeness", "Historical real", "Confirmed", "Missing findings", "Empty findings",
+    "Extra-exempt findings",
+]
+HDR_MS_POP_NDNB = [
+    "Milestone", "Bot", "Docs-only", "Archive-only", "M4-rule code", "NDNB pop",
+    "NDNB excluded", "Bot excl", "Docs excl", "NDNB Median (s)", "NDNB Median (min)",
+    "NDNB P90 (s)", "NDNB P90 (min)",
+]
+HDR_MS_ATTEMPTS = [
+    "Milestone", "Attempt completeness", "Missing attempts", "Empty attempts",
+    "Extra-exempt attempts", "Started", "Retries", "Completed", "Completed (final)",
+    "Timed out", "Made stale", "Superseded", "Invalidated", "Assignments total",
+    "Assignments final", "Unattributed reviewer", "Final-head rate", "Attempt rate",
+    "Timeout rate", "Stale rate",
+]
+HDR_M4_COHORTS = [
+    "Cohort", "Count", "Median (s)", "Median (min)", "P90 (s)", "P90 (min)",
+    "Published (min)", "CodeRabbit exclusive bugs",
+]
+HDR_M4_RETRO = ["Metric", "Value"]
+HDR_FPR = [
+    "Scope", "Reviewer", "Distinct real", "Unique real", "Shared real",
+    "Unique code", "Unique doc", "Unique test",
+]
+HDR_POLICIES = [
+    "Policy", "Merged", "Confirmed (all)", "Confirmed (post-pr)", "Confirmed (code/doc/test)",
+    "Confirmed post-pr (code/doc/test)", "Historical (all)", "Historical (post-pr)",
+    "Historical (code/doc/test)", "Historical post-pr (code/doc/test)", "Agent groups",
+    "Owner groups", "Disputed/overruled", "All Median (min)", "All P90 (min)",
+    "Finding completeness", "Attempt completeness",
+]
+HDR_COHORTS = [
+    "Cohort", "Policy", "PRs", "Confirmed (all)", "Confirmed (post-pr)", "Historical (all)",
+    "Historical (post-pr)", "Finding completeness", "Attempt completeness", "Started",
+    "Retries", "Completed", "Completed (final)", "Timed out", "Made stale",
+    "Final-head rate", "Timeout rate", "Stale rate",
+]
+HDR_ATT_BY_REV = [
+    "Scope", "Reviewer", "Started", "Retries", "Completed", "Completed (final)",
+    "Timed out", "Made stale", "Superseded", "Invalidated", "Final-head rate",
+    "Timeout rate", "Stale rate",
+]
+HDR_PENDING = ["Cohort", "Status", "Coverage", "Confirmed defects", "Historical real"]
+HDR_TRACE_CONF = ["PR", "Group ID", "Verdict", "Owner rows", "Reviewers", "Source"]
+HDR_TRACE_STALE = ["PR", "Reviewer", "Attempt ID", "Stale kind", "Source"]
+
 
 class ReviewReportError(ValueError):
     """Raised when frozen inputs are corrupt, missing, or inconsistent, or outputs disagree."""
+
+
+def _dump_report_json(report: dict[str, Any]) -> str:
+    return json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + "\n"
 
 
 def _no_constant(token: str) -> Any:
@@ -161,37 +229,111 @@ def _loads_strict(text: str) -> Any:
     )
 
 
+def _has_bad_unicode(text: str) -> bool:
+    return any(unicodedata.category(ch) in DISALLOWED_UNICODE_CATEGORIES for ch in text)
+
+
 def _is_safe_relpath(rel: Any) -> bool:
-    if type(rel) is not str or not rel or rel.startswith("/") or "\\" in rel or "\x00" in rel:
+    if type(rel) is not str or not rel or rel.startswith("/") or rel.endswith("/"):
         return False
-    parts = PurePosixPath(rel).parts
-    return bool(parts) and all(part not in ("", ".", "..") for part in parts)
+    if "\\" in rel or "\x00" in rel or _has_bad_unicode(rel):
+        return False
+    parts = rel.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        return False
+    return PurePosixPath(rel).as_posix() == rel
 
 
-def _reject_symlinks(root: Path, rel: str) -> Path:
-    """Return the path under root, rejecting symlinks on any component from root to target."""
-    root_resolved = root.resolve()
-    current = root
-    for part in PurePosixPath(rel).parts:
-        current = current / part
-        if current.is_symlink():
-            raise ReviewReportError(f"{rel}: symlink not allowed")
-    resolved = current.resolve()
-    if root_resolved not in resolved.parents:
-        raise ReviewReportError(f"{rel}: unsafe path escapes repository root")
-    return current
+def _is_allowed_manifest_path(rel: str) -> bool:
+    if rel == PULLS_PATH:
+        return True
+    parts = rel.split("/")
+    return len(parts) == 4 and "/".join(parts[:3]) in RECORD_DIRS.values()
 
 
-def _read_regular_bytes(root: Path, rel: str) -> bytes:
-    path = _reject_symlinks(root, rel)
+def _open_dir_nofollow(path: Path, *, allow_root_symlink: bool = False) -> int:
+    nofollow = 0 if allow_root_symlink else getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_RDONLY | os.O_DIRECTORY | nofollow
     try:
-        if not path.exists():
-            raise ReviewReportError(f"{rel}: missing")
-        if not path.is_file():
-            raise ReviewReportError(f"{rel}: not a regular file")
-        return path.read_bytes()
+        return os.open(path, flags)
     except OSError as error:
-        raise ReviewReportError(f"{rel}: missing or unreadable ({error.strerror})") from None
+        if error.errno == errno.ELOOP:
+            raise ReviewReportError(f"{str(path)!r}: symlink directory not allowed") from None
+        raise ReviewReportError(
+            f"{str(path)!r}: unable to open directory ({error.strerror or error})"
+        ) from None
+
+
+def _fsync_dir_nofollow(path: Path) -> None:
+    fd = _open_dir_nofollow(path)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _walk_parent_dir_fd(root_fd: int, parts: Sequence[str], rel: str) -> int:
+    """Open nested directory relative to root_fd with O_NOFOLLOW on every component."""
+    current_fd = os.dup(root_fd)
+    flags = os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        for part in parts:
+            try:
+                next_fd = os.open(part, flags, dir_fd=current_fd)
+            except OSError as error:
+                if error.errno == errno.ELOOP:
+                    raise ReviewReportError(f"{rel!r}: symlink not allowed") from None
+                raise ReviewReportError(
+                    f"{rel!r}: missing or unreadable ({error.strerror or error})"
+                ) from None
+            os.close(current_fd)
+            current_fd = next_fd
+        return current_fd
+    except BaseException:
+        os.close(current_fd)
+        raise
+
+
+def _read_fd_regular_bytes(
+    parent_fd: int, name: str, label: str, *, max_bytes: int = MAX_FILE_BYTES
+) -> bytes:
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(name, flags, dir_fd=parent_fd)
+    except OSError as error:
+        if error.errno == errno.ELOOP:
+            raise ReviewReportError(f"{label!r}: symlink not allowed") from None
+        raise ReviewReportError(
+            f"{label!r}: missing or unreadable ({error.strerror or error})"
+        ) from None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise ReviewReportError(f"{label!r}: not a regular file")
+        if st.st_size > max_bytes:
+            raise ReviewReportError(f"{label!r}: exceeds {max_bytes} byte limit")
+        with os.fdopen(fd, "rb") as handle:
+            fd = -1
+            data = handle.read(max_bytes + 1)
+    except OSError as error:
+        raise ReviewReportError(
+            f"{label!r}: missing or unreadable ({error.strerror or error})"
+        ) from None
+    finally:
+        if fd >= 0:
+            os.close(fd)
+    if len(data) > max_bytes:
+        raise ReviewReportError(f"{label!r}: exceeds {max_bytes} byte limit")
+    return data
+
+
+def _read_rel_bytes(root_fd: int, rel: str, *, max_bytes: int = MAX_FILE_BYTES) -> bytes:
+    parts = rel.split("/")
+    parent_fd = _walk_parent_dir_fd(root_fd, parts[:-1], rel)
+    try:
+        return _read_fd_regular_bytes(parent_fd, parts[-1], rel, max_bytes=max_bytes)
+    finally:
+        os.close(parent_fd)
 
 
 def _is_pos_int(value: Any) -> bool:
@@ -228,7 +370,7 @@ def _is_history(value: Any) -> bool:
     )
 
 
-def _is_note(*texts: str):
+def _is_milestone_override(*texts: str) -> Callable[[Any], bool]:
     return lambda value: value is None or (
         type(value) is dict
         and _is_pos_int(value.get("milestone"))
@@ -255,15 +397,15 @@ PULL_FIELDS: dict[str, Any] = {
             for issue in v
         )
     ),
-    "named_in": _is_note("path"),
-    "carried_from": _is_note("path"),
-    "decision": _is_note("by", "reason"),
+    "named_in": _is_milestone_override("path"),
+    "carried_from": _is_milestone_override("path"),
+    "decision": _is_milestone_override("by", "reason"),
     "files": lambda v: type(v) is list and v != [] and all(_is_text(path) for path in v),
 }
 
 
-def _load_manifest(root: Path) -> tuple[dict[str, Any], str]:
-    raw = _read_regular_bytes(root, MANIFEST_PATH)
+def _load_manifest(root_fd: int) -> tuple[dict[str, Any], str]:
+    raw = _read_rel_bytes(root_fd, MANIFEST_PATH)
     try:
         manifest = _loads_strict(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError, RecursionError) as error:
@@ -277,12 +419,22 @@ def _load_manifest(root: Path) -> tuple[dict[str, Any], str]:
         type(github) is not dict
         or not _is_pos_int(github.get("last_pull_request"))
         or type(github.get("main_at")) is not str
-        or not github.get("main_at")
+        or MAIN_AT_RE.fullmatch(github["main_at"]) is None
     ):
         raise ReviewReportError(f"{MANIFEST_PATH}: invalid github metadata")
+    for field in ("extracted_from", "extracted_to"):
+        value = github.get(field)
+        if value is not None and not _is_utc_second(value):
+            raise ReviewReportError(f"{MANIFEST_PATH}: invalid github.{field}")
+    api_ver = github.get("api_version")
+    if api_ver is not None and (
+        type(api_ver) is not str or API_VERSION_RE.fullmatch(api_ver) is None
+    ):
+        raise ReviewReportError(f"{MANIFEST_PATH}: invalid github.api_version")
     milestones = manifest.get("milestones")
     if type(milestones) is not list or not milestones:
         raise ReviewReportError(f"{MANIFEST_PATH}: invalid milestones")
+    prev_ms = 0
     for window in milestones:
         if (
             type(window) is not dict
@@ -290,6 +442,9 @@ def _load_manifest(root: Path) -> tuple[dict[str, Any], str]:
             or not _is_utc_second(window.get("closed_at"))
         ):
             raise ReviewReportError(f"{MANIFEST_PATH}: invalid milestone entry")
+        if window["milestone"] <= prev_ms:
+            raise ReviewReportError(f"{MANIFEST_PATH}: duplicate or out-of-order milestone")
+        prev_ms = window["milestone"]
     files = manifest.get("files")
     if type(files) is not list or not files:
         raise ReviewReportError(f"{MANIFEST_PATH}: invalid files list")
@@ -299,53 +454,78 @@ def _load_manifest(root: Path) -> tuple[dict[str, Any], str]:
             or type(entry.get("path")) is not str
             or not _is_nonneg_int(entry.get("size"))
             or type(entry.get("sha256")) is not str
-            or len(entry.get("sha256")) != 64
+            or SHA64_RE.fullmatch(entry["sha256"]) is None
         ):
             raise ReviewReportError(f"{MANIFEST_PATH}: invalid file entry")
-        if not _is_safe_relpath(entry["path"]):
-            raise ReviewReportError(f"{MANIFEST_PATH}: {entry['path']}: unsafe path")
+        rel = entry["path"]
+        if not _is_safe_relpath(rel) or not _is_allowed_manifest_path(rel):
+            raise ReviewReportError(f"{MANIFEST_PATH}: {rel!r}: unsafe path")
     return manifest, hashlib.sha256(raw).hexdigest()
 
 
-def _verify_manifest_files(root: Path, manifest: dict[str, Any]) -> None:
+def _verify_manifest_files(root_fd: int, manifest: dict[str, Any]) -> dict[str, bytes]:
+    """Verify every listed and present frozen file once and return verified byte contents."""
     problems: list[str] = []
     entries = manifest["files"]
     listed = Counter(entry["path"] for entry in entries)
     needed = {PULLS_PATH} | {f"{RECORD_DIRS[4]}/pr-{num}.jsonl" for num in M4_LEDGERS}
     present = set(needed)
     for folder in RECORD_DIRS.values():
-        folder_path = _reject_symlinks(root, folder)
-        if not folder_path.is_dir():
-            problems.append(f"{folder}: missing directory")
-            continue
-        for item in folder_path.iterdir():
-            rel = f"{folder}/{item.name}"
-            if item.is_symlink():
-                problems.append(f"{rel}: symlink not allowed")
-            else:
-                present.add(rel)
-
-    problems.extend(f"{path}: not in the manifest" for path in sorted(present - listed.keys()))
-    problems.extend(f"{path}: listed twice" for path, times in sorted(listed.items()) if times > 1)
-    for entry in entries:
-        rel = entry["path"]
         try:
-            content = _read_regular_bytes(root, rel)
+            folder_fd = _walk_parent_dir_fd(root_fd, folder.split("/"), folder)
         except ReviewReportError as error:
             problems.append(str(error))
             continue
+        try:
+            for name in sorted(os.listdir(folder_fd)):
+                rel = f"{folder}/{name}"
+                try:
+                    st = os.lstat(name, dir_fd=folder_fd)
+                except OSError as error:
+                    problems.append(f"{rel!r}: unreadable ({error.strerror or error})")
+                    continue
+                if stat.S_ISLNK(st.st_mode):
+                    problems.append(f"{rel!r}: symlink not allowed")
+                else:
+                    present.add(rel)
+        finally:
+            os.close(folder_fd)
+
+    problems.extend(f"{path!r}: not in the manifest" for path in sorted(present - listed.keys()))
+    problems.extend(f"{path!r}: listed twice" for path, times in sorted(listed.items()) if times > 1)
+
+    verified: dict[str, bytes] = {}
+    total_bytes = 0
+    for entry in entries:
+        rel = entry["path"]
+        if rel in verified:
+            continue
+        if entry["size"] > MAX_FILE_BYTES:
+            problems.append(f"{rel!r}: exceeds {MAX_FILE_BYTES} byte limit")
+            continue
+        try:
+            content = _read_rel_bytes(root_fd, rel)
+        except ReviewReportError as error:
+            problems.append(str(error))
+            continue
+        total_bytes += len(content)
+        if total_bytes > MAX_TOTAL_BYTES:
+            problems.append(f"frozen evidence exceeds {MAX_TOTAL_BYTES} byte total limit")
+            break
         if (len(content), hashlib.sha256(content).hexdigest()) != (entry["size"], entry["sha256"]):
-            problems.append(f"{rel}: changed since the freeze")
+            problems.append(f"{rel!r}: changed since the freeze")
+            continue
+        verified[rel] = content
     if problems:
         raise ReviewReportError("\n".join(problems))
+    return verified
 
 
-def _read_jsonl(root: Path, rel: str, fields: dict[str, Any]) -> list[dict[str, Any]]:
-    raw = _read_regular_bytes(root, rel)
+def _parse_jsonl(raw: bytes, rel: str, fields: dict[str, Any]) -> list[dict[str, Any]]:
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError as error:
-        raise ReviewReportError(f"{rel}: {error}") from None
+        raise ReviewReportError(f"{rel!r}: {error}") from None
     if text == "":
         return []
     lines = text.split("\n")
@@ -356,15 +536,15 @@ def _read_jsonl(root: Path, rel: str, fields: dict[str, Any]) -> list[dict[str, 
         try:
             record = _loads_strict(line)
         except (ValueError, RecursionError) as error:
-            raise ReviewReportError(f"{rel}:{line_no}: {error}") from None
+            raise ReviewReportError(f"{rel!r}:{line_no}: {error}") from None
         if type(record) is not dict:
-            raise ReviewReportError(f"{rel}:{line_no}: not an object")
+            raise ReviewReportError(f"{rel!r}:{line_no}: not an object")
         lacks = [field for field in fields if field not in record]
         if lacks:
-            raise ReviewReportError(f"{rel}:{line_no}: no {', '.join(lacks)}")
+            raise ReviewReportError(f"{rel!r}:{line_no}: no {', '.join(lacks)}")
         wrong = [field for field, valid in fields.items() if not valid(record[field])]
         if wrong:
-            raise ReviewReportError(f"{rel}:{line_no}: invalid {', '.join(wrong)}")
+            raise ReviewReportError(f"{rel!r}:{line_no}: invalid {', '.join(wrong)}")
         rows.append(record)
     return rows
 
@@ -498,15 +678,15 @@ def _select_production_sample(pulls_df: pl.DataFrame) -> tuple[list[int], list[i
 
 
 def _load_pulls_df(
-    root: Path, manifest: dict[str, Any]
+    verified: dict[str, bytes], manifest: dict[str, Any]
 ) -> tuple[pl.DataFrame, list[int], int]:
-    pulls = _read_jsonl(root, PULLS_PATH, PULL_FIELDS)
+    pulls = _parse_jsonl(verified[PULLS_PATH], PULLS_PATH, PULL_FIELDS)
     counts = Counter(pull["pull_request"] for pull in pulls)
     twice = [f"PR {number} is listed twice" for number, times in sorted(counts.items()) if times > 1]
     if twice:
         raise ReviewReportError("\n".join(twice))
 
-    listed = {entry["path"] for entry in manifest["files"]}
+    listed = set(verified.keys())
     merged_rows: list[dict[str, Any]] = []
     excluded_not_merged: list[int] = []
     unresolved = 0
@@ -558,7 +738,9 @@ def _load_pulls_df(
     return pl.DataFrame(merged_rows, schema=schema), sorted(excluded_not_merged), unresolved
 
 
-def _delivery_quantiles(frame: pl.DataFrame, *, excluded_count: int, exclusions: dict[str, int]) -> dict[str, Any]:
+def _delivery_quantiles(
+    frame: pl.DataFrame, *, excluded_count: int, exclusions: dict[str, int]
+) -> dict[str, Any]:
     count = frame.height
     if count == 0:
         return {
@@ -603,17 +785,16 @@ def _delivery_block(frame: pl.DataFrame) -> dict[str, Any]:
 
 
 def _is_review_text(value: Any) -> bool:
-    return (
-        type(value) is str
-        and value != ""
-        and value == value.strip()
-        and all(unicodedata.category(ch) not in BAD_CATEGORIES for ch in value)
-    )
+    return type(value) is str and value != "" and value == value.strip() and not _has_bad_unicode(value)
+
+
+def _is_reviewer_name(value: Any) -> bool:
+    return _is_review_text(value) and not any(ch in REVIEWER_FORBIDDEN_CHARS for ch in value)
 
 
 REVIEW_FIELDS: dict[str, Any] = {
     "id": _is_review_text,
-    "reviewer": _is_review_text,
+    "reviewer": _is_reviewer_name,
     "stage": _is_review_text,
     "severity": _is_review_text,
     "verdict": lambda v: type(v) is str and v in VERDICTS,
@@ -629,67 +810,78 @@ def _rate(numerator: int | None, denominator: int | None) -> dict[str, int | flo
     return {"numerator": numerator, "denominator": denominator, "rate": numerator / denominator}
 
 
+def _group_sort_key(gid: str) -> tuple[int, int, str]:
+    if gid.startswith("pr") and "-" in gid:
+        head, tail = gid[2:].split("-", 1)
+        if head.isascii() and head.isdigit() and tail.isascii() and tail.isdigit():
+            return (int(head), int(tail), gid)
+    return (0, 0, gid)
+
+
 def _resolve_groups(rows: list[dict[str, Any]], rel: str) -> list[str]:
     by_id: dict[str, dict[str, Any]] = {}
     for row in rows:
         rid = row["id"]
         if rid in by_id:
-            raise ReviewReportError(f"{rel}: duplicate finding id {rid}")
+            raise ReviewReportError(f"{rel!r}: duplicate finding id {rid!r}")
         by_id[rid] = row
+    root_of: dict[str, str] = {}
     resolved: list[str] = []
     for row in rows:
+        chain: list[str] = []
         current = row["id"]
-        seen = {current}
-        parent = row["same_as"]
-        while parent is not None:
-            if parent in seen:
-                raise ReviewReportError(f"{rel}: {row['id']}: same_as cycle at {parent}")
-            if parent not in by_id:
-                raise ReviewReportError(f"{rel}: {row['id']}: same_as target {parent} not found")
-            seen.add(parent)
-            current = parent
+        seen: set[str] = set()
+        while current not in root_of:
+            if current in seen:
+                raise ReviewReportError(f"{rel!r}: {row['id']!r}: same_as cycle at {current!r}")
+            seen.add(current)
+            chain.append(current)
             parent = by_id[current]["same_as"]
-        resolved.append(current)
+            if parent is None:
+                root_of[current] = current
+                chain.pop()
+                break
+            if parent not in by_id:
+                raise ReviewReportError(
+                    f"{rel!r}: {row['id']!r}: same_as target {parent!r} not found"
+                )
+            current = parent
+        root = root_of[current]
+        for node in chain:
+            root_of[node] = root
+        resolved.append(root)
     return resolved
 
 
-def _load_review_files(
-    root: Path, manifest: dict[str, Any]
-) -> tuple[dict[int, str], pl.DataFrame, list[dict[str, Any]]]:
-    """Load all PR finding files and closing review files separately.
+def _parse_pr_filename(rel: str, name: str, suffix: str) -> int | None:
+    if not (name.startswith("pr-") and name.endswith(suffix)):
+        return None
+    pr_str = name[3 : -len(suffix)]
+    if ASCII_PR_RE.fullmatch(pr_str) is None:
+        raise ReviewReportError(f"{rel!r}: unrecognized record filename")
+    return int(pr_str)
 
-    Returns (pr_to_relpath, findings_df, closing_reviews).
-    """
+
+def _load_review_files(verified: dict[str, bytes]) -> tuple[dict[int, str], pl.DataFrame]:
+    """Load all PR finding files into one Polars DataFrame."""
     pr_files: dict[int, str] = {}
     finding_rows: list[dict[str, Any]] = []
-    closing_counts: dict[int, dict[str, int]] = {}
+    record_dirs = set(RECORD_DIRS.values())
 
-    for entry in sorted(manifest["files"], key=lambda item: item["path"]):
-        rel = entry["path"]
+    for rel in sorted(verified):
         posix = PurePosixPath(rel)
-        parent = posix.parent.as_posix()
-        if parent not in RECORD_DIRS.values():
+        if posix.parent.as_posix() not in record_dirs:
             continue
         name = posix.name
-        if name.endswith(".attempts.jsonl"):
+        if name.endswith(".attempts.jsonl") or name in ("signoff.jsonl", "audit.jsonl"):
             continue
-        folder_ms = next(ms for ms, folder in RECORD_DIRS.items() if folder == parent)
-        if name in ("signoff.jsonl", "audit.jsonl"):
-            rows = _read_jsonl(root, rel, REVIEW_FIELDS)
-            _resolve_groups(rows, rel)
-            slot = closing_counts.setdefault(folder_ms, {"signoff_rows": 0, "audit_rows": 0})
-            slot["signoff_rows" if name == "signoff.jsonl" else "audit_rows"] += len(rows)
+        pr_num = _parse_pr_filename(rel, name, ".jsonl")
+        if pr_num is None:
             continue
-        if not (name.startswith("pr-") and name.endswith(".jsonl")):
-            continue
-        pr_str = name[3:-6]
-        if not pr_str.isdigit():
-            raise ReviewReportError(f"{rel}: unrecognized review filename")
-        pr_num = int(pr_str)
         if pr_num in pr_files:
-            raise ReviewReportError(f"{rel}: duplicate finding file for PR {pr_num}")
+            raise ReviewReportError(f"{rel!r}: duplicate finding file for PR {pr_num}")
         pr_files[pr_num] = rel
-        rows = _read_jsonl(root, rel, REVIEW_FIELDS)
+        rows = _parse_jsonl(verified[rel], rel, REVIEW_FIELDS)
         groups = _resolve_groups(rows, rel)
         for row_index, (row, group_id) in enumerate(zip(rows, groups, strict=True)):
             finding_rows.append(
@@ -723,17 +915,13 @@ def _load_review_files(
         "resolution": pl.String,
         "is_real": pl.Boolean,
     }
-    closing = [
-        {"milestone": ms, "signoff_rows": counts["signoff_rows"], "audit_rows": counts["audit_rows"]}
-        for ms, counts in sorted(closing_counts.items())
-    ]
-    return pr_files, pl.DataFrame(finding_rows, schema=schema), closing
+    return pr_files, pl.DataFrame(finding_rows, schema=schema)
 
 
 def _count_owner_confirmed(
     groups_df: pl.DataFrame,
 ) -> tuple[int, dict[str, int], list[str]]:
-    confirmed_buckets = {key: 0 for key in BUCKET_KEYS.values()}
+    confirmed_buckets = {key: 0 for key in BUCKET_ORDER}
     disputed_owner: list[str] = []
     confirmed_total = 0
     for item in groups_df.filter(pl.col("owner_verdicts").list.len() > 0).iter_rows(named=True):
@@ -745,14 +933,12 @@ def _count_owner_confirmed(
         if verdict in REAL_VERDICTS:
             confirmed_total += 1
             confirmed_buckets[BUCKET_KEYS[verdict]] += 1
-    return confirmed_total, confirmed_buckets, sorted(disputed_owner)
+    return confirmed_total, confirmed_buckets, sorted(disputed_owner, key=_group_sort_key)
 
 
-def _summarize_findings_subset(
-    frame: pl.DataFrame, *, file_count: int
-) -> dict[str, Any]:
+def _summarize_findings_subset(frame: pl.DataFrame, *, file_count: int) -> dict[str, Any]:
     """Compute distinct/unique/shared real findings and confirmed defects via Polars."""
-    zero_buckets = {key: 0 for key in BUCKET_KEYS.values()}
+    zero_buckets = {key: 0 for key in BUCKET_ORDER}
     if frame.is_empty():
         return {
             "files": file_count,
@@ -764,6 +950,7 @@ def _summarize_findings_subset(
             "historical_post_pr_buckets": dict(zero_buckets),
             "agent_assessed_real_groups": 0,
             "owner_confirmed_real_groups": 0,
+            "owner_disputed_or_overruled_groups": 0,
             "shared_real_groups": 0,
             "conflicting_groups": [],
             "disputed_owner_groups": [],
@@ -781,7 +968,10 @@ def _summarize_findings_subset(
         pl.col("verdict").n_unique().alias("verdict_count"),
         pl.col("reviewer").n_unique().alias("reviewer_count"),
         pl.col("verdict").filter(pl.col("verdict_by") == "owner").unique().alias("owner_verdicts"),
-        (pl.col("stage") == "post-pr").any().alias("has_post_pr"),
+        (pl.col("verdict_by") == "owner").any().alias("has_owner_verdict"),
+        ((pl.col("stage") == "post-pr").any() & (~(pl.col("stage") == "self-review").any())).alias(
+            "post_pr_only"
+        ),
     )
 
     real_groups = groups_df.filter(pl.col("first_verdict").is_in(list(REAL_VERDICTS)))
@@ -789,18 +979,11 @@ def _summarize_findings_subset(
         key: int(real_groups.filter(pl.col("first_verdict") == verdict).height)
         for verdict, key in BUCKET_KEYS.items()
     }
-    post_real_groups = real_groups.filter(pl.col("has_post_pr"))
+    post_real_groups = real_groups.filter(pl.col("post_pr_only"))
     hist_post_buckets = {
         key: int(post_real_groups.filter(pl.col("first_verdict") == verdict).height)
         for verdict, key in BUCKET_KEYS.items()
     }
-
-    def _group_sort_key(gid: str) -> tuple[int, int, str]:
-        if gid.startswith("pr") and "-" in gid:
-            head, tail = gid[2:].split("-", 1)
-            if head.isdigit() and tail.isdigit():
-                return (int(head), int(tail), gid)
-        return (0, 0, gid)
 
     conflicting = sorted(
         groups_df.filter(pl.col("verdict_count") > 1)["group_id"].to_list(),
@@ -809,8 +992,10 @@ def _summarize_findings_subset(
 
     confirmed_total, confirmed_buckets, disputed_owner = _count_owner_confirmed(groups_df)
     real_owner_confirmed, _, _ = _count_owner_confirmed(real_groups)
+    agent_assessed = int(real_groups.filter(~pl.col("has_owner_verdict")).height)
+    owner_disputed_or_overruled = real_groups.height - real_owner_confirmed - agent_assessed
     confirmed_post_total, confirmed_post_buckets, _ = _count_owner_confirmed(
-        groups_df.filter(pl.col("has_post_pr"))
+        groups_df.filter(pl.col("post_pr_only"))
     )
 
     raw_real = ordered.filter(pl.col("is_real"))
@@ -851,10 +1036,8 @@ def _summarize_findings_subset(
             "distinct_real": int(row["distinct_real"]),
             "unique_real": int(row["unique_real"]),
             "shared_real": int(row["shared_real"]),
-            "distinct_buckets": {
-                key: int(row[f"distinct_{key}"]) for key in BUCKET_KEYS.values()
-            },
-            "unique_buckets": {key: int(row[f"unique_{key}"]) for key in BUCKET_KEYS.values()},
+            "distinct_buckets": {key: int(row[f"distinct_{key}"]) for key in BUCKET_ORDER},
+            "unique_buckets": {key: int(row[f"unique_{key}"]) for key in BUCKET_ORDER},
         }
         for row in by_rev_df.iter_rows(named=True)
     ]
@@ -867,8 +1050,9 @@ def _summarize_findings_subset(
         "historical_post_pr_only": post_real_groups.height,
         "historical_buckets": hist_buckets,
         "historical_post_pr_buckets": hist_post_buckets,
-        "agent_assessed_real_groups": real_groups.height - real_owner_confirmed,
+        "agent_assessed_real_groups": agent_assessed,
         "owner_confirmed_real_groups": real_owner_confirmed,
+        "owner_disputed_or_overruled_groups": owner_disputed_or_overruled,
         "shared_real_groups": int(real_groups.filter(pl.col("reviewer_count") > 1).height),
         "conflicting_groups": conflicting,
         "disputed_owner_groups": disputed_owner,
@@ -881,14 +1065,14 @@ def _summarize_findings_subset(
     }
 
 
-def _milestone_findings(
-    ms_df: pl.DataFrame, pr_files: dict[int, str], findings_df: pl.DataFrame
-) -> dict[str, Any]:
-    pr_numbers = ms_df["pull_request"].to_list()
+def _scope_findings(
+    scope_df: pl.DataFrame, pr_files: dict[int, str], findings_df: pl.DataFrame
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    pr_numbers = scope_df["pull_request"].to_list()
     observed_prs = sorted(pr for pr in pr_numbers if pr in pr_files)
     owed_prs = sorted(
         row["pull_request"]
-        for row in ms_df.iter_rows(named=True)
+        for row in scope_df.iter_rows(named=True)
         if row["pull_request"] >= FIRST_RECORDED_PR and not row["bot"] and not row["archive_only"]
     )
     owed_set = set(owed_prs)
@@ -896,55 +1080,60 @@ def _milestone_findings(
     missing_prs = [pr for pr in owed_prs if pr not in pr_files]
     owed_observed = len(owed_prs) - len(missing_prs)
     if not observed_prs:
-        return {
-            "coverage": "unavailable",
-            "observed_files": 0,
-            "extra_exempt_observed_prs": extra_exempt,
-            "missing_record_prs": missing_prs,
-            "empty_record_prs": [],
-            "completeness": _rate(
-                owed_observed if owed_prs else None, len(owed_prs) if owed_prs else None
-            ),
-            "rows": None,
-            "groups": None,
-            "distinct_historical_real_findings": None,
-            "historical_buckets": None,
-            "shared_real_groups": None,
-            "conflicting_groups": [],
-            "disputed_owner_groups": [],
-            "distinct_confirmed_defects": None,
-            "confirmed_buckets": None,
-            "raw_real_rows": None,
-            "by_review": [],
-        }
+        return (
+            {
+                "coverage": "unavailable",
+                "observed_files": 0,
+                "extra_exempt_observed_prs": extra_exempt,
+                "missing_record_prs": missing_prs,
+                "empty_record_prs": [],
+                "completeness": _rate(
+                    owed_observed if owed_prs else None, len(owed_prs) if owed_prs else None
+                ),
+                "rows": None,
+                "groups": None,
+                "distinct_historical_real_findings": None,
+                "historical_buckets": None,
+                "shared_real_groups": None,
+                "conflicting_groups": [],
+                "disputed_owner_groups": [],
+                "distinct_confirmed_defects": None,
+                "confirmed_buckets": None,
+                "raw_real_rows": None,
+                "by_review": [],
+            },
+            None,
+        )
 
     sub = findings_df.filter(pl.col("pull_request").is_in(observed_prs))
     non_empty_prs = set(sub["pull_request"].unique().to_list()) if not sub.is_empty() else set()
     empty_prs = sorted(pr for pr in observed_prs if pr not in non_empty_prs)
     summary = _summarize_findings_subset(sub, file_count=len(observed_prs))
-    return {
-        "coverage": "partial" if missing_prs else "complete",
-        "observed_files": len(observed_prs),
-        "extra_exempt_observed_prs": extra_exempt,
-        "missing_record_prs": missing_prs,
-        "empty_record_prs": empty_prs,
-        "completeness": _rate(owed_observed, len(owed_prs)) if owed_prs else _rate(None, None),
-        "rows": summary["rows"],
-        "groups": summary["groups"],
-        "distinct_historical_real_findings": summary["distinct_historical_real_findings"],
-        "historical_buckets": summary["historical_buckets"],
-        "shared_real_groups": summary["shared_real_groups"],
-        "conflicting_groups": summary["conflicting_groups"],
-        "disputed_owner_groups": summary["disputed_owner_groups"],
-        "distinct_confirmed_defects": summary["distinct_confirmed_defects"],
-        "confirmed_buckets": summary["confirmed_buckets"],
-        "raw_real_rows": summary["raw_real_rows"],
-        "by_review": summary["by_review"],
-        "_detail": summary,
-    }
+    return (
+        {
+            "coverage": "partial" if missing_prs else "complete",
+            "observed_files": len(observed_prs),
+            "extra_exempt_observed_prs": extra_exempt,
+            "missing_record_prs": missing_prs,
+            "empty_record_prs": empty_prs,
+            "completeness": _rate(owed_observed, len(owed_prs)) if owed_prs else _rate(None, None),
+            "rows": summary["rows"],
+            "groups": summary["groups"],
+            "distinct_historical_real_findings": summary["distinct_historical_real_findings"],
+            "historical_buckets": summary["historical_buckets"],
+            "shared_real_groups": summary["shared_real_groups"],
+            "conflicting_groups": summary["conflicting_groups"],
+            "disputed_owner_groups": summary["disputed_owner_groups"],
+            "distinct_confirmed_defects": summary["distinct_confirmed_defects"],
+            "confirmed_buckets": summary["confirmed_buckets"],
+            "raw_real_rows": summary["raw_real_rows"],
+            "by_review": summary["by_review"],
+        },
+        summary,
+    )
 
 
-def _matches(pattern: re.Pattern[str]):
+def _matches(pattern: re.Pattern[str]) -> Callable[[Any], bool]:
     return lambda v: type(v) is str and pattern.fullmatch(v) is not None
 
 
@@ -974,72 +1163,110 @@ ATTEMPT_FIELDS: dict[str, Any] = {
 }
 
 
+def _provenance_is_disputed(row: dict[str, Any], field: str) -> bool:
+    prov = row.get("provenance")
+    if type(prov) is not dict:
+        return False
+    claim = prov.get(field)
+    return type(claim) is dict and claim.get("assurance") == "disputed"
+
+
 def _check_attempt_rows(rows: list[dict[str, Any]], rel: str, pr_num: int) -> None:
     events: set[str] = set()
     settled: dict[tuple[str, str, str], Any] = {}
+    attempts_by_id: dict[str, dict[str, Any]] = {}
     for line_no, row in enumerate(rows, 1):
         if row["pull_request"] != pr_num:
-            raise ReviewReportError(f"{rel}:{line_no}: pull_request does not match filename")
+            raise ReviewReportError(f"{rel!r}:{line_no}: pull_request does not match filename")
         eid = row["event_id"]
         if eid in events:
-            raise ReviewReportError(f"{rel}:{line_no}: repeated event_id")
+            raise ReviewReportError(f"{rel!r}:{line_no}: repeated event_id")
         events.add(eid)
-        provenance = row.get("provenance") if type(row.get("provenance")) is dict else {}
+        if "provenance" in row and row["provenance"] is not None and type(row["provenance"]) is not dict:
+            raise ReviewReportError(f"{rel!r}:{line_no}: invalid provenance")
+        for field in ("head_sha", "reviewer"):
+            if row[field] is None and not _provenance_is_disputed(row, field):
+                raise ReviewReportError(f"{rel!r}:{line_no}: invalid {field}")
+        attempts_by_id[row["attempt_id"]] = row
         for key, fields in (
             ("assignment_id", ("pull_request", "head_sha", "reviewer")),
             ("attempt_id", ("assignment_id", "attempt_number", "retry_of")),
         ):
             for field in fields:
-                claim = provenance.get(field) if type(provenance.get(field)) is dict else {}
-                if field in ("head_sha", "reviewer") and claim.get("assurance") == "disputed":
+                if field in ("head_sha", "reviewer") and _provenance_is_disputed(row, field):
                     continue
                 known = settled.setdefault((key, row[key], field), row[field])
                 if known != row[field]:
-                    raise ReviewReportError(f"{rel}:{line_no}: conflicting {key}")
+                    raise ReviewReportError(f"{rel!r}:{line_no}: conflicting {key}")
         attempt_num, retry_of = row["attempt_number"], row["retry_of"]
         if attempt_num is None:
             if row["status"] != "ambiguous" or retry_of is not None:
-                raise ReviewReportError(f"{rel}:{line_no}: invalid attempt_number/retry_of")
+                raise ReviewReportError(f"{rel!r}:{line_no}: invalid attempt_number/retry_of")
         elif (attempt_num > 1) != (retry_of is not None):
-            raise ReviewReportError(f"{rel}:{line_no}: invalid attempt_number/retry_of")
+            raise ReviewReportError(f"{rel!r}:{line_no}: invalid attempt_number/retry_of")
+    for line_no, row in enumerate(rows, 1):
+        retry_of = row["retry_of"]
+        if retry_of is None:
+            continue
+        earlier = attempts_by_id.get(retry_of)
+        if earlier is not None and (
+            earlier["assignment_id"] != row["assignment_id"]
+            or earlier["attempt_number"] not in (None, row["attempt_number"] - 1)
+        ):
+            raise ReviewReportError(f"{rel!r}:{line_no}: invalid retry_of target")
 
 
-def _load_attempt_files(
-    root: Path, manifest: dict[str, Any]
-) -> tuple[dict[int, str], pl.DataFrame]:
+def _load_attempt_files(verified: dict[str, bytes]) -> tuple[dict[int, str], pl.DataFrame]:
     attempt_files: dict[int, str] = {}
     event_rows: list[dict[str, Any]] = []
-    for entry in sorted(manifest["files"], key=lambda item: item["path"]):
-        rel = entry["path"]
+    record_dirs = set(RECORD_DIRS.values())
+    seen_events: set[str] = set()
+    attempt_pr: dict[str, int] = {}
+    assignment_pr: dict[str, int] = {}
+
+    for rel in sorted(verified):
         posix = PurePosixPath(rel)
-        if posix.parent.as_posix() not in RECORD_DIRS.values():
+        if posix.parent.as_posix() not in record_dirs:
             continue
-        name = posix.name
-        if not (name.startswith("pr-") and name.endswith(".attempts.jsonl")):
+        pr_num = _parse_pr_filename(rel, posix.name, ".attempts.jsonl")
+        if pr_num is None:
             continue
-        pr_str = name[3 : -len(".attempts.jsonl")]
-        if not pr_str.isdigit():
-            raise ReviewReportError(f"{rel}: unrecognized attempts filename")
-        pr_num = int(pr_str)
         if pr_num in attempt_files:
-            raise ReviewReportError(f"{rel}: duplicate attempts file for PR {pr_num}")
+            raise ReviewReportError(f"{rel!r}: duplicate attempts file for PR {pr_num}")
         attempt_files[pr_num] = rel
-        rows = _read_jsonl(root, rel, ATTEMPT_FIELDS)
+        rows = _parse_jsonl(verified[rel], rel, ATTEMPT_FIELDS)
         _check_attempt_rows(rows, rel, pr_num)
         for row_index, row in enumerate(rows):
+            eid = row["event_id"]
+            if eid in seen_events:
+                raise ReviewReportError(f"{rel!r}: cross-file duplicate event_id {eid!r}")
+            seen_events.add(eid)
+            aid = row["attempt_id"]
+            if aid in attempt_pr and attempt_pr[aid] != pr_num:
+                raise ReviewReportError(
+                    f"{rel!r}: cross-file duplicate attempt_id {aid!r} (PR {attempt_pr[aid]} vs {pr_num})"
+                )
+            attempt_pr[aid] = pr_num
+            asg = row["assignment_id"]
+            if asg in assignment_pr and assignment_pr[asg] != pr_num:
+                raise ReviewReportError(
+                    f"{rel!r}: cross-file duplicate assignment_id {asg!r} (PR {assignment_pr[asg]} vs {pr_num})"
+                )
+            assignment_pr[asg] = pr_num
             event_rows.append(
                 {
                     "pull_request": pr_num,
                     "source_file": rel,
                     "row_index": row_index,
-                    "assignment_id": row["assignment_id"],
-                    "attempt_id": row["attempt_id"],
+                    "assignment_id": asg,
+                    "attempt_id": aid,
                     "attempt_number": row["attempt_number"],
                     "retry_of": row["retry_of"],
                     "head_sha": row["head_sha"],
                     "reviewer": row["reviewer"],
                     "primary_author": row["primary_author"],
                     "captured_at": row["captured_at"],
+                    "captured_at_dt": datetime.fromisoformat(row["captured_at"]),
                     "status": row["status"],
                     "status_rank": 0 if row["status"] == "pending" else 1,
                 }
@@ -1056,6 +1283,7 @@ def _load_attempt_files(
         "reviewer": pl.String,
         "primary_author": pl.String,
         "captured_at": pl.String,
+        "captured_at_dt": pl.Datetime(time_unit="us", time_zone="UTC"),
         "status": pl.String,
         "status_rank": pl.Int64,
     }
@@ -1081,9 +1309,11 @@ def _reduce_attempts_df(events_df: pl.DataFrame) -> pl.DataFrame:
     if events_df.is_empty():
         return pl.DataFrame([], schema=schema)
 
-    ordered = events_df.sort(["pull_request", "captured_at", "status_rank", "row_index"])
-    final_heads = ordered.group_by("pull_request", maintain_order=True).agg(
-        pl.col("head_sha").last().alias("final_head_sha")
+    ordered = events_df.sort(["pull_request", "captured_at_dt", "status_rank", "row_index"])
+    final_heads = (
+        ordered.filter(pl.col("head_sha").is_not_null() & (pl.col("status") != "ambiguous"))
+        .group_by("pull_request", maintain_order=True)
+        .agg(pl.col("head_sha").last().alias("final_head_sha"))
     )
     reduced = (
         ordered.group_by("attempt_id", maintain_order=True)
@@ -1099,7 +1329,7 @@ def _reduce_attempts_df(events_df: pl.DataFrame) -> pl.DataFrame:
         .join(final_heads, on="pull_request", how="left")
         .with_columns(
             pl.col("retry_of").is_not_null().alias("is_retry"),
-            (pl.col("head_sha") == pl.col("final_head_sha")).alias("on_final_head"),
+            (pl.col("head_sha") == pl.col("final_head_sha")).fill_null(False).alias("on_final_head"),
         )
         .with_columns(
             pl.when(pl.col("final_status") == "superseded")
@@ -1123,8 +1353,12 @@ def _summarize_attempt_counts(attempts_df: pl.DataFrame) -> dict[str, Any]:
     started = attempts_df.height
     retries = int(attempts_df.filter(pl.col("is_retry")).height)
     completed = int(attempts_df.filter(pl.col("final_status") == "completed").height)
-    completed_final = int(
-        attempts_df.filter((pl.col("final_status") == "completed") & pl.col("on_final_head")).height
+    completed_final_rows = attempts_df.filter(
+        (pl.col("final_status") == "completed") & pl.col("on_final_head")
+    )
+    completed_final = int(completed_final_rows.height)
+    completed_assignments_final = (
+        int(completed_final_rows["assignment_id"].n_unique()) if completed_final else 0
     )
     timed_out = int(attempts_df.filter(pl.col("final_status") == "timed_out").height)
     superseded = int(attempts_df.filter(pl.col("stale_kind") == "superseded").height)
@@ -1140,7 +1374,7 @@ def _summarize_attempt_counts(attempts_df: pl.DataFrame) -> dict[str, Any]:
     )
     other = {
         status: int(attempts_df.filter(pl.col("final_status") == status).height)
-        for status in OTHER_STATUSES
+        for status in NON_TERMINAL_OR_FAILED_STATUSES
     }
     return {
         "started": started,
@@ -1154,7 +1388,7 @@ def _summarize_attempt_counts(attempts_df: pl.DataFrame) -> dict[str, Any]:
         "assignments_total": assignments_total,
         "assignments_final_head": assignments_final,
         "other_statuses": other,
-        "final_head_completion_rate": _rate(completed_final, assignments_final),
+        "final_head_completion_rate": _rate(completed_assignments_final, assignments_final),
         "attempt_completion_rate": _rate(completed, started),
         "timeout_rate": _rate(timed_out, started),
         "stale_rate": _rate(made_stale, started),
@@ -1163,6 +1397,7 @@ def _summarize_attempt_counts(attempts_df: pl.DataFrame) -> dict[str, Any]:
 
 def _summarize_attempts(attempts_df: pl.DataFrame) -> dict[str, Any]:
     totals = _summarize_attempt_counts(attempts_df)
+    unattributed = int(attempts_df.filter(pl.col("reviewer").is_null()).height)
     by_reviewer: list[dict[str, Any]] = []
     if not attempts_df.is_empty():
         reviewers = sorted(
@@ -1171,17 +1406,17 @@ def _summarize_attempts(attempts_df: pl.DataFrame) -> dict[str, Any]:
         for rev in reviewers:
             sub = attempts_df.filter(pl.col("reviewer") == rev)
             by_reviewer.append({"reviewer": rev, **_summarize_attempt_counts(sub)})
-    return {**totals, "by_reviewer": by_reviewer}
+    return {**totals, "unattributed_reviewer_attempts": unattributed, "by_reviewer": by_reviewer}
 
 
-def _milestone_attempts(
-    ms_df: pl.DataFrame, attempt_files: dict[int, str], attempts_df: pl.DataFrame
+def _scope_attempts(
+    scope_df: pl.DataFrame, attempt_files: dict[int, str], attempts_df: pl.DataFrame
 ) -> dict[str, Any]:
-    pr_numbers = ms_df["pull_request"].to_list()
+    pr_numbers = scope_df["pull_request"].to_list()
     observed_prs = sorted(pr for pr in pr_numbers if pr in attempt_files)
     owed_prs = sorted(
         row["pull_request"]
-        for row in ms_df.iter_rows(named=True)
+        for row in scope_df.iter_rows(named=True)
         if row["pull_request"] > BOOTSTRAP_PR
         and not row["bot"]
         and not row["docs_only"]
@@ -1211,6 +1446,7 @@ def _milestone_attempts(
             "made_stale_invalidated_after_completion": None,
             "assignments_total": None,
             "assignments_final_head": None,
+            "unattributed_reviewer_attempts": None,
             "other_statuses": None,
             "final_head_completion_rate": _rate(None, None),
             "attempt_completion_rate": _rate(None, None),
@@ -1234,8 +1470,9 @@ def _milestone_attempts(
     }
 
 
-def _defect_denominators(findings_block: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
-    detail = findings_block.pop("_detail", None)
+def _split_defect_counts(
+    detail: dict[str, Any] | None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
     if detail is None:
         return (
             {
@@ -1249,6 +1486,7 @@ def _defect_denominators(findings_block: dict[str, Any]) -> tuple[dict[str, Any]
                 "post_pr_only": None,
                 "owner_confirmed_groups": None,
                 "agent_assessed_groups": None,
+                "owner_disputed_or_overruled_groups": None,
                 "conflicting_groups": [],
                 "buckets": None,
                 "post_pr_buckets": None,
@@ -1265,6 +1503,7 @@ def _defect_denominators(findings_block: dict[str, Any]) -> tuple[dict[str, Any]
         "post_pr_only": detail["historical_post_pr_only"],
         "owner_confirmed_groups": detail["owner_confirmed_real_groups"],
         "agent_assessed_groups": detail["agent_assessed_real_groups"],
+        "owner_disputed_or_overruled_groups": detail["owner_disputed_or_overruled_groups"],
         "conflicting_groups": detail["conflicting_groups"],
         "buckets": detail["historical_buckets"],
         "post_pr_buckets": detail["historical_post_pr_buckets"],
@@ -1279,9 +1518,9 @@ def _build_policy_or_cohort_entry(
     attempt_files: dict[int, str],
     attempts_df: pl.DataFrame,
 ) -> dict[str, Any]:
-    findings_block = _milestone_findings(frame, pr_files, findings_df)
-    confirmed, historical = _defect_denominators(findings_block)
-    attempts_block = _milestone_attempts(frame, attempt_files, attempts_df)
+    findings_block, detail = _scope_findings(frame, pr_files, findings_df)
+    confirmed, historical = _split_defect_counts(detail)
+    attempts_block = _scope_attempts(frame, attempt_files, attempts_df)
     return {
         "merged_prs": frame.height,
         "pull_requests": sorted(frame["pull_request"].to_list()),
@@ -1294,34 +1533,46 @@ def _build_policy_or_cohort_entry(
     }
 
 
-def _m4_reference_cohorts(pulls_df: pl.DataFrame, findings_df: pl.DataFrame) -> dict[str, Any]:
-    pub17 = pulls_df.filter(
+def _pub17_frame(pulls_df: pl.DataFrame) -> pl.DataFrame:
+    return pulls_df.filter(
         pl.col("pull_request").is_in(list(M4_CODE_PRS)) & pl.col("m4_code")
     ).sort("elapsed_seconds", "pull_request")
+
+
+def _m4_reference_cohorts(
+    pub17: pl.DataFrame,
+    pulls_df: pl.DataFrame,
+    pr_files: dict[int, str],
+    findings_df: pl.DataFrame,
+) -> dict[str, Any]:
     std18 = pulls_df.filter(
         pl.col("pull_request").is_in(list(M4_STANDARDIZED_PRS)) & pl.col("m4_code")
     ).sort("elapsed_seconds", "pull_request")
     pub_stats = _delivery_quantiles(pub17, excluded_count=0, exclusions={})
     std_stats = _delivery_quantiles(std18, excluded_count=0, exclusions={})
-    pub17_findings = _summarize_findings_subset(
-        findings_df.filter(pl.col("pull_request").is_in(pub17["pull_request"].to_list())),
-        file_count=pub17.height,
-    )
-    coderabbit_pub17 = next(
-        (
-            row["unique_buckets"]["real_code_bug"]
-            for row in pub17_findings["by_review"]
-            if row["reviewer"] == "coderabbit"
-        ),
-        0,
-    )
+    pub17_prs = pub17["pull_request"].to_list()
+    if any(pr in pr_files for pr in pub17_prs):
+        pub17_findings = _summarize_findings_subset(
+            findings_df.filter(pl.col("pull_request").is_in(pub17_prs)),
+            file_count=sum(1 for pr in pub17_prs if pr in pr_files),
+        )
+        coderabbit_pub17: int | None = next(
+            (
+                row["unique_buckets"]["real_code_bug"]
+                for row in pub17_findings["by_review"]
+                if row["reviewer"] == "coderabbit"
+            ),
+            0,
+        )
+    else:
+        coderabbit_pub17 = None
     retro_df = findings_df.filter(pl.col("pull_request").is_in(list(M4_LEDGERS)))
     retro_summary = _summarize_findings_subset(retro_df, file_count=len(M4_LEDGERS))
     return {
         "published_17_code_prs": {
             "definition": "M4 code PRs in #147-#181 excluding bots, docs/, .agents/, .coderabbit.yaml",
             "count": pub_stats["population"],
-            "pull_requests": pub17["pull_request"].to_list(),
+            "pull_requests": pub17_prs,
             "median_seconds": pub_stats["median_seconds"],
             "median_minutes": pub_stats["median_minutes"],
             "p90_seconds": pub_stats["p90_seconds"],
@@ -1346,21 +1597,141 @@ def _m4_reference_cohorts(pulls_df: pl.DataFrame, findings_df: pl.DataFrame) -> 
     }
 
 
+def _build_trace(
+    pub17: pl.DataFrame,
+    pulls_df: pl.DataFrame,
+    findings_df: pl.DataFrame,
+    attempts_df: pl.DataFrame,
+) -> dict[str, Any]:
+    m4_prs = pulls_df.filter(pl.col("milestone") == 4)["pull_request"].to_list()
+    m5_prs = pulls_df.filter(pl.col("milestone") == 5)["pull_request"].to_list()
+
+    stale_df = attempts_df.filter(
+        pl.col("pull_request").is_in(m5_prs) & pl.col("stale_kind").is_not_null()
+    ).sort(["pull_request", "reviewer", "attempt_id"])
+    stale_items = [
+        {
+            "pull_request": int(row["pull_request"]),
+            "source_file": row["source_file"],
+            "attempt_id": row["attempt_id"],
+            "reviewer": row["reviewer"],
+            "head_sha": row["head_sha"],
+            "final_head_sha": row["final_head_sha"],
+            "stale_kind": row["stale_kind"],
+        }
+        for row in stale_df.iter_rows(named=True)
+    ]
+
+    confirmed_items: list[dict[str, Any]] = []
+    m4_findings = findings_df.filter(pl.col("pull_request").is_in(m4_prs))
+    if not m4_findings.is_empty():
+        ordered = m4_findings.sort("pull_request", "row_index")
+        groups = ordered.group_by(["pull_request", "group_id"], maintain_order=True).agg(
+            pl.col("source_file").first(),
+            pl.col("id").alias("contributing_rows"),
+            pl.col("reviewer").unique().sort().alias("reviewers"),
+            pl.col("id").filter(pl.col("verdict_by") == "owner").alias("owner_rows"),
+            pl.col("verdict")
+            .filter(pl.col("verdict_by") == "owner")
+            .unique()
+            .alias("owner_verdicts"),
+        )
+        for row in groups.iter_rows(named=True):
+            verdicts = row["owner_verdicts"]
+            if len(verdicts) == 1 and verdicts[0] in REAL_VERDICTS:
+                confirmed_items.append(
+                    {
+                        "pull_request": int(row["pull_request"]),
+                        "group_id": row["group_id"],
+                        "source_file": row["source_file"],
+                        "verdict": verdicts[0],
+                        "owner_rows": sorted(row["owner_rows"]),
+                        "reviewers": list(row["reviewers"]),
+                        "contributing_rows": list(row["contributing_rows"]),
+                    }
+                )
+
+    sorted_prs = [
+        {"pull_request": int(row["pull_request"]), "elapsed_seconds": float(row["elapsed_seconds"])}
+        for row in pub17.iter_rows(named=True)
+    ]
+    med_s = (
+        float(pub17.select(pl.col("elapsed_seconds").quantile(0.5, interpolation=QUANTILE_METHOD)).item())
+        if pub17.height
+        else None
+    )
+    mid_pr = sorted_prs[len(sorted_prs) // 2]["pull_request"] if len(sorted_prs) % 2 == 1 else None
+    return {
+        "m5_attempts_made_stale": {"count": len(stale_items), "items": stale_items},
+        "m4_owner_confirmed_defects": {"count": len(confirmed_items), "items": confirmed_items},
+        "m4_published_17_code_median": {
+            "count": len(sorted_prs),
+            "median_seconds": med_s,
+            "median_pr": mid_pr,
+            "source_file": PULLS_PATH,
+            "sorted_prs": sorted_prs,
+        },
+    }
+
+
+def _collect_optional_gap_warnings(report: dict[str, Any]) -> list[str]:
+    warnings: list[str] = []
+    for ms in report["milestones"]:
+        tag = f"M{ms['milestone']}"
+        f_blk = ms["findings"]
+        a_blk = ms["attempts"]
+        if f_blk["missing_record_prs"]:
+            warnings.append(f"{tag} missing finding records: PR {_fmt_prs(f_blk['missing_record_prs'])}")
+        if f_blk["empty_record_prs"]:
+            warnings.append(f"{tag} empty finding records: PR {_fmt_prs(f_blk['empty_record_prs'])}")
+        if f_blk["extra_exempt_observed_prs"]:
+            warnings.append(
+                f"{tag} extra-exempt finding records: PR {_fmt_prs(f_blk['extra_exempt_observed_prs'])}"
+            )
+        if f_blk["conflicting_groups"]:
+            warnings.append(
+                f"{tag} conflicting finding groups: {','.join(f_blk['conflicting_groups'])}"
+            )
+        if f_blk["disputed_owner_groups"]:
+            warnings.append(
+                f"{tag} disputed owner groups: {','.join(f_blk['disputed_owner_groups'])}"
+            )
+        if a_blk["missing_record_prs"]:
+            warnings.append(f"{tag} missing attempt records: PR {_fmt_prs(a_blk['missing_record_prs'])}")
+        if a_blk["empty_record_prs"]:
+            warnings.append(f"{tag} empty attempt records: PR {_fmt_prs(a_blk['empty_record_prs'])}")
+        if a_blk["extra_exempt_observed_prs"]:
+            warnings.append(
+                f"{tag} extra-exempt attempt records: PR {_fmt_prs(a_blk['extra_exempt_observed_prs'])}"
+            )
+        if a_blk["unattributed_reviewer_attempts"]:
+            warnings.append(
+                f"{tag} attempts with unattributed reviewer: {a_blk['unattributed_reviewer_attempts']}"
+            )
+    for item in report["pending_cohorts"]:
+        warnings.append(f"pending cohort {item['cohort_id']}: {item['coverage']}")
+    return warnings
+
+
 def build_report(root: Path) -> dict[str, Any]:
     """Validate #256's frozen evidence under root and compute the M6 report with Polars."""
-    manifest, manifest_sha = _load_manifest(root)
-    _verify_manifest_files(root, manifest)
-    pulls_df, excluded_not_merged, unresolved = _load_pulls_df(root, manifest)
-    pr_files, findings_df, closing_reviews = _load_review_files(root, manifest)
-    attempt_files, events_df = _load_attempt_files(root, manifest)
+    root_fd = _open_dir_nofollow(root, allow_root_symlink=True)
+    try:
+        manifest, manifest_sha = _load_manifest(root_fd)
+        verified = _verify_manifest_files(root_fd, manifest)
+    finally:
+        os.close(root_fd)
+
+    pulls_df, excluded_not_merged, unresolved = _load_pulls_df(verified, manifest)
+    pr_files, findings_df = _load_review_files(verified)
+    attempt_files, events_df = _load_attempt_files(verified)
     attempts_df = _reduce_attempts_df(events_df)
 
     milestones_out: list[dict[str, Any]] = []
     for window in manifest["milestones"]:
         ms = window["milestone"]
         ms_df = pulls_df.filter(pl.col("milestone") == ms)
-        findings_block = _milestone_findings(ms_df, pr_files, findings_df)
-        findings_block.pop("_detail", None)
+        findings_block, _ = _scope_findings(ms_df, pr_files, findings_df)
         milestones_out.append(
             {
                 "milestone": ms,
@@ -1375,7 +1746,7 @@ def build_report(root: Path) -> dict[str, Any]:
                 },
                 "delivery_time": _delivery_block(ms_df),
                 "findings": findings_block,
-                "attempts": _milestone_attempts(ms_df, attempt_files, attempts_df),
+                "attempts": _scope_attempts(ms_df, attempt_files, attempts_df),
             }
         )
 
@@ -1391,14 +1762,14 @@ def build_report(root: Path) -> dict[str, Any]:
                 ),
             }
         )
-    if not pulls_df.filter(pl.col("policy_id") == "m6_one_reviewer").is_empty():
-        pol_df = pulls_df.filter(pl.col("policy_id") == "m6_one_reviewer")
+    m6_df = pulls_df.filter(pl.col("policy_id") == "m6_one_reviewer")
+    if not m6_df.is_empty():
         policies_out.append(
             {
                 "policy_id": "m6_one_reviewer",
                 "description": "M6+ PRs under ADR-0007 one-reviewer policy",
                 **_build_policy_or_cohort_entry(
-                    pol_df, pr_files, findings_df, attempt_files, attempts_df
+                    m6_df, pr_files, findings_df, attempt_files, attempts_df
                 ),
             }
         )
@@ -1426,8 +1797,9 @@ def build_report(root: Path) -> dict[str, Any]:
             {"cohort_id": cohort_id, "policy_id": "m5_two_reviewers", "description": description, **entry}
         )
 
+    pub17 = _pub17_frame(pulls_df)
     github = manifest["github"]
-    return {
+    report: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
         "calculation_version": CALCULATION_VERSION,
         "quantile_method": QUANTILE_METHOD,
@@ -1451,83 +1823,16 @@ def build_report(root: Path) -> dict[str, Any]:
         "policies": policies_out,
         "cohorts": cohorts_out,
         "pending_cohorts": [dict(item) for item in PENDING_COHORTS],
-        "milestone_closing_reviews": closing_reviews,
-        "m4_reference_cohorts": _m4_reference_cohorts(pulls_df, findings_df),
-        "trace": _build_trace(pulls_df, findings_df, attempts_df),
+        "m4_reference_cohorts": _m4_reference_cohorts(pub17, pulls_df, pr_files, findings_df),
+        "trace": _build_trace(pub17, pulls_df, findings_df, attempts_df),
+        "warnings": [],
     }
+    report["warnings"] = _collect_optional_gap_warnings(report)
+    return report
 
 
-def _build_trace(
-    pulls_df: pl.DataFrame, findings_df: pl.DataFrame, attempts_df: pl.DataFrame
-) -> dict[str, Any]:
-    stale_df = attempts_df.filter(pl.col("stale_kind").is_not_null()).sort(
-        ["pull_request", "reviewer", "attempt_id"]
-    )
-    stale_items = [
-        {
-            "pull_request": int(row["pull_request"]),
-            "source_file": row["source_file"],
-            "attempt_id": row["attempt_id"],
-            "reviewer": row["reviewer"],
-            "head_sha": row["head_sha"],
-            "final_head_sha": row["final_head_sha"],
-            "stale_kind": row["stale_kind"],
-        }
-        for row in stale_df.iter_rows(named=True)
-    ]
-
-    confirmed_items: list[dict[str, Any]] = []
-    if not findings_df.is_empty():
-        ordered = findings_df.sort("pull_request", "row_index")
-        groups = ordered.group_by(["pull_request", "group_id"], maintain_order=True).agg(
-            pl.col("source_file").first(),
-            pl.col("id").alias("contributing_rows"),
-            pl.col("reviewer").unique().sort().alias("reviewers"),
-            pl.col("id").filter(pl.col("verdict_by") == "owner").alias("owner_rows"),
-            pl.col("verdict")
-            .filter(pl.col("verdict_by") == "owner")
-            .unique()
-            .alias("owner_verdicts"),
-        )
-        for row in groups.iter_rows(named=True):
-            verdicts = row["owner_verdicts"]
-            if len(verdicts) == 1 and verdicts[0] in REAL_VERDICTS:
-                confirmed_items.append(
-                    {
-                        "pull_request": int(row["pull_request"]),
-                        "group_id": row["group_id"],
-                        "source_file": row["source_file"],
-                        "verdict": verdicts[0],
-                        "owner_rows": sorted(row["owner_rows"]),
-                        "reviewers": list(row["reviewers"]),
-                        "contributing_rows": list(row["contributing_rows"]),
-                    }
-                )
-
-    pub17 = pulls_df.filter(
-        pl.col("pull_request").is_in(list(M4_CODE_PRS)) & pl.col("m4_code")
-    ).sort("elapsed_seconds", "pull_request")
-    sorted_prs = [
-        {"pull_request": int(row["pull_request"]), "elapsed_seconds": float(row["elapsed_seconds"])}
-        for row in pub17.iter_rows(named=True)
-    ]
-    med_s = (
-        float(pub17.select(pl.col("elapsed_seconds").quantile(0.5, interpolation=QUANTILE_METHOD)).item())
-        if pub17.height
-        else None
-    )
-    mid_pr = sorted_prs[len(sorted_prs) // 2]["pull_request"] if len(sorted_prs) % 2 == 1 else None
-    return {
-        "m5_attempts_made_stale": {"count": len(stale_items), "items": stale_items},
-        "m4_owner_confirmed_defects": {"count": len(confirmed_items), "items": confirmed_items},
-        "m4_published_17_code_median": {
-            "count": len(sorted_prs),
-            "median_seconds": med_s,
-            "median_pr": mid_pr,
-            "source_file": PULLS_PATH,
-            "sorted_prs": sorted_prs,
-        },
-    }
+def _fmt_val(value: Any) -> str:
+    return "null" if value is None else str(value)
 
 
 def _fmt_num(value: float | None, digits: int | None = None) -> str:
@@ -1553,10 +1858,107 @@ def _fmt_prs(prs: list[int]) -> str:
     return ",".join(str(pr) for pr in prs) if prs else "none"
 
 
-def render_markdown(report: dict[str, Any]) -> str:
-    """Render the single Polars report object deterministically as Markdown."""
+def _fmt_ids(ids: list[str]) -> str:
+    return ",".join(ids) if ids else "none"
+
+
+def _fmt_buckets(buckets: dict[str, int] | None) -> str:
+    if buckets is None:
+        return "null"
+    return "/".join(str(buckets[key]) for key in BUCKET_ORDER)
+
+
+def _md_row(cells: Sequence[str]) -> str:
+    return "| " + " | ".join(cells) + " |"
+
+
+def _md_sep(count: int) -> str:
+    return _md_row(["---"] * count)
+
+
+def _fpr_scopes(report: dict[str, Any]) -> list[tuple[str, list[dict[str, Any]]]]:
+    retro = report["m4_reference_cohorts"]["retro_27_ledgers"]
+    return [
+        ("M4_retro_27", retro["by_review"]),
+        *[
+            (f"M{ms['milestone']}", ms["findings"]["by_review"])
+            for ms in report["milestones"]
+            if ms["findings"]["by_review"]
+        ],
+    ]
+
+
+def _attempt_reviewer_rows(report: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    rows: list[tuple[str, dict[str, Any]]] = []
+    for ms in report["milestones"]:
+        for rev in ms["attempts"]["by_reviewer"]:
+            rows.append((f"M{ms['milestone']}", rev))
+    return rows
+
+
+def _worked_trace_bullets(trace: dict[str, Any]) -> list[str]:
+    med = trace["m4_published_17_code_median"]
+    conf = trace["m4_owner_confirmed_defects"]
+    stale = trace["m5_attempts_made_stale"]
+    return [
+        (
+            f"- m4_published_17_code_median: count={med['count']}, "
+            f"median_seconds={_fmt_num(med['median_seconds'], 1)}, "
+            f"median_pr={_fmt_num(med['median_pr'])}, source={med['source_file']}"
+        ),
+        f"- m4_owner_confirmed_defects: count={conf['count']}",
+        f"- m5_attempts_made_stale: count={stale['count']}",
+    ]
+
+
+def _metadata_pairs(report: dict[str, Any]) -> list[tuple[str, str]]:
     manifest = report["manifest"]
     pop = report["population"]
+    tol = report["tolerances"]
+    return [
+        ("schema_version", _fmt_val(report["schema_version"])),
+        ("calculation_version", _fmt_val(report["calculation_version"])),
+        ("quantile_method", _fmt_val(report["quantile_method"])),
+        ("manifest_version", _fmt_val(manifest["version"])),
+        ("manifest_file_count", _fmt_val(manifest["file_count"])),
+        ("manifest_last_pull_request", _fmt_val(manifest["last_pull_request"])),
+        ("manifest_main_at", _fmt_val(manifest["main_at"])),
+        ("manifest_extracted_from", _fmt_val(manifest["extracted_from"])),
+        ("manifest_extracted_to", _fmt_val(manifest["extracted_to"])),
+        ("manifest_api_version", _fmt_val(manifest["api_version"])),
+        ("manifest_sha256", _fmt_val(manifest["sha256"])),
+        ("merged_to_main", _fmt_val(pop["merged_to_main"])),
+        ("unresolved_milestones", _fmt_val(pop["unresolved_milestones"])),
+        ("excluded_not_merged_to_main", _fmt_prs(pop["excluded_not_merged_to_main"])),
+        ("tol_json_float_abs", _fmt_val(tol["json_float_abs"])),
+        ("tol_markdown_seconds_abs", _fmt_val(tol["markdown_seconds_abs"])),
+        ("tol_markdown_minutes_abs", _fmt_val(tol["markdown_minutes_abs"])),
+        ("tol_markdown_rate_abs", _fmt_val(tol["markdown_rate_abs"])),
+    ]
+
+
+def _retro_pairs(retro: dict[str, Any]) -> list[tuple[str, str]]:
+    return [
+        ("retro_files", str(retro["files"])),
+        ("retro_rows", str(retro["rows"])),
+        ("retro_groups", str(retro["groups"])),
+        ("retro_distinct_real", str(retro["distinct_historical_real_findings"])),
+        ("retro_real_code_bugs", str(retro["historical_buckets"]["real_code_bug"])),
+        ("retro_real_doc_errors", str(retro["historical_buckets"]["real_doc_error"])),
+        ("retro_real_test_gaps", str(retro["historical_buckets"]["real_test_gap"])),
+        ("retro_shared_real", str(retro["shared_real_groups"])),
+        ("retro_conflicts", str(len(retro["conflicting_groups"]))),
+        ("retro_conflicting_groups", _fmt_ids(retro["conflicting_groups"])),
+        ("retro_disputed_owner_groups", _fmt_ids(retro["disputed_owner_groups"])),
+        ("retro_confirmed_defects", str(retro["distinct_confirmed_defects"])),
+        ("retro_raw_real_total", str(retro["raw_real_rows"]["total"])),
+        ("retro_raw_real_agent", str(retro["raw_real_rows"]["agent"])),
+        ("retro_raw_real_owner", str(retro["raw_real_rows"]["owner"])),
+    ]
+
+
+def render_markdown(report: dict[str, Any]) -> str:
+    """Render the single Polars report object deterministically as Markdown."""
     lines: list[str] = [
         "# M6 Review & Delivery Report",
         "",
@@ -1564,47 +1966,90 @@ def render_markdown(report: dict[str, Any]) -> str:
         "",
         "## Metadata",
         "",
-        "| Field | Value |",
-        "| --- | --- |",
-        f"| schema_version | {report['schema_version']} |",
-        f"| calculation_version | {report['calculation_version']} |",
-        f"| quantile_method | {report['quantile_method']} |",
-        f"| manifest_version | {manifest['version']} |",
-        f"| manifest_file_count | {manifest['file_count']} |",
-        f"| manifest_last_pull_request | {manifest['last_pull_request']} |",
-        f"| manifest_main_at | {manifest['main_at']} |",
-        f"| merged_to_main | {pop['merged_to_main']} |",
-        f"| unresolved_milestones | {pop['unresolved_milestones']} |",
-        f"| excluded_not_merged_to_main | {_fmt_prs(pop['excluded_not_merged_to_main'])} |",
+        _md_row(HDR_METADATA),
+        _md_sep(len(HDR_METADATA)),
+        *[_md_row([k, v]) for k, v in _metadata_pairs(report)],
         "",
         "## Milestones",
         "",
-        (
-            "| Milestone | Merged | Carried over | Median (s) | Median (min) | P90 (s) | P90 (min) | "
-            "Finding completeness | Historical real | Confirmed | Missing findings | Empty findings | "
-            "Attempt completeness | Started | Completed (final) | Timed out | Made stale |"
-        ),
-        (
-            "| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: | ---: | --- | --- | "
-            "--- | ---: | ---: | ---: | ---: |"
-        ),
+        _md_row(HDR_MILESTONES),
+        _md_sep(len(HDR_MILESTONES)),
     ]
     for row in report["milestones"]:
         all_m = row["delivery_time"]["all_merged"]
         f_blk = row["findings"]
-        a_blk = row["attempts"]
         lines.append(
-            f"| M{row['milestone']} | {row['population']['merged_prs']} "
-            f"| {row['population']['carried_over']} "
-            f"| {_fmt_num(all_m['median_seconds'], 1)} | {_fmt_num(all_m['median_minutes'], 2)} "
-            f"| {_fmt_num(all_m['p90_seconds'], 1)} | {_fmt_num(all_m['p90_minutes'], 2)} "
-            f"| {_fmt_rate(f_blk['completeness'])} "
-            f"| {_fmt_num(f_blk['distinct_historical_real_findings'])} "
-            f"| {_fmt_num(f_blk['distinct_confirmed_defects'])} "
-            f"| {_fmt_prs(f_blk['missing_record_prs'])} | {_fmt_prs(f_blk['empty_record_prs'])} "
-            f"| {_fmt_rate(a_blk['completeness'])} "
-            f"| {_fmt_num(a_blk['started'])} | {_fmt_num(a_blk['completed_on_final_head'])} "
-            f"| {_fmt_num(a_blk['timed_out'])} | {_fmt_num(a_blk['made_stale'])} |"
+            _md_row(
+                [
+                    f"M{row['milestone']}",
+                    str(row["population"]["merged_prs"]),
+                    str(row["population"]["carried_over"]),
+                    _fmt_num(all_m["median_seconds"], 1),
+                    _fmt_num(all_m["median_minutes"], 2),
+                    _fmt_num(all_m["p90_seconds"], 1),
+                    _fmt_num(all_m["p90_minutes"], 2),
+                    _fmt_rate(f_blk["completeness"]),
+                    _fmt_num(f_blk["distinct_historical_real_findings"]),
+                    _fmt_num(f_blk["distinct_confirmed_defects"]),
+                    _fmt_prs(f_blk["missing_record_prs"]),
+                    _fmt_prs(f_blk["empty_record_prs"]),
+                    _fmt_prs(f_blk["extra_exempt_observed_prs"]),
+                ]
+            )
+        )
+
+    lines += ["", "## Milestone Population & Non-Docs Delivery", "", _md_row(HDR_MS_POP_NDNB), _md_sep(len(HDR_MS_POP_NDNB))]
+    for row in report["milestones"]:
+        pop = row["population"]
+        ndnb = row["delivery_time"]["non_docs_non_bot"]
+        lines.append(
+            _md_row(
+                [
+                    f"M{row['milestone']}",
+                    str(pop["bot"]),
+                    str(pop["docs_only"]),
+                    str(pop["archive_only"]),
+                    str(pop["code_prs_m4_rule"]),
+                    str(ndnb["population"]),
+                    str(ndnb["excluded_count"]),
+                    str(ndnb["exclusions"]["bot"]),
+                    str(ndnb["exclusions"]["docs_only"]),
+                    _fmt_num(ndnb["median_seconds"], 1),
+                    _fmt_num(ndnb["median_minutes"], 2),
+                    _fmt_num(ndnb["p90_seconds"], 1),
+                    _fmt_num(ndnb["p90_minutes"], 2),
+                ]
+            )
+        )
+
+    lines += ["", "## Milestone Attempts & Rates", "", _md_row(HDR_MS_ATTEMPTS), _md_sep(len(HDR_MS_ATTEMPTS))]
+    for row in report["milestones"]:
+        att = row["attempts"]
+        lines.append(
+            _md_row(
+                [
+                    f"M{row['milestone']}",
+                    _fmt_rate(att["completeness"]),
+                    _fmt_prs(att["missing_record_prs"]),
+                    _fmt_prs(att["empty_record_prs"]),
+                    _fmt_prs(att["extra_exempt_observed_prs"]),
+                    _fmt_num(att["started"]),
+                    _fmt_num(att["retries"]),
+                    _fmt_num(att["completed"]),
+                    _fmt_num(att["completed_on_final_head"]),
+                    _fmt_num(att["timed_out"]),
+                    _fmt_num(att["made_stale"]),
+                    _fmt_num(att["made_stale_superseded"]),
+                    _fmt_num(att["made_stale_invalidated_after_completion"]),
+                    _fmt_num(att["assignments_total"]),
+                    _fmt_num(att["assignments_final_head"]),
+                    _fmt_num(att["unattributed_reviewer_attempts"]),
+                    _fmt_rate(att["final_head_completion_rate"]),
+                    _fmt_rate(att["attempt_completion_rate"]),
+                    _fmt_rate(att["timeout_rate"]),
+                    _fmt_rate(att["stale_rate"]),
+                ]
+            )
         )
 
     m4_ref = report["m4_reference_cohorts"]
@@ -1615,247 +2060,256 @@ def render_markdown(report: dict[str, Any]) -> str:
         "",
         "## M4 Reference Cohorts",
         "",
-        "| Cohort | Count | Median (s) | Median (min) | Published (min) | CodeRabbit exclusive bugs |",
-        "| --- | ---: | ---: | ---: | ---: | ---: |",
-        (
-            f"| published_17_code_prs | {pub17['count']} | {_fmt_num(pub17['median_seconds'], 1)} "
-            f"| {_fmt_num(pub17['median_minutes'], 2)} | {pub17['published_median_minutes']} "
-            f"| {pub17['coderabbit_exclusive_bugs']} |"
+        _md_row(HDR_M4_COHORTS),
+        _md_sep(len(HDR_M4_COHORTS)),
+        _md_row(
+            [
+                "published_17_code_prs",
+                str(pub17["count"]),
+                _fmt_num(pub17["median_seconds"], 1),
+                _fmt_num(pub17["median_minutes"], 2),
+                _fmt_num(pub17["p90_seconds"], 1),
+                _fmt_num(pub17["p90_minutes"], 2),
+                _fmt_num(pub17["published_median_minutes"]),
+                _fmt_num(pub17["coderabbit_exclusive_bugs"]),
+            ]
         ),
-        (
-            f"| standardized_18_code_prs | {std18['count']} | {_fmt_num(std18['median_seconds'], 1)} "
-            f"| {_fmt_num(std18['median_minutes'], 2)} | null | null |"
+        _md_row(
+            [
+                "standardized_18_code_prs",
+                str(std18["count"]),
+                _fmt_num(std18["median_seconds"], 1),
+                _fmt_num(std18["median_minutes"], 2),
+                _fmt_num(std18["p90_seconds"], 1),
+                _fmt_num(std18["p90_minutes"], 2),
+                "null",
+                "null",
+            ]
         ),
         "",
-        "| Metric | Value |",
-        "| --- | --- |",
-        f"| retro_files | {retro['files']} |",
-        f"| retro_rows | {retro['rows']} |",
-        f"| retro_groups | {retro['groups']} |",
-        f"| retro_distinct_real | {retro['distinct_historical_real_findings']} |",
-        f"| retro_real_code_bugs | {retro['historical_buckets']['real_code_bug']} |",
-        f"| retro_real_doc_errors | {retro['historical_buckets']['real_doc_error']} |",
-        f"| retro_real_test_gaps | {retro['historical_buckets']['real_test_gap']} |",
-        f"| retro_shared_real | {retro['shared_real_groups']} |",
-        f"| retro_conflicts | {len(retro['conflicting_groups'])} |",
-        f"| retro_confirmed_defects | {retro['distinct_confirmed_defects']} |",
-        f"| retro_raw_real_total | {retro['raw_real_rows']['total']} |",
-        f"| retro_raw_real_agent | {retro['raw_real_rows']['agent']} |",
-        f"| retro_raw_real_owner | {retro['raw_real_rows']['owner']} |",
+        _md_row(HDR_M4_RETRO),
+        _md_sep(len(HDR_M4_RETRO)),
+        *[_md_row([k, v]) for k, v in _retro_pairs(retro)],
         "",
         "## Findings per Review",
         "",
-        "| Scope | Reviewer | Distinct real | Unique real | Shared real | Unique code | Unique doc | Unique test |",
-        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+        _md_row(HDR_FPR),
+        _md_sep(len(HDR_FPR)),
     ]
-    for scope, rows in (
-        ("M4_retro_27", retro["by_review"]),
-        *[
-            (f"M{ms['milestone']}", ms["findings"]["by_review"])
-            for ms in report["milestones"]
-            if ms["findings"]["by_review"]
-        ],
-    ):
+    for scope, rows in _fpr_scopes(report):
         for rev in rows:
             ub = rev["unique_buckets"]
             lines.append(
-                f"| {scope} | {rev['reviewer']} | {rev['distinct_real']} | {rev['unique_real']} "
-                f"| {rev['shared_real']} | {ub['real_code_bug']} | {ub['real_doc_error']} "
-                f"| {ub['real_test_gap']} |"
+                _md_row(
+                    [
+                        scope,
+                        rev["reviewer"],
+                        str(rev["distinct_real"]),
+                        str(rev["unique_real"]),
+                        str(rev["shared_real"]),
+                        str(ub["real_code_bug"]),
+                        str(ub["real_doc_error"]),
+                        str(ub["real_test_gap"]),
+                    ]
+                )
             )
 
-    lines += [
-        "",
-        "## Policies (never pooled)",
-        "",
-        (
-            "| Policy | Merged | Confirmed (all) | Confirmed (post-pr) | Historical (all) | "
-            "Historical (post-pr) | Agent groups | Owner groups | Finding completeness | Attempt completeness |"
-        ),
-        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |",
-    ]
+    lines += ["", "## Policies (never pooled)", "", _md_row(HDR_POLICIES), _md_sep(len(HDR_POLICIES))]
     for pol in report["policies"]:
         conf = pol["distinct_confirmed_defects"]
         hist = pol["distinct_historical_real_findings"]
+        all_m = pol["delivery_time"]["all_merged"]
         lines.append(
-            f"| {pol['policy_id']} | {pol['merged_prs']} "
-            f"| {_fmt_num(conf['all_stages'])} | {_fmt_num(conf['post_pr_only'])} "
-            f"| {_fmt_num(hist['all_stages'])} | {_fmt_num(hist['post_pr_only'])} "
-            f"| {_fmt_num(hist['agent_assessed_groups'])} "
-            f"| {_fmt_num(hist['owner_confirmed_groups'])} "
-            f"| {_fmt_rate(pol['findings']['completeness'])} "
-            f"| {_fmt_rate(pol['attempts']['completeness'])} |"
+            _md_row(
+                [
+                    pol["policy_id"],
+                    str(pol["merged_prs"]),
+                    _fmt_num(conf["all_stages"]),
+                    _fmt_num(conf["post_pr_only"]),
+                    _fmt_buckets(conf["buckets"]),
+                    _fmt_buckets(conf["post_pr_buckets"]),
+                    _fmt_num(hist["all_stages"]),
+                    _fmt_num(hist["post_pr_only"]),
+                    _fmt_buckets(hist["buckets"]),
+                    _fmt_buckets(hist["post_pr_buckets"]),
+                    _fmt_num(hist["agent_assessed_groups"]),
+                    _fmt_num(hist["owner_confirmed_groups"]),
+                    _fmt_num(hist["owner_disputed_or_overruled_groups"]),
+                    _fmt_num(all_m["median_minutes"], 2),
+                    _fmt_num(all_m["p90_minutes"], 2),
+                    _fmt_rate(pol["findings"]["completeness"]),
+                    _fmt_rate(pol["attempts"]["completeness"]),
+                ]
+            )
         )
 
-    lines += [
-        "",
-        "## M5 Cohorts (#241)",
-        "",
-        (
-            "| Cohort | Policy | PRs | Confirmed (all) | Historical (all) | Finding completeness | "
-            "Started | Completed (final) | Timed out | Made stale |"
-        ),
-        "| --- | --- | --- | ---: | ---: | --- | ---: | ---: | ---: | ---: |",
-    ]
+    lines += ["", "## M5 Cohorts (#241)", "", _md_row(HDR_COHORTS), _md_sep(len(HDR_COHORTS))]
     for cohort in report["cohorts"]:
+        conf = cohort["distinct_confirmed_defects"]
+        hist = cohort["distinct_historical_real_findings"]
         att = cohort["attempts"]
         lines.append(
-            f"| {cohort['cohort_id']} | {cohort['policy_id']} "
-            f"| {_fmt_prs(cohort['pull_requests'])} "
-            f"| {_fmt_num(cohort['distinct_confirmed_defects']['all_stages'])} "
-            f"| {_fmt_num(cohort['distinct_historical_real_findings']['all_stages'])} "
-            f"| {_fmt_rate(cohort['findings']['completeness'])} "
-            f"| {_fmt_num(att['started'])} | {_fmt_num(att['completed_on_final_head'])} "
-            f"| {_fmt_num(att['timed_out'])} | {_fmt_num(att['made_stale'])} |"
+            _md_row(
+                [
+                    cohort["cohort_id"],
+                    cohort["policy_id"],
+                    _fmt_prs(cohort["pull_requests"]),
+                    _fmt_num(conf["all_stages"]),
+                    _fmt_num(conf["post_pr_only"]),
+                    _fmt_num(hist["all_stages"]),
+                    _fmt_num(hist["post_pr_only"]),
+                    _fmt_rate(cohort["findings"]["completeness"]),
+                    _fmt_rate(att["completeness"]),
+                    _fmt_num(att["started"]),
+                    _fmt_num(att["retries"]),
+                    _fmt_num(att["completed"]),
+                    _fmt_num(att["completed_on_final_head"]),
+                    _fmt_num(att["timed_out"]),
+                    _fmt_num(att["made_stale"]),
+                    _fmt_rate(att["final_head_completion_rate"]),
+                    _fmt_rate(att["timeout_rate"]),
+                    _fmt_rate(att["stale_rate"]),
+                ]
+            )
         )
 
-    m5 = next((row for row in report["milestones"] if row["milestone"] == 5), None)
-    lines += [
-        "",
-        "## M5 Attempts by Reviewer",
-        "",
-        "| Reviewer | Started | Retries | Completed | Completed (final) | Timed out | Made stale | Superseded |",
-        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
-    ]
-    for rev in (m5["attempts"]["by_reviewer"] if m5 else []):
+    lines += ["", "## Attempts by Reviewer", "", _md_row(HDR_ATT_BY_REV), _md_sep(len(HDR_ATT_BY_REV))]
+    for scope, rev in _attempt_reviewer_rows(report):
         lines.append(
-            f"| {rev['reviewer']} | {rev['started']} | {rev['retries']} | {rev['completed']} "
-            f"| {rev['completed_on_final_head']} | {rev['timed_out']} | {rev['made_stale']} "
-            f"| {rev['made_stale_superseded']} |"
+            _md_row(
+                [
+                    scope,
+                    rev["reviewer"],
+                    str(rev["started"]),
+                    str(rev["retries"]),
+                    str(rev["completed"]),
+                    str(rev["completed_on_final_head"]),
+                    str(rev["timed_out"]),
+                    str(rev["made_stale"]),
+                    str(rev["made_stale_superseded"]),
+                    str(rev["made_stale_invalidated_after_completion"]),
+                    _fmt_rate(rev["final_head_completion_rate"]),
+                    _fmt_rate(rev["timeout_rate"]),
+                    _fmt_rate(rev["stale_rate"]),
+                ]
+            )
         )
 
-    lines += [
-        "",
-        "## Pending Cohorts",
-        "",
-        "| Cohort | Status | Coverage | Confirmed defects |",
-        "| --- | --- | --- | --- |",
-    ]
+    lines += ["", "## Pending Cohorts", "", _md_row(HDR_PENDING), _md_sep(len(HDR_PENDING))]
     for item in report["pending_cohorts"]:
         lines.append(
-            f"| {item['cohort_id']} | {item['status']} | {item['coverage']} "
-            f"| {_fmt_num(item['distinct_confirmed_defects'])} |"
+            _md_row(
+                [
+                    item["cohort_id"],
+                    item["status"],
+                    item["coverage"],
+                    _fmt_num(item["distinct_confirmed_defects"]),
+                    _fmt_num(item["distinct_historical_real_findings"]),
+                ]
+            )
         )
 
     trace = report["trace"]
-    med_trace = trace["m4_published_17_code_median"]
-    conf_trace = trace["m4_owner_confirmed_defects"]
-    stale_trace = trace["m5_attempts_made_stale"]
-    lines += [
-        "",
-        "## Worked Trace",
-        "",
-        (
-            f"- m4_published_17_code_median: count={med_trace['count']}, "
-            f"median_seconds={_fmt_num(med_trace['median_seconds'], 1)}, "
-            f"median_pr={_fmt_num(med_trace['median_pr'])}, source={med_trace['source_file']}"
-        ),
-        f"- m4_owner_confirmed_defects: count={conf_trace['count']}",
-        f"- m5_attempts_made_stale: count={stale_trace['count']}",
-        "",
-        "| PR | Reviewer | Attempt ID | Stale kind | Source |",
-        "| ---: | --- | --- | --- | --- |",
-    ]
-    for item in stale_trace["items"]:
+    lines += ["", "## Worked Trace", "", *_worked_trace_bullets(trace), ""]
+    lines += [_md_row(HDR_TRACE_CONF), _md_sep(len(HDR_TRACE_CONF))]
+    for item in trace["m4_owner_confirmed_defects"]["items"]:
         lines.append(
-            f"| {item['pull_request']} | {item['reviewer']} | {item['attempt_id']} "
-            f"| {item['stale_kind']} | {item['source_file']} |"
+            _md_row(
+                [
+                    str(item["pull_request"]),
+                    item["group_id"],
+                    item["verdict"],
+                    _fmt_ids(item["owner_rows"]),
+                    _fmt_ids(item["reviewers"]),
+                    item["source_file"],
+                ]
+            )
         )
+    lines += ["", _md_row(HDR_TRACE_STALE), _md_sep(len(HDR_TRACE_STALE))]
+    for item in trace["m5_attempts_made_stale"]["items"]:
+        lines.append(
+            _md_row(
+                [
+                    str(item["pull_request"]),
+                    _fmt_val(item["reviewer"]),
+                    item["attempt_id"],
+                    item["stale_kind"],
+                    item["source_file"],
+                ]
+            )
+        )
+
+    lines += ["", "## Warnings & Optional Gaps", ""]
+    if report["warnings"]:
+        lines.extend(f"- {warning}" for warning in report["warnings"])
+    else:
+        lines.append("- none")
 
     return "\n".join(lines) + "\n"
 
 
-def _parse_md_sections(md_text: str) -> dict[str, list[list[str]]]:
-    """Parse Markdown `## Heading` sections into lists of pipe-delimited table data rows."""
-    sections: dict[str, list[list[str]]] = {}
+def _parse_md_tables(md_text: str) -> dict[str, list[list[list[str]]]]:
+    """Parse Markdown `## Heading` sections into separate tables (each a list of rows)."""
+    sections: dict[str, list[list[list[str]]]] = {}
     current: str | None = None
+    in_table = False
     for raw_line in md_text.splitlines():
         line = raw_line.strip()
         if line.startswith("## "):
             current = line[3:].strip()
             sections.setdefault(current, [])
+            in_table = False
             continue
-        if current is None or not line.startswith("|") or not line.endswith("|"):
+        if current is None:
             continue
-        cells = [cell.strip() for cell in line[1:-1].split("|")]
-        if all(set(cell) <= {"-", ":", " "} and cell for cell in cells):
-            continue
-        sections[current].append(cells)
+        if line.startswith("|") and line.endswith("|"):
+            cells = [cell.strip() for cell in line[1:-1].split("|")]
+            if all(set(cell) <= {"-", ":", " "} and cell for cell in cells):
+                continue
+            if not in_table:
+                sections[current].append([])
+                in_table = True
+            sections[current][-1].append(cells)
+        else:
+            in_table = False
     return sections
 
 
-def _check_int_cell(
-    mismatches: list[str], label: str, expected: int | None, actual: str
-) -> None:
-    if expected is None:
-        if actual != "null":
-            mismatches.append(f"{label}: json=null md={actual!r}")
-        return
-    if actual == "null":
-        mismatches.append(f"{label}: json={expected} md='null'")
-        return
-    try:
-        parsed = int(actual)
-    except ValueError:
-        mismatches.append(f"{label}: json={expected} md={actual!r}")
-        return
-    if parsed != expected:
-        mismatches.append(f"{label}: json={expected} md={parsed}")
+def _section_bullets(md_text: str, heading: str) -> list[str]:
+    bullets: list[str] = []
+    in_section = False
+    for raw_line in md_text.splitlines():
+        line = raw_line.strip()
+        if line.startswith("## "):
+            in_section = line[3:].strip() == heading
+            continue
+        if in_section and line.startswith("- "):
+            bullets.append(line)
+    return bullets
 
 
-def _check_float_cell(
-    mismatches: list[str], label: str, expected: float | None, actual: str, tol: float
-) -> None:
-    if expected is None:
-        if actual != "null":
-            mismatches.append(f"{label}: json=null md={actual!r}")
-        return
-    if actual == "null":
-        mismatches.append(f"{label}: json={expected} md='null'")
-        return
-    try:
-        parsed = float(actual)
-    except ValueError:
-        mismatches.append(f"{label}: json={expected} md={actual!r}")
-        return
-    if not math.isfinite(parsed) or abs(parsed - expected) > tol:
-        mismatches.append(f"{label}: json={expected} md={parsed} (tol={tol})")
+def _check_table_header(
+    mismatches: list[str],
+    label: str,
+    tables: list[list[list[str]]],
+    index: int,
+    expected_header: list[str],
+) -> list[list[str]]:
+    if index >= len(tables) or not tables[index]:
+        mismatches.append(f"{label}: missing table in markdown")
+        return []
+    table = tables[index]
+    if table[0] != expected_header:
+        mismatches.append(f"{label}: header mismatch md={table[0]!r}")
+    return table[1:]
 
 
-def _check_rate_cell(
-    mismatches: list[str], label: str, rate_obj: dict[str, Any], actual: str, tol: float
-) -> None:
-    num = rate_obj["numerator"]
-    den = rate_obj["denominator"]
-    rate = rate_obj["rate"]
-    if num is None or den is None:
-        if actual != "null":
-            mismatches.append(f"{label}: json=null md={actual!r}")
-        return
-    match = re.fullmatch(r"(\d+)/(\d+) \((null|-?[0-9.]+)\)", actual)
-    if not match:
-        mismatches.append(f"{label}: json={num}/{den} ({rate}) md={actual!r}")
-        return
-    md_num, md_den, md_rate = int(match.group(1)), int(match.group(2)), match.group(3)
-    if (md_num, md_den) != (num, den):
-        mismatches.append(f"{label}: json={num}/{den} md={md_num}/{md_den}")
-    _check_float_cell(mismatches, f"{label}.rate", rate, md_rate, tol)
-
-
-def _check_prs_cell(
-    mismatches: list[str], label: str, expected: list[int], actual: str
-) -> None:
-    exp_text = _fmt_prs(expected)
-    if actual != exp_text:
-        mismatches.append(f"{label}: json={exp_text!r} md={actual!r}")
-
-
-def _index_table_rows(
+def _index_rows(
     mismatches: list[str],
     label: str,
     rows: list[list[str]],
     expected_len: int,
-    key_fn,
+    key_fn: Callable[[list[str]], Any],
     expected_keys: set[Any],
 ) -> dict[Any, list[str]]:
     indexed: dict[Any, list[str]] = {}
@@ -1868,10 +2322,88 @@ def _index_table_rows(
             mismatches.append(f"{label}: duplicate row key {key!r}")
             continue
         indexed[key] = row
-    extra = sorted((key for key in indexed if key not in expected_keys), key=str)
-    for key in extra:
+    for key in sorted((key for key in indexed if key not in expected_keys), key=str):
         mismatches.append(f"{label}: unexpected extra row {key!r}")
     return indexed
+
+
+def _check_ascii_int(
+    mismatches: list[str], label: str, expected: int | None, actual: str
+) -> None:
+    if expected is None:
+        if actual != "null":
+            mismatches.append(f"{label}: json=null md={actual!r}")
+        return
+    if ASCII_INT_RE.fullmatch(actual) is None:
+        mismatches.append(f"{label}: json={expected} md={actual!r}")
+        return
+    parsed = int(actual)
+    if parsed != expected:
+        mismatches.append(f"{label}: json={expected} md={parsed}")
+
+
+def _check_ascii_float(
+    mismatches: list[str], label: str, expected: float | None, actual: str, tol: float
+) -> None:
+    if expected is None:
+        if actual != "null":
+            mismatches.append(f"{label}: json=null md={actual!r}")
+        return
+    if ASCII_FLOAT_RE.fullmatch(actual) is None:
+        mismatches.append(f"{label}: json={expected} md={actual!r}")
+        return
+    parsed = float(actual)
+    if not math.isfinite(parsed) or abs(parsed - expected) > tol:
+        mismatches.append(f"{label}: json={expected} md={parsed} (tol={tol})")
+
+
+def _check_rate(
+    mismatches: list[str], label: str, rate_obj: dict[str, Any], actual: str, tol: float
+) -> None:
+    num = rate_obj["numerator"]
+    den = rate_obj["denominator"]
+    rate = rate_obj["rate"]
+    if num is None or den is None:
+        if actual != "null":
+            mismatches.append(f"{label}: json=null md={actual!r}")
+        return
+    match = re.fullmatch(r"([0-9]{1,18})/([0-9]{1,18}) \((null|-?[0-9]{1,18}(?:\.[0-9]{1,12})?)\)", actual)
+    if not match:
+        mismatches.append(f"{label}: json={num}/{den} ({rate}) md={actual!r}")
+        return
+    md_num, md_den, md_rate = int(match.group(1)), int(match.group(2)), match.group(3)
+    if (md_num, md_den) != (num, den):
+        mismatches.append(f"{label}: json={num}/{den} md={md_num}/{md_den}")
+    _check_ascii_float(mismatches, f"{label}.rate", rate, md_rate, tol)
+
+
+def _check_str(mismatches: list[str], label: str, expected: str, actual: str) -> None:
+    if actual != expected:
+        mismatches.append(f"{label}: json={expected!r} md={actual!r}")
+
+
+def _check_exact_bullets(
+    mismatches: list[str], label: str, expected: list[str], actual: list[str]
+) -> None:
+    if actual != expected:
+        mismatches.append(f"{label}: bullet list differs (json={expected!r} md={actual!r})")
+
+
+def _validated_tolerances(report: dict[str, Any]) -> tuple[float, float, float]:
+    tol = report["tolerances"]
+    if type(tol) is not dict or set(tol.keys()) != set(TOLERANCES.keys()):
+        raise ValueError("tolerances keys do not match versioned TOLERANCES")
+    for key, versioned in TOLERANCES.items():
+        value = tol[key]
+        if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+            raise ValueError(f"invalid tolerance {key!r}")
+        if float(value) != versioned:
+            raise ValueError(f"tolerance {key!r}={value!r} differs from versioned {versioned!r}")
+    return (
+        float(tol["markdown_seconds_abs"]),
+        float(tol["markdown_minutes_abs"]),
+        float(tol["markdown_rate_abs"]),
+    )
 
 
 def verify_report_agreement(json_text: str, md_text: str) -> list[str]:
@@ -1883,387 +2415,429 @@ def verify_report_agreement(json_text: str, md_text: str) -> list[str]:
     if type(report) is not dict:
         return ["invalid report.json: not an object"]
     try:
-        tol = report["tolerances"]
-        tol_s = float(tol["markdown_seconds_abs"])
-        tol_m = float(tol["markdown_minutes_abs"])
-        tol_r = float(tol["markdown_rate_abs"])
-        sections = _parse_md_sections(md_text)
+        tol_s, tol_m, tol_r = _validated_tolerances(report)
     except (KeyError, TypeError, ValueError) as error:
-        return [f"invalid report metadata: {error}"]
+        return [f"invalid report tolerances: {error}"]
 
     mismatches: list[str] = []
+    try:
+        tables_by_section = _parse_md_tables(md_text)
 
-    def check_str(label: str, expected: Any, actual: str) -> None:
-        if actual != str(expected):
-            mismatches.append(f"{label}: json={expected!r} md={actual!r}")
+        # Metadata
+        meta_expected = _metadata_pairs(report)
+        meta_data = _check_table_header(
+            mismatches, "Metadata", tables_by_section.get("Metadata", []), 0, HDR_METADATA
+        )
+        meta = _index_rows(
+            mismatches, "Metadata", meta_data, 2, lambda r: r[0], {k for k, _ in meta_expected}
+        )
+        for key, expected in meta_expected:
+            row = meta.get(key)
+            if row is None:
+                mismatches.append(f"Metadata.{key}: missing row in markdown")
+            else:
+                _check_str(mismatches, f"Metadata.{key}", expected, row[1])
 
-    def section_data(heading: str) -> list[list[str]]:
-        rows = sections.get(heading, [])
-        return rows[1:] if len(rows) >= 1 else []
+        # Milestones
+        ms_keys = {f"M{ms['milestone']}" for ms in report["milestones"]}
+        ms_data = _check_table_header(
+            mismatches, "Milestones", tables_by_section.get("Milestones", []), 0, HDR_MILESTONES
+        )
+        ms_rows = _index_rows(mismatches, "Milestones", ms_data, len(HDR_MILESTONES), lambda r: r[0], ms_keys)
+        for ms in report["milestones"]:
+            key = f"M{ms['milestone']}"
+            row = ms_rows.get(key)
+            if row is None:
+                mismatches.append(f"Milestones.{key}: missing row in markdown")
+                continue
+            all_m = ms["delivery_time"]["all_merged"]
+            f_blk = ms["findings"]
+            _check_ascii_int(mismatches, f"Milestones.{key}.merged", ms["population"]["merged_prs"], row[1])
+            _check_ascii_int(mismatches, f"Milestones.{key}.carried", ms["population"]["carried_over"], row[2])
+            _check_ascii_float(mismatches, f"Milestones.{key}.median_s", all_m["median_seconds"], row[3], tol_s)
+            _check_ascii_float(mismatches, f"Milestones.{key}.median_m", all_m["median_minutes"], row[4], tol_m)
+            _check_ascii_float(mismatches, f"Milestones.{key}.p90_s", all_m["p90_seconds"], row[5], tol_s)
+            _check_ascii_float(mismatches, f"Milestones.{key}.p90_m", all_m["p90_minutes"], row[6], tol_m)
+            _check_rate(mismatches, f"Milestones.{key}.finding_comp", f_blk["completeness"], row[7], tol_r)
+            _check_ascii_int(mismatches, f"Milestones.{key}.hist_real", f_blk["distinct_historical_real_findings"], row[8])
+            _check_ascii_int(mismatches, f"Milestones.{key}.confirmed", f_blk["distinct_confirmed_defects"], row[9])
+            _check_str(mismatches, f"Milestones.{key}.missing_f", _fmt_prs(f_blk["missing_record_prs"]), row[10])
+            _check_str(mismatches, f"Milestones.{key}.empty_f", _fmt_prs(f_blk["empty_record_prs"]), row[11])
+            _check_str(mismatches, f"Milestones.{key}.extra_f", _fmt_prs(f_blk["extra_exempt_observed_prs"]), row[12])
 
-    # Metadata
-    manifest = report["manifest"]
-    pop = report["population"]
-    meta_expected = [
-        ("schema_version", report["schema_version"]),
-        ("calculation_version", report["calculation_version"]),
-        ("quantile_method", report["quantile_method"]),
-        ("manifest_version", manifest["version"]),
-        ("manifest_file_count", manifest["file_count"]),
-        ("manifest_last_pull_request", manifest["last_pull_request"]),
-        ("manifest_main_at", manifest["main_at"]),
-        ("merged_to_main", pop["merged_to_main"]),
-        ("unresolved_milestones", pop["unresolved_milestones"]),
-        ("excluded_not_merged_to_main", _fmt_prs(pop["excluded_not_merged_to_main"])),
-    ]
-    meta = _index_table_rows(
-        mismatches,
-        "Metadata",
-        section_data("Metadata"),
-        2,
-        lambda r: r[0],
-        {key for key, _ in meta_expected},
-    )
-    for key, expected in meta_expected:
-        row = meta.get(key)
-        if row is None:
-            mismatches.append(f"Metadata.{key}: missing row in markdown")
-        else:
-            check_str(f"Metadata.{key}", expected, row[1])
+        # Milestone Population & Non-Docs Delivery
+        pop_data = _check_table_header(
+            mismatches,
+            "MilestonePopNDNB",
+            tables_by_section.get("Milestone Population & Non-Docs Delivery", []),
+            0,
+            HDR_MS_POP_NDNB,
+        )
+        pop_rows = _index_rows(mismatches, "MilestonePopNDNB", pop_data, len(HDR_MS_POP_NDNB), lambda r: r[0], ms_keys)
+        for ms in report["milestones"]:
+            key = f"M{ms['milestone']}"
+            row = pop_rows.get(key)
+            if row is None:
+                mismatches.append(f"MilestonePopNDNB.{key}: missing row in markdown")
+                continue
+            pop = ms["population"]
+            ndnb = ms["delivery_time"]["non_docs_non_bot"]
+            _check_ascii_int(mismatches, f"MilestonePopNDNB.{key}.bot", pop["bot"], row[1])
+            _check_ascii_int(mismatches, f"MilestonePopNDNB.{key}.docs_only", pop["docs_only"], row[2])
+            _check_ascii_int(mismatches, f"MilestonePopNDNB.{key}.archive_only", pop["archive_only"], row[3])
+            _check_ascii_int(mismatches, f"MilestonePopNDNB.{key}.code_m4", pop["code_prs_m4_rule"], row[4])
+            _check_ascii_int(mismatches, f"MilestonePopNDNB.{key}.ndnb_pop", ndnb["population"], row[5])
+            _check_ascii_int(mismatches, f"MilestonePopNDNB.{key}.ndnb_excl", ndnb["excluded_count"], row[6])
+            _check_ascii_int(mismatches, f"MilestonePopNDNB.{key}.bot_excl", ndnb["exclusions"]["bot"], row[7])
+            _check_ascii_int(mismatches, f"MilestonePopNDNB.{key}.docs_excl", ndnb["exclusions"]["docs_only"], row[8])
+            _check_ascii_float(mismatches, f"MilestonePopNDNB.{key}.median_s", ndnb["median_seconds"], row[9], tol_s)
+            _check_ascii_float(mismatches, f"MilestonePopNDNB.{key}.median_m", ndnb["median_minutes"], row[10], tol_m)
+            _check_ascii_float(mismatches, f"MilestonePopNDNB.{key}.p90_s", ndnb["p90_seconds"], row[11], tol_s)
+            _check_ascii_float(mismatches, f"MilestonePopNDNB.{key}.p90_m", ndnb["p90_minutes"], row[12], tol_m)
 
-    # Milestones
-    ms_rows = _index_table_rows(
-        mismatches,
-        "Milestones",
-        section_data("Milestones"),
-        17,
-        lambda r: r[0],
-        {f"M{ms['milestone']}" for ms in report["milestones"]},
-    )
-    for ms in report["milestones"]:
-        key = f"M{ms['milestone']}"
-        row = ms_rows.get(key)
-        if row is None:
-            mismatches.append(f"Milestones.{key}: missing or malformed row in markdown")
-            continue
-        all_m = ms["delivery_time"]["all_merged"]
-        f_blk, a_blk = ms["findings"], ms["attempts"]
-        _check_int_cell(mismatches, f"Milestones.{key}.merged", ms["population"]["merged_prs"], row[1])
-        _check_int_cell(mismatches, f"Milestones.{key}.carried", ms["population"]["carried_over"], row[2])
-        _check_float_cell(mismatches, f"Milestones.{key}.median_s", all_m["median_seconds"], row[3], tol_s)
-        _check_float_cell(mismatches, f"Milestones.{key}.median_m", all_m["median_minutes"], row[4], tol_m)
-        _check_float_cell(mismatches, f"Milestones.{key}.p90_s", all_m["p90_seconds"], row[5], tol_s)
-        _check_float_cell(mismatches, f"Milestones.{key}.p90_m", all_m["p90_minutes"], row[6], tol_m)
-        _check_rate_cell(mismatches, f"Milestones.{key}.finding_comp", f_blk["completeness"], row[7], tol_r)
-        _check_int_cell(mismatches, f"Milestones.{key}.hist_real", f_blk["distinct_historical_real_findings"], row[8])
-        _check_int_cell(mismatches, f"Milestones.{key}.confirmed", f_blk["distinct_confirmed_defects"], row[9])
-        _check_prs_cell(mismatches, f"Milestones.{key}.missing_f", f_blk["missing_record_prs"], row[10])
-        _check_prs_cell(mismatches, f"Milestones.{key}.empty_f", f_blk["empty_record_prs"], row[11])
-        _check_rate_cell(mismatches, f"Milestones.{key}.attempt_comp", a_blk["completeness"], row[12], tol_r)
-        _check_int_cell(mismatches, f"Milestones.{key}.started", a_blk["started"], row[13])
-        _check_int_cell(mismatches, f"Milestones.{key}.completed_final", a_blk["completed_on_final_head"], row[14])
-        _check_int_cell(mismatches, f"Milestones.{key}.timed_out", a_blk["timed_out"], row[15])
-        _check_int_cell(mismatches, f"Milestones.{key}.made_stale", a_blk["made_stale"], row[16])
+        # Milestone Attempts & Rates
+        att_data = _check_table_header(
+            mismatches,
+            "MilestoneAttempts",
+            tables_by_section.get("Milestone Attempts & Rates", []),
+            0,
+            HDR_MS_ATTEMPTS,
+        )
+        att_rows = _index_rows(mismatches, "MilestoneAttempts", att_data, len(HDR_MS_ATTEMPTS), lambda r: r[0], ms_keys)
+        for ms in report["milestones"]:
+            key = f"M{ms['milestone']}"
+            row = att_rows.get(key)
+            if row is None:
+                mismatches.append(f"MilestoneAttempts.{key}: missing row in markdown")
+                continue
+            att = ms["attempts"]
+            _check_rate(mismatches, f"MilestoneAttempts.{key}.comp", att["completeness"], row[1], tol_r)
+            _check_str(mismatches, f"MilestoneAttempts.{key}.missing", _fmt_prs(att["missing_record_prs"]), row[2])
+            _check_str(mismatches, f"MilestoneAttempts.{key}.empty", _fmt_prs(att["empty_record_prs"]), row[3])
+            _check_str(mismatches, f"MilestoneAttempts.{key}.extra", _fmt_prs(att["extra_exempt_observed_prs"]), row[4])
+            _check_ascii_int(mismatches, f"MilestoneAttempts.{key}.started", att["started"], row[5])
+            _check_ascii_int(mismatches, f"MilestoneAttempts.{key}.retries", att["retries"], row[6])
+            _check_ascii_int(mismatches, f"MilestoneAttempts.{key}.completed", att["completed"], row[7])
+            _check_ascii_int(mismatches, f"MilestoneAttempts.{key}.completed_final", att["completed_on_final_head"], row[8])
+            _check_ascii_int(mismatches, f"MilestoneAttempts.{key}.timed_out", att["timed_out"], row[9])
+            _check_ascii_int(mismatches, f"MilestoneAttempts.{key}.made_stale", att["made_stale"], row[10])
+            _check_ascii_int(mismatches, f"MilestoneAttempts.{key}.superseded", att["made_stale_superseded"], row[11])
+            _check_ascii_int(mismatches, f"MilestoneAttempts.{key}.invalidated", att["made_stale_invalidated_after_completion"], row[12])
+            _check_ascii_int(mismatches, f"MilestoneAttempts.{key}.asg_total", att["assignments_total"], row[13])
+            _check_ascii_int(mismatches, f"MilestoneAttempts.{key}.asg_final", att["assignments_final_head"], row[14])
+            _check_ascii_int(mismatches, f"MilestoneAttempts.{key}.unattr", att["unattributed_reviewer_attempts"], row[15])
+            _check_rate(mismatches, f"MilestoneAttempts.{key}.final_rate", att["final_head_completion_rate"], row[16], tol_r)
+            _check_rate(mismatches, f"MilestoneAttempts.{key}.att_rate", att["attempt_completion_rate"], row[17], tol_r)
+            _check_rate(mismatches, f"MilestoneAttempts.{key}.to_rate", att["timeout_rate"], row[18], tol_r)
+            _check_rate(mismatches, f"MilestoneAttempts.{key}.stale_rate", att["stale_rate"], row[19], tol_r)
 
-    # M4 Reference Cohorts (two tables under same heading)
-    m4_section = sections.get("M4 Reference Cohorts", [])
-    m4_ref = report["m4_reference_cohorts"]
-    retro = m4_ref["retro_27_ledgers"]
-    m4_table1_raw: list[list[str]] = []
-    m4_kv_raw: list[list[str]] = []
-    for row in m4_section:
-        if len(row) == 6:
-            if row[0] != "Cohort":
-                m4_table1_raw.append(row)
-        elif len(row) == 2:
-            if row[0] != "Metric":
-                m4_kv_raw.append(row)
-        else:
-            mismatches.append(f"M4: malformed row {row!r}")
-    m4_table1 = _index_table_rows(
-        mismatches,
-        "M4.cohorts",
-        m4_table1_raw,
-        6,
-        lambda r: r[0],
-        {"published_17_code_prs", "standardized_18_code_prs"},
-    )
-    for name, pub_min, cr_bugs in (
-        ("published_17_code_prs", m4_ref["published_17_code_prs"]["published_median_minutes"], m4_ref["published_17_code_prs"]["coderabbit_exclusive_bugs"]),
-        ("standardized_18_code_prs", None, None),
-    ):
-        obj = m4_ref[name]
-        row = m4_table1.get(name)
-        if row is None:
-            mismatches.append(f"M4.{name}: missing row in markdown")
-        else:
-            _check_int_cell(mismatches, f"M4.{name}.count", obj["count"], row[1])
-            _check_float_cell(mismatches, f"M4.{name}.median_s", obj["median_seconds"], row[2], tol_s)
-            _check_float_cell(mismatches, f"M4.{name}.median_m", obj["median_minutes"], row[3], tol_m)
-            _check_int_cell(mismatches, f"M4.{name}.published_m", pub_min, row[4])
-            _check_int_cell(mismatches, f"M4.{name}.cr_bugs", cr_bugs, row[5])
-    retro_expected = [
-        ("retro_files", retro["files"]),
-        ("retro_rows", retro["rows"]),
-        ("retro_groups", retro["groups"]),
-        ("retro_distinct_real", retro["distinct_historical_real_findings"]),
-        ("retro_real_code_bugs", retro["historical_buckets"]["real_code_bug"]),
-        ("retro_real_doc_errors", retro["historical_buckets"]["real_doc_error"]),
-        ("retro_real_test_gaps", retro["historical_buckets"]["real_test_gap"]),
-        ("retro_shared_real", retro["shared_real_groups"]),
-        ("retro_conflicts", len(retro["conflicting_groups"])),
-        ("retro_confirmed_defects", retro["distinct_confirmed_defects"]),
-        ("retro_raw_real_total", retro["raw_real_rows"]["total"]),
-        ("retro_raw_real_agent", retro["raw_real_rows"]["agent"]),
-        ("retro_raw_real_owner", retro["raw_real_rows"]["owner"]),
-    ]
-    m4_kv = _index_table_rows(
-        mismatches,
-        "M4.retro",
-        m4_kv_raw,
-        2,
-        lambda r: r[0],
-        {key for key, _ in retro_expected},
-    )
-    for key, expected in retro_expected:
-        row = m4_kv.get(key)
-        if row is None:
-            mismatches.append(f"M4.{key}: missing row in markdown")
-        else:
-            _check_int_cell(mismatches, f"M4.{key}", expected, row[1])
-
-    # Findings per Review
-    expected_fpr: list[tuple[str, dict[str, Any]]] = []
-    for scope, rows in (
-        ("M4_retro_27", retro["by_review"]),
-        *[
-            (f"M{ms['milestone']}", ms["findings"]["by_review"])
-            for ms in report["milestones"]
-            if ms["findings"]["by_review"]
-        ],
-    ):
-        for rev in rows:
-            expected_fpr.append((scope, rev))
-    fpr_rows = _index_table_rows(
-        mismatches,
-        "FindingsPerReview",
-        section_data("Findings per Review"),
-        8,
-        lambda r: (r[0], r[1]),
-        {(scope, rev["reviewer"]) for scope, rev in expected_fpr},
-    )
-    for scope, rev in expected_fpr:
-        key = (scope, rev["reviewer"])
-        row = fpr_rows.get(key)
-        if row is None:
-            mismatches.append(f"FindingsPerReview.{scope}.{rev['reviewer']}: missing row in markdown")
-            continue
-        ub = rev["unique_buckets"]
-        label = f"FindingsPerReview.{scope}.{rev['reviewer']}"
-        _check_int_cell(mismatches, f"{label}.distinct_real", rev["distinct_real"], row[2])
-        _check_int_cell(mismatches, f"{label}.unique_real", rev["unique_real"], row[3])
-        _check_int_cell(mismatches, f"{label}.shared_real", rev["shared_real"], row[4])
-        _check_int_cell(mismatches, f"{label}.unique_code", ub["real_code_bug"], row[5])
-        _check_int_cell(mismatches, f"{label}.unique_doc", ub["real_doc_error"], row[6])
-        _check_int_cell(mismatches, f"{label}.unique_test", ub["real_test_gap"], row[7])
-
-    # Policies
-    pol_rows = _index_table_rows(
-        mismatches,
-        "Policies",
-        section_data("Policies (never pooled)"),
-        10,
-        lambda r: r[0],
-        {pol["policy_id"] for pol in report["policies"]},
-    )
-    for pol in report["policies"]:
-        pid = pol["policy_id"]
-        row = pol_rows.get(pid)
-        if row is None:
-            mismatches.append(f"Policies.{pid}: missing or malformed row in markdown")
-            continue
-        conf = pol["distinct_confirmed_defects"]
-        hist = pol["distinct_historical_real_findings"]
-        _check_int_cell(mismatches, f"Policies.{pid}.merged", pol["merged_prs"], row[1])
-        _check_int_cell(mismatches, f"Policies.{pid}.conf_all", conf["all_stages"], row[2])
-        _check_int_cell(mismatches, f"Policies.{pid}.conf_post", conf["post_pr_only"], row[3])
-        _check_int_cell(mismatches, f"Policies.{pid}.hist_all", hist["all_stages"], row[4])
-        _check_int_cell(mismatches, f"Policies.{pid}.hist_post", hist["post_pr_only"], row[5])
-        _check_int_cell(mismatches, f"Policies.{pid}.agent_groups", hist["agent_assessed_groups"], row[6])
-        _check_int_cell(mismatches, f"Policies.{pid}.owner_groups", hist["owner_confirmed_groups"], row[7])
-        _check_rate_cell(mismatches, f"Policies.{pid}.finding_comp", pol["findings"]["completeness"], row[8], tol_r)
-        _check_rate_cell(mismatches, f"Policies.{pid}.attempt_comp", pol["attempts"]["completeness"], row[9], tol_r)
-
-    # Cohorts
-    coh_rows = _index_table_rows(
-        mismatches,
-        "Cohorts",
-        section_data("M5 Cohorts (#241)"),
-        10,
-        lambda r: r[0],
-        {cohort["cohort_id"] for cohort in report["cohorts"]},
-    )
-    for cohort in report["cohorts"]:
-        cid = cohort["cohort_id"]
-        row = coh_rows.get(cid)
-        if row is None:
-            mismatches.append(f"Cohorts.{cid}: missing or malformed row in markdown")
-            continue
-        att = cohort["attempts"]
-        check_str(f"Cohorts.{cid}.policy_id", cohort["policy_id"], row[1])
-        _check_prs_cell(mismatches, f"Cohorts.{cid}.prs", cohort["pull_requests"], row[2])
-        _check_int_cell(mismatches, f"Cohorts.{cid}.conf_all", cohort["distinct_confirmed_defects"]["all_stages"], row[3])
-        _check_int_cell(mismatches, f"Cohorts.{cid}.hist_all", cohort["distinct_historical_real_findings"]["all_stages"], row[4])
-        _check_rate_cell(mismatches, f"Cohorts.{cid}.finding_comp", cohort["findings"]["completeness"], row[5], tol_r)
-        _check_int_cell(mismatches, f"Cohorts.{cid}.started", att["started"], row[6])
-        _check_int_cell(mismatches, f"Cohorts.{cid}.completed_final", att["completed_on_final_head"], row[7])
-        _check_int_cell(mismatches, f"Cohorts.{cid}.timed_out", att["timed_out"], row[8])
-        _check_int_cell(mismatches, f"Cohorts.{cid}.made_stale", att["made_stale"], row[9])
-
-    # M5 Attempts by Reviewer
-    m5 = next((row for row in report["milestones"] if row["milestone"] == 5), None)
-    m5_by_reviewer = m5["attempts"]["by_reviewer"] if m5 else []
-    att_rev_rows = _index_table_rows(
-        mismatches,
-        "M5AttemptsByReviewer",
-        section_data("M5 Attempts by Reviewer"),
-        8,
-        lambda r: r[0],
-        {rev["reviewer"] for rev in m5_by_reviewer},
-    )
-    for rev in m5_by_reviewer:
-        name = rev["reviewer"]
-        row = att_rev_rows.get(name)
-        if row is None:
-            mismatches.append(f"M5AttemptsByReviewer.{name}: missing or malformed row in markdown")
-            continue
-        _check_int_cell(mismatches, f"M5AttemptsByReviewer.{name}.started", rev["started"], row[1])
-        _check_int_cell(mismatches, f"M5AttemptsByReviewer.{name}.retries", rev["retries"], row[2])
-        _check_int_cell(mismatches, f"M5AttemptsByReviewer.{name}.completed", rev["completed"], row[3])
-        _check_int_cell(mismatches, f"M5AttemptsByReviewer.{name}.completed_final", rev["completed_on_final_head"], row[4])
-        _check_int_cell(mismatches, f"M5AttemptsByReviewer.{name}.timed_out", rev["timed_out"], row[5])
-        _check_int_cell(mismatches, f"M5AttemptsByReviewer.{name}.made_stale", rev["made_stale"], row[6])
-        _check_int_cell(mismatches, f"M5AttemptsByReviewer.{name}.superseded", rev["made_stale_superseded"], row[7])
-
-    # Pending Cohorts
-    pend_rows = _index_table_rows(
-        mismatches,
-        "Pending",
-        section_data("Pending Cohorts"),
-        4,
-        lambda r: r[0],
-        {item["cohort_id"] for item in report["pending_cohorts"]},
-    )
-    for item in report["pending_cohorts"]:
-        cid = item["cohort_id"]
-        row = pend_rows.get(cid)
-        if row is None:
-            mismatches.append(f"Pending.{cid}: missing or malformed row in markdown")
-            continue
-        check_str(f"Pending.{cid}.status", item["status"], row[1])
-        check_str(f"Pending.{cid}.coverage", item["coverage"], row[2])
-        _check_int_cell(mismatches, f"Pending.{cid}.confirmed", item["distinct_confirmed_defects"], row[3])
-
-    # Worked Trace table keyed by attempt_id (col 2), plus summary bullets.
-    stale_items = report["trace"]["m5_attempts_made_stale"]["items"]
-    by_attempt = _index_table_rows(
-        mismatches,
-        "WorkedTrace",
-        section_data("Worked Trace"),
-        5,
-        lambda r: r[2],
-        {item["attempt_id"] for item in stale_items},
-    )
-    for item in stale_items:
-        row = by_attempt.get(item["attempt_id"])
-        if row is None:
-            mismatches.append(f"WorkedTrace.{item['attempt_id']}: missing row in markdown")
-            continue
-        _check_int_cell(mismatches, f"WorkedTrace.{item['attempt_id']}.pr", item["pull_request"], row[0])
-        check_str(f"WorkedTrace.{item['attempt_id']}.reviewer", item["reviewer"], row[1])
-        check_str(f"WorkedTrace.{item['attempt_id']}.stale_kind", item["stale_kind"], row[3])
-        check_str(f"WorkedTrace.{item['attempt_id']}.source", item["source_file"], row[4])
-
-    md_lines = md_text.splitlines()
-    med_trace = report["trace"]["m4_published_17_code_median"]
-    conf_trace = report["trace"]["m4_owner_confirmed_defects"]
-    stale_trace = report["trace"]["m5_attempts_made_stale"]
-    for label, expected_line in (
-        (
-            "m4_published_17_code_median",
+        # M4 Reference Cohorts (2 tables)
+        m4_tables = tables_by_section.get("M4 Reference Cohorts", [])
+        if len(m4_tables) != 2:
+            mismatches.append(f"M4: expected 2 tables, found {len(m4_tables)}")
+        m4_ref = report["m4_reference_cohorts"]
+        m4_t1_data = _check_table_header(mismatches, "M4.cohorts", m4_tables, 0, HDR_M4_COHORTS)
+        m4_t1 = _index_rows(
+            mismatches,
+            "M4.cohorts",
+            m4_t1_data,
+            len(HDR_M4_COHORTS),
+            lambda r: r[0],
+            {"published_17_code_prs", "standardized_18_code_prs"},
+        )
+        for name, pub_min, cr_bugs in (
             (
-                f"- m4_published_17_code_median: count={med_trace['count']}, "
-                f"median_seconds={_fmt_num(med_trace['median_seconds'], 1)}, "
-                f"median_pr={_fmt_num(med_trace['median_pr'])}, source={med_trace['source_file']}"
+                "published_17_code_prs",
+                m4_ref["published_17_code_prs"]["published_median_minutes"],
+                m4_ref["published_17_code_prs"]["coderabbit_exclusive_bugs"],
             ),
-        ),
-        (
-            "m4_owner_confirmed_defects",
-            f"- m4_owner_confirmed_defects: count={conf_trace['count']}",
-        ),
-        (
-            "m5_attempts_made_stale",
-            f"- m5_attempts_made_stale: count={stale_trace['count']}",
-        ),
-    ):
-        if expected_line not in md_lines:
-            mismatches.append(f"WorkedTrace.{label}: summary line missing or differs")
+            ("standardized_18_code_prs", None, None),
+        ):
+            obj = m4_ref[name]
+            row = m4_t1.get(name)
+            if row is None:
+                mismatches.append(f"M4.{name}: missing row in markdown")
+                continue
+            _check_ascii_int(mismatches, f"M4.{name}.count", obj["count"], row[1])
+            _check_ascii_float(mismatches, f"M4.{name}.median_s", obj["median_seconds"], row[2], tol_s)
+            _check_ascii_float(mismatches, f"M4.{name}.median_m", obj["median_minutes"], row[3], tol_m)
+            _check_ascii_float(mismatches, f"M4.{name}.p90_s", obj["p90_seconds"], row[4], tol_s)
+            _check_ascii_float(mismatches, f"M4.{name}.p90_m", obj["p90_minutes"], row[5], tol_m)
+            _check_ascii_int(mismatches, f"M4.{name}.published_m", pub_min, row[6])
+            _check_ascii_int(mismatches, f"M4.{name}.cr_bugs", cr_bugs, row[7])
+
+        retro_expected = _retro_pairs(m4_ref["retro_27_ledgers"])
+        m4_kv_data = _check_table_header(mismatches, "M4.retro", m4_tables, 1, HDR_M4_RETRO)
+        m4_kv = _index_rows(
+            mismatches, "M4.retro", m4_kv_data, 2, lambda r: r[0], {k for k, _ in retro_expected}
+        )
+        for key, expected in retro_expected:
+            row = m4_kv.get(key)
+            if row is None:
+                mismatches.append(f"M4.{key}: missing row in markdown")
+            else:
+                _check_str(mismatches, f"M4.{key}", expected, row[1])
+
+        # Findings per Review
+        expected_fpr = [(scope, rev) for scope, rows in _fpr_scopes(report) for rev in rows]
+        fpr_data = _check_table_header(
+            mismatches, "FindingsPerReview", tables_by_section.get("Findings per Review", []), 0, HDR_FPR
+        )
+        fpr_rows = _index_rows(
+            mismatches,
+            "FindingsPerReview",
+            fpr_data,
+            len(HDR_FPR),
+            lambda r: (r[0], r[1]),
+            {(scope, rev["reviewer"]) for scope, rev in expected_fpr},
+        )
+        for scope, rev in expected_fpr:
+            row = fpr_rows.get((scope, rev["reviewer"]))
+            label = f"FindingsPerReview.{scope}.{rev['reviewer']}"
+            if row is None:
+                mismatches.append(f"{label}: missing row in markdown")
+                continue
+            ub = rev["unique_buckets"]
+            _check_ascii_int(mismatches, f"{label}.distinct_real", rev["distinct_real"], row[2])
+            _check_ascii_int(mismatches, f"{label}.unique_real", rev["unique_real"], row[3])
+            _check_ascii_int(mismatches, f"{label}.shared_real", rev["shared_real"], row[4])
+            _check_ascii_int(mismatches, f"{label}.unique_code", ub["real_code_bug"], row[5])
+            _check_ascii_int(mismatches, f"{label}.unique_doc", ub["real_doc_error"], row[6])
+            _check_ascii_int(mismatches, f"{label}.unique_test", ub["real_test_gap"], row[7])
+
+        # Policies
+        pol_data = _check_table_header(
+            mismatches, "Policies", tables_by_section.get("Policies (never pooled)", []), 0, HDR_POLICIES
+        )
+        pol_rows = _index_rows(
+            mismatches,
+            "Policies",
+            pol_data,
+            len(HDR_POLICIES),
+            lambda r: r[0],
+            {pol["policy_id"] for pol in report["policies"]},
+        )
+        for pol in report["policies"]:
+            pid = pol["policy_id"]
+            row = pol_rows.get(pid)
+            if row is None:
+                mismatches.append(f"Policies.{pid}: missing row in markdown")
+                continue
+            conf = pol["distinct_confirmed_defects"]
+            hist = pol["distinct_historical_real_findings"]
+            all_m = pol["delivery_time"]["all_merged"]
+            _check_ascii_int(mismatches, f"Policies.{pid}.merged", pol["merged_prs"], row[1])
+            _check_ascii_int(mismatches, f"Policies.{pid}.conf_all", conf["all_stages"], row[2])
+            _check_ascii_int(mismatches, f"Policies.{pid}.conf_post", conf["post_pr_only"], row[3])
+            _check_str(mismatches, f"Policies.{pid}.conf_buckets", _fmt_buckets(conf["buckets"]), row[4])
+            _check_str(mismatches, f"Policies.{pid}.conf_post_buckets", _fmt_buckets(conf["post_pr_buckets"]), row[5])
+            _check_ascii_int(mismatches, f"Policies.{pid}.hist_all", hist["all_stages"], row[6])
+            _check_ascii_int(mismatches, f"Policies.{pid}.hist_post", hist["post_pr_only"], row[7])
+            _check_str(mismatches, f"Policies.{pid}.hist_buckets", _fmt_buckets(hist["buckets"]), row[8])
+            _check_str(mismatches, f"Policies.{pid}.hist_post_buckets", _fmt_buckets(hist["post_pr_buckets"]), row[9])
+            _check_ascii_int(mismatches, f"Policies.{pid}.agent_groups", hist["agent_assessed_groups"], row[10])
+            _check_ascii_int(mismatches, f"Policies.{pid}.owner_groups", hist["owner_confirmed_groups"], row[11])
+            _check_ascii_int(
+                mismatches,
+                f"Policies.{pid}.owner_disputed_overruled",
+                hist["owner_disputed_or_overruled_groups"],
+                row[12],
+            )
+            _check_ascii_float(mismatches, f"Policies.{pid}.median_m", all_m["median_minutes"], row[13], tol_m)
+            _check_ascii_float(mismatches, f"Policies.{pid}.p90_m", all_m["p90_minutes"], row[14], tol_m)
+            _check_rate(mismatches, f"Policies.{pid}.finding_comp", pol["findings"]["completeness"], row[15], tol_r)
+            _check_rate(mismatches, f"Policies.{pid}.attempt_comp", pol["attempts"]["completeness"], row[16], tol_r)
+
+        # Cohorts
+        coh_data = _check_table_header(
+            mismatches, "Cohorts", tables_by_section.get("M5 Cohorts (#241)", []), 0, HDR_COHORTS
+        )
+        coh_rows = _index_rows(
+            mismatches,
+            "Cohorts",
+            coh_data,
+            len(HDR_COHORTS),
+            lambda r: r[0],
+            {cohort["cohort_id"] for cohort in report["cohorts"]},
+        )
+        for cohort in report["cohorts"]:
+            cid = cohort["cohort_id"]
+            row = coh_rows.get(cid)
+            if row is None:
+                mismatches.append(f"Cohorts.{cid}: missing row in markdown")
+                continue
+            conf = cohort["distinct_confirmed_defects"]
+            hist = cohort["distinct_historical_real_findings"]
+            att = cohort["attempts"]
+            _check_str(mismatches, f"Cohorts.{cid}.policy_id", cohort["policy_id"], row[1])
+            _check_str(mismatches, f"Cohorts.{cid}.prs", _fmt_prs(cohort["pull_requests"]), row[2])
+            _check_ascii_int(mismatches, f"Cohorts.{cid}.conf_all", conf["all_stages"], row[3])
+            _check_ascii_int(mismatches, f"Cohorts.{cid}.conf_post", conf["post_pr_only"], row[4])
+            _check_ascii_int(mismatches, f"Cohorts.{cid}.hist_all", hist["all_stages"], row[5])
+            _check_ascii_int(mismatches, f"Cohorts.{cid}.hist_post", hist["post_pr_only"], row[6])
+            _check_rate(mismatches, f"Cohorts.{cid}.finding_comp", cohort["findings"]["completeness"], row[7], tol_r)
+            _check_rate(mismatches, f"Cohorts.{cid}.attempt_comp", att["completeness"], row[8], tol_r)
+            _check_ascii_int(mismatches, f"Cohorts.{cid}.started", att["started"], row[9])
+            _check_ascii_int(mismatches, f"Cohorts.{cid}.retries", att["retries"], row[10])
+            _check_ascii_int(mismatches, f"Cohorts.{cid}.completed", att["completed"], row[11])
+            _check_ascii_int(mismatches, f"Cohorts.{cid}.completed_final", att["completed_on_final_head"], row[12])
+            _check_ascii_int(mismatches, f"Cohorts.{cid}.timed_out", att["timed_out"], row[13])
+            _check_ascii_int(mismatches, f"Cohorts.{cid}.made_stale", att["made_stale"], row[14])
+            _check_rate(mismatches, f"Cohorts.{cid}.final_rate", att["final_head_completion_rate"], row[15], tol_r)
+            _check_rate(mismatches, f"Cohorts.{cid}.to_rate", att["timeout_rate"], row[16], tol_r)
+            _check_rate(mismatches, f"Cohorts.{cid}.stale_rate", att["stale_rate"], row[17], tol_r)
+
+        # Attempts by Reviewer (all milestones with attempts)
+        expected_att_rev = _attempt_reviewer_rows(report)
+        att_rev_data = _check_table_header(
+            mismatches,
+            "AttemptsByReviewer",
+            tables_by_section.get("Attempts by Reviewer", []),
+            0,
+            HDR_ATT_BY_REV,
+        )
+        att_rev_rows = _index_rows(
+            mismatches,
+            "AttemptsByReviewer",
+            att_rev_data,
+            len(HDR_ATT_BY_REV),
+            lambda r: (r[0], r[1]),
+            {(scope, rev["reviewer"]) for scope, rev in expected_att_rev},
+        )
+        for scope, rev in expected_att_rev:
+            label = f"AttemptsByReviewer.{scope}.{rev['reviewer']}"
+            row = att_rev_rows.get((scope, rev["reviewer"]))
+            if row is None:
+                mismatches.append(f"{label}: missing row in markdown")
+                continue
+            _check_ascii_int(mismatches, f"{label}.started", rev["started"], row[2])
+            _check_ascii_int(mismatches, f"{label}.retries", rev["retries"], row[3])
+            _check_ascii_int(mismatches, f"{label}.completed", rev["completed"], row[4])
+            _check_ascii_int(mismatches, f"{label}.completed_final", rev["completed_on_final_head"], row[5])
+            _check_ascii_int(mismatches, f"{label}.timed_out", rev["timed_out"], row[6])
+            _check_ascii_int(mismatches, f"{label}.made_stale", rev["made_stale"], row[7])
+            _check_ascii_int(mismatches, f"{label}.superseded", rev["made_stale_superseded"], row[8])
+            _check_ascii_int(
+                mismatches, f"{label}.invalidated", rev["made_stale_invalidated_after_completion"], row[9]
+            )
+            _check_rate(mismatches, f"{label}.final_rate", rev["final_head_completion_rate"], row[10], tol_r)
+            _check_rate(mismatches, f"{label}.to_rate", rev["timeout_rate"], row[11], tol_r)
+            _check_rate(mismatches, f"{label}.stale_rate", rev["stale_rate"], row[12], tol_r)
+
+        # Pending Cohorts
+        pend_data = _check_table_header(
+            mismatches, "Pending", tables_by_section.get("Pending Cohorts", []), 0, HDR_PENDING
+        )
+        pend_rows = _index_rows(
+            mismatches,
+            "Pending",
+            pend_data,
+            len(HDR_PENDING),
+            lambda r: r[0],
+            {item["cohort_id"] for item in report["pending_cohorts"]},
+        )
+        for item in report["pending_cohorts"]:
+            cid = item["cohort_id"]
+            row = pend_rows.get(cid)
+            if row is None:
+                mismatches.append(f"Pending.{cid}: missing row in markdown")
+                continue
+            _check_str(mismatches, f"Pending.{cid}.status", item["status"], row[1])
+            _check_str(mismatches, f"Pending.{cid}.coverage", item["coverage"], row[2])
+            _check_ascii_int(mismatches, f"Pending.{cid}.confirmed", item["distinct_confirmed_defects"], row[3])
+            _check_ascii_int(
+                mismatches, f"Pending.{cid}.hist", item["distinct_historical_real_findings"], row[4]
+            )
+
+        # Worked Trace (bullets + confirmed table + stale table)
+        trace = report["trace"]
+        _check_exact_bullets(
+            mismatches,
+            "WorkedTrace.bullets",
+            _worked_trace_bullets(trace),
+            _section_bullets(md_text, "Worked Trace"),
+        )
+        trace_tables = tables_by_section.get("Worked Trace", [])
+        if len(trace_tables) != 2:
+            mismatches.append(f"WorkedTrace: expected 2 tables, found {len(trace_tables)}")
+
+        conf_items = trace["m4_owner_confirmed_defects"]["items"]
+        conf_data = _check_table_header(mismatches, "WorkedTrace.confirmed", trace_tables, 0, HDR_TRACE_CONF)
+        by_group = _index_rows(
+            mismatches,
+            "WorkedTrace.confirmed",
+            conf_data,
+            len(HDR_TRACE_CONF),
+            lambda r: r[1],
+            {item["group_id"] for item in conf_items},
+        )
+        for item in conf_items:
+            row = by_group.get(item["group_id"])
+            if row is None:
+                mismatches.append(f"WorkedTrace.confirmed.{item['group_id']}: missing row in markdown")
+                continue
+            _check_ascii_int(mismatches, f"WorkedTrace.confirmed.{item['group_id']}.pr", item["pull_request"], row[0])
+            _check_str(mismatches, f"WorkedTrace.confirmed.{item['group_id']}.verdict", item["verdict"], row[2])
+            _check_str(
+                mismatches,
+                f"WorkedTrace.confirmed.{item['group_id']}.owner_rows",
+                _fmt_ids(item["owner_rows"]),
+                row[3],
+            )
+            _check_str(
+                mismatches,
+                f"WorkedTrace.confirmed.{item['group_id']}.reviewers",
+                _fmt_ids(item["reviewers"]),
+                row[4],
+            )
+            _check_str(mismatches, f"WorkedTrace.confirmed.{item['group_id']}.source", item["source_file"], row[5])
+
+        stale_items = trace["m5_attempts_made_stale"]["items"]
+        stale_data = _check_table_header(mismatches, "WorkedTrace.stale", trace_tables, 1, HDR_TRACE_STALE)
+        by_attempt = _index_rows(
+            mismatches,
+            "WorkedTrace.stale",
+            stale_data,
+            len(HDR_TRACE_STALE),
+            lambda r: r[2],
+            {item["attempt_id"] for item in stale_items},
+        )
+        for item in stale_items:
+            row = by_attempt.get(item["attempt_id"])
+            if row is None:
+                mismatches.append(f"WorkedTrace.stale.{item['attempt_id']}: missing row in markdown")
+                continue
+            _check_ascii_int(mismatches, f"WorkedTrace.stale.{item['attempt_id']}.pr", item["pull_request"], row[0])
+            _check_str(mismatches, f"WorkedTrace.stale.{item['attempt_id']}.reviewer", _fmt_val(item["reviewer"]), row[1])
+            _check_str(mismatches, f"WorkedTrace.stale.{item['attempt_id']}.stale_kind", item["stale_kind"], row[3])
+            _check_str(mismatches, f"WorkedTrace.stale.{item['attempt_id']}.source", item["source_file"], row[4])
+
+        # Warnings & Optional Gaps
+        expected_warnings = [f"- {w}" for w in report["warnings"]] if report["warnings"] else ["- none"]
+        _check_exact_bullets(
+            mismatches,
+            "Warnings",
+            expected_warnings,
+            _section_bullets(md_text, "Warnings & Optional Gaps"),
+        )
+    except (KeyError, IndexError, TypeError, ValueError) as error:
+        mismatches.append(f"invalid report structure: {error}")
 
     return mismatches
 
 
-def _open_dir_nofollow(path: Path) -> int:
-    flags = os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_NOFOLLOW", 0)
-    try:
-        return os.open(path, flags)
-    except OSError as error:
-        if error.errno == errno.ELOOP:
-            raise ReviewReportError(f"{path}: symlink output directory not allowed") from None
-        raise ReviewReportError(
-            f"{path}: unable to open directory ({error.strerror or error})"
-        ) from None
-
-
-def _fsync_dir_nofollow(path: Path) -> None:
-    fd = _open_dir_nofollow(path)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
-
-
-def _read_regular_file_nofollow(path: Path) -> bytes:
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-    try:
-        fd = os.open(path, flags)
-    except OSError as error:
-        if error.errno == errno.ELOOP:
-            raise ReviewReportError(f"{path}: symlink not allowed") from None
-        raise ReviewReportError(f"{path}: unreadable ({error.strerror or error})") from None
-    try:
-        st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode):
-            raise ReviewReportError(f"{path}: not a regular file")
-        with os.fdopen(fd, "rb") as handle:
-            fd = -1
-            return handle.read()
-    finally:
-        if fd >= 0:
-            os.close(fd)
-
-
 def _ensure_dir_no_symlink(out_dir: Path) -> None:
     if out_dir.is_symlink():
-        raise ReviewReportError(f"{out_dir}: symlink output directory not allowed")
+        raise ReviewReportError(f"{str(out_dir)!r}: symlink output directory not allowed")
     if out_dir.exists():
         if not out_dir.is_dir():
-            raise ReviewReportError(f"{out_dir}: not a directory")
+            raise ReviewReportError(f"{str(out_dir)!r}: not a directory")
         return
     missing: list[Path] = []
     probe = out_dir
     while not probe.exists():
         if probe.is_symlink():
-            raise ReviewReportError(f"{probe}: symlink output directory not allowed")
+            raise ReviewReportError(f"{str(probe)!r}: symlink output directory not allowed")
         missing.append(probe)
         if probe.parent == probe:
             break
@@ -2276,84 +2850,127 @@ def _ensure_dir_no_symlink(out_dir: Path) -> None:
             _fsync_dir_nofollow(created)
 
 
-def _atomic_write_text(dir_fd: int, out_dir: Path, name: str, text: str) -> None:
-    target = out_dir / name
-    if target.is_symlink():
-        raise ReviewReportError(f"{target}: symlink target not allowed")
-    if target.exists() and not target.is_file():
-        raise ReviewReportError(f"{target}: not a regular file")
+def _preflight_output_target(dir_fd: int, out_dir: Path, name: str) -> None:
+    try:
+        st = os.lstat(name, dir_fd=dir_fd)
+    except FileNotFoundError:
+        return
+    if stat.S_ISLNK(st.st_mode):
+        raise ReviewReportError(f"{str(out_dir / name)!r}: symlink target not allowed")
+    if not stat.S_ISREG(st.st_mode):
+        raise ReviewReportError(f"{str(out_dir / name)!r}: not a regular file")
+
+
+def _stage_temp_file(dir_fd: int, name: str, text: str) -> str:
     data = text.encode("utf-8")
-    fd, tmp_name = tempfile.mkstemp(dir=out_dir, prefix=f".{name}.", suffix=".tmp")
-    tmp = Path(tmp_name)
+    tmp_name = f".{name}.{secrets.token_hex(8)}.tmp"
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(tmp_name, flags, 0o644, dir_fd=dir_fd)
     try:
         with os.fdopen(fd, "wb") as handle:
+            fd = -1
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(tmp, target)
-    finally:
-        tmp.unlink(missing_ok=True)
-    os.fsync(dir_fd)
+    except BaseException:
+        if fd >= 0:
+            os.close(fd)
+        try:
+            os.unlink(tmp_name, dir_fd=dir_fd)
+            os.fsync(dir_fd)
+        except OSError:
+            pass
+        raise
+    return tmp_name
 
 
 def write_reports(root: Path, out_dir: Path) -> dict[str, Any]:
-    """Compute once, verify JSON/Markdown agreement, and atomically write both outputs."""
+    """Compute once, verify JSON/Markdown agreement, preflight both targets, and write safely."""
     report = build_report(root)
-    json_text = json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + "\n"
+    json_text = _dump_report_json(report)
     md_text = render_markdown(report)
     mismatches = verify_report_agreement(json_text, md_text)
     if mismatches:
         raise ReviewReportError("report agreement failed:\n" + "\n".join(mismatches))
     _ensure_dir_no_symlink(out_dir)
     dir_fd = _open_dir_nofollow(out_dir)
+    staged: list[tuple[str, str]] = []
+    moved: set[str] = set()
     try:
         try:
             fcntl.flock(dir_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as error:
-            raise ReviewReportError(f"another run is writing {out_dir}") from error
-        _atomic_write_text(dir_fd, out_dir, "report.json", json_text)
-        _atomic_write_text(dir_fd, out_dir, "report.md", md_text)
+            raise ReviewReportError(f"another run is writing {str(out_dir)!r}") from error
+        # Preflight and stage both temp files before replacing either target.
+        for name in ("report.json", "report.md"):
+            _preflight_output_target(dir_fd, out_dir, name)
+        staged.append(("report.json", _stage_temp_file(dir_fd, "report.json", json_text)))
+        staged.append(("report.md", _stage_temp_file(dir_fd, "report.md", md_text)))
+        for target_name, tmp_name in staged:
+            os.replace(tmp_name, target_name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+            moved.add(tmp_name)
+        os.fsync(dir_fd)
     finally:
+        unlinked = False
+        for _, tmp_name in staged:
+            if tmp_name in moved:
+                continue
+            try:
+                os.unlink(tmp_name, dir_fd=dir_fd)
+                unlinked = True
+            except FileNotFoundError:
+                pass
+        if unlinked:
+            os.fsync(dir_fd)
         os.close(dir_fd)
     return report
 
 
-def _check_existing_reports(root: Path, out_dir: Path) -> None:
+def _check_existing_reports(root: Path, out_dir: Path) -> dict[str, Any]:
     report = build_report(root)
-    expected_json = json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + "\n"
+    expected_json = _dump_report_json(report)
     expected_md = render_markdown(report)
     problems: list[str] = []
 
     if out_dir.is_symlink() or not out_dir.is_dir():
-        raise ReviewReportError(f"{out_dir}: missing or not a directory")
+        raise ReviewReportError(f"{str(out_dir)!r}: missing or not a directory")
     dir_fd = _open_dir_nofollow(out_dir)
-    os.close(dir_fd)
-    json_path = out_dir / "report.json"
-    md_path = out_dir / "report.md"
-    actual_json: str | None = None
-    actual_md: str | None = None
-    for label, path in (("report.json", json_path), ("report.md", md_path)):
-        if path.is_symlink() or not path.exists():
-            problems.append(f"{path}: missing or not a regular file")
-            continue
+    try:
         try:
-            text = _read_regular_file_nofollow(path).decode("utf-8")
-        except (ReviewReportError, UnicodeDecodeError) as error:
-            problems.append(f"{path}: {error}" if isinstance(error, UnicodeDecodeError) else str(error))
-            continue
-        if label == "report.json":
-            actual_json = text
-        else:
-            actual_md = text
+            fcntl.flock(dir_fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise ReviewReportError(f"another run is writing {str(out_dir)!r}") from error
+        actual_json: str | None = None
+        actual_md: str | None = None
+        for name in ("report.json", "report.md"):
+            try:
+                text = _read_fd_regular_bytes(dir_fd, name, str(out_dir / name)).decode("utf-8")
+            except (ReviewReportError, UnicodeDecodeError) as error:
+                problems.append(
+                    f"{str(out_dir / name)!r}: {error}" if isinstance(error, UnicodeDecodeError) else str(error)
+                )
+                continue
+            if name == "report.json":
+                actual_json = text
+            else:
+                actual_md = text
+    finally:
+        os.close(dir_fd)
 
     if actual_json is not None and actual_md is not None:
         problems.extend(verify_report_agreement(actual_json, actual_md))
     if actual_json is not None and actual_json != expected_json:
-        problems.append(f"{json_path}: differs from frozen calculation")
+        problems.append(f"{str(out_dir / 'report.json')!r}: differs from frozen calculation")
     if actual_md is not None and actual_md != expected_md:
-        problems.append(f"{md_path}: differs from frozen calculation")
+        problems.append(f"{str(out_dir / 'report.md')!r}: differs from frozen calculation")
     if problems:
         raise ReviewReportError("\n".join(problems))
+    return report
+
+
+def _emit_warnings(report: dict[str, Any]) -> None:
+    for warning in report.get("warnings", []):
+        print(f"WARNING: {warning}", file=sys.stderr)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -2383,15 +3000,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     out_dir = args.out_dir if args.out_dir is not None else args.root / EVIDENCE_DIR
     try:
         if args.check:
-            _check_existing_reports(args.root, out_dir)
+            report = _check_existing_reports(args.root, out_dir)
+            _emit_warnings(report)
             print(f"OK {out_dir / 'report.json'} and {out_dir / 'report.md'}")
         else:
             report = write_reports(args.root, out_dir)
+            _emit_warnings(report)
             print(
                 f"Wrote {out_dir / 'report.json'} and {out_dir / 'report.md'} "
                 f"({report['population']['merged_to_main']} merged PRs)"
             )
-    except ReviewReportError as error:
+    except (ReviewReportError, OSError) as error:
         print(str(error), file=sys.stderr)
         return 1
     return 0
@@ -2399,4 +3018,3 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
-

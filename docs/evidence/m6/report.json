@@ -171,7 +171,8 @@
           "denominator": 14,
           "numerator": 2,
           "rate": 0.14285714285714285
-        }
+        },
+        "unattributed_reviewer_attempts": 0
       },
       "cohort_id": "m5_production_sample",
       "delivery_time": {
@@ -224,6 +225,7 @@
         },
         "conflicting_groups": [],
         "owner_confirmed_groups": 0,
+        "owner_disputed_or_overruled_groups": 0,
         "post_pr_buckets": {
           "real_code_bug": 0,
           "real_doc_error": 0,
@@ -472,7 +474,8 @@
           "denominator": 15,
           "numerator": 2,
           "rate": 0.13333333333333333
-        }
+        },
+        "unattributed_reviewer_attempts": 0
       },
       "cohort_id": "m5_later_eligible",
       "delivery_time": {
@@ -525,12 +528,13 @@
         },
         "conflicting_groups": [],
         "owner_confirmed_groups": 0,
+        "owner_disputed_or_overruled_groups": 0,
         "post_pr_buckets": {
-          "real_code_bug": 2,
+          "real_code_bug": 1,
           "real_doc_error": 0,
           "real_test_gap": 2
         },
-        "post_pr_only": 4
+        "post_pr_only": 3
       },
       "findings": {
         "by_review": [
@@ -823,7 +827,8 @@
           "denominator": 4,
           "numerator": 0,
           "rate": 0.0
-        }
+        },
+        "unattributed_reviewer_attempts": 0
       },
       "cohort_id": "m5_other_reviewed",
       "delivery_time": {
@@ -876,6 +881,7 @@
         },
         "conflicting_groups": [],
         "owner_confirmed_groups": 0,
+        "owner_disputed_or_overruled_groups": 0,
         "post_pr_buckets": {
           "real_code_bug": 0,
           "real_doc_error": 0,
@@ -1185,12 +1191,13 @@
         "real_test_gap": 35
       },
       "historical_post_pr_buckets": {
-        "real_code_bug": 68,
-        "real_doc_error": 24,
+        "real_code_bug": 67,
+        "real_doc_error": 23,
         "real_test_gap": 3
       },
-      "historical_post_pr_only": 95,
+      "historical_post_pr_only": 93,
       "owner_confirmed_real_groups": 1,
+      "owner_disputed_or_overruled_groups": 0,
       "pull_requests": [
         141,
         142,
@@ -1267,18 +1274,6 @@
     "sha256": "02381a8421f0bcddea1b68bf4286207d941c544c6acc4f8d6cf106e70c924355",
     "version": 1
   },
-  "milestone_closing_reviews": [
-    {
-      "audit_rows": 7,
-      "milestone": 4,
-      "signoff_rows": 15
-    },
-    {
-      "audit_rows": 1,
-      "milestone": 5,
-      "signoff_rows": 30
-    }
-  ],
   "milestones": [
     {
       "attempts": {
@@ -1323,7 +1318,8 @@
           "denominator": null,
           "numerator": null,
           "rate": null
-        }
+        },
+        "unattributed_reviewer_attempts": null
       },
       "closed_at": "2026-12-07T01:04:12Z",
       "delivery_time": {
@@ -1427,7 +1423,8 @@
           "denominator": null,
           "numerator": null,
           "rate": null
-        }
+        },
+        "unattributed_reviewer_attempts": null
       },
       "closed_at": "2026-12-12T13:17:46Z",
       "delivery_time": {
@@ -1531,7 +1528,8 @@
           "denominator": null,
           "numerator": null,
           "rate": null
-        }
+        },
+        "unattributed_reviewer_attempts": null
       },
       "closed_at": "2026-12-16T11:02:08Z",
       "delivery_time": {
@@ -1635,7 +1633,8 @@
           "denominator": null,
           "numerator": null,
           "rate": null
-        }
+        },
+        "unattributed_reviewer_attempts": null
       },
       "closed_at": "2026-12-23T15:27:18Z",
       "delivery_time": {
@@ -2036,7 +2035,8 @@
           "denominator": 33,
           "numerator": 4,
           "rate": 0.12121212121212122
-        }
+        },
+        "unattributed_reviewer_attempts": 0
       },
       "closed_at": "2026-12-27T12:30:32Z",
       "delivery_time": {
@@ -2330,7 +2330,8 @@
           "denominator": null,
           "numerator": null,
           "rate": null
-        }
+        },
+        "unattributed_reviewer_attempts": null
       },
       "delivery_time": {
         "all_merged": {
@@ -2370,6 +2371,7 @@
         "buckets": null,
         "conflicting_groups": [],
         "owner_confirmed_groups": null,
+        "owner_disputed_or_overruled_groups": null,
         "post_pr_buckets": null,
         "post_pr_only": null
       },
@@ -2447,7 +2449,8 @@
           "denominator": null,
           "numerator": null,
           "rate": null
-        }
+        },
+        "unattributed_reviewer_attempts": null
       },
       "delivery_time": {
         "all_merged": {
@@ -2487,6 +2490,7 @@
         "buckets": null,
         "conflicting_groups": [],
         "owner_confirmed_groups": null,
+        "owner_disputed_or_overruled_groups": null,
         "post_pr_buckets": null,
         "post_pr_only": null
       },
@@ -2570,7 +2574,8 @@
           "denominator": null,
           "numerator": null,
           "rate": null
-        }
+        },
+        "unattributed_reviewer_attempts": null
       },
       "delivery_time": {
         "all_merged": {
@@ -2610,6 +2615,7 @@
         "buckets": null,
         "conflicting_groups": [],
         "owner_confirmed_groups": null,
+        "owner_disputed_or_overruled_groups": null,
         "post_pr_buckets": null,
         "post_pr_only": null
       },
@@ -2718,7 +2724,8 @@
           "denominator": null,
           "numerator": null,
           "rate": null
-        }
+        },
+        "unattributed_reviewer_attempts": null
       },
       "delivery_time": {
         "all_merged": {
@@ -2770,12 +2777,13 @@
         },
         "conflicting_groups": [],
         "owner_confirmed_groups": 0,
+        "owner_disputed_or_overruled_groups": 0,
         "post_pr_buckets": {
           "real_code_bug": 0,
-          "real_doc_error": 14,
+          "real_doc_error": 13,
           "real_test_gap": 0
         },
-        "post_pr_only": 14
+        "post_pr_only": 13
       },
       "findings": {
         "by_review": [
@@ -2964,7 +2972,8 @@
           "denominator": null,
           "numerator": null,
           "rate": null
-        }
+        },
+        "unattributed_reviewer_attempts": null
       },
       "delivery_time": {
         "all_merged": {
@@ -3023,12 +3032,13 @@
           "pr177-34"
         ],
         "owner_confirmed_groups": 1,
+        "owner_disputed_or_overruled_groups": 0,
         "post_pr_buckets": {
-          "real_code_bug": 68,
+          "real_code_bug": 67,
           "real_doc_error": 10,
           "real_test_gap": 3
         },
-        "post_pr_only": 81
+        "post_pr_only": 80
       },
       "findings": {
         "by_review": [
@@ -3293,7 +3303,8 @@
           "denominator": null,
           "numerator": null,
           "rate": null
-        }
+        },
+        "unattributed_reviewer_attempts": null
       },
       "delivery_time": {
         "all_merged": {
@@ -3345,6 +3356,7 @@
         },
         "conflicting_groups": [],
         "owner_confirmed_groups": 0,
+        "owner_disputed_or_overruled_groups": 0,
         "post_pr_buckets": {
           "real_code_bug": 21,
           "real_doc_error": 4,
@@ -3725,7 +3737,8 @@
           "denominator": 33,
           "numerator": 4,
           "rate": 0.12121212121212122
-        }
+        },
+        "unattributed_reviewer_attempts": 0
       },
       "delivery_time": {
         "all_merged": {
@@ -3777,12 +3790,13 @@
         },
         "conflicting_groups": [],
         "owner_confirmed_groups": 0,
+        "owner_disputed_or_overruled_groups": 0,
         "post_pr_buckets": {
-          "real_code_bug": 2,
+          "real_code_bug": 1,
           "real_doc_error": 0,
           "real_test_gap": 2
         },
-        "post_pr_only": 4
+        "post_pr_only": 3
       },
       "findings": {
         "by_review": [
@@ -4140,5 +4154,16 @@
         }
       ]
     }
-  }
+  },
+  "warnings": [
+    "M4 extra-exempt finding records: PR 196",
+    "M4 conflicting finding groups: pr147-7,pr147-37,pr157-21,pr166-6,pr174-1,pr177-34",
+    "M5 missing finding records: PR 334,337",
+    "M5 empty finding records: PR 202",
+    "M5 missing attempt records: PR 350",
+    "M5 extra-exempt attempt records: PR 324",
+    "pending cohort m6_one_reviewer_adr_0007: unavailable",
+    "pending cohort m6_diff_cover_pilot_341: unavailable",
+    "pending cohort m6_promptfoo_pilot_355: unavailable"
+  ]
 }

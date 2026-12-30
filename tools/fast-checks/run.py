@@ -35,7 +35,7 @@ SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
 # No suite reads these either, though a change to them is not docs-only.
 UNREAD = ("docs/*", ".agents/*")
-# Except these docs, which tools/evidence/frozen.py checks (#256).
+# Except these docs, which tools/evidence/frozen.py (#256) and analytics/review_report.py (#258) check.
 FROZEN = ("docs/evidence/m6/*", "docs/reviews/m4/*", "docs/reviews/m5/*")
 
 # Each suite: the paths it depends on, and its commands. `*` crosses folders. A path that no
