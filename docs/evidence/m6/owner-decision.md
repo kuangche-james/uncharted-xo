@@ -1,6 +1,6 @@
 # Owner Decision walkthroughs
 
-Dry runs for [#374](https://github.com/kuangche-james/uncharted-xo/issues/374) using [SDLC steps 5–8](../../agents/sdlc.md#per-issue-steps). PRs, IDs, results and conversations below are fictional. Each text block shows the complete expected squash message.
+Dry runs for [#374](https://github.com/kuangche-james/uncharted-xo/issues/374) using [SDLC steps 5–8](../../agents/sdlc.md#per-issue-steps). PRs, IDs, results and conversations below are fictional. Each pair of text blocks shows the complete expected squash message: the title, then the description.
 
 ## Code PR 9001
 
@@ -22,7 +22,9 @@ The owner chooses **Discuss**, asks about a partial response, then requests evid
 
 ```text
 fix(analytics): bound slow feed downloads (#9001)
+```
 
+```text
 ## Summary
 
 Bound each download and retain the last snapshot on a read timeout.
@@ -65,7 +67,9 @@ Arch checks skipped locally because the HUD and setup did not change.
 
 ```text
 docs(reviews): archive the timeout reviews (#9002)
+```
 
+```text
 ## Summary
 
 Record the two timeout defects and the review attempts for PR 9001.
