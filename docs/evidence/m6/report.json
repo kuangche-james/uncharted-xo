@@ -21,6 +21,7 @@
             },
             "completed": 4,
             "completed_on_final_head": 4,
+            "disputed_status_attempts": 0,
             "final_head_completion_rate": {
               "denominator": 4,
               "numerator": 4,
@@ -61,6 +62,7 @@
             },
             "completed": 4,
             "completed_on_final_head": 3,
+            "disputed_status_attempts": 0,
             "final_head_completion_rate": {
               "denominator": 3,
               "numerator": 3,
@@ -101,6 +103,7 @@
             },
             "completed": 4,
             "completed_on_final_head": 3,
+            "disputed_status_attempts": 0,
             "final_head_completion_rate": {
               "denominator": 3,
               "numerator": 3,
@@ -140,6 +143,7 @@
           "rate": 1.0
         },
         "coverage": "complete",
+        "disputed_status_attempts": 0,
         "empty_record_prs": [],
         "extra_exempt_observed_prs": [],
         "final_head_completion_rate": {
@@ -364,6 +368,7 @@
             },
             "completed": 6,
             "completed_on_final_head": 5,
+            "disputed_status_attempts": 0,
             "final_head_completion_rate": {
               "denominator": 5,
               "numerator": 5,
@@ -404,6 +409,7 @@
             },
             "completed": 6,
             "completed_on_final_head": 5,
+            "disputed_status_attempts": 0,
             "final_head_completion_rate": {
               "denominator": 5,
               "numerator": 5,
@@ -443,6 +449,7 @@
           "rate": 1.0
         },
         "coverage": "complete",
+        "disputed_status_attempts": 0,
         "empty_record_prs": [],
         "extra_exempt_observed_prs": [],
         "final_head_completion_rate": {
@@ -715,6 +722,7 @@
             },
             "completed": 2,
             "completed_on_final_head": 2,
+            "disputed_status_attempts": 0,
             "final_head_completion_rate": {
               "denominator": 2,
               "numerator": 2,
@@ -755,6 +763,7 @@
             },
             "completed": 2,
             "completed_on_final_head": 2,
+            "disputed_status_attempts": 0,
             "final_head_completion_rate": {
               "denominator": 2,
               "numerator": 2,
@@ -794,6 +803,7 @@
           "rate": 1.0
         },
         "coverage": "complete",
+        "disputed_status_attempts": 0,
         "empty_record_prs": [],
         "extra_exempt_observed_prs": [
           324
@@ -1293,6 +1303,7 @@
           "rate": null
         },
         "coverage": "unavailable",
+        "disputed_status_attempts": null,
         "empty_record_prs": [],
         "extra_exempt_observed_prs": [],
         "final_head_completion_rate": {
@@ -1398,6 +1409,7 @@
           "rate": null
         },
         "coverage": "unavailable",
+        "disputed_status_attempts": null,
         "empty_record_prs": [],
         "extra_exempt_observed_prs": [],
         "final_head_completion_rate": {
@@ -1503,6 +1515,7 @@
           "rate": null
         },
         "coverage": "unavailable",
+        "disputed_status_attempts": null,
         "empty_record_prs": [],
         "extra_exempt_observed_prs": [],
         "final_head_completion_rate": {
@@ -1608,6 +1621,7 @@
           "rate": null
         },
         "coverage": "unavailable",
+        "disputed_status_attempts": null,
         "empty_record_prs": [],
         "extra_exempt_observed_prs": [],
         "final_head_completion_rate": {
@@ -1881,6 +1895,7 @@
             },
             "completed": 12,
             "completed_on_final_head": 11,
+            "disputed_status_attempts": 0,
             "final_head_completion_rate": {
               "denominator": 11,
               "numerator": 11,
@@ -1921,6 +1936,7 @@
             },
             "completed": 4,
             "completed_on_final_head": 3,
+            "disputed_status_attempts": 0,
             "final_head_completion_rate": {
               "denominator": 3,
               "numerator": 3,
@@ -1961,6 +1977,7 @@
             },
             "completed": 12,
             "completed_on_final_head": 10,
+            "disputed_status_attempts": 0,
             "final_head_completion_rate": {
               "denominator": 10,
               "numerator": 10,
@@ -2000,6 +2017,7 @@
           "rate": 0.9166666666666666
         },
         "coverage": "partial",
+        "disputed_status_attempts": 0,
         "empty_record_prs": [],
         "extra_exempt_observed_prs": [
           324
@@ -2305,6 +2323,7 @@
           "rate": null
         },
         "coverage": "unavailable",
+        "disputed_status_attempts": null,
         "empty_record_prs": [],
         "extra_exempt_observed_prs": [],
         "final_head_completion_rate": {
@@ -2424,6 +2443,7 @@
           "rate": null
         },
         "coverage": "unavailable",
+        "disputed_status_attempts": null,
         "empty_record_prs": [],
         "extra_exempt_observed_prs": [],
         "final_head_completion_rate": {
@@ -2549,6 +2569,7 @@
           "rate": null
         },
         "coverage": "unavailable",
+        "disputed_status_attempts": null,
         "empty_record_prs": [],
         "extra_exempt_observed_prs": [],
         "final_head_completion_rate": {
@@ -2699,6 +2720,7 @@
           "rate": null
         },
         "coverage": "unavailable",
+        "disputed_status_attempts": null,
         "empty_record_prs": [],
         "extra_exempt_observed_prs": [],
         "final_head_completion_rate": {
@@ -2947,6 +2969,7 @@
           "rate": null
         },
         "coverage": "unavailable",
+        "disputed_status_attempts": null,
         "empty_record_prs": [],
         "extra_exempt_observed_prs": [],
         "final_head_completion_rate": {
@@ -3278,6 +3301,7 @@
           "rate": null
         },
         "coverage": "unavailable",
+        "disputed_status_attempts": null,
         "empty_record_prs": [],
         "extra_exempt_observed_prs": [],
         "final_head_completion_rate": {
@@ -3583,6 +3607,7 @@
             },
             "completed": 12,
             "completed_on_final_head": 11,
+            "disputed_status_attempts": 0,
             "final_head_completion_rate": {
               "denominator": 11,
               "numerator": 11,
@@ -3623,6 +3648,7 @@
             },
             "completed": 4,
             "completed_on_final_head": 3,
+            "disputed_status_attempts": 0,
             "final_head_completion_rate": {
               "denominator": 3,
               "numerator": 3,
@@ -3663,6 +3689,7 @@
             },
             "completed": 12,
             "completed_on_final_head": 10,
+            "disputed_status_attempts": 0,
             "final_head_completion_rate": {
               "denominator": 10,
               "numerator": 10,
@@ -3702,6 +3729,7 @@
           "rate": 0.9166666666666666
         },
         "coverage": "partial",
+        "disputed_status_attempts": 0,
         "empty_record_prs": [],
         "extra_exempt_observed_prs": [
           324

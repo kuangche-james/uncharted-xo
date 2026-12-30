@@ -47,13 +47,13 @@ Generated from one Polars calculation (`analytics.review_report`) over the froze
 
 ## Milestone Attempts & Rates
 
-| Milestone | Attempt completeness | Missing attempts | Empty attempts | Extra-exempt attempts | Started | Retries | Completed | Completed (final) | Timed out | Made stale | Superseded | Invalidated | Assignments total | Assignments final | Unattributed reviewer | Final-head rate | Attempt rate | Timeout rate | Stale rate |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| M1 | null | none | none | none | null | null | null | null | null | null | null | null | null | null | null | null | null | null | null |
-| M2 | null | none | none | none | null | null | null | null | null | null | null | null | null | null | null | null | null | null | null |
-| M3 | null | none | none | none | null | null | null | null | null | null | null | null | null | null | null | null | null | null | null |
-| M4 | null | none | none | none | null | null | null | null | null | null | null | null | null | null | null | null | null | null | null |
-| M5 | 11/12 (0.9167) | 350 | none | 324 | 33 | 3 | 28 | 24 | 4 | 5 | 1 | 4 | 30 | 24 | 0 | 24/24 (1.0000) | 28/33 (0.8485) | 4/33 (0.1212) | 5/33 (0.1515) |
+| Milestone | Attempt completeness | Missing attempts | Empty attempts | Extra-exempt attempts | Started | Retries | Completed | Completed (final) | Timed out | Made stale | Superseded | Invalidated | Assignments total | Assignments final | Unattributed reviewer | Disputed status | Final-head rate | Attempt rate | Timeout rate | Stale rate |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| M1 | null | none | none | none | null | null | null | null | null | null | null | null | null | null | null | null | null | null | null | null |
+| M2 | null | none | none | none | null | null | null | null | null | null | null | null | null | null | null | null | null | null | null | null |
+| M3 | null | none | none | none | null | null | null | null | null | null | null | null | null | null | null | null | null | null | null | null |
+| M4 | null | none | none | none | null | null | null | null | null | null | null | null | null | null | null | null | null | null | null | null |
+| M5 | 11/12 (0.9167) | 350 | none | 324 | 33 | 3 | 28 | 24 | 4 | 5 | 1 | 4 | 30 | 24 | 0 | 0 | 24/24 (1.0000) | 28/33 (0.8485) | 4/33 (0.1212) | 5/33 (0.1515) |
 
 ## M4 Reference Cohorts
 
@@ -134,11 +134,11 @@ Generated from one Polars calculation (`analytics.review_report`) over the froze
 
 ## Attempts by Reviewer
 
-| Scope | Reviewer | Started | Retries | Completed | Completed (final) | Timed out | Made stale | Superseded | Invalidated | Final-head rate | Timeout rate | Stale rate |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| M5 | antigravity | 16 | 3 | 12 | 11 | 4 | 1 | 0 | 1 | 11/11 (1.0000) | 4/16 (0.2500) | 1/16 (0.0625) |
-| M5 | claude | 4 | 0 | 4 | 3 | 0 | 1 | 0 | 1 | 3/3 (1.0000) | 0/4 (0.0000) | 1/4 (0.2500) |
-| M5 | codex | 13 | 0 | 12 | 10 | 0 | 3 | 1 | 2 | 10/10 (1.0000) | 0/13 (0.0000) | 3/13 (0.2308) |
+| Scope | Reviewer | Started | Retries | Completed | Completed (final) | Timed out | Made stale | Superseded | Invalidated | Disputed status | Final-head rate | Timeout rate | Stale rate |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| M5 | antigravity | 16 | 3 | 12 | 11 | 4 | 1 | 0 | 1 | 0 | 11/11 (1.0000) | 4/16 (0.2500) | 1/16 (0.0625) |
+| M5 | claude | 4 | 0 | 4 | 3 | 0 | 1 | 0 | 1 | 0 | 3/3 (1.0000) | 0/4 (0.0000) | 1/4 (0.2500) |
+| M5 | codex | 13 | 0 | 12 | 10 | 0 | 3 | 1 | 2 | 0 | 10/10 (1.0000) | 0/13 (0.0000) | 3/13 (0.2308) |
 
 ## Pending Cohorts
 

@@ -28,7 +28,7 @@ import sys
 import unicodedata
 from collections import Counter
 from collections.abc import Callable, Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -191,8 +191,8 @@ HDR_MS_ATTEMPTS = [
     "Milestone", "Attempt completeness", "Missing attempts", "Empty attempts",
     "Extra-exempt attempts", "Started", "Retries", "Completed", "Completed (final)",
     "Timed out", "Made stale", "Superseded", "Invalidated", "Assignments total",
-    "Assignments final", "Unattributed reviewer", "Final-head rate", "Attempt rate",
-    "Timeout rate", "Stale rate",
+    "Assignments final", "Unattributed reviewer", "Disputed status", "Final-head rate",
+    "Attempt rate", "Timeout rate", "Stale rate",
 ]
 HDR_M4_COHORTS = [
     "Cohort", "Count", "Median (s)", "Median (min)", "P90 (s)", "P90 (min)",
@@ -218,8 +218,8 @@ HDR_COHORTS = [
 ]
 HDR_ATT_BY_REV = [
     "Scope", "Reviewer", "Started", "Retries", "Completed", "Completed (final)",
-    "Timed out", "Made stale", "Superseded", "Invalidated", "Final-head rate",
-    "Timeout rate", "Stale rate",
+    "Timed out", "Made stale", "Superseded", "Invalidated", "Disputed status",
+    "Final-head rate", "Timeout rate", "Stale rate",
 ]
 HDR_PENDING = ["Cohort", "Status", "Coverage", "Confirmed defects", "Historical real"]
 HDR_TRACE_CONF = ["PR", "Group ID", "Verdict", "Owner rows", "Reviewers", "Source"]
@@ -600,6 +600,7 @@ def _parse_jsonl(
     fields: dict[str, Any],
     *,
     require_trailing_newline: bool = False,
+    allow_extra: bool = True,
 ) -> list[dict[str, Any]]:
     try:
         text = raw.decode("utf-8")
@@ -621,6 +622,8 @@ def _parse_jsonl(
             raise ReviewReportError(f"{rel!r}:{line_no}: {error}") from None
         if type(record) is not dict:
             raise ReviewReportError(f"{rel!r}:{line_no}: not an object")
+        if not allow_extra and record.keys() - fields.keys():
+            raise ReviewReportError(f"{rel!r}:{line_no}: unknown field")
         lacks = [field for field in fields if field not in record]
         if lacks:
             raise ReviewReportError(f"{rel!r}:{line_no}: no {', '.join(lacks)}")
@@ -1259,6 +1262,10 @@ def _is_utc_any(value: Any) -> bool:
 
 
 _is_uuid4 = _matches(UUID4_RE)
+SESSION_RE = re.compile(
+    r"session_[A-Za-z0-9]{8,64}"
+    r"|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
+)
 MODEL_RE = re.compile(
     r"((claude|gpt|gemini|codex)-[a-z0-9.-]{1,40}|o[1-9](-[a-z0-9.-]{1,40})?)(\[1m\])?"
 )
@@ -1267,23 +1274,54 @@ PROVENANCE_ASSURANCES = frozenset({"verified", "declared", "disputed", "unknown"
 ATTEMPT_FIELDS: dict[str, Any] = {
     "schema_version": lambda v: type(v) is int and v == 1,
     "event_id": _is_uuid4,
-    "assignment_id": _is_uuid4,
-    "attempt_id": _is_uuid4,
+    "event_type": lambda v: type(v) is str and v == "review_attempt",
+    "captured_at": _is_utc_any,
+    "classification": lambda v: type(v) is str and v in ("operational_metadata", "sanitized_history"),
+    "expires_at": lambda v: v is None or _is_utc_any(v),
+    "repository": lambda v: type(v) is str and v == "kuangche-james/uncharted-xo",
+    "milestone": lambda v: v is None or _is_pos_int(v),
+    "issue": lambda v: v is None or _is_pos_int(v),
     "pull_request": _is_pos_int,
     "head_sha": lambda v: v is None or _matches(SHA40_RE)(v),
+    "assignment_id": _is_uuid4,
     "reviewer": lambda v: v is None or (type(v) is str and v in AGENTS),
     "primary_author": lambda v: v is None or (type(v) is str and v in (*AGENTS, "human")),
     "reviewer_contributed": lambda v: v is None or type(v) is bool,
-    "model": lambda v: v is None or _matches(MODEL_RE)(v),
-    "subscription_basis": lambda v: v is None or (type(v) is str and v in ("included", "not_included")),
+    "attempt_id": _is_uuid4,
     "attempt_number": lambda v: v is None or _is_pos_int(v),
     "retry_of": lambda v: v is None or _is_uuid4(v),
-    "captured_at": _is_utc_any,
+    "trigger": lambda v: type(v) is str and v in ("automatic", "owner_started"),
+    "execution_ref": lambda v: v is None or _matches(REFERENCE_RE)(v),
+    "session_id": lambda v: v is None or _matches(SESSION_RE)(v),
+    "environment": lambda v: v is None
+    or (type(v) is str and v in ("github_actions", "cloud_session", "local")),
+    "operator_id": lambda v: v is None or _is_uuid4(v),
+    "model": lambda v: v is None or _matches(MODEL_RE)(v),
+    "subscription_basis": lambda v: v is None
+    or (type(v) is str and v in ("included", "not_included")),
     "started_at": lambda v: v is None or _is_utc_any(v),
     "ended_at": lambda v: v is None or _is_utc_any(v),
     "status": lambda v: type(v) is str and v in ATTEMPT_STATUSES,
+    "major_findings": lambda v: v is None or _is_nonneg_int(v),
+    "minor_findings": lambda v: v is None or _is_nonneg_int(v),
+    "trivial_findings": lambda v: v is None or _is_nonneg_int(v),
+    "input_tokens": lambda v: v is None or _is_nonneg_int(v),
+    "cached_tokens": lambda v: v is None or _is_nonneg_int(v),
+    "output_tokens": lambda v: v is None or _is_nonneg_int(v),
+    "requests": lambda v: v is None or _is_nonneg_int(v),
+    "quota_resets_at": lambda v: v is None or _is_utc_any(v),
     "provenance": lambda v: type(v) is dict and v.keys() == ATTEMPT_CLAIMS,
 }
+
+
+def _deadline_holds(row: dict[str, Any]) -> bool:
+    expires = row["expires_at"]
+    if row["classification"] == "sanitized_history":
+        return expires is None
+    if expires is None:
+        return False
+    lifetime = datetime.fromisoformat(expires) - datetime.fromisoformat(row["captured_at"])
+    return timedelta(0) < lifetime <= timedelta(days=30)
 
 
 def _provenance_is_disputed(row: dict[str, Any], field: str) -> bool:
@@ -1342,6 +1380,8 @@ def _check_attempt_rows(rows: list[dict[str, Any]], rel: str, pr_num: int) -> No
                 raise ReviewReportError(f"{rel!r}:{line_no}: invalid {field}")
             if not _provenance_holds(field, row[field], claim):
                 raise ReviewReportError(f"{rel!r}:{line_no}: invalid provenance of {field}")
+        if not _deadline_holds(row):
+            raise ReviewReportError(f"{rel!r}:{line_no}: invalid expires_at")
         started_at, ended_at = row["started_at"], row["ended_at"]
         if ended_at is not None and (
             row["status"] == "pending"
@@ -1406,7 +1446,13 @@ def _load_attempt_files(verified: dict[str, bytes]) -> tuple[dict[int, str], pl.
         if pr_num in attempt_files:
             raise ReviewReportError(f"{rel!r}: duplicate attempts file for PR {pr_num}")
         attempt_files[pr_num] = rel
-        rows = _parse_jsonl(verified[rel], rel, ATTEMPT_FIELDS, require_trailing_newline=True)
+        rows = _parse_jsonl(
+            verified[rel],
+            rel,
+            ATTEMPT_FIELDS,
+            require_trailing_newline=True,
+            allow_extra=False,
+        )
         _check_attempt_rows(rows, rel, pr_num)
         for row_index, row in enumerate(rows):
             eid = row["event_id"]
@@ -1425,6 +1471,7 @@ def _load_attempt_files(verified: dict[str, bytes]) -> tuple[dict[int, str], pl.
                     f"{rel!r}: cross-file duplicate assignment_id {asg!r} (PR {assignment_pr[asg]} vs {pr_num})"
                 )
             assignment_pr[asg] = pr_num
+            status_disputed = _provenance_is_disputed(row, "status")
             event_rows.append(
                 {
                     "pull_request": pr_num,
@@ -1440,7 +1487,8 @@ def _load_attempt_files(verified: dict[str, bytes]) -> tuple[dict[int, str], pl.
                     "reviewer_disputed": _provenance_is_disputed(row, "reviewer"),
                     "captured_at_dt": datetime.fromisoformat(row["captured_at"]),
                     "status": row["status"],
-                    "status_rank": 0 if row["status"] == "pending" else 1,
+                    "status_disputed": status_disputed,
+                    "status_rank": 0 if (row["status"] == "pending" and not status_disputed) else 1,
                 }
             )
     schema = {
@@ -1457,6 +1505,7 @@ def _load_attempt_files(verified: dict[str, bytes]) -> tuple[dict[int, str], pl.
         "reviewer_disputed": pl.Boolean,
         "captured_at_dt": pl.Datetime(time_unit="us", time_zone="UTC"),
         "status": pl.String,
+        "status_disputed": pl.Boolean,
         "status_rank": pl.Int64,
     }
     return attempt_files, pl.DataFrame(event_rows, schema=schema)
@@ -1473,6 +1522,7 @@ def _reduce_attempts_df(events_df: pl.DataFrame) -> pl.DataFrame:
         "head_sha": pl.String,
         "retry_of": pl.String,
         "final_status": pl.String,
+        "status_disputed": pl.Boolean,
         "final_head_sha": pl.String,
         "is_retry": pl.Boolean,
         "on_final_head": pl.Boolean,
@@ -1486,6 +1536,7 @@ def _reduce_attempts_df(events_df: pl.DataFrame) -> pl.DataFrame:
         ordered.filter(
             pl.col("head_sha").is_not_null()
             & (~pl.col("head_sha_disputed"))
+            & (~pl.col("status_disputed"))
             & (~pl.col("status").is_in(["ambiguous", "superseded"]))
         )
         .group_by("pull_request", maintain_order=True)
@@ -1500,7 +1551,11 @@ def _reduce_attempts_df(events_df: pl.DataFrame) -> pl.DataFrame:
             pl.col("reviewer").filter(~pl.col("reviewer_disputed")).drop_nulls().last().alias("reviewer"),
             pl.col("head_sha").filter(~pl.col("head_sha_disputed")).drop_nulls().last().alias("head_sha"),
             pl.col("retry_of").last(),
-            pl.col("status").last().alias("final_status"),
+            pl.when(pl.col("status_disputed").last())
+            .then(pl.lit(None, dtype=pl.String))
+            .otherwise(pl.col("status").last())
+            .alias("final_status"),
+            pl.col("status_disputed").last().alias("status_disputed"),
         )
         .join(final_heads, on="pull_request", how="left")
         .with_columns(
@@ -1537,6 +1592,7 @@ def _summarize_attempt_counts(attempts_df: pl.DataFrame) -> dict[str, Any]:
         int(completed_final_rows["assignment_id"].n_unique()) if completed_final else 0
     )
     timed_out = int(attempts_df.filter(pl.col("final_status") == "timed_out").height)
+    disputed_status = int(attempts_df.filter(pl.col("status_disputed")).height)
     superseded = int(attempts_df.filter(pl.col("stale_kind") == "superseded").height)
     invalidated = int(
         attempts_df.filter(pl.col("stale_kind") == "invalidated_after_completion").height
@@ -1563,6 +1619,7 @@ def _summarize_attempt_counts(attempts_df: pl.DataFrame) -> dict[str, Any]:
         "made_stale_invalidated_after_completion": invalidated,
         "assignments_total": assignments_total,
         "assignments_final_head": assignments_final,
+        "disputed_status_attempts": disputed_status,
         "other_statuses": other,
         "final_head_completion_rate": _rate(completed_assignments_final, assignments_final),
         "attempt_completion_rate": _rate(completed, started),
@@ -1623,6 +1680,7 @@ def _scope_attempts(
             "assignments_total": None,
             "assignments_final_head": None,
             "unattributed_reviewer_attempts": None,
+            "disputed_status_attempts": None,
             "other_statuses": None,
             "final_head_completion_rate": _rate(None, None),
             "attempt_completion_rate": _rate(None, None),
@@ -1889,6 +1947,10 @@ def _collect_optional_gap_warnings(
         if a_blk["unattributed_reviewer_attempts"]:
             warnings.append(
                 f"{tag} attempts with unattributed reviewer: {a_blk['unattributed_reviewer_attempts']}"
+            )
+        if a_blk["disputed_status_attempts"]:
+            warnings.append(
+                f"{tag} attempts with disputed status: {a_blk['disputed_status_attempts']}"
             )
     for item in report["pending_cohorts"]:
         warnings.append(f"pending cohort {item['cohort_id']}: {item['coverage']}")
@@ -2226,6 +2288,7 @@ def render_markdown(report: dict[str, Any]) -> str:
                     _fmt_num(att["assignments_total"]),
                     _fmt_num(att["assignments_final_head"]),
                     _fmt_num(att["unattributed_reviewer_attempts"]),
+                    _fmt_num(att["disputed_status_attempts"]),
                     _fmt_rate(att["final_head_completion_rate"]),
                     _fmt_rate(att["attempt_completion_rate"]),
                     _fmt_rate(att["timeout_rate"]),
@@ -2370,6 +2433,7 @@ def render_markdown(report: dict[str, Any]) -> str:
                     str(rev["made_stale"]),
                     str(rev["made_stale_superseded"]),
                     str(rev["made_stale_invalidated_after_completion"]),
+                    str(rev["disputed_status_attempts"]),
                     _fmt_rate(rev["final_head_completion_rate"]),
                     _fmt_rate(rev["timeout_rate"]),
                     _fmt_rate(rev["stale_rate"]),
@@ -2776,10 +2840,11 @@ def verify_report_agreement(json_text: str, md_text: str) -> list[str]:
             _check_ascii_int(mismatches, f"MilestoneAttempts.{key}.asg_total", att["assignments_total"], row[13])
             _check_ascii_int(mismatches, f"MilestoneAttempts.{key}.asg_final", att["assignments_final_head"], row[14])
             _check_ascii_int(mismatches, f"MilestoneAttempts.{key}.unattr", att["unattributed_reviewer_attempts"], row[15])
-            _check_rate(mismatches, f"MilestoneAttempts.{key}.final_rate", att["final_head_completion_rate"], row[16], tol_r)
-            _check_rate(mismatches, f"MilestoneAttempts.{key}.att_rate", att["attempt_completion_rate"], row[17], tol_r)
-            _check_rate(mismatches, f"MilestoneAttempts.{key}.to_rate", att["timeout_rate"], row[18], tol_r)
-            _check_rate(mismatches, f"MilestoneAttempts.{key}.stale_rate", att["stale_rate"], row[19], tol_r)
+            _check_ascii_int(mismatches, f"MilestoneAttempts.{key}.disputed_status", att["disputed_status_attempts"], row[16])
+            _check_rate(mismatches, f"MilestoneAttempts.{key}.final_rate", att["final_head_completion_rate"], row[17], tol_r)
+            _check_rate(mismatches, f"MilestoneAttempts.{key}.att_rate", att["attempt_completion_rate"], row[18], tol_r)
+            _check_rate(mismatches, f"MilestoneAttempts.{key}.to_rate", att["timeout_rate"], row[19], tol_r)
+            _check_rate(mismatches, f"MilestoneAttempts.{key}.stale_rate", att["stale_rate"], row[20], tol_r)
 
         # M4 Reference Cohorts (2 tables)
         m4_tables = tables_by_section.get("M4 Reference Cohorts", [])
@@ -2998,9 +3063,10 @@ def verify_report_agreement(json_text: str, md_text: str) -> list[str]:
             _check_ascii_int(
                 mismatches, f"{label}.invalidated", rev["made_stale_invalidated_after_completion"], row[9]
             )
-            _check_rate(mismatches, f"{label}.final_rate", rev["final_head_completion_rate"], row[10], tol_r)
-            _check_rate(mismatches, f"{label}.to_rate", rev["timeout_rate"], row[11], tol_r)
-            _check_rate(mismatches, f"{label}.stale_rate", rev["stale_rate"], row[12], tol_r)
+            _check_ascii_int(mismatches, f"{label}.disputed_status", rev["disputed_status_attempts"], row[10])
+            _check_rate(mismatches, f"{label}.final_rate", rev["final_head_completion_rate"], row[11], tol_r)
+            _check_rate(mismatches, f"{label}.to_rate", rev["timeout_rate"], row[12], tol_r)
+            _check_rate(mismatches, f"{label}.stale_rate", rev["stale_rate"], row[13], tol_r)
 
         # Pending Cohorts
         pend_data = _check_table_header(

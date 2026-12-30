@@ -1699,3 +1699,294 @@ def test_verify_agreement_handles_shared_group_ids_overflow_extra_tables_and_boo
     monkeypatch.setattr(rr, "_attempt_reviewer_rows", lambda _rep: [])
     assert verify_report_agreement(json_text, render_markdown(report))
 
+
+def test_build_report_validates_complete_attempt_envelope_and_expiry(tmp_path: Path) -> None:
+    rel_att = "docs/reviews/m5/pr-313.attempts.jsonl"
+    base_rows = [json.loads(ln) for ln in (REPO / rel_att).read_text(encoding="utf-8").splitlines()]
+    base = base_rows[0]
+    secret_key = "secret_extra_envelope_key"
+
+    bad_cases: list[tuple[dict, str]] = [
+        ({k: v for k, v in base.items() if k != "repository"}, "no repository"),
+        ({**base, "repository": "other/repo"}, "invalid repository"),
+        ({**base, "event_type": "not_a_review"}, "invalid event_type"),
+        ({**base, secret_key: "x"}, "unknown field"),
+        ({**base, "classification": "raw_logs"}, "invalid classification"),
+        (
+            {
+                **base,
+                "classification": "sanitized_history",
+                "expires_at": "2027-01-10T00:00:00Z",
+            },
+            "invalid expires_at",
+        ),
+        (
+            {**base, "classification": "operational_metadata", "expires_at": None},
+            "invalid expires_at",
+        ),
+        (
+            {
+                **base,
+                "classification": "operational_metadata",
+                "captured_at": "2026-12-27T04:00:00Z",
+                "expires_at": "2026-12-27T04:00:00Z",
+            },
+            "invalid expires_at",
+        ),
+        (
+            {
+                **base,
+                "classification": "operational_metadata",
+                "captured_at": "2026-12-27T04:00:00Z",
+                "expires_at": "2027-02-01T04:00:00Z",
+            },
+            "invalid expires_at",
+        ),
+        ({**base, "trigger": "manual"}, "invalid trigger"),
+        ({**base, "execution_ref": "https://github.com/evil"}, "invalid execution_ref"),
+        ({**base, "session_id": "bad session"}, "invalid session_id"),
+        ({**base, "environment": "laptop"}, "invalid environment"),
+        ({**base, "operator_id": "octocat"}, "invalid operator_id"),
+        ({**base, "major_findings": -1}, "invalid major_findings"),
+        ({**base, "quota_resets_at": "2026-99-99T00:00:00Z"}, "invalid quota_resets_at"),
+    ]
+    for idx, (row, pattern) in enumerate(bad_cases):
+        bad_root = _copy_frozen(tmp_path / f"env_bad_{idx}")
+        ev = _make_attempt_event(base=row)
+        _refreeze_file(
+            bad_root,
+            rel_att,
+            ("\n".join(json.dumps(r) for r in [*base_rows, ev]) + "\n").encode("utf-8"),
+        )
+        with pytest.raises(ReviewReportError, match=pattern) as exc_info:
+            build_report(bad_root)
+        if pattern == "unknown field":
+            assert secret_key not in str(exc_info.value)
+
+    # Valid operational_metadata event with expires_at 10 days after captured_at is accepted.
+    ok_root = _copy_frozen(tmp_path / "env_ok")
+    ok_ev = _make_attempt_event(
+        base=base,
+        assignment_id="91919191-9191-4191-8191-919191919191",
+        classification="operational_metadata",
+        captured_at="2026-12-27T04:00:00Z",
+        expires_at="2027-01-06T04:00:00Z",
+        status="timed_out",
+        ended_at="2026-12-27T04:15:00Z",
+        provenance={
+            **base["provenance"],
+            "status": {
+                "assurance": "verified",
+                "declared": None,
+                "method": "github_api",
+                "reference": "workflow_run/999",
+                "verified_at": "2026-12-27T04:15:00Z",
+            },
+        },
+    )
+    _refreeze_file(
+        ok_root,
+        rel_att,
+        ("\n".join(json.dumps(r) for r in [*base_rows, ok_ev]) + "\n").encode("utf-8"),
+    )
+    ok_att = next(r for r in build_report(ok_root)["milestones"] if r["milestone"] == 5)["attempts"]
+    assert ok_att["timed_out"] == 5
+
+
+def test_build_report_excludes_disputed_status_from_authoritative_counts(tmp_path: Path) -> None:
+    rel_att = "docs/reviews/m5/pr-313.attempts.jsonl"
+    base_rows = [json.loads(ln) for ln in (REPO / rel_att).read_text(encoding="utf-8").splitlines()]
+    base = next(r for r in base_rows if r["status"] == "completed")
+    baseline_att = next(r for r in build_report(REPO)["milestones"] if r["milestone"] == 5)["attempts"]
+
+    def _disputed_status(declared: str, ref: str = "issue_comment/999") -> dict:
+        return {
+            **base["provenance"],
+            "status": {
+                "assurance": "disputed",
+                "declared": declared,
+                "method": "provider_receipt",
+                "reference": ref,
+                "verified_at": "2026-12-28T00:00:00Z",
+            },
+        }
+
+    # Case 1: single-event disputed completed on final head.
+    c1_root = _copy_frozen(tmp_path / "disp_single")
+    c1_ev = _make_attempt_event(
+        base=base,
+        event_id="a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1",
+        attempt_id="a2a2a2a2-a2a2-4a2a-8a2a-a2a2a2a2a2a2",
+        assignment_id="a3a3a3a3-a3a3-4a3a-8a3a-a3a3a3a3a3a3",
+        attempt_number=1,
+        retry_of=None,
+        status="completed",
+        captured_at="2026-12-28T00:00:00Z",
+        provenance=_disputed_status("failed"),
+    )
+    _refreeze_file(
+        c1_root, rel_att, ("\n".join(json.dumps(r) for r in [*base_rows, c1_ev]) + "\n").encode("utf-8")
+    )
+    c1_rep = write_reports(c1_root, tmp_path / "disp_single_out")
+    c1_att = next(r for r in c1_rep["milestones"] if r["milestone"] == 5)["attempts"]
+    assert c1_att["started"] == baseline_att["started"] + 1
+    assert c1_att["completed"] == baseline_att["completed"]
+    assert c1_att["completed_on_final_head"] == baseline_att["completed_on_final_head"]
+    assert c1_att["timed_out"] == baseline_att["timed_out"]
+    assert c1_att["made_stale"] == baseline_att["made_stale"]
+    assert c1_att["other_statuses"] == baseline_att["other_statuses"]
+    assert c1_att["disputed_status_attempts"] == 1
+    assert c1_att["final_head_completion_rate"] == {
+        "numerator": baseline_att["final_head_completion_rate"]["numerator"],
+        "denominator": baseline_att["final_head_completion_rate"]["denominator"] + 1,
+        "rate": baseline_att["final_head_completion_rate"]["numerator"]
+        / (baseline_att["final_head_completion_rate"]["denominator"] + 1),
+    }
+    assert c1_att["attempt_completion_rate"] == {
+        "numerator": baseline_att["completed"],
+        "denominator": baseline_att["started"] + 1,
+        "rate": baseline_att["completed"] / (baseline_att["started"] + 1),
+    }
+    assert any("M5 attempts with disputed status: 1" in w for w in c1_rep["warnings"])
+
+    # Tampering disputed_status_attempts in JSON or Markdown fails verify_report_agreement.
+    c1_json = (tmp_path / "disp_single_out" / "report.json").read_text(encoding="utf-8")
+    c1_md = (tmp_path / "disp_single_out" / "report.md").read_text(encoding="utf-8")
+    assert verify_report_agreement(c1_json, c1_md) == []
+    bad_json = json.loads(c1_json)
+    bad_json["milestones"][4]["attempts"]["disputed_status_attempts"] = 9
+    assert verify_report_agreement(json.dumps(bad_json), c1_md)
+    bad_rev_json = json.loads(c1_json)
+    bad_rev_json["milestones"][4]["attempts"]["by_reviewer"][0]["disputed_status_attempts"] = 9
+    assert verify_report_agreement(json.dumps(bad_rev_json), c1_md)
+
+    # Case 2: multi-event attempt (pending verified -> completed disputed on earlier head).
+    c2_root = _copy_frozen(tmp_path / "disp_multi")
+    c2_p = _make_attempt_event(
+        base=base,
+        event_id="b1b1b1b1-b1b1-4b1b-8b1b-b1b1b1b1b1b1",
+        attempt_id="b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2",
+        assignment_id="b3b3b3b3-b3b3-4b3b-8b3b-b3b3b3b3b3b3",
+        head_sha="a" * 40,
+        attempt_number=1,
+        retry_of=None,
+        status="pending",
+        started_at="2026-12-27T01:00:00Z",
+        ended_at=None,
+        captured_at="2026-12-27T01:00:00Z",
+        provenance={
+            **base["provenance"],
+            "head_sha": {
+                "assurance": "verified",
+                "declared": None,
+                "method": "github_api",
+                "reference": "commit/" + "a" * 40,
+                "verified_at": "2026-12-27T01:00:00Z",
+            },
+            "status": {
+                "assurance": "verified",
+                "declared": None,
+                "method": "github_api",
+                "reference": "workflow_run/111",
+                "verified_at": "2026-12-27T01:00:00Z",
+            },
+        },
+    )
+    c2_d = _make_attempt_event(
+        base=c2_p,
+        event_id="b4b4b4b4-b4b4-4b4b-8b4b-b4b4b4b4b4b4",
+        attempt_id=c2_p["attempt_id"],
+        status="completed",
+        ended_at="2026-12-27T01:05:00Z",
+        captured_at="2026-12-27T01:05:00Z",
+        provenance={**c2_p["provenance"], "status": _disputed_status("failed")["status"]},
+    )
+    _refreeze_file(
+        c2_root, rel_att, ("\n".join(json.dumps(r) for r in [*base_rows, c2_p, c2_d]) + "\n").encode("utf-8")
+    )
+    c2_att = next(r for r in build_report(c2_root)["milestones"] if r["milestone"] == 5)["attempts"]
+    assert c2_att["completed"] == baseline_att["completed"]
+    assert c2_att["other_statuses"] == baseline_att["other_statuses"]
+    assert c2_att["made_stale_invalidated_after_completion"] == baseline_att[
+        "made_stale_invalidated_after_completion"
+    ]
+    assert c2_att["disputed_status_attempts"] == 1
+
+    # Case 3: disputed superseded is not counted as made_stale / superseded.
+    c3_root = _copy_frozen(tmp_path / "disp_sup")
+    c3_ev = _make_attempt_event(
+        base=base,
+        event_id="c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c1c1",
+        attempt_id="c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c2c2",
+        assignment_id="c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c3c3",
+        attempt_number=1,
+        retry_of=None,
+        status="superseded",
+        captured_at="2026-12-28T00:00:00Z",
+        provenance=_disputed_status("completed"),
+    )
+    _refreeze_file(
+        c3_root, rel_att, ("\n".join(json.dumps(r) for r in [*base_rows, c3_ev]) + "\n").encode("utf-8")
+    )
+    c3_att = next(r for r in build_report(c3_root)["milestones"] if r["milestone"] == 5)["attempts"]
+    assert c3_att["made_stale"] == baseline_att["made_stale"]
+    assert c3_att["made_stale_superseded"] == baseline_att["made_stale_superseded"]
+    assert c3_att["disputed_status_attempts"] == 1
+
+    # Case 4: verified completed followed at same captured_at by disputed pending -> disputed wins.
+    c4_root = _copy_frozen(tmp_path / "disp_tie")
+    c4_v = _make_attempt_event(
+        base=base,
+        event_id="d1d1d1d1-d1d1-4d1d-8d1d-d1d1d1d1d1d1",
+        attempt_id="d2d2d2d2-d2d2-4d2d-8d2d-d2d2d2d2d2d2",
+        assignment_id="d3d3d3d3-d3d3-4d3d-8d3d-d3d3d3d3d3d3",
+        attempt_number=1,
+        retry_of=None,
+        status="completed",
+        captured_at="2026-12-28T00:00:00Z",
+    )
+    c4_d = _make_attempt_event(
+        base=c4_v,
+        event_id="d4d4d4d4-d4d4-4d4d-8d4d-d4d4d4d4d4d4",
+        attempt_id=c4_v["attempt_id"],
+        status="pending",
+        ended_at=None,
+        captured_at="2026-12-28T00:00:00Z",
+        provenance=_disputed_status("completed"),
+    )
+    _refreeze_file(
+        c4_root, rel_att, ("\n".join(json.dumps(r) for r in [*base_rows, c4_v, c4_d]) + "\n").encode("utf-8")
+    )
+    c4_att = next(r for r in build_report(c4_root)["milestones"] if r["milestone"] == 5)["attempts"]
+    assert c4_att["completed"] == baseline_att["completed"]
+    assert c4_att["disputed_status_attempts"] == 1
+
+    # Case 5: disputed status followed later by verified completed resolves cleanly.
+    c5_root = _copy_frozen(tmp_path / "disp_resolved")
+    c5_d = _make_attempt_event(
+        base=base,
+        event_id="e1e1e1e1-e1e1-4e1e-8e1e-e1e1e1e1e1e1",
+        attempt_id="e2e2e2e2-e2e2-4e2e-8e2e-e2e2e2e2e2e2",
+        assignment_id="e3e3e3e3-e3e3-4e3e-8e3e-e3e3e3e3e3e3",
+        attempt_number=1,
+        retry_of=None,
+        status="completed",
+        captured_at="2026-12-28T00:00:00Z",
+        provenance=_disputed_status("failed"),
+    )
+    c5_v = _make_attempt_event(
+        base=c5_d,
+        event_id="e4e4e4e4-e4e4-4e4e-8e4e-e4e4e4e4e4e4",
+        attempt_id=c5_d["attempt_id"],
+        status="completed",
+        captured_at="2026-12-28T00:05:00Z",
+        provenance=base["provenance"],
+    )
+    _refreeze_file(
+        c5_root, rel_att, ("\n".join(json.dumps(r) for r in [*base_rows, c5_d, c5_v]) + "\n").encode("utf-8")
+    )
+    c5_att = next(r for r in build_report(c5_root)["milestones"] if r["milestone"] == 5)["attempts"]
+    assert c5_att["completed"] == baseline_att["completed"] + 1
+    assert c5_att["disputed_status_attempts"] == 0
+
+
