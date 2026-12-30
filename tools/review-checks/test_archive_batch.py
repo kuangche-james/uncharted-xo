@@ -516,6 +516,22 @@ class Batch(unittest.TestCase):
     def test_released_clean_review_counts_as_a_round(self):
         self.check_round_after_clean_seal(released=True, expected=2)
 
+    def test_edited_clean_submission_cannot_hide_a_later_finding(self):
+        h = assigned()
+        attempt = begin(h, "/start-review claude")
+        receipt = comment(session_result(attempt), id=61)
+        h.comments.append(receipt)
+        finish(h, "claude", attempt)
+        push_second_commit(h)
+        receipt.update(body=session_result(attempt, "P1"), updated_at="2030-01-01T12:05:00Z")
+        review(h, "claude")
+        review(h, "codex")
+        mark_merged(h)
+
+        report = self.collect(h, write=True)["results"][0]
+        self.assertIn("unmatched submission in comment 61", str(report["problems"]))
+        self.assertFalse(list(self.folder.iterdir()))
+
     @patch("batch_findings.DECISION_CHANGE", "2030-01-02T00:00:00Z")
     def test_rounds_and_timeout_survive_clean_final_head(self):
         h = assigned(author="codex")
