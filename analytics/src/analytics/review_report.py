@@ -1488,7 +1488,7 @@ def _load_attempt_files(verified: dict[str, bytes]) -> tuple[dict[int, str], pl.
                     "captured_at_dt": datetime.fromisoformat(row["captured_at"]),
                     "status": row["status"],
                     "status_disputed": status_disputed,
-                    "status_rank": 0 if (row["status"] == "pending" and not status_disputed) else 1,
+                    "status_rank": 2 if status_disputed else (0 if row["status"] == "pending" else 1),
                 }
             )
     schema = {

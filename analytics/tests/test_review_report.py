@@ -1961,6 +1961,15 @@ def test_build_report_excludes_disputed_status_from_authoritative_counts(tmp_pat
     assert c4_att["completed"] == baseline_att["completed"]
     assert c4_att["disputed_status_attempts"] == 1
 
+    # Case 4b: reversed line order at same captured_at still lets disputed status win.
+    c4r_root = _copy_frozen(tmp_path / "disp_tie_rev")
+    _refreeze_file(
+        c4r_root, rel_att, ("\n".join(json.dumps(r) for r in [*base_rows, c4_d, c4_v]) + "\n").encode("utf-8")
+    )
+    c4r_att = next(r for r in build_report(c4r_root)["milestones"] if r["milestone"] == 5)["attempts"]
+    assert c4r_att["completed"] == baseline_att["completed"]
+    assert c4r_att["disputed_status_attempts"] == 1
+
     # Case 5: disputed status followed later by verified completed resolves cleanly.
     c5_root = _copy_frozen(tmp_path / "disp_resolved")
     c5_d = _make_attempt_event(
@@ -1988,5 +1997,42 @@ def test_build_report_excludes_disputed_status_from_authoritative_counts(tmp_pat
     c5_att = next(r for r in build_report(c5_root)["milestones"] if r["milestone"] == 5)["attempts"]
     assert c5_att["completed"] == baseline_att["completed"] + 1
     assert c5_att["disputed_status_attempts"] == 0
+
+    # Case 6: later disputed-status event on a new head_sha must not shift final_head_sha.
+    c6_root = _copy_frozen(tmp_path / "disp_new_head")
+    new_head = "e" * 40
+    c6_ev = _make_attempt_event(
+        base=base,
+        event_id="f1f1f1f1-f1f1-4f1f-8f1f-f1f1f1f1f1f1",
+        attempt_id="f2f2f2f2-f2f2-4f2f-8f2f-f2f2f2f2f2f2",
+        assignment_id="f3f3f3f3-f3f3-4f3f-8f3f-f3f3f3f3f3f3",
+        head_sha=new_head,
+        attempt_number=1,
+        retry_of=None,
+        status="completed",
+        captured_at="2026-12-28T02:00:00Z",
+        provenance={
+            **base["provenance"],
+            "head_sha": {
+                "assurance": "verified",
+                "declared": None,
+                "method": "github_api",
+                "reference": f"commit/{new_head}",
+                "verified_at": "2026-12-28T02:00:00Z",
+            },
+            "status": _disputed_status("failed")["status"],
+        },
+    )
+    _refreeze_file(
+        c6_root, rel_att, ("\n".join(json.dumps(r) for r in [*base_rows, c6_ev]) + "\n").encode("utf-8")
+    )
+    c6_att = next(r for r in build_report(c6_root)["milestones"] if r["milestone"] == 5)["attempts"]
+    assert c6_att["completed_on_final_head"] == baseline_att["completed_on_final_head"]
+    assert c6_att["assignments_final_head"] == baseline_att["assignments_final_head"]
+    assert (
+        c6_att["made_stale_invalidated_after_completion"]
+        == baseline_att["made_stale_invalidated_after_completion"]
+    )
+    assert c6_att["disputed_status_attempts"] == 1
 
 
