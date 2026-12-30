@@ -149,9 +149,13 @@ wait
 
     def test_archive_staging_checks_use_the_repository_ignore_rules(self):
         self.write(".gitignore", "new-rule/\n")
-        self.write("docs/reviews/m6/diff-cover-trial/cohort.json", "{}")
         self.commit()
 
+        self.assertEqual(self.run_checks(), 0, self.out)
+        self.assertEqual(self.suites("passed"), {"review-checks"})
+
+    def test_trial_cohort_selects_review_checks(self):
+        self.write("docs/reviews/m6/diff-cover-trial/cohort.json", "{}")
         self.assertEqual(self.run_checks(), 0, self.out)
         self.assertEqual(self.suites("passed"), {"review-checks"})
 

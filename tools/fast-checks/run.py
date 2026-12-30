@@ -102,7 +102,7 @@ SUITES = {
     ),
     "analytics": (
         ["analytics/*"],
-        [Lint(f"cd analytics && .venv/bin/{RUFF}",
+        [Lint(f"cd analytics && .venv/bin/{RUFF} --no-fix --no-fix-only",
               f"cd analytics && uv sync --locked && uv run {RUFF}"),
          "cd analytics && uv run pytest"],
     ),

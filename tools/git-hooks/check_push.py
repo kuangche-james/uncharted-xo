@@ -6,6 +6,7 @@ import signal
 import subprocess
 import sys
 import time
+from contextlib import suppress
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "fast-checks"))
@@ -21,8 +22,11 @@ def run(args, deadline):
         try:
             out, err = child.communicate(timeout=remaining)
         except subprocess.TimeoutExpired:
-            os.killpg(child.pid, signal.SIGKILL)
             raise TimeoutError(f"{args[0]} timed out") from None
+        finally:
+            if child.returncode is None:
+                with suppress(ProcessLookupError):
+                    os.killpg(child.pid, signal.SIGKILL)
     return child.returncode, os.fsdecode(out), os.fsdecode(err)
 
 
@@ -33,7 +37,7 @@ def git(deadline, *args):
     return out
 
 
-def refuses(command, deadline, *, frozen=False):
+def refuses(command, deadline, tip, *, frozen=False):
     try:
         status, out, err = run(["bash", "-c", command], deadline)
     except OSError as error:
@@ -41,7 +45,10 @@ def refuses(command, deadline, *, frozen=False):
         return False
     # These lints write findings to stdout. uvx setup errors can also exit 1.
     diagnostic = err.startswith(("docs/", "M4:", "PR ")) if frozen else out.strip()
-    if diagnostic and (status == 1 or (status == 2 and command.endswith("tools/shell/shell-lint"))):
+    # Both shell tools exit 2 for an unreadable input even with findings on other files.
+    mixed = status == 2 and (command.endswith("tools/shell/shell-lint") or " shellcheck " in command)
+    if diagnostic and (status == 1 or mixed):
+        verify_checkout(tip, deadline)
         print(f"pre-push: {command} found problems", out, err, sep="\n", file=sys.stderr)
         return True
     if status:
@@ -67,7 +74,7 @@ def reviewing(ref, old, deadline):
                               "headRefOid,isCrossRepository,statusCheckRollup"], deadline)
         if status:
             raise OSError(f"gh exited {status}")
-        pulls = json.loads(out)
+        pulls = json.loads(out, parse_int=lambda _: None)
         if not isinstance(pulls, list):
             raise ValueError("expected a list of PRs")
     except (OSError, ValueError, RecursionError) as error:
@@ -76,6 +83,7 @@ def reviewing(ref, old, deadline):
 
     for index, pr in enumerate(pulls, 1):
         if (not isinstance(pr, dict) or not isinstance(pr.get("headRefOid"), str)
+                or not isinstance(pr.get("isCrossRepository"), bool)
                 or not isinstance(pr.get("statusCheckRollup"), list)):
             print(f"pre-push: skipped unreadable PR {index} for {branch}", file=sys.stderr)
             continue
@@ -103,13 +111,30 @@ DIRECT = (*FROZEN, ".github/workflows/", "infra/gcp/", "omarchy/bin/", "omarchy/
           "omarchy/test/", "exact-app/scripts/", "exact-app/test/")
 
 
+def verify_checkout(tip, deadline):
+    # A clean diff can hide sparse or assume-unchanged entries.
+    entries = git(deadline, "ls-files", "-v", "-z").split("\0")
+    if (any(entry and not entry.startswith("H ") for entry in entries)
+            or git(deadline, "diff", "--no-ext-diff", "--name-only", tip, "--")
+            or git(deadline, "ls-files", "--others", "--exclude-standard")
+            or git(deadline, "ls-files", "--others", "--directory", "--", *DIRECT)):
+        raise OSError(f"working tree differs from {tip[:10]} or cannot be verified")
+
+
+def interrupted(number, _):
+    raise SystemExit(128 + number)
+
+
 def main():
+    for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        signal.signal(sig, interrupted)
+    os.environ.pop("RUFF_OUTPUT_FILE", None)
     os.environ.update(UV_OFFLINE="1", RUFF_NO_CACHE="true",
                       GIT_OPTIONAL_LOCKS="0")
     deadline = time.monotonic() + 13
     for number, line in enumerate(sys.stdin, 1):
         # Git separates fields with ASCII spaces. Other whitespace is legal in refs.
-        fields = line.rstrip("\n").split(" ")
+        fields = line.rstrip("\n").rsplit(" ", 3)
         if len(fields) != 4 or not all(fields):
             print(f"pre-push: skipped malformed ref {number}", file=sys.stderr)
             continue
@@ -119,25 +144,19 @@ def main():
         if reviewing(ref, old, deadline):
             return 3
         try:
-            if (git(deadline, "diff", "--no-ext-diff", "--name-only", tip, "--")
-                    or git(deadline, "ls-files", "--others", "--exclude-standard")
-                    or git(deadline, "ls-files", "--others", "--", *DIRECT)):
-                print(f"pre-push: skipped lints and frozen evidence for {ref} "
-                      f"(working tree differs from {tip[:10]})", file=sys.stderr)
-                continue
+            verify_checkout(tip, deadline)
             if not old.strip("0"):
                 old = git(deadline, "merge-base", "origin/main", tip).strip()
             paths = git(deadline, "diff", "--name-only", "-z", "--no-renames", old, tip, "--")
+            paths = paths.split("\0")
+            if any(path.startswith(FROZEN) for path in paths):
+                if refuses("python3 -B tools/evidence/frozen.py", deadline, tip, frozen=True):
+                    return 3
+            for command in quick_lints(paths):
+                if refuses(command, deadline, tip):
+                    return 3
         except OSError as error:
             print(f"pre-push: skipped lints and frozen evidence for {ref} ({error})", file=sys.stderr)
-            continue
-        paths = paths.split("\0")
-        if any(path.startswith(FROZEN) for path in paths):
-            if refuses("python3 -B tools/evidence/frozen.py", deadline, frozen=True):
-                return 3
-        for command in quick_lints(paths):
-            if refuses(command, deadline):
-                return 3
     return 0
 
 

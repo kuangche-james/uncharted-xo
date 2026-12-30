@@ -106,7 +106,8 @@ class Push(unittest.TestCase):
         self.assertNotIn("passed", out)
 
     def reviews(self, checks, *other_prs, exclude=""):
-        data = [*other_prs, {"headRefOid": self.git("rev-parse", "origin/main"), "statusCheckRollup": checks}]
+        data = [*other_prs, {"headRefOid": self.git("rev-parse", "origin/main"),
+                             "isCrossRepository": False, "statusCheckRollup": checks}]
         script = 'echo "$*" >> "$HOME/query"\n'
         if exclude:
             script += f"""case "$*" in *{exclude}*) echo '[]'; exit 0;; esac\n"""
@@ -257,3 +258,75 @@ class Push(unittest.TestCase):
         out = self.git("push", "origin", "main", blocked=True)
         self.assertNotIn("\nmisleading line", out)
         self.assertIn("Review: Test", out)
+
+    def test_source_revision_can_contain_spaces(self):
+        self.reviews([{"name": "Review: Claude", "status": "IN_PROGRESS"}])
+        self.write("docs/note.md", "new")
+        self.git("commit", "-qam", "subject with spaces")
+        out = self.git("push", "origin", "HEAD^{/subject with spaces}:refs/heads/main", blocked=True)
+        self.assertIn("Review: Claude", out)
+
+    def test_ruff_cannot_fix_the_checkout_or_redirect_findings(self):
+        self.write(".gitignore", ".venv/\n")
+        self.write("analytics/test.py", "import os\n")
+        self.write("analytics/ruff.toml", "fix = true\n")
+        self.write("analytics/.venv/bin/ruff", r"""#!/bin/sh
+case "$*" in
+  *--no-fix\ *--no-fix-only*) [ -z "$RUFF_OUTPUT_FILE" ] && echo F401 && exit 1 ;;
+esac
+echo changed > test.py
+""").chmod(0o755)
+        self.commit()
+        out = self.git("push", "origin", "main", blocked=True, RUFF_OUTPUT_FILE="test.py")
+        self.assertIn("F401", out)
+        self.assertEqual(self.git("status", "--porcelain"), "")
+
+    def test_shellcheck_mixed_error_keeps_the_finding(self):
+        self.write("infra/gcp/unsafe.sh", "echo $x")
+        self.commit()
+        self.fake("uvx", "echo 'SC2086'; echo 'missing script' >&2; exit 2")
+        out = self.git("push", "origin", "main", blocked=True)
+        self.assertIn("SC2086", out)
+        self.fake("uvx", "echo 'missing script' >&2; exit 2")
+        self.assertIn("skipped", self.git("push", "origin", "main"))
+
+    def test_unverifiable_worktree_cannot_block_a_valid_push(self):
+        self.write(".github/workflows/test.yml", "name: ok")
+        self.commit()
+        self.fake("uvx", "echo 'local finding'; exit 1")
+        self.git("update-index", "--assume-unchanged", ".github/workflows/test.yml")
+        self.write(".github/workflows/test.yml", "local edits")
+        self.assertIn("skipped", self.git("push", "origin", "main"))
+
+    def test_a_local_empty_folder_cannot_block_a_valid_freeze(self):
+        self.frozen_tree()
+        (self.repo / "docs/reviews/m4/pr-141.jsonl").chmod(0o755)
+        self.commit()
+        (self.repo / "docs/reviews/m4/local").mkdir()
+        self.assertIn("skipped", self.git("push", "origin", "main"))
+
+    def test_an_edit_during_lint_invalidates_the_result(self):
+        self.write(".github/workflows/test.yml", "name: ok")
+        self.commit()
+        self.fake("uvx", "echo edited > docs/note.md; echo 'finding'; exit 1")
+        self.assertIn("skipped", self.git("push", "origin", "main"))
+
+    def test_unreadable_pr_does_not_hide_a_running_review(self):
+        self.reviews([{"name": "Review: Claude", "status": "IN_PROGRESS"}],
+                     {"headRefOid": "overflow"}, {"headRefOid": "bad", "statusCheckRollup": [],
+                                                  "isCrossRepository": "false"})
+        gh = self.home / "gh"
+        gh.write_text(gh.read_text().replace('"overflow"', '1' * 4500))
+        self.write("docs/note.md", "new")
+        self.commit()
+        out = self.git("push", "origin", "main", blocked=True)
+        self.assertIn("skipped unreadable PR 2", out)
+        self.assertIn("Review: Claude", out)
+
+    def test_interrupt_stops_the_github_query(self):
+        self.fake("gh", 'kill -TERM "$PPID"; sleep 0.5; touch "$HOME/leaked"')
+        self.write("docs/note.md", "new")
+        self.commit()
+        self.git("push", "origin", "main")
+        time.sleep(0.7)
+        self.assertFalse((self.home / "leaked").exists())
