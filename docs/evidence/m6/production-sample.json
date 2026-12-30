@@ -1,0 +1,334 @@
+{
+  "manifest_sha256": "02381a8421f0bcddea1b68bf4286207d941c544c6acc4f8d6cf106e70c924355",
+  "bootstrap": 304,
+  "cases": [
+    {
+      "pr": 307,
+      "issue": 183,
+      "merged_at": "2026-12-27T02:45:08Z",
+      "head": "5505b8dd0e21f48482bac62a19d2c0c03aafffce",
+      "author": "codex",
+      "policy": "m5_two_reviewers",
+      "slots": [
+        {
+          "reviewer": "antigravity",
+          "required": true,
+          "outcome": "completed",
+          "attempts": [
+            {
+              "id": "fc725cab-9488-4579-bb3d-97b569eb2333",
+              "sha": "5505b8dd0e21f48482bac62a19d2c0c03aafffce",
+              "status": "timed_out"
+            },
+            {
+              "id": "18295d9f-da02-42da-bf69-8e5dda165087",
+              "sha": "5505b8dd0e21f48482bac62a19d2c0c03aafffce",
+              "status": "timed_out"
+            },
+            {
+              "id": "9bde13c6-5b2d-49aa-9d18-7ed9d2f44f99",
+              "sha": "5505b8dd0e21f48482bac62a19d2c0c03aafffce",
+              "status": "completed"
+            }
+          ]
+        },
+        {
+          "reviewer": "claude",
+          "required": true,
+          "outcome": "completed",
+          "attempts": [
+            {
+              "id": "b05943d0-979f-4feb-9857-081e6c1abe31",
+              "sha": "5505b8dd0e21f48482bac62a19d2c0c03aafffce",
+              "status": "completed"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "pr": 308,
+      "issue": 192,
+      "merged_at": "2026-12-27T03:02:51Z",
+      "head": "8fd7236809f4ef77db6baebea30561e00caa8010",
+      "author": "claude",
+      "policy": "m5_two_reviewers",
+      "slots": [
+        {
+          "reviewer": "antigravity",
+          "required": true,
+          "outcome": "completed",
+          "attempts": [
+            {
+              "id": "ce816a2a-baa5-4162-94f3-e38e953c9556",
+              "sha": "8fd7236809f4ef77db6baebea30561e00caa8010",
+              "status": "completed"
+            }
+          ]
+        },
+        {
+          "reviewer": "codex",
+          "required": true,
+          "outcome": "completed",
+          "attempts": [
+            {
+              "id": "9cf85c37-7133-427f-9664-fb08e593ccb5",
+              "sha": "8fd7236809f4ef77db6baebea30561e00caa8010",
+              "status": "completed"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "pr": 313,
+      "issue": 309,
+      "merged_at": "2026-12-27T03:30:02Z",
+      "head": "733949eede6492060484fd381b372aebeb562418",
+      "author": "claude",
+      "policy": "m5_two_reviewers",
+      "slots": [
+        {
+          "reviewer": "antigravity",
+          "required": true,
+          "outcome": "completed",
+          "attempts": [
+            {
+              "id": "88a0e945-5bb4-44f2-957c-f348f450715a",
+              "sha": "733949eede6492060484fd381b372aebeb562418",
+              "status": "completed"
+            }
+          ]
+        },
+        {
+          "reviewer": "codex",
+          "required": true,
+          "outcome": "completed",
+          "attempts": [
+            {
+              "id": "92e5271a-2afa-4988-99a2-5a9201d0a1b2",
+              "sha": "733949eede6492060484fd381b372aebeb562418",
+              "status": "completed"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "pr": 310,
+      "issue": 193,
+      "merged_at": "2026-12-27T03:32:20Z",
+      "head": "f9e909ffb42cdc1f196af7d8617b832fe7c34e01",
+      "author": "antigravity",
+      "policy": "m5_two_reviewers",
+      "slots": [
+        {
+          "reviewer": "claude",
+          "required": true,
+          "outcome": "completed",
+          "attempts": [
+            {
+              "id": "2c04c448-1831-4848-882f-dd9284e66251",
+              "sha": "23418dd6934989f31e137a9e4904ee1f3ca2605c",
+              "status": "completed"
+            },
+            {
+              "id": "5ae59e8a-ba0b-47fb-9a52-0ed1a148de5d",
+              "sha": "f9e909ffb42cdc1f196af7d8617b832fe7c34e01",
+              "status": "completed"
+            }
+          ]
+        },
+        {
+          "reviewer": "codex",
+          "required": true,
+          "outcome": "completed",
+          "attempts": [
+            {
+              "id": "696aa12e-6e21-4922-83ed-afab62dd42c1",
+              "sha": "23418dd6934989f31e137a9e4904ee1f3ca2605c",
+              "status": "completed"
+            },
+            {
+              "id": "d36aca48-6b4b-4b71-8646-169fb494143d",
+              "sha": "f9e909ffb42cdc1f196af7d8617b832fe7c34e01",
+              "status": "completed"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "pr": 314,
+      "issue": 311,
+      "merged_at": "2026-12-27T03:50:55Z",
+      "head": "6da9d8787858360f363bdb9310d96367dc58ceee",
+      "author": "codex",
+      "policy": "m5_two_reviewers",
+      "slots": [
+        {
+          "reviewer": "antigravity",
+          "required": true,
+          "outcome": "completed",
+          "attempts": [
+            {
+              "id": "501c9bcf-81aa-4fd2-a912-72a104812ba1",
+              "sha": "6da9d8787858360f363bdb9310d96367dc58ceee",
+              "status": "completed"
+            }
+          ]
+        },
+        {
+          "reviewer": "claude",
+          "required": true,
+          "outcome": "completed",
+          "attempts": [
+            {
+              "id": "86460c12-a9df-44ca-b467-dfaafa4f0117",
+              "sha": "6da9d8787858360f363bdb9310d96367dc58ceee",
+              "status": "completed"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "coverage": {
+    "rules": {
+      "eight completions": true,
+      "four pairs": true,
+      "first two fixes": true,
+      "two per reviewer": true,
+      "three authors": true,
+      "planned fixes": true
+    },
+    "completed": 10,
+    "paired": 5,
+    "required": 10,
+    "by_reviewer": {
+      "antigravity": 4,
+      "claude": 3,
+      "codex": 3
+    },
+    "planned_rotation": true,
+    "target": true,
+    "ask_owner": false
+  },
+  "later": [
+    316,
+    328,
+    330,
+    331,
+    339
+  ],
+  "excluded": {
+    "6": "setup",
+    "7": "setup",
+    "8": "setup",
+    "9": "setup",
+    "10": "setup",
+    "11": "setup",
+    "12": "setup",
+    "14": "setup",
+    "19": "setup",
+    "20": "setup",
+    "21": "setup",
+    "26": "setup",
+    "51": "setup",
+    "52": "setup",
+    "54": "setup",
+    "55": "setup",
+    "56": "setup",
+    "57": "setup",
+    "58": "setup",
+    "59": "setup",
+    "60": "setup",
+    "61": "setup",
+    "62": "setup",
+    "63": "setup",
+    "64": "setup",
+    "66": "setup",
+    "67": "setup",
+    "69": "setup",
+    "70": "setup",
+    "71": "setup",
+    "72": "setup",
+    "96": "setup",
+    "97": "setup",
+    "98": "setup",
+    "99": "setup",
+    "100": "setup",
+    "101": "setup",
+    "102": "setup",
+    "103": "setup",
+    "104": "setup",
+    "105": "setup",
+    "106": "setup",
+    "110": "setup",
+    "112": "setup",
+    "129": "setup",
+    "141": "setup",
+    "142": "setup",
+    "145": "setup",
+    "146": "setup",
+    "151": "setup",
+    "147": "setup",
+    "152": "setup",
+    "153": "setup",
+    "155": "setup",
+    "156": "setup",
+    "157": "setup",
+    "161": "setup",
+    "163": "setup",
+    "164": "setup",
+    "165": "setup",
+    "166": "setup",
+    "171": "setup",
+    "174": "setup",
+    "172": "setup",
+    "176": "setup",
+    "160": "setup",
+    "177": "setup",
+    "162": "setup",
+    "178": "setup",
+    "181": "setup",
+    "188": "setup",
+    "190": "setup",
+    "196": "setup",
+    "200": "setup",
+    "202": "setup",
+    "291": "setup",
+    "295": "setup",
+    "293": "setup",
+    "294": "setup",
+    "296": "setup",
+    "297": "setup",
+    "298": "setup",
+    "302": "setup",
+    "303": "setup",
+    "304": "bootstrap",
+    "306": "docs_only",
+    "312": "docs_only",
+    "315": "docs_only",
+    "320": "docs_only",
+    "324": "docs_only",
+    "326": "docs_only",
+    "327": "docs_only",
+    "329": "docs_only",
+    "332": "docs_only",
+    "333": "docs_only",
+    "334": "docs_only",
+    "335": "dependency_only",
+    "336": "docs_only",
+    "337": "docs_only",
+    "340": "docs_only",
+    "350": "dependency_only",
+    "352": "docs_only"
+  },
+  "unmerged": [
+    22,
+    23,
+    24,
+    148
+  ]
+}
