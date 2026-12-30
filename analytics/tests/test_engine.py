@@ -62,7 +62,7 @@ def test_snapshot_one_ranks_districts_from_the_youbike_fixture(engine: PulseEngi
     hud = engine.hud_readout()
 
     assert report.snapshot_count == 1
-    assert report.entity_counts == {"YouBike": 72, "Parking": 47, "AirBox": 26}
+    assert report.entity_counts == {"YouBike": 72, "Parking": 47, "AirBox": 24}
     assert report.origins == {"YouBike": "fixture", "Parking": "fixture", "AirBox": "fixture"}
     assert hud.captured_at == T0
     assert hud.citywide_bikes == 936
@@ -77,10 +77,10 @@ def test_snapshot_one_reports_citywide_parking_and_air_quality(engine: PulseEngi
 
     hud = engine.hud_readout()
 
-    # Plain-Python sums over the fixtures: 47 usable lots, 26 Air Sensors in Taipei.
+    # Plain-Python sums over the fixtures: 47 usable lots, 24 Air Sensors in Taipei.
     assert hud.citywide_open_parking == 6242
-    assert hud.citywide_avg_pm25 == pytest.approx(51.0 / 26)
-    assert hud.citywide_avg_temp_c == pytest.approx(716.79 / 26)
+    assert hud.citywide_avg_pm25 == pytest.approx(47.0 / 24)
+    assert hud.citywide_avg_temp_c == pytest.approx(656.04 / 24)
     assert hud.degraded_layers == ()
 
 
@@ -166,8 +166,8 @@ def test_watch_paths_publish_complete_files_with_no_temp_files_left(
     engine.set_state(district="信義區")
     pulse_path, state_path = engine.watch_paths
 
-    # 72 Bike Stations + 47 Parking Lots + 26 Air Sensors.
-    assert pl.scan_parquet(pulse_path).collect(engine="streaming").height == 145
+    # 72 Bike Stations + 47 Parking Lots + 24 Air Sensors.
+    assert pl.scan_parquet(pulse_path).collect(engine="streaming").height == 143
     assert json.loads(state_path.read_text(encoding="utf-8"))["district"] == "信義區"
     assert sorted(p.name for p in (tmp_path / "data").iterdir()) == [
         ".writer.lock",
@@ -265,7 +265,7 @@ def test_a_failing_layer_without_last_good_falls_back_to_its_fixture(
     report = engine.capture_snapshot()
 
     assert report.origins["AirBox"] == "fixture"
-    assert report.entity_counts["AirBox"] == 26
+    assert report.entity_counts["AirBox"] == 24
     assert engine.hud_readout().degraded_layers == ("AirBox",)
 
 
@@ -610,7 +610,7 @@ def test_demo_backfill_never_replaces_an_authentic_snapshot(engine: PulseEngine)
 
     pulse = pl.scan_parquet(engine.watch_paths[0]).collect(engine="streaming")
     at_t0 = pulse.filter(pl.col("captured_at") == T0)
-    assert at_t0.height == 145
+    assert at_t0.height == 143
     assert not at_t0["is_synthetic"].any()
 
 
@@ -707,3 +707,186 @@ def test_legacy_snapshots_without_feed_times_keep_their_original_status(
         clock.advance(timedelta(minutes=1))
         assert reopened.capture_snapshot().snapshot_count == 2
         assert reopened.hud_readout().degraded_layers == ("YouBike", "Parking", "AirBox")
+
+
+@pytest.mark.parametrize("field", ["available_rent_bikes", "latitude"])
+def test_mostly_malformed_youbike_falls_back_to_the_fixture(
+    tmp_path: Path, clock: Clock, field: str
+) -> None:
+    stations = json.loads((FIXTURES_DIR / "youbike_immediate.json").read_bytes())
+    for station in stations[1:]:
+        station[field] = "x"
+    source = FlakySource()
+    source.payloads["YouBike"] = json.dumps(stations).encode()
+    with closing(live_engine(tmp_path, source, clock)) as engine:
+        report = engine.capture_snapshot()
+        hud = engine.hud_readout()
+
+    assert report.origins == {"YouBike": "fixture", "Parking": "live", "AirBox": "live"}
+    assert report.entity_counts["YouBike"] == 72
+    assert hud.layer_tags["YouBike"] == "fixture"
+    assert hud.citywide_bikes == 936
+
+
+@pytest.mark.parametrize(("usable", "origin"), [(1, "fixture"), (2, "fixture"), (3, "live")])
+def test_youbike_majority_counts_only_active_stations_and_accepts_zero_bikes(
+    tmp_path: Path, clock: Clock, usable: int, origin: str
+) -> None:
+    stations = json.loads(stations_by_district({"大安區": (1, 4)}))
+    for station in stations:
+        station["sna"] = []
+    for station in stations[usable:]:
+        station["available_rent_bikes"] = -1
+    source = FlakySource()
+    source.payloads["YouBike"] = json.dumps(
+        [*stations, INACTIVE_STATION, INACTIVE_STATION]
+    ).encode()
+    with closing(live_engine(tmp_path, source, clock)) as engine:
+        report = engine.capture_snapshot()
+        assert report.origins["YouBike"] == origin
+        if origin == "live":
+            assert report.entity_counts["YouBike"] == 4
+            assert engine.hud_readout().citywide_bikes == 10
+
+
+@pytest.mark.parametrize("field", ["s_d0", "gps_lat"])
+def test_mostly_malformed_airbox_falls_back_to_the_fixture(
+    tmp_path: Path, clock: Clock, field: str
+) -> None:
+    air = json.loads(gzip.decompress((FIXTURES_DIR / "airbox_taipei.json.gz").read_bytes()))
+    taipei = [sensor for sensor in air["feeds"] if sensor["area"] == "taipei"]
+    for sensor in taipei[1:]:
+        sensor[field] = "x"
+    source = FlakySource()
+    source.payloads["AirBox"] = gzip.compress(json.dumps(air).encode())
+    with closing(live_engine(tmp_path, source, clock)) as engine:
+        report = engine.capture_snapshot()
+        hud = engine.hud_readout()
+
+    assert report.origins == {"YouBike": "live", "Parking": "live", "AirBox": "fixture"}
+    assert report.entity_counts["AirBox"] == 24
+    assert hud.layer_tags["AirBox"] == "fixture"
+    assert hud.citywide_avg_pm25 == pytest.approx(47 / 24)
+
+
+@pytest.mark.parametrize(("usable", "origin"), [(1, "fixture"), (2, "fixture"), (3, "live")])
+def test_airbox_majority_accepts_zero_pm25_and_ignores_bad_temperature(
+    tmp_path: Path, clock: Clock, usable: int, origin: str
+) -> None:
+    sensors = [
+        {
+            "area": "taipei",
+            "device_id": i,
+            "gps_lat": 25.03,
+            "gps_lon": 121.54,
+            "s_d0": value if i < usable else "x",
+            "s_t0": [],
+        }
+        for i, value in enumerate([0, 6, 3, 12])
+    ]
+    source = FlakySource()
+    source.payloads["AirBox"] = json.dumps({"feeds": sensors}).encode()
+    with closing(live_engine(tmp_path, source, clock)) as engine:
+        report = engine.capture_snapshot()
+        assert report.origins["AirBox"] == origin
+        if origin == "live":
+            assert report.entity_counts["AirBox"] == 4
+            assert engine.hud_readout().citywide_avg_pm25 == 3
+
+
+@pytest.mark.parametrize(
+    ("change", "origin"),
+    [
+        ({"gps_lat": 24.211, "gps_lon": 120.609}, "live"),
+        ({"gps_lat": 25.0558, "gps_lon": 121.4611, "s_d0": "bad"}, "live"),
+        ({"area": "new_taipei"}, "live"),
+        ({"area": "newtaipei"}, "live"),
+        ({"area": "NA"}, "fixture"),
+        ({"gps_lon": 999}, "fixture"),
+        ({"device_id": []}, "fixture"),
+    ],
+)
+def test_airbox_excludes_only_confirmed_out_of_city_sensors(
+    tmp_path: Path, clock: Clock, change: dict[str, object], origin: str
+) -> None:
+    sensor = {"area": "taipei", "device_id": "a", "gps_lat": 25.03, "gps_lon": 121.54, "s_d0": 8}
+    other = {**sensor, "device_id": "b", **change}
+    source = FlakySource()
+    source.payloads["AirBox"] = json.dumps({"feeds": [sensor, other]}).encode()
+    with closing(live_engine(tmp_path, source, clock)) as engine:
+        assert engine.capture_snapshot().origins["AirBox"] == origin
+
+
+def test_a_rejected_feed_never_replaces_last_good_and_the_next_good_capture_recovers(
+    tmp_path: Path, clock: Clock
+) -> None:
+    source = FlakySource()
+    sensor = {"device_id": "a", "area": "taipei", "gps_lat": 25.03, "gps_lon": 121.54, "s_d0": 17}
+    source.payloads = {
+        "YouBike": stations_by_district({"大安區": (0, 1)}),
+        "AirBox": json.dumps(
+            {"feeds": [sensor, {**sensor, "device_id": "b", "s_d0": None}]}
+        ).encode(),
+    }
+    with closing(live_engine(tmp_path, source, clock)) as engine:
+        assert engine.capture_snapshot().origins == {
+            "YouBike": "live",
+            "Parking": "live",
+            "AirBox": "live",
+        }
+        # Exactly half are usable, including records that would disappear before aggregation.
+        stations = json.loads(stations_by_district({"大安區": (2, 2)}))
+        source.payloads = {
+            "YouBike": json.dumps([*stations, None, {**stations[0], "sno": []}]).encode(),
+            "AirBox": json.dumps(
+                {"feeds": [{**sensor, "s_d0": 4}, {**sensor, "area": None}]}
+            ).encode(),
+        }
+        for _ in (1, 2):
+            clock.advance(timedelta(minutes=1))
+            report = engine.capture_snapshot()
+            assert report.origins == {
+                "YouBike": "last_good",
+                "Parking": "live",
+                "AirBox": "last_good",
+            }
+            hud = engine.hud_readout()
+            assert (hud.citywide_bikes, hud.citywide_avg_pm25) == (5, 17)
+            assert hud.layer_tags["YouBike"] == "last good"
+            assert engine.workbench_view().layer_tags["AirBox"] == "last good"
+            source.failing = {"YouBike", "AirBox"}
+
+        source.failing.clear()
+        source.payloads.clear()
+        clock.advance(timedelta(minutes=1))
+        assert engine.capture_snapshot().origins == {
+            "YouBike": "live",
+            "Parking": "live",
+            "AirBox": "live",
+        }
+        hud = engine.hud_readout()
+        assert hud.citywide_bikes == 936
+        assert hud.citywide_avg_pm25 == pytest.approx(47 / 24)
+
+
+def test_primary_fixtures_keep_partially_usable_rows_even_at_half(
+    tmp_path: Path, clock: Clock
+) -> None:
+    fixtures = tmp_path / "fixtures"
+    fixtures.mkdir()
+    stations = json.loads(stations_by_district({"大安區": (0, 2)}))
+    stations[1]["available_rent_bikes"] = "x"
+    (fixtures / "youbike_immediate.json").write_bytes(json.dumps(stations).encode())
+    sensor = {"area": "taipei", "device_id": "a", "gps_lat": 25.03, "gps_lon": 121.54, "s_d0": 8}
+    air = {"feeds": [sensor, {**sensor, "device_id": "b", "s_d0": "x"}]}
+    (fixtures / "airbox_taipei.json.gz").write_bytes(gzip.compress(json.dumps(air).encode()))
+
+    with closing(
+        PulseEngine.from_fixtures(tmp_path / "data", fixtures_dir=fixtures, clock=clock)
+    ) as engine:
+        report = engine.capture_snapshot()
+        for layer in ("YouBike", "AirBox"):
+            assert report.origins[layer] == "fixture"
+            assert report.entity_counts[layer] == 2
+        hud = engine.hud_readout()
+        assert (hud.citywide_bikes, hud.citywide_avg_pm25) == (5, 8)

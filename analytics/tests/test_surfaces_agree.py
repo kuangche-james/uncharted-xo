@@ -124,7 +124,7 @@ def test_both_surfaces_date_the_frozen_feeds_and_keep_their_rows(
         assert "Degraded Layers: Parking (old 2026-10-19) · AirBox (old 2026-09-01)<" in seen.header
     assert parking.kpi["citywide_open_parking"] == 6242
     assert parking.map["available"].sum() == parking.table["available"].sum() == 6242
-    assert (parking.map.height, airbox.map.height) == (47, 26)
+    assert (parking.map.height, airbox.map.height) == (47, 24)
 
 
 @pytest.mark.parametrize(
@@ -197,23 +197,25 @@ def test_both_surfaces_count_only_taipei_air_sensors(writer: PulseEngine) -> Non
     city = look(writer, "AirBox")
     wanhua = look(writer, "AirBox", "萬華區")
 
-    # 26 of the 40 recorded sensors inside the map's bounds are in Taipei City (#192).
-    assert city.map.height == city.table.height == city.bars["active_entities"].sum() == 26
-    assert city.kpi["citywide_avg_pm25"] == pytest.approx(51 / 26)
-    assert city.map["pm25"].mean() == pytest.approx(51 / 26)
-    assert city.kpi["citywide_avg_temp_c"] == pytest.approx(716.79 / 26)
-    assert city.map["temp_c"].mean() == pytest.approx(716.79 / 26)
+    # Two of the 26 sensors labelled taipei are outside the city (#325).
+    assert city.map.height == city.table.height == city.bars["active_entities"].sum() == 24
+    assert city.kpi["citywide_avg_pm25"] == pytest.approx(47 / 24)
+    assert city.map["pm25"].mean() == pytest.approx(47 / 24)
+    assert city.kpi["citywide_avg_temp_c"] == pytest.approx(656.04 / 24)
+    assert city.map["temp_c"].mean() == pytest.approx(656.04 / 24)
     # The two Districts New Taipei's sensors used to distort most, at 74.7 and 18.6.
     bars, hud = bar_values(city, "avg_pm25"), hud_values(city, "avg_pm25")
-    assert (bars["南港區"], bars["萬華區"]) == (0.0, 1.0)
+    assert bars["南港區"] == 0.0
+    assert bars["萬華區"] is None
     assert len(hud) == 8
     assert hud == {district: bars[district] for district in hud}
     humidity = bar_values(city, "avg_humidity_pct")
     assert hud_values(city, "avg_humidity_pct") == {d: humidity[d] for d in hud}
-    assert city.kpi["sparkline"] == city.trend["value"].to_list() == pytest.approx([51 / 26] * 3)
+    assert city.kpi["sparkline"] == city.trend["value"].to_list() == pytest.approx([47 / 24] * 3)
 
-    assert wanhua.map.height == wanhua.table.height == 1  # 7 more are in New Taipei
-    assert wanhua.kpi["sparkline"] == wanhua.trend["value"].to_list() == [1.0] * 3
+    assert wanhua.map.is_empty() and wanhua.table.is_empty()
+    assert wanhua.kpi["sparkline"] == []
+    assert wanhua.trend is None
 
 
 def test_both_surfaces_place_every_bike_station_in_one_district(
@@ -248,3 +250,32 @@ def test_both_surfaces_place_every_bike_station_in_one_district(
     assert daan.map.height == daan.table.height == 7
     assert "campus" in daan.map["entity_id"] and "campus" in daan.table["entity_id"]
     assert daan.kpi["sparkline"] == daan.trend["value"].to_list() == pytest.approx([3 / 7] * 3)
+
+
+def test_pre_boundary_history_cannot_put_an_outside_sensor_back_on_either_surface(
+    writer: PulseEngine,
+) -> None:
+    capture_three(writer)
+    path, _ = writer.watch_paths
+    day = pl.read_parquet(path)
+    # Simulate a pre-#325 Writer that assigned a cross-river sensor to 萬華區.
+    outside = day.filter(pl.col("entity_id") == "74DA38F7C616").with_columns(
+        entity_id=pl.lit("across-river"),
+        district=pl.lit("萬華區"),
+        lat=pl.lit(25.0558),
+        lon=pl.lit(121.4611),
+        pm25=pl.lit(99.0),
+    )
+    pl.concat([day, outside]).write_parquet(path)
+
+    city = look(writer, "AirBox")
+    assert "across-river" not in city.map["entity_id"]
+    assert city.kpi["sparkline"] == city.trend["value"].to_list() == pytest.approx([47 / 24] * 3)
+
+    # The next Writer must publish checked history before serving, even without a new capture.
+    writer.close()
+    with closing(PulseEngine.from_fixtures(path.parent, fixtures_dir=FIXTURES_DIR)) as reopened:
+        assert "across-river" not in pl.read_parquet(path)["entity_id"]
+        wanhua = look(reopened, "AirBox", "萬華區")
+        assert wanhua.kpi["sparkline"] == []
+        assert wanhua.trend is None

@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "cohort": "m6",
+  "version": 2,
+  "activated_at": "2026-12-30T05:13:51Z",
+  "pull_requests": [
+    {
+      "pull_request": 386,
+      "enrolled_at": "2026-12-30T05:39:32Z",
+      "state": "merged",
+      "author": "codex",
+      "policy": "ADR-0007",
+      "run_id": 52688427602,
+      "reviews": [
+        {
+          "reviewer": "claude",
+          "status": "completed",
+          "reference": "https://github.com/kuangche-james/uncharted-xo/pull/386#issuecomment-8211625050"
+        }
+      ],
+      "hints_seen_early": false,
+      "coverage": {
+        "status": "misses",
+        "reason": null,
+        "base": "f5c0ffd4ca5a1adc74161d76e131e5a1e06a5131",
+        "head": "7db50defa6a1544d49eff07b7cfe8016a7fc6d9d",
+        "tested": "785c9ccea12aebf0a00c20885801e359995f83ef",
+        "coverage_sha256": "db585966fbbd623f1f08864357e9c055eb49eba2a425f56a0bbd3448ceff7b19",
+        "covered": 24,
+        "measurable": 25,
+        "missed": {
+          "analytics/src/analytics/transforms.py": [
+            305
+          ]
+        }
+      },
+      "follow_up": null,
+      "findings": [],
+      "extra_pushes": 0,
+      "note": null
+    },
+    {
+      "pull_request": 389,
+      "enrolled_at": "2026-12-30T06:38:37Z",
+      "state": "merged",
+      "author": "codex",
+      "policy": "ADR-0007",
+      "run_id": 52696292655,
+      "reviews": [
+        {
+          "reviewer": "claude",
+          "status": "completed",
+          "reference": "https://github.com/kuangche-james/uncharted-xo/pull/389#issuecomment-8212791979"
+        }
+      ],
+      "hints_seen_early": false,
+      "coverage": {
+        "status": "misses",
+        "reason": null,
+        "base": "d20d9596d3d30f7d0183def0c96648ed71e1e4a9",
+        "head": "36a4dcd99aa108b17c96138759db558f3a932e94",
+        "tested": "db501dc4b997da016085bafaf96a589a8490120b",
+        "coverage_sha256": "67ac67dd3ba27bcd299877d7a6bf30757bdf9884bdb51b61c0d14b8389d4af9e",
+        "covered": 64,
+        "measurable": 66,
+        "missed": {
+          "analytics/src/analytics/_taipei.py": [
+            21
+          ],
+          "analytics/src/analytics/engine.py": [
+            777
+          ]
+        }
+      },
+      "follow_up": null,
+      "findings": [],
+      "extra_pushes": 0,
+      "note": null
+    }
+  ]
+}

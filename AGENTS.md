@@ -10,6 +10,7 @@
 - **Cloud session check** (`tools/cloud/README.md`): Read in a fresh or repaired session, before an issue's baseline, or when a tool or skill is missing.
 - **Agent reviews on PRs** (`tools/review-checks/README.md`): Read when a `Review:` or `Review assignment` check needs explaining, or when changing `tools/review-checks/`, `claude.yml` or `review-checks.yml`.
 - **Frozen M1–M5 evidence** (`docs/evidence/m6/inventory.md`, `tools/evidence/README.md` § Frozen M1–M5 evidence): Read before counting PRs or review findings of M1 to M5, or changing a file under `docs/reviews/m4/` or `docs/reviews/m5/`.
+- **Diff-cover follow-up trial** (`tools/evidence/diff-cover-trial.md`): Read when a PR changes `analytics/src/analytics/*.py`, until 20 PRs are enrolled.
 - **Domain glossary & ADRs** (`CONTEXT.md`, `docs/adr/`): Read before naming domain types, metrics, fields, or changing architecture.
 - **Analytics module design** (`docs/architecture/analytics-design.md`): Read before implementing or reviewing any `analytics/` module or seam.
 - **GCP cost & Arch VM** (`docs/research/gcp-runtime.md`): Read when working on `infra/gcp/` Spot VM sizing, IAP tunnels, or the monthly cost estimate.

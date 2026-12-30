@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import shutil
+import subprocess
+import sys
 import threading
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -105,7 +108,7 @@ def test_cli_once_with_fixtures_and_demo_backfill(
     assert exit_code == 0
     pulse = pl.scan_parquet(tmp_path / "data" / "taipei_pulse.parquet").collect(engine="streaming")
     assert pulse["captured_at"].n_unique() == 4
-    assert pulse["is_synthetic"].sum() == 3 * 145  # three synthetic copies of 145 entities
+    assert pulse["is_synthetic"].sum() == 3 * 143  # three synthetic copies of 143 entities
     assert "snapshots=4" in capsys.readouterr().out
 
 
@@ -134,3 +137,38 @@ def test_cli_rejects_an_interval_that_is_not_a_positive_number(
         main(["--fixtures", "--interval", interval, "--data-dir", str(tmp_path)])
 
     assert exited.value.code == 2
+
+
+@pytest.mark.parametrize("damage", ["missing", "empty-ring"])
+def test_a_damaged_city_boundary_cannot_erase_existing_history(tmp_path: Path, damage: str) -> None:
+    data = tmp_path / "data"
+    args = ["--fixtures", "--once", "--data-dir", str(data)]
+    assert main(args) == 0
+    path = data / "taipei_pulse.parquet"
+    pl.read_parquet(path).write_parquet(path)  # no boundary metadata in a pre-#325 file
+    original = path.read_bytes()
+
+    # Start a fresh Writer from a copy of the package missing its boundary resource.
+    src = tmp_path / "src"
+    shutil.copytree(
+        FIXTURES_DIR.parent / "src" / "analytics",
+        src / "analytics",
+        ignore=shutil.ignore_patterns("*.geojson", "__pycache__"),
+    )
+    if damage == "empty-ring":
+        (src / "analytics" / "taipei.geojson").write_text(
+            '{"features":[{"geometry":{"coordinates":[[]]}}]}', encoding="utf-8"
+        )
+    (tmp_path / "fixtures").symlink_to(FIXTURES_DIR)
+    run = subprocess.run(
+        [sys.executable, "-m", "analytics.poller", *args],
+        cwd=src,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+    assert run.returncode != 0
+    assert "taipei.geojson" in run.stderr
+    assert path.read_bytes() == original

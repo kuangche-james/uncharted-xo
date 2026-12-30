@@ -58,6 +58,8 @@ def test_get_kpi_stays_valid_json_when_live_airbox_records_are_malformed(tmp_pat
             "feeds": [
                 record("a", 25.0267, 121.5436, 10.0),  # 大安區
                 record("b", 25.1324, 121.5014, 20.0),  # 北投區
+                # Six usable readings keep this Feed live alongside the five bad records.
+                *(record(str(i), 25.0267, 121.5436, 15.0) for i in range(4)),
                 record("nan", 25.0267, 121.5436, float("nan")),
                 record("inf", 25.0267, 121.5436, float("inf")),
                 record("huge", 25.0267, 121.5436, 1e200),
@@ -102,9 +104,9 @@ def test_get_kpi_ignores_an_unusable_reading_stored_by_an_older_writer(
     body = dispatch_http(engine, "GET", "/kpi").body
 
     json.dumps(body, allow_nan=False)  # raises on NaN or an infinity
-    # The other 25 sensors' readings, which sum to 51 (this one read 0.0).
-    assert body["citywide_avg_pm25"] == pytest.approx(51 / 25)
-    assert body["sparkline"] == pytest.approx([51 / 25] * 3)
+    # The other 23 sensors' readings, which sum to 47 (this one read 0.0).
+    assert body["citywide_avg_pm25"] == pytest.approx(47 / 23)
+    assert body["sparkline"] == pytest.approx([47 / 23] * 3)
 
 
 def filter_body(**fields: object) -> bytes:

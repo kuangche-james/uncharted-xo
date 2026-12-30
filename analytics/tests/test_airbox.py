@@ -14,11 +14,13 @@ from conftest import FIXTURES_DIR, T0
 def test_gzipped_fixture_keeps_only_taipei_sensors() -> None:
     frame = parse_airbox((FIXTURES_DIR / "airbox_taipei.json.gz").read_bytes(), T0)
 
-    # 45 records: 5 fall outside the bounds, and 14 of the 40 inside are in New Taipei (#192).
-    assert frame.height == 26
-    assert frame["pm25"].mean() == pytest.approx(2.0, abs=0.05)  # 10.6 with New Taipei
+    # Of 45 sensors, 40 are in bounds, 26 also say taipei and 24 are in the city.
+    assert frame.height == 24
+    assert frame["pm25"].mean() == pytest.approx(47 / 24)
+    assert {"08BEAC44E7C2", "74DA38F6FF28"}.isdisjoint(frame["entity_id"])
     by_district = dict(frame.group_by("district").agg(pl.col("pm25").mean()).iter_rows())
-    assert (by_district["南港區"], by_district["萬華區"]) == (0.0, 1.0)  # 74.7 and 18.6 with it
+    assert by_district["南港區"] == 0.0
+    assert "萬華區" not in by_district
     row = frame.filter(entity_id="74DA38F7C616").row(0, named=True)
     assert row["layer"] == "AirBox"
     assert row["name"] == "市立信義國小(2018)"
@@ -253,3 +255,28 @@ def test_airbox_accepts_utc_versions_with_extra_precision_or_lowercase_z(version
     raw = json.dumps({"version": version, "feeds": [sensor("a", 25.03, 121.54)]}).encode()
 
     assert parse_airbox(raw, T0)["feed_at"].item().strftime("%H:%M:%S") == "07:59:00"
+
+
+def test_taipei_label_does_not_admit_sensors_across_the_river() -> None:
+    payload = airbox_payload(
+        sensor("08BEAC44E7C2", 25.0036, 121.4625),
+        sensor("08BEAC0AB0E8", 25.0558, 121.4611),
+        sensor("74DA38F7C616", 25.031, 121.563),  # 市立信義國小
+    )
+
+    assert parse_airbox(payload, T0)["entity_id"].to_list() == ["74DA38F7C616"]
+
+
+def test_airbox_includes_the_city_boundary_and_distinguishes_the_two_banks() -> None:
+    payload = airbox_payload(
+        sensor("west", 25.029, 121.48624),
+        sensor("east", 25.029, 121.48628),
+        sensor("north-vertex", 25.210172625, 121.559749554),
+        sensor("edge-midpoint", 25.029762443, 121.66424783),
+    )
+
+    assert parse_airbox(payload, T0)["entity_id"].to_list() == [
+        "east",
+        "north-vertex",
+        "edge-midpoint",
+    ]

@@ -35,8 +35,9 @@ SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
 # No suite reads these either, though a change to them is not docs-only.
 UNREAD = ("docs/*", ".agents/*")
-# Except these docs, which tools/evidence/frozen.py (#256) and analytics/review_report.py (#258) check.
+# Except these docs, which tools/evidence/ (#256, #341) and analytics/review_report.py (#258) check.
 FROZEN = ("docs/evidence/m6/*", "docs/reviews/m4/*", "docs/reviews/m5/*")
+CHECKED = (*FROZEN, "docs/reviews/m6/diff-cover-trial/*")
 
 # Each suite: the paths it depends on, and its commands. `*` crosses folders. A path that no
 # suite names, such as this file, runs them all. Quick suites come first.
@@ -54,7 +55,7 @@ SUITES = {
         ["python3 -B -m unittest discover -s tools/fast-checks"],
     ),
     "review-checks": (
-        ["tools/review-checks/*", "tools/evidence/*", *FROZEN, ".gitignore",
+        ["tools/review-checks/*", "tools/evidence/*", *CHECKED, ".gitignore",
          ".github/workflows/claude.yml",
          ".github/workflows/review-checks*.yml"],
         ["python3 -B -m unittest discover -s tools/evidence",
@@ -133,7 +134,7 @@ def select(base):
         return dict.fromkeys(SUITES, reason), False
     code = [
         path for path in paths
-        if matches(path, FROZEN) or not (is_doc(path) or matches(path, UNREAD))
+        if matches(path, CHECKED) or not (is_doc(path) or matches(path, UNREAD))
     ]
     selected = {}
     for path in code:
