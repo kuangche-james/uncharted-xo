@@ -1,6 +1,6 @@
 # What the offline replay caught
 
-[Issue #355](https://github.com/kuangche-james/uncharted-xo/issues/355) · [M6 analysis](report.md) · [Tested revision](https://github.com/kuangche-james/uncharted-xo/commit/828fa21fed00e577490aa1b339ad8230b9cf22bf) · [Runner](../../../tools/evidence/pilot.py) · [Configuration v1](../../../tools/evidence/promptfoo/assert.mjs)
+[Issue #355](https://github.com/kuangche-james/uncharted-xo/issues/355) · [M6 analysis](report.md) · [Tested revision](https://github.com/kuangche-james/uncharted-xo/commit/db367b616c80e9d9915cc6d22027dc3b1f509e8a) · [Runner](../../../tools/evidence/pilot.py) · [Configuration v1](../../../tools/evidence/promptfoo/assert.mjs)
 
 **Recommendation for [#269](https://github.com/kuangche-james/uncharted-xo/issues/269)** — Keep the native checks. Promptfoo reproduced four known discrepancies and found no additional one. The comparisons depended on the same evidence and supplied labels. Another required check would add a Node installation without an observed detection benefit.
 
