@@ -160,10 +160,17 @@ wait
         self.assertEqual(self.run_checks(), 0, self.out)
         self.assertEqual(self.suites("passed"), {"review-checks"})
 
-    def test_trial_cohort_selects_review_checks(self):
-        self.write("docs/reviews/m6/diff-cover-trial/cohort.json", "{}")
-        self.assertEqual(self.run_checks(), 0, self.out)
-        self.assertEqual(self.suites("passed"), {"review-checks"})
+    def test_trial_snapshots_and_guides_select_review_checks(self):
+        for path, suites in (
+            ("docs/reviews/m6/diff-cover-trial/cohort.json", {"review-checks"}),
+            ("docs/reviews/README.md", {"review-checks"}),
+            ("tools/evidence/diff-cover-trial.md", {"review-checks", "git-hooks"}),
+        ):
+            with self.subTest(path):
+                self.write(path, "text\n")
+                self.assertEqual(self.run_checks(), 0, self.out)
+                self.assertEqual(self.suites("passed"), suites)
+                (self.repo / path).unlink()
 
     def test_a_path_no_suite_claims_runs_everything(self):
         self.write("somewhere/new.sh", "true\n")
