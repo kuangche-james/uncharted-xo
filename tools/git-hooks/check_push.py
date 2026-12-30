@@ -1,6 +1,7 @@
 """Bounded checks for the refs on Git's pre-push stdin."""
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -40,7 +41,7 @@ def refuses(command, deadline, *, frozen=False):
         return False
     # These lints write findings to stdout. uvx setup errors can also exit 1.
     diagnostic = err.startswith(("docs/", "M4:", "PR ")) if frozen else out.strip()
-    if status == 1 and diagnostic:
+    if diagnostic and (status == 1 or (status == 2 and command.endswith("tools/shell/shell-lint"))):
         print(f"pre-push: {command} found problems", out, err, sep="\n", file=sys.stderr)
         return True
     if status:
@@ -49,12 +50,21 @@ def refuses(command, deadline, *, frozen=False):
 
 
 def reviewing(ref, old, deadline):
+    """Match the destination, including when gh defaults to a different repository."""
     branch = ref.removeprefix("refs/heads/")
     if branch == ref or not old.strip("0") or os.getenv("ALLOW_STALE_REVIEW") == "1":
         return False
+    target = re.fullmatch(
+        r"(?:(?:https|ssh)://(?:[^/]+@)?github[.]com(?::[0-9]+)?/|git@github[.]com:)"
+        r"([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:[.]git)?/?", sys.argv[2], re.I,
+    )
+    if not target:
+        print(f"pre-push: skipped review for {branch} (unknown GitHub destination)", file=sys.stderr)
+        return False
     try:
-        status, out, _ = run(["gh", "pr", "list", f"--head={branch}", "--json",
-                              "headRefOid,statusCheckRollup"], deadline)
+        status, out, _ = run(["gh", "pr", "list", f"--repo=github.com/{target[1]}",
+                              f"--head={branch}", "--json",
+                              "headRefOid,isCrossRepository,statusCheckRollup"], deadline)
         if status:
             raise OSError(f"gh exited {status}")
         pulls = json.loads(out)
@@ -69,7 +79,7 @@ def reviewing(ref, old, deadline):
                 or not isinstance(pr.get("statusCheckRollup"), list)):
             print(f"pre-push: skipped unreadable PR {index} for {branch}", file=sys.stderr)
             continue
-        if pr["headRefOid"] != old:
+        if pr["headRefOid"] != old or pr.get("isCrossRepository"):
             continue
         for i, check in enumerate(pr["statusCheckRollup"], 1):
             if isinstance(check, dict) and check.get("__typename") == "StatusContext":
@@ -80,25 +90,38 @@ def reviewing(ref, old, deadline):
                 continue
             name = check["name"]
             if name.startswith("Review:") and check["status"] == "IN_PROGRESS":
-                print(f"pre-push: {name} running on {branch}. Wait or use "
+                print(f"pre-push: {name!r} running on {branch}. Wait or use "
                       "ALLOW_STALE_REVIEW=1 git push to override.", file=sys.stderr)
                 return True
     return False
+
+
+# These inputs are enumerated directly by frozen.py, actionlint or shell globs.
+# An ignored local file there can change the result even when git status is clean.
+FROZEN = ("docs/reviews/m4/", "docs/reviews/m5/")
+DIRECT = (*FROZEN, ".github/workflows/", "infra/gcp/", "omarchy/bin/", "omarchy/hooks/",
+          "omarchy/test/", "exact-app/scripts/", "exact-app/test/")
 
 
 def main():
     os.environ.update(UV_OFFLINE="1", RUFF_NO_CACHE="true",
                       GIT_OPTIONAL_LOCKS="0")
     deadline = time.monotonic() + 13
-    for line in sys.stdin:
-        _, tip, ref, old = line.split()
+    for number, line in enumerate(sys.stdin, 1):
+        # Git separates fields with ASCII spaces. Other whitespace is legal in refs.
+        fields = line.rstrip("\n").split(" ")
+        if len(fields) != 4 or not all(fields):
+            print(f"pre-push: skipped malformed ref {number}", file=sys.stderr)
+            continue
+        _, tip, ref, old = fields
         if not tip.strip("0"):
             continue
         if reviewing(ref, old, deadline):
             return 3
         try:
             if (git(deadline, "diff", "--no-ext-diff", "--name-only", tip, "--")
-                    or git(deadline, "ls-files", "--others", "--exclude-standard")):
+                    or git(deadline, "ls-files", "--others", "--exclude-standard")
+                    or git(deadline, "ls-files", "--others", "--", *DIRECT)):
                 print(f"pre-push: skipped lints and frozen evidence for {ref} "
                       f"(working tree differs from {tip[:10]})", file=sys.stderr)
                 continue
@@ -109,7 +132,7 @@ def main():
             print(f"pre-push: skipped lints and frozen evidence for {ref} ({error})", file=sys.stderr)
             continue
         paths = paths.split("\0")
-        if any(path.startswith(("docs/reviews/m4/", "docs/reviews/m5/")) for path in paths):
+        if any(path.startswith(FROZEN) for path in paths):
             if refuses("python3 -B tools/evidence/frozen.py", deadline, frozen=True):
                 return 3
         for command in quick_lints(paths):

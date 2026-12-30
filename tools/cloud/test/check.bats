@@ -277,3 +277,16 @@ TOOLS
   [ "$status" -eq 0 ]
   [[ "$output" == *"pre-push on"* ]]
 }
+
+@test "workflow reports opt-in when gh fails and distinguishes a failed Git probe" {
+  fake gh 'exit 2'
+  check workflow
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"git config core.hooksPath tools/git-hooks"* ]]
+  fake gh 'exit 0'
+  fake git 'if [ "$1" = --version ]; then exit 0; fi; exit 128'
+  check workflow
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cannot locate"* ]]
+  [[ "$output" != *"pre-push off"* ]]
+}

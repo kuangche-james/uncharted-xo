@@ -146,6 +146,9 @@ REVIEW_FIELDS = {
 def _file_problems(root: Path, manifest: dict) -> list[str]:
     listed = Counter(entry["path"] for entry in manifest["files"])
     needed = {PULLS} | {f"{RECORDS[4]}/pr-{number}.jsonl" for number in M4_LEDGERS}
+    for folder in RECORDS.values():
+        if not (root / folder).is_dir():
+            return [f"{folder}: missing or unreadable directory"]
     present = needed | {
         path.relative_to(root).as_posix()
         for folder in RECORDS.values()

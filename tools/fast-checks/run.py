@@ -37,8 +37,8 @@ SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 # No suite reads these either, though a change to them is not docs-only.
 UNREAD = ("docs/*", ".agents/*")
 # Except these docs, which the tests in tools/evidence/ check (#256, #341).
-CHECKED = ("docs/evidence/m6/*", "docs/reviews/m4/*", "docs/reviews/m5/*",
-           "docs/reviews/m6/diff-cover-trial/*")
+FROZEN = ("docs/evidence/m6/*", "docs/reviews/m4/*", "docs/reviews/m5/*")
+CHECKED = (*FROZEN, "docs/reviews/m6/diff-cover-trial/*")
 
 
 class Lint(NamedTuple):
@@ -65,7 +65,7 @@ SUITES = {
         ["python3 -B -m unittest discover -s tools/fast-checks"],
     ),
     "git-hooks": (
-        ["tools/git-hooks/*"],
+        ["tools/git-hooks/*", "tools/evidence/*", "tools/shell/shell-lint", *FROZEN],
         ["python3 -B -m unittest discover -s tools/git-hooks"],
     ),
     "review-checks": (

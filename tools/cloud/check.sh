@@ -87,8 +87,9 @@ check_area() {
     workflow)
       need_apt git
       need gh "https://github.com/cli/cli#installation"
-      if hook="$(timeout -k 2 "$PROBE_SECONDS" git -C "$REPO" rev-parse --path-format=absolute --git-path hooks/pre-push 2>/dev/null)" &&
-        [[ -x "$hook" && "$hook" -ef "$REPO/tools/git-hooks/pre-push" ]]; then
+      if ! hook="$(timeout -k 2 "$PROBE_SECONDS" git -C "$REPO" rev-parse --path-format=absolute --git-path hooks/pre-push 2>&1)"; then
+        fault "cannot locate pre-push with git rev-parse. Check the clone and Git installation. $hook"
+      elif [[ -x "$hook" && "$hook" -ef "$REPO/tools/git-hooks/pre-push" ]]; then
         note="pre-push on"
       else
         note="project pre-push off. To enable, run git config core.hooksPath tools/git-hooks"
@@ -155,7 +156,7 @@ for area in "${areas[@]}"; do
     continue
   fi
   result=1
-  printf 'MISSING %s\n' "$area"
+  printf 'MISSING %s%s\n' "$area" "${note:+ ($note)}"
   printf '        %s\n' "${faults[@]}"
   [[ -z $ci ]] || printf "        Or let CI run it: the \`%s\` check on your pull request\n" "$ci"
 done

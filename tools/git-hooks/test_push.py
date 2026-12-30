@@ -23,7 +23,11 @@ class Push(unittest.TestCase):
                         GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
         self.git("init", "-q", "-b", "main")
         self.git("init", "--bare", "-q", "../remote")
-        self.git("remote", "add", "origin", str(self.home / "remote"))
+        # Route a GitHub-shaped URL to our bare repo without contacting any host.
+        self.fake("ssh", 'exec git-receive-pack "$HOME/remote"')
+        self.git("config", "core.sshCommand", str(self.home / "ssh"))
+        self.git("config", "ssh.variant", "simple")
+        self.git("remote", "add", "origin", "git@github.com:owner/project.git")
         for name in ("git-hooks", "fast-checks", "evidence"):
             shutil.copytree(ROOT / "tools" / name, self.repo / "tools" / name)
         self.write("docs/note.md", "base")
@@ -75,13 +79,16 @@ class Push(unittest.TestCase):
         self.assertNotIn("pytest", out)
         self.assertNotIn("sync --locked", out)
 
-    def test_frozen_refusal_even_with_review_override_and_a_deletion(self):
-        self.git("push", "origin", "HEAD:refs/heads/old")
+    def frozen_tree(self):
         for folder in ("docs/reviews/m4", "docs/reviews/m5", "docs/evidence/m6"):
             shutil.copytree(ROOT / folder, self.repo / folder)
         self.commit()
         out = self.git("push", "origin", "main")
         self.assertNotIn("skipped", out)
+
+    def test_frozen_refusal_even_with_review_override_and_a_deletion(self):
+        self.git("push", "origin", "HEAD:refs/heads/old")
+        self.frozen_tree()
         self.write("docs/reviews/m5/surprise.jsonl", "{}")
         self.commit()
         out = self.git("push", "origin", ":old", "main", blocked=True, ALLOW_STALE_REVIEW="1")
@@ -98,9 +105,12 @@ class Push(unittest.TestCase):
         self.assertIn("working tree", out)
         self.assertNotIn("passed", out)
 
-    def reviews(self, checks):
-        data = [{"headRefOid": self.git("rev-parse", "origin/main"), "statusCheckRollup": checks}]
-        self.fake("gh", 'echo "$*" >> "$HOME/query"\n' + "echo '" + json.dumps(data) + "'")
+    def reviews(self, checks, *other_prs, exclude=""):
+        data = [*other_prs, {"headRefOid": self.git("rev-parse", "origin/main"), "statusCheckRollup": checks}]
+        script = 'echo "$*" >> "$HOME/query"\n'
+        if exclude:
+            script += f"""case "$*" in *{exclude}*) echo '[]'; exit 0;; esac\n"""
+        self.fake("gh", script + "printf '%s\\n' '" + json.dumps(data) + "'")
 
     def test_checks_the_remote_branch_and_current_pr_head_even_when_dirty(self):
         self.reviews([{"name": "Review: Claude", "status": "IN_PROGRESS"}])
@@ -115,12 +125,14 @@ class Push(unittest.TestCase):
 
     def test_bad_check_rows_cannot_hide_a_running_review(self):
         self.reviews([None, {}, {"name": ["Review: Claude"]}, {"name": "Review: A", "status": 42},
-                      {"name": "Review: Codex", "status": "IN_PROGRESS"}])
+                      {"name": "Review: Codex", "status": "IN_PROGRESS"}],
+                     None, {}, {"headRefOid": 4}, {"headRefOid": "bad", "statusCheckRollup": 1})
         self.write("docs/note.md", "new")
         self.commit()
         out = self.git("push", "origin", "main", blocked=True)
         self.assertIn("Review: Codex", out)
-        self.assertIn("skipped", out)
+        self.assertIn("skipped unreadable PR", out)
+        self.assertIn("skipped unreadable check", out)
 
     def test_push_in_a_linked_worktree_uses_its_ruff_without_syncing(self):
         linked = self.home / "linked"
@@ -195,3 +207,53 @@ class Push(unittest.TestCase):
             self.assertNotIn("skipped", out)
             self.assertIn("actionlint", (self.home / "lints").read_text())
             (self.home / "lints").unlink()
+
+    def test_unicode_spaces_in_a_ref_do_not_bypass_reviews(self):
+        self.git("push", "origin", "HEAD:refs/heads/a\u00a0b")
+        self.reviews([{"name": "Review: Claude", "status": "IN_PROGRESS"}])
+        self.write("docs/note.md", "new")
+        self.commit()
+        out = self.git("push", "origin", "HEAD:refs/heads/a\u00a0b", blocked=True)
+        self.assertIn("Review: Claude", out)
+        self.assertNotIn("Traceback", out)
+
+    def test_unreadable_script_does_not_hide_another_scripts_finding(self):
+        shutil.copytree(ROOT / "tools/shell", self.repo / "tools/shell")
+        self.write("infra/gcp/bad.sh", "#!/bin/bash\ncurl https://example.invalid\n")
+        self.write("infra/gcp/unreadable.sh", "").write_bytes(b"\xff")
+        self.commit()
+        out = self.git("push", "origin", "main", blocked=True)
+        self.assertIn("bad.sh:2", out)
+        self.assertIn("unreadable.sh", out)
+
+    def test_deleting_a_whole_frozen_directory_still_refuses_the_push(self):
+        self.frozen_tree()
+        self.git("rm", "-qr", "docs/reviews/m5")
+        self.commit()
+        out = self.git("push", "origin", "main", blocked=True)
+        self.assertIn("docs/reviews/m5", out)
+        self.assertNotIn("Traceback", out)
+
+    def test_ignored_local_file_cannot_turn_a_valid_freeze_into_a_refusal(self):
+        self.write(".gitignore", ".DS_Store\n")
+        self.write("docs/reviews/m4/.DS_Store", "local only")
+        for folder in ("docs/reviews/m4", "docs/reviews/m5", "docs/evidence/m6"):
+            shutil.copytree(ROOT / folder, self.repo / folder, dirs_exist_ok=True)
+        self.commit()
+        self.assertIn("skipped", self.git("push", "origin", "main"))
+
+    def test_review_on_the_same_branch_in_another_repository_does_not_block(self):
+        self.git("remote", "add", "mirror", "git@github.com:owner/mirror.git")
+        self.reviews([{"name": "Review: Claude", "status": "IN_PROGRESS"}], exclude="owner/mirror")
+        self.write("docs/note.md", "new")
+        self.commit()
+        self.git("push", "mirror", "main")
+        self.assertIn("owner/mirror", (self.home / "query").read_text())
+
+    def test_review_names_are_printed_as_plain_text(self):
+        self.reviews([{"name": "Review: Test\nmisleading line", "status": "IN_PROGRESS"}])
+        self.write("docs/note.md", "new")
+        self.commit()
+        out = self.git("push", "origin", "main", blocked=True)
+        self.assertNotIn("\nmisleading line", out)
+        self.assertIn("Review: Test", out)
