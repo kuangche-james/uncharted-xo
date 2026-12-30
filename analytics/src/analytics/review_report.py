@@ -100,8 +100,41 @@ SHA64_RE = re.compile(r"[0-9a-f]{64}")
 MAIN_AT_RE = re.compile(r"[0-9a-f]{7,40}")
 API_VERSION_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 ASCII_PR_RE = re.compile(r"[1-9][0-9]{0,5}")
-ASCII_INT_RE = re.compile(r"-?[0-9]{1,18}")
-ASCII_FLOAT_RE = re.compile(r"-?[0-9]{1,18}(?:\.[0-9]{1,12})?")
+ASCII_INT_RE = re.compile(rf"-?[0-9]{{1,{MAX_INT_DIGITS}}}")
+ASCII_FLOAT_RE = re.compile(rf"-?[0-9]{{1,{MAX_INT_DIGITS}}}(?:\.[0-9]{{1,12}})?")
+ASCII_RATE_RE = re.compile(
+    rf"([0-9]{{1,{MAX_INT_DIGITS}}})/([0-9]{{1,{MAX_INT_DIGITS}}}) "
+    rf"\((null|-?[0-9]{{1,{MAX_INT_DIGITS}}}(?:\.[0-9]{{1,12}})?)\)"
+)
+REFERENCE_RE = re.compile(
+    r"(workflow_run|check_run|pull_request|pull_request_review|issue_comment)"
+    r"/[1-9][0-9]{0,18}"
+    r"|commit/[0-9a-f]{40}"
+)
+ATTEMPT_CLAIMS = frozenset({
+    "head_sha",
+    "reviewer",
+    "primary_author",
+    "reviewer_contributed",
+    "model",
+    "subscription_basis",
+    "status",
+})
+ATTEMPT_PROVENANCE_KEYS = frozenset({"assurance", "declared", "method", "reference", "verified_at"})
+EXPECTED_SECTIONS: tuple[str, ...] = (
+    "Metadata",
+    "Milestones",
+    "Milestone Population & Non-Docs Delivery",
+    "Milestone Attempts & Rates",
+    "M4 Reference Cohorts",
+    "Findings per Review",
+    "Policies (never pooled)",
+    "M5 Cohorts (#241)",
+    "Attempts by Reviewer",
+    "Pending Cohorts",
+    "Worked Trace",
+    "Warnings & Optional Gaps",
+)
 UTC_ANY_RE = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z"
 )
@@ -251,25 +284,63 @@ def _is_allowed_manifest_path(rel: str) -> bool:
     return len(parts) == 4 and "/".join(parts[:3]) in RECORD_DIRS.values()
 
 
+def _is_symlink_errno(error: OSError, name: str | Path, *, dir_fd: int | None = None) -> bool:
+    if error.errno == errno.ELOOP:
+        return True
+    if error.errno == errno.ENOTDIR:
+        try:
+            st = os.lstat(name) if dir_fd is None else os.lstat(name, dir_fd=dir_fd)
+            return stat.S_ISLNK(st.st_mode)
+        except OSError:
+            return False
+    return False
+
+
 def _open_dir_nofollow(path: Path, *, allow_root_symlink: bool = False) -> int:
-    nofollow = 0 if allow_root_symlink else getattr(os, "O_NOFOLLOW", 0)
-    flags = os.O_RDONLY | os.O_DIRECTORY | nofollow
+    if allow_root_symlink:
+        try:
+            return os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+        except OSError as error:
+            raise ReviewReportError(
+                f"{str(path)!r}: unable to open directory ({error.strerror or error})"
+            ) from None
+    abs_path = path if path.is_absolute() else Path.cwd() / path
+    parts = [part for part in abs_path.parts if part != "/"]
     try:
-        return os.open(path, flags)
+        current_fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
     except OSError as error:
-        if error.errno == errno.ELOOP:
-            raise ReviewReportError(f"{str(path)!r}: symlink directory not allowed") from None
         raise ReviewReportError(
             f"{str(path)!r}: unable to open directory ({error.strerror or error})"
         ) from None
-
-
-def _fsync_dir_nofollow(path: Path) -> None:
-    fd = _open_dir_nofollow(path)
+    flags = os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_NOFOLLOW", 0)
     try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
+        for part in parts:
+            if part == ".":
+                continue
+            if part == "..":
+                try:
+                    next_fd = os.open("..", os.O_RDONLY | os.O_DIRECTORY, dir_fd=current_fd)
+                except OSError as error:
+                    raise ReviewReportError(
+                        f"{str(path)!r}: unable to open directory ({error.strerror or error})"
+                    ) from None
+            else:
+                try:
+                    next_fd = os.open(part, flags, dir_fd=current_fd)
+                except OSError as error:
+                    if _is_symlink_errno(error, part, dir_fd=current_fd):
+                        raise ReviewReportError(
+                            f"{str(path)!r}: symlink directory not allowed"
+                        ) from None
+                    raise ReviewReportError(
+                        f"{str(path)!r}: unable to open directory ({error.strerror or error})"
+                    ) from None
+            os.close(current_fd)
+            current_fd = next_fd
+        return current_fd
+    except BaseException:
+        os.close(current_fd)
+        raise
 
 
 def _walk_parent_dir_fd(root_fd: int, parts: Sequence[str], rel: str) -> int:
@@ -281,7 +352,7 @@ def _walk_parent_dir_fd(root_fd: int, parts: Sequence[str], rel: str) -> int:
             try:
                 next_fd = os.open(part, flags, dir_fd=current_fd)
             except OSError as error:
-                if error.errno == errno.ELOOP:
+                if _is_symlink_errno(error, part, dir_fd=current_fd):
                     raise ReviewReportError(f"{rel!r}: symlink not allowed") from None
                 raise ReviewReportError(
                     f"{rel!r}: missing or unreadable ({error.strerror or error})"
@@ -495,11 +566,13 @@ def _verify_manifest_files(root_fd: int, manifest: dict[str, Any]) -> dict[str, 
     problems.extend(f"{path!r}: listed twice" for path, times in sorted(listed.items()) if times > 1)
 
     verified: dict[str, bytes] = {}
+    seen_paths: set[str] = set()
     total_bytes = 0
     for entry in entries:
         rel = entry["path"]
-        if rel in verified:
+        if rel in seen_paths:
             continue
+        seen_paths.add(rel)
         if entry["size"] > MAX_FILE_BYTES:
             problems.append(f"{rel!r}: exceeds {MAX_FILE_BYTES} byte limit")
             continue
@@ -521,13 +594,22 @@ def _verify_manifest_files(root_fd: int, manifest: dict[str, Any]) -> dict[str, 
     return verified
 
 
-def _parse_jsonl(raw: bytes, rel: str, fields: dict[str, Any]) -> list[dict[str, Any]]:
+def _parse_jsonl(
+    raw: bytes,
+    rel: str,
+    fields: dict[str, Any],
+    *,
+    require_trailing_newline: bool = False,
+) -> list[dict[str, Any]]:
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError as error:
         raise ReviewReportError(f"{rel!r}: {error}") from None
     if text == "":
         return []
+    if require_trailing_newline and not text.endswith("\n"):
+        line_no = text.count("\n") + 1
+        raise ReviewReportError(f"{rel!r}:{line_no}: cut off (missing trailing newline)")
     lines = text.split("\n")
     if lines[-1] == "":
         lines.pop()
@@ -578,21 +660,34 @@ def _milestone_at(history: list[dict[str, Any]], timestamp: str) -> int | None:
 
 
 def _origin_milestones(pull: dict[str, Any]) -> list[int]:
+    merged_at = pull["merged_at"]
     started = [
         change["milestone"]
         for issue in pull["issues"]
         for change in issue["milestones"]
-        if change["milestone"] is not None and change["at"] <= pull["merged_at"]
+        if change["milestone"] is not None and (merged_at is None or change["at"] <= merged_at)
     ]
     if pull["carried_from"]:
         started.append(pull["carried_from"]["milestone"])
     return started
 
 
+def _validate_milestones(
+    pull: dict[str, Any], valid_milestones: set[int], extra: Sequence[int] = ()
+) -> list[int]:
+    candidates = _origin_milestones(pull)
+    for milestone in [*candidates, *extra]:
+        if milestone not in valid_milestones:
+            raise ReviewReportError(
+                f"{PULLS_PATH}: PR {pull['pull_request']}: M{milestone} is not in the manifest"
+            )
+    return candidates
+
+
 def _attribute_milestone(
     pull: dict[str, Any], manifest: dict[str, Any], listed: set[str]
-) -> tuple[int | None, int | None, str | None]:
-    """Return (delivered, origin, rule) matching #210/#256 rule order."""
+) -> tuple[int | None, int | None]:
+    """Return (delivered, origin) matching #210/#256 rule order."""
     merged_at = pull["merged_at"]
     claims: list[tuple[str, int]] = []
     if decision := pull["decision"]:
@@ -613,18 +708,13 @@ def _attribute_milestone(
         if merged_at <= window["closed_at"]:
             claims.append(("Date window", window["milestone"]))
             break
-    if not claims:
-        return None, None, None
     valid_milestones = {window["milestone"] for window in manifest["milestones"]}
-    candidates = _origin_milestones(pull)
-    for milestone in [*candidates, *(claim[1] for claim in claims)]:
-        if milestone not in valid_milestones:
-            raise ReviewReportError(
-                f"{PULLS_PATH}: PR {pull['pull_request']}: M{milestone} is not in the manifest"
-            )
-    rule, delivered = claims[0]
+    candidates = _validate_milestones(pull, valid_milestones, [claim[1] for claim in claims])
+    if not claims:
+        return None, None
+    _, delivered = claims[0]
     origin = min([*candidates, delivered])
-    return delivered, origin, rule
+    return delivered, origin
 
 
 def _is_dependency_path(path: str, files: list[str]) -> bool:
@@ -679,7 +769,7 @@ def _select_production_sample(pulls_df: pl.DataFrame) -> tuple[list[int], list[i
 
 def _load_pulls_df(
     verified: dict[str, bytes], manifest: dict[str, Any]
-) -> tuple[pl.DataFrame, list[int], int]:
+) -> tuple[pl.DataFrame, list[int], list[int]]:
     pulls = _parse_jsonl(verified[PULLS_PATH], PULLS_PATH, PULL_FIELDS)
     counts = Counter(pull["pull_request"] for pull in pulls)
     twice = [f"PR {number} is listed twice" for number, times in sorted(counts.items()) if times > 1]
@@ -687,34 +777,33 @@ def _load_pulls_df(
         raise ReviewReportError("\n".join(twice))
 
     listed = set(verified.keys())
+    valid_milestones = {window["milestone"] for window in manifest["milestones"]}
     merged_rows: list[dict[str, Any]] = []
     excluded_not_merged: list[int] = []
-    unresolved = 0
+    unresolved_prs: list[int] = []
     for line_no, pull in enumerate(pulls, 1):
         if pull["merged_at"] and pull["merged_at"] < pull["created_at"]:
             raise ReviewReportError(f"{PULLS_PATH}:{line_no}: merged before it was created")
+        _validate_milestones(pull, valid_milestones)
         if pull["merged_at"] is None or pull["base"] != "main":
             excluded_not_merged.append(pull["pull_request"])
             continue
-        delivered, origin, rule = _attribute_milestone(pull, manifest, listed)
+        delivered, origin = _attribute_milestone(pull, manifest, listed)
         if delivered is None:
-            unresolved += 1
+            unresolved_prs.append(pull["pull_request"])
         created = datetime.fromisoformat(pull["created_at"])
         merged = datetime.fromisoformat(pull["merged_at"])
         merged_rows.append(
             {
                 "pull_request": pull["pull_request"],
                 "milestone": delivered,
-                "origin": origin,
                 "carried_over": delivered is not None and origin != delivered,
-                "rule": rule,
                 "policy_id": _policy_for(delivered, pull["pull_request"]),
                 "bot": pull["bot"],
                 "docs_only": _is_docs_only(pull["files"]),
                 "dependency_only": _is_dependency_only(pull["files"]),
                 "archive_only": _record_folder(pull) is not None,
                 "m4_code": _is_m4_code(pull),
-                "created_at": pull["created_at"],
                 "merged_at": pull["merged_at"],
                 "elapsed_seconds": (merged - created).total_seconds(),
             }
@@ -722,20 +811,21 @@ def _load_pulls_df(
     schema = {
         "pull_request": pl.Int64,
         "milestone": pl.Int64,
-        "origin": pl.Int64,
         "carried_over": pl.Boolean,
-        "rule": pl.String,
         "policy_id": pl.String,
         "bot": pl.Boolean,
         "docs_only": pl.Boolean,
         "dependency_only": pl.Boolean,
         "archive_only": pl.Boolean,
         "m4_code": pl.Boolean,
-        "created_at": pl.String,
         "merged_at": pl.String,
         "elapsed_seconds": pl.Float64,
     }
-    return pl.DataFrame(merged_rows, schema=schema), sorted(excluded_not_merged), unresolved
+    return (
+        pl.DataFrame(merged_rows, schema=schema),
+        sorted(excluded_not_merged),
+        sorted(unresolved_prs),
+    )
 
 
 def _delivery_quantiles(
@@ -813,7 +903,14 @@ def _rate(numerator: int | None, denominator: int | None) -> dict[str, int | flo
 def _group_sort_key(gid: str) -> tuple[int, int, str]:
     if gid.startswith("pr") and "-" in gid:
         head, tail = gid[2:].split("-", 1)
-        if head.isascii() and head.isdigit() and tail.isascii() and tail.isdigit():
+        if (
+            head.isascii()
+            and head.isdigit()
+            and tail.isascii()
+            and tail.isdigit()
+            and len(head) <= MAX_INT_DIGITS
+            and len(tail) <= MAX_INT_DIGITS
+        ):
             return (int(head), int(tail), gid)
     return (0, 0, gid)
 
@@ -863,7 +960,7 @@ def _parse_pr_filename(rel: str, name: str, suffix: str) -> int | None:
 
 
 def _load_review_files(verified: dict[str, bytes]) -> tuple[dict[int, str], pl.DataFrame]:
-    """Load all PR finding files into one Polars DataFrame."""
+    """Load all PR finding files into one Polars DataFrame and validate closing review files."""
     pr_files: dict[int, str] = {}
     finding_rows: list[dict[str, Any]] = []
     record_dirs = set(RECORD_DIRS.values())
@@ -873,7 +970,11 @@ def _load_review_files(verified: dict[str, bytes]) -> tuple[dict[int, str], pl.D
         if posix.parent.as_posix() not in record_dirs:
             continue
         name = posix.name
-        if name.endswith(".attempts.jsonl") or name in ("signoff.jsonl", "audit.jsonl"):
+        if name.endswith(".attempts.jsonl"):
+            continue
+        if name in ("signoff.jsonl", "audit.jsonl"):
+            rows = _parse_jsonl(verified[rel], rel, REVIEW_FIELDS)
+            _resolve_groups(rows, rel)
             continue
         pr_num = _parse_pr_filename(rel, name, ".jsonl")
         if pr_num is None:
@@ -893,10 +994,8 @@ def _load_review_files(verified: dict[str, bytes]) -> tuple[dict[int, str], pl.D
                     "group_id": group_id,
                     "reviewer": row["reviewer"],
                     "stage": row["stage"],
-                    "severity": row["severity"],
                     "verdict": row["verdict"],
                     "verdict_by": row["verdict_by"],
-                    "resolution": row["resolution"],
                     "is_real": row["verdict"] in REAL_VERDICTS,
                 }
             )
@@ -909,10 +1008,8 @@ def _load_review_files(verified: dict[str, bytes]) -> tuple[dict[int, str], pl.D
         "group_id": pl.String,
         "reviewer": pl.String,
         "stage": pl.String,
-        "severity": pl.String,
         "verdict": pl.String,
         "verdict_by": pl.String,
-        "resolution": pl.String,
         "is_real": pl.Boolean,
     }
     return pr_files, pl.DataFrame(finding_rows, schema=schema)
@@ -1148,7 +1245,13 @@ def _is_utc_any(value: Any) -> bool:
 
 
 _is_uuid4 = _matches(UUID4_RE)
+MODEL_RE = re.compile(
+    r"((claude|gpt|gemini|codex)-[a-z0-9.-]{1,40}|o[1-9](-[a-z0-9.-]{1,40})?)(\[1m\])?"
+)
+PROVENANCE_METHODS = frozenset({"github_api", "provider_receipt", "owner_attestation"})
+PROVENANCE_ASSURANCES = frozenset({"verified", "declared", "disputed", "unknown"})
 ATTEMPT_FIELDS: dict[str, Any] = {
+    "schema_version": lambda v: type(v) is int and v == 1,
     "event_id": _is_uuid4,
     "assignment_id": _is_uuid4,
     "attempt_id": _is_uuid4,
@@ -1156,10 +1259,16 @@ ATTEMPT_FIELDS: dict[str, Any] = {
     "head_sha": lambda v: v is None or _matches(SHA40_RE)(v),
     "reviewer": lambda v: v is None or (type(v) is str and v in AGENTS),
     "primary_author": lambda v: v is None or (type(v) is str and v in (*AGENTS, "human")),
+    "reviewer_contributed": lambda v: v is None or type(v) is bool,
+    "model": lambda v: v is None or _matches(MODEL_RE)(v),
+    "subscription_basis": lambda v: v is None or (type(v) is str and v in ("included", "not_included")),
     "attempt_number": lambda v: v is None or _is_pos_int(v),
     "retry_of": lambda v: v is None or _is_uuid4(v),
     "captured_at": _is_utc_any,
+    "started_at": lambda v: v is None or _is_utc_any(v),
+    "ended_at": lambda v: v is None or _is_utc_any(v),
     "status": lambda v: type(v) is str and v in ATTEMPT_STATUSES,
+    "provenance": lambda v: type(v) is dict and v.keys() == ATTEMPT_CLAIMS,
 }
 
 
@@ -1169,6 +1278,34 @@ def _provenance_is_disputed(row: dict[str, Any], field: str) -> bool:
         return False
     claim = prov.get(field)
     return type(claim) is dict and claim.get("assurance") == "disputed"
+
+
+def _provenance_holds(field: str, value: Any, claim: Any) -> bool:
+    if type(claim) is not dict or claim.keys() != ATTEMPT_PROVENANCE_KEYS:
+        return False
+    assurance = claim["assurance"]
+    if type(assurance) is not str or assurance not in PROVENANCE_ASSURANCES:
+        return False
+    method = claim["method"]
+    if method is not None and (type(method) is not str or method not in PROVENANCE_METHODS):
+        return False
+    ref = claim["reference"]
+    if ref is not None and not _matches(REFERENCE_RE)(ref):
+        return False
+    verified_at = claim["verified_at"]
+    if verified_at is not None and not _is_utc_any(verified_at):
+        return False
+    declared = claim["declared"]
+    if declared is not None and not ATTEMPT_FIELDS[field](declared):
+        return False
+    evidence = [claim[key] is not None for key in ("method", "reference", "verified_at")]
+    if assurance == "verified":
+        return value is not None and declared in (None, value) and all(evidence)
+    if assurance == "declared":
+        return value is not None and declared == value and not any(evidence)
+    if assurance == "disputed":
+        return declared is not None and declared != value and all(evidence)
+    return value is None and declared is None and not any(evidence)
 
 
 def _check_attempt_rows(rows: list[dict[str, Any]], rel: str, pr_num: int) -> None:
@@ -1182,11 +1319,32 @@ def _check_attempt_rows(rows: list[dict[str, Any]], rel: str, pr_num: int) -> No
         if eid in events:
             raise ReviewReportError(f"{rel!r}:{line_no}: repeated event_id")
         events.add(eid)
-        if "provenance" in row and row["provenance"] is not None and type(row["provenance"]) is not dict:
-            raise ReviewReportError(f"{rel!r}:{line_no}: invalid provenance")
-        for field in ("head_sha", "reviewer"):
-            if row[field] is None and not _provenance_is_disputed(row, field):
+        for field, claim in row["provenance"].items():
+            if (
+                field in ("head_sha", "reviewer")
+                and row[field] is None
+                and not _provenance_is_disputed(row, field)
+            ):
                 raise ReviewReportError(f"{rel!r}:{line_no}: invalid {field}")
+            if not _provenance_holds(field, row[field], claim):
+                raise ReviewReportError(f"{rel!r}:{line_no}: invalid provenance of {field}")
+        started_at, ended_at = row["started_at"], row["ended_at"]
+        if ended_at is not None and (
+            row["status"] == "pending"
+            or (
+                started_at is not None
+                and datetime.fromisoformat(ended_at) < datetime.fromisoformat(started_at)
+            )
+        ):
+            raise ReviewReportError(f"{rel!r}:{line_no}: invalid ended_at")
+        if row["reviewer"] is not None and row["reviewer"] == row["primary_author"]:
+            if not (
+                _provenance_is_disputed(row, "primary_author")
+                or _provenance_is_disputed(row, "reviewer")
+            ):
+                raise ReviewReportError(f"{rel!r}:{line_no}: invalid reviewer")
+            if row["reviewer_contributed"] is False:
+                raise ReviewReportError(f"{rel!r}:{line_no}: invalid reviewer_contributed")
         attempts_by_id[row["attempt_id"]] = row
         for key, fields in (
             ("assignment_id", ("pull_request", "head_sha", "reviewer")),
@@ -1234,7 +1392,7 @@ def _load_attempt_files(verified: dict[str, bytes]) -> tuple[dict[int, str], pl.
         if pr_num in attempt_files:
             raise ReviewReportError(f"{rel!r}: duplicate attempts file for PR {pr_num}")
         attempt_files[pr_num] = rel
-        rows = _parse_jsonl(verified[rel], rel, ATTEMPT_FIELDS)
+        rows = _parse_jsonl(verified[rel], rel, ATTEMPT_FIELDS, require_trailing_newline=True)
         _check_attempt_rows(rows, rel, pr_num)
         for row_index, row in enumerate(rows):
             eid = row["event_id"]
@@ -1263,9 +1421,8 @@ def _load_attempt_files(verified: dict[str, bytes]) -> tuple[dict[int, str], pl.
                     "attempt_number": row["attempt_number"],
                     "retry_of": row["retry_of"],
                     "head_sha": row["head_sha"],
+                    "head_sha_disputed": _provenance_is_disputed(row, "head_sha"),
                     "reviewer": row["reviewer"],
-                    "primary_author": row["primary_author"],
-                    "captured_at": row["captured_at"],
                     "captured_at_dt": datetime.fromisoformat(row["captured_at"]),
                     "status": row["status"],
                     "status_rank": 0 if row["status"] == "pending" else 1,
@@ -1280,9 +1437,8 @@ def _load_attempt_files(verified: dict[str, bytes]) -> tuple[dict[int, str], pl.
         "attempt_number": pl.Int64,
         "retry_of": pl.String,
         "head_sha": pl.String,
+        "head_sha_disputed": pl.Boolean,
         "reviewer": pl.String,
-        "primary_author": pl.String,
-        "captured_at": pl.String,
         "captured_at_dt": pl.Datetime(time_unit="us", time_zone="UTC"),
         "status": pl.String,
         "status_rank": pl.Int64,
@@ -1311,7 +1467,11 @@ def _reduce_attempts_df(events_df: pl.DataFrame) -> pl.DataFrame:
 
     ordered = events_df.sort(["pull_request", "captured_at_dt", "status_rank", "row_index"])
     final_heads = (
-        ordered.filter(pl.col("head_sha").is_not_null() & (pl.col("status") != "ambiguous"))
+        ordered.filter(
+            pl.col("head_sha").is_not_null()
+            & (~pl.col("head_sha_disputed"))
+            & (~pl.col("status").is_in(["ambiguous", "superseded"]))
+        )
         .group_by("pull_request", maintain_order=True)
         .agg(pl.col("head_sha").last().alias("final_head_sha"))
     )
@@ -1321,8 +1481,8 @@ def _reduce_attempts_df(events_df: pl.DataFrame) -> pl.DataFrame:
             pl.col("pull_request").last(),
             pl.col("source_file").last(),
             pl.col("assignment_id").last(),
-            pl.col("reviewer").last(),
-            pl.col("head_sha").last(),
+            pl.col("reviewer").drop_nulls().last(),
+            pl.col("head_sha").drop_nulls().last(),
             pl.col("retry_of").last(),
             pl.col("status").last().alias("final_status"),
         )
@@ -1674,8 +1834,14 @@ def _build_trace(
     }
 
 
-def _collect_optional_gap_warnings(report: dict[str, Any]) -> list[str]:
+def _collect_optional_gap_warnings(
+    report: dict[str, Any], unresolved_prs: list[int] | None = None
+) -> list[str]:
     warnings: list[str] = []
+    unresolved_count = report["population"]["unresolved_milestones"]
+    if unresolved_count > 0:
+        detail = f": PR {_fmt_prs(unresolved_prs)}" if unresolved_prs else ""
+        warnings.append(f"unresolved milestone PRs ({unresolved_count}){detail}")
     for ms in report["milestones"]:
         tag = f"M{ms['milestone']}"
         f_blk = ms["findings"]
@@ -1722,7 +1888,7 @@ def build_report(root: Path) -> dict[str, Any]:
     finally:
         os.close(root_fd)
 
-    pulls_df, excluded_not_merged, unresolved = _load_pulls_df(verified, manifest)
+    pulls_df, excluded_not_merged, unresolved_prs = _load_pulls_df(verified, manifest)
     pr_files, findings_df = _load_review_files(verified)
     attempt_files, events_df = _load_attempt_files(verified)
     attempts_df = _reduce_attempts_df(events_df)
@@ -1816,7 +1982,7 @@ def build_report(root: Path) -> dict[str, Any]:
         },
         "population": {
             "merged_to_main": pulls_df.height,
-            "unresolved_milestones": unresolved,
+            "unresolved_milestones": len(unresolved_prs),
             "excluded_not_merged_to_main": excluded_not_merged,
         },
         "milestones": milestones_out,
@@ -1827,7 +1993,7 @@ def build_report(root: Path) -> dict[str, Any]:
         "trace": _build_trace(pub17, pulls_df, findings_df, attempts_df),
         "warnings": [],
     }
-    report["warnings"] = _collect_optional_gap_warnings(report)
+    report["warnings"] = _collect_optional_gap_warnings(report, unresolved_prs)
     return report
 
 
@@ -2248,15 +2414,17 @@ def render_markdown(report: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _parse_md_tables(md_text: str) -> dict[str, list[list[list[str]]]]:
-    """Parse Markdown `## Heading` sections into separate tables (each a list of rows)."""
+def _parse_md_tables(md_text: str) -> tuple[dict[str, list[list[list[str]]]], list[str]]:
+    """Parse Markdown `## Heading` sections into separate tables and ordered heading list."""
     sections: dict[str, list[list[list[str]]]] = {}
+    headings: list[str] = []
     current: str | None = None
     in_table = False
     for raw_line in md_text.splitlines():
         line = raw_line.strip()
         if line.startswith("## "):
             current = line[3:].strip()
+            headings.append(current)
             sections.setdefault(current, [])
             in_table = False
             continue
@@ -2272,7 +2440,7 @@ def _parse_md_tables(md_text: str) -> dict[str, list[list[list[str]]]]:
             sections[current][-1].append(cells)
         else:
             in_table = False
-    return sections
+    return sections, headings
 
 
 def _section_bullets(md_text: str, heading: str) -> list[str]:
@@ -2334,6 +2502,9 @@ def _check_ascii_int(
         if actual != "null":
             mismatches.append(f"{label}: json=null md={actual!r}")
         return
+    if type(expected) is not int:
+        mismatches.append(f"{label}: json={expected!r} is not an integer")
+        return
     if ASCII_INT_RE.fullmatch(actual) is None:
         mismatches.append(f"{label}: json={expected} md={actual!r}")
         return
@@ -2367,7 +2538,7 @@ def _check_rate(
         if actual != "null":
             mismatches.append(f"{label}: json=null md={actual!r}")
         return
-    match = re.fullmatch(r"([0-9]{1,18})/([0-9]{1,18}) \((null|-?[0-9]{1,18}(?:\.[0-9]{1,12})?)\)", actual)
+    match = ASCII_RATE_RE.fullmatch(actual)
     if not match:
         mismatches.append(f"{label}: json={num}/{den} ({rate}) md={actual!r}")
         return
@@ -2395,9 +2566,17 @@ def _validated_tolerances(report: dict[str, Any]) -> tuple[float, float, float]:
         raise ValueError("tolerances keys do not match versioned TOLERANCES")
     for key, versioned in TOLERANCES.items():
         value = tol[key]
-        if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+        if type(value) is int:
+            if abs(value) >= 2**63:
+                raise ValueError(f"invalid tolerance {key!r}")
+            fval = float(value)
+        elif type(value) is float:
+            fval = value
+        else:
             raise ValueError(f"invalid tolerance {key!r}")
-        if float(value) != versioned:
+        if not math.isfinite(fval) or fval < 0:
+            raise ValueError(f"invalid tolerance {key!r}")
+        if fval != versioned:
             raise ValueError(f"tolerance {key!r}={value!r} differs from versioned {versioned!r}")
     return (
         float(tol["markdown_seconds_abs"]),
@@ -2416,15 +2595,64 @@ def verify_report_agreement(json_text: str, md_text: str) -> list[str]:
         return ["invalid report.json: not an object"]
     try:
         tol_s, tol_m, tol_r = _validated_tolerances(report)
-    except (KeyError, TypeError, ValueError) as error:
+    except (KeyError, TypeError, ValueError, OverflowError) as error:
         return [f"invalid report tolerances: {error}"]
 
     mismatches: list[str] = []
     try:
-        tables_by_section = _parse_md_tables(md_text)
+        tables_by_section, headings = _parse_md_tables(md_text)
+        if headings != list(EXPECTED_SECTIONS):
+            mismatches.append(
+                f"Sections: expected {list(EXPECTED_SECTIONS)!r} md={headings!r}"
+            )
+        expected_table_counts = {
+            "M4 Reference Cohorts": 2,
+            "Worked Trace": 2,
+            "Warnings & Optional Gaps": 0,
+        }
+        for heading in EXPECTED_SECTIONS:
+            want = expected_table_counts.get(heading, 1)
+            got = len(tables_by_section.get(heading, []))
+            if got != want:
+                mismatches.append(f"Section {heading!r}: expected {want} table(s), found {got}")
 
-        # Metadata
-        meta_expected = _metadata_pairs(report)
+        ms_nums = [ms["milestone"] for ms in report["milestones"]]
+        if len(ms_nums) != len(set(ms_nums)):
+            mismatches.append(f"Milestones: duplicate milestone numbers in JSON {ms_nums!r}")
+        pol_ids = [pol["policy_id"] for pol in report["policies"]]
+        if len(pol_ids) != len(set(pol_ids)):
+            mismatches.append(f"Policies: duplicate policy_id in JSON {pol_ids!r}")
+        coh_ids = [coh["cohort_id"] for coh in report["cohorts"]]
+        if len(coh_ids) != len(set(coh_ids)):
+            mismatches.append(f"Cohorts: duplicate cohort_id in JSON {coh_ids!r}")
+        pend_ids = [item["cohort_id"] for item in report["pending_cohorts"]]
+        if len(pend_ids) != len(set(pend_ids)):
+            mismatches.append(f"Pending: duplicate cohort_id in JSON {pend_ids!r}")
+
+        # Metadata (built inline so bugs in render helpers cannot pass self-check)
+        manifest = report["manifest"]
+        pop_root = report["population"]
+        tol_json = report["tolerances"]
+        meta_expected = [
+            ("schema_version", _fmt_val(report["schema_version"])),
+            ("calculation_version", _fmt_val(report["calculation_version"])),
+            ("quantile_method", _fmt_val(report["quantile_method"])),
+            ("manifest_version", _fmt_val(manifest["version"])),
+            ("manifest_file_count", _fmt_val(manifest["file_count"])),
+            ("manifest_last_pull_request", _fmt_val(manifest["last_pull_request"])),
+            ("manifest_main_at", _fmt_val(manifest["main_at"])),
+            ("manifest_extracted_from", _fmt_val(manifest["extracted_from"])),
+            ("manifest_extracted_to", _fmt_val(manifest["extracted_to"])),
+            ("manifest_api_version", _fmt_val(manifest["api_version"])),
+            ("manifest_sha256", _fmt_val(manifest["sha256"])),
+            ("merged_to_main", _fmt_val(pop_root["merged_to_main"])),
+            ("unresolved_milestones", _fmt_val(pop_root["unresolved_milestones"])),
+            ("excluded_not_merged_to_main", _fmt_prs(pop_root["excluded_not_merged_to_main"])),
+            ("tol_json_float_abs", _fmt_val(tol_json["json_float_abs"])),
+            ("tol_markdown_seconds_abs", _fmt_val(tol_json["markdown_seconds_abs"])),
+            ("tol_markdown_minutes_abs", _fmt_val(tol_json["markdown_minutes_abs"])),
+            ("tol_markdown_rate_abs", _fmt_val(tol_json["markdown_rate_abs"])),
+        ]
         meta_data = _check_table_header(
             mismatches, "Metadata", tables_by_section.get("Metadata", []), 0, HDR_METADATA
         )
@@ -2566,7 +2794,24 @@ def verify_report_agreement(json_text: str, md_text: str) -> list[str]:
             _check_ascii_int(mismatches, f"M4.{name}.published_m", pub_min, row[6])
             _check_ascii_int(mismatches, f"M4.{name}.cr_bugs", cr_bugs, row[7])
 
-        retro_expected = _retro_pairs(m4_ref["retro_27_ledgers"])
+        retro_json = m4_ref["retro_27_ledgers"]
+        retro_expected = [
+            ("retro_files", str(retro_json["files"])),
+            ("retro_rows", str(retro_json["rows"])),
+            ("retro_groups", str(retro_json["groups"])),
+            ("retro_distinct_real", str(retro_json["distinct_historical_real_findings"])),
+            ("retro_real_code_bugs", str(retro_json["historical_buckets"]["real_code_bug"])),
+            ("retro_real_doc_errors", str(retro_json["historical_buckets"]["real_doc_error"])),
+            ("retro_real_test_gaps", str(retro_json["historical_buckets"]["real_test_gap"])),
+            ("retro_shared_real", str(retro_json["shared_real_groups"])),
+            ("retro_conflicts", str(len(retro_json["conflicting_groups"]))),
+            ("retro_conflicting_groups", _fmt_ids(retro_json["conflicting_groups"])),
+            ("retro_disputed_owner_groups", _fmt_ids(retro_json["disputed_owner_groups"])),
+            ("retro_confirmed_defects", str(retro_json["distinct_confirmed_defects"])),
+            ("retro_raw_real_total", str(retro_json["raw_real_rows"]["total"])),
+            ("retro_raw_real_agent", str(retro_json["raw_real_rows"]["agent"])),
+            ("retro_raw_real_owner", str(retro_json["raw_real_rows"]["owner"])),
+        ]
         m4_kv_data = _check_table_header(mismatches, "M4.retro", m4_tables, 1, HDR_M4_RETRO)
         m4_kv = _index_rows(
             mismatches, "M4.retro", m4_kv_data, 2, lambda r: r[0], {k for k, _ in retro_expected}
@@ -2749,50 +2994,66 @@ def verify_report_agreement(json_text: str, md_text: str) -> list[str]:
                 mismatches, f"Pending.{cid}.hist", item["distinct_historical_real_findings"], row[4]
             )
 
-        # Worked Trace (bullets + confirmed table + stale table)
+        # Worked Trace (inline bullets + count==len checks + confirmed table + stale table)
         trace = report["trace"]
+        med_tr = trace["m4_published_17_code_median"]
+        conf_tr = trace["m4_owner_confirmed_defects"]
+        stale_tr = trace["m5_attempts_made_stale"]
+        conf_items = conf_tr["items"]
+        stale_items = stale_tr["items"]
+        if conf_tr["count"] != len(conf_items):
+            mismatches.append(
+                f"WorkedTrace.confirmed.count: count={conf_tr['count']} len={len(conf_items)}"
+            )
+        if stale_tr["count"] != len(stale_items):
+            mismatches.append(
+                f"WorkedTrace.stale.count: count={stale_tr['count']} len={len(stale_items)}"
+            )
+        if med_tr["count"] != len(med_tr["sorted_prs"]):
+            mismatches.append(
+                f"WorkedTrace.median.count: count={med_tr['count']} len={len(med_tr['sorted_prs'])}"
+            )
+        expected_trace_bullets = [
+            (
+                f"- m4_published_17_code_median: count={med_tr['count']}, "
+                f"median_seconds={_fmt_num(med_tr['median_seconds'], 1)}, "
+                f"median_pr={_fmt_num(med_tr['median_pr'])}, source={med_tr['source_file']}"
+            ),
+            f"- m4_owner_confirmed_defects: count={conf_tr['count']}",
+            f"- m5_attempts_made_stale: count={stale_tr['count']}",
+        ]
         _check_exact_bullets(
             mismatches,
             "WorkedTrace.bullets",
-            _worked_trace_bullets(trace),
+            expected_trace_bullets,
             _section_bullets(md_text, "Worked Trace"),
         )
         trace_tables = tables_by_section.get("Worked Trace", [])
         if len(trace_tables) != 2:
             mismatches.append(f"WorkedTrace: expected 2 tables, found {len(trace_tables)}")
 
-        conf_items = trace["m4_owner_confirmed_defects"]["items"]
         conf_data = _check_table_header(mismatches, "WorkedTrace.confirmed", trace_tables, 0, HDR_TRACE_CONF)
-        by_group = _index_rows(
+        by_pr_group = _index_rows(
             mismatches,
             "WorkedTrace.confirmed",
             conf_data,
             len(HDR_TRACE_CONF),
-            lambda r: r[1],
-            {item["group_id"] for item in conf_items},
+            lambda r: (r[0], r[1]),
+            {(str(item["pull_request"]), item["group_id"]) for item in conf_items},
         )
         for item in conf_items:
-            row = by_group.get(item["group_id"])
+            row_key = (str(item["pull_request"]), item["group_id"])
+            row = by_pr_group.get(row_key)
+            label = f"WorkedTrace.confirmed.{item['pull_request']}.{item['group_id']}"
             if row is None:
-                mismatches.append(f"WorkedTrace.confirmed.{item['group_id']}: missing row in markdown")
+                mismatches.append(f"{label}: missing row in markdown")
                 continue
-            _check_ascii_int(mismatches, f"WorkedTrace.confirmed.{item['group_id']}.pr", item["pull_request"], row[0])
-            _check_str(mismatches, f"WorkedTrace.confirmed.{item['group_id']}.verdict", item["verdict"], row[2])
-            _check_str(
-                mismatches,
-                f"WorkedTrace.confirmed.{item['group_id']}.owner_rows",
-                _fmt_ids(item["owner_rows"]),
-                row[3],
-            )
-            _check_str(
-                mismatches,
-                f"WorkedTrace.confirmed.{item['group_id']}.reviewers",
-                _fmt_ids(item["reviewers"]),
-                row[4],
-            )
-            _check_str(mismatches, f"WorkedTrace.confirmed.{item['group_id']}.source", item["source_file"], row[5])
+            _check_ascii_int(mismatches, f"{label}.pr", item["pull_request"], row[0])
+            _check_str(mismatches, f"{label}.verdict", item["verdict"], row[2])
+            _check_str(mismatches, f"{label}.owner_rows", _fmt_ids(item["owner_rows"]), row[3])
+            _check_str(mismatches, f"{label}.reviewers", _fmt_ids(item["reviewers"]), row[4])
+            _check_str(mismatches, f"{label}.source", item["source_file"], row[5])
 
-        stale_items = trace["m5_attempts_made_stale"]["items"]
         stale_data = _check_table_header(mismatches, "WorkedTrace.stale", trace_tables, 1, HDR_TRACE_STALE)
         by_attempt = _index_rows(
             mismatches,
@@ -2820,34 +3081,60 @@ def verify_report_agreement(json_text: str, md_text: str) -> list[str]:
             expected_warnings,
             _section_bullets(md_text, "Warnings & Optional Gaps"),
         )
-    except (KeyError, IndexError, TypeError, ValueError) as error:
+    except (KeyError, IndexError, TypeError, ValueError, OverflowError) as error:
         mismatches.append(f"invalid report structure: {error}")
 
     return mismatches
 
 
 def _ensure_dir_no_symlink(out_dir: Path) -> None:
-    if out_dir.is_symlink():
+    abs_out = out_dir if out_dir.is_absolute() else Path.cwd() / out_dir
+    if abs_out.is_symlink():
         raise ReviewReportError(f"{str(out_dir)!r}: symlink output directory not allowed")
-    if out_dir.exists():
-        if not out_dir.is_dir():
-            raise ReviewReportError(f"{str(out_dir)!r}: not a directory")
-        return
     missing: list[Path] = []
-    probe = out_dir
-    while not probe.exists():
-        if probe.is_symlink():
+    probe = abs_out
+    while True:
+        try:
+            st = os.lstat(probe)
+        except FileNotFoundError:
+            missing.append(probe)
+            if probe.parent == probe:
+                break
+            probe = probe.parent
+            continue
+        if stat.S_ISLNK(st.st_mode):
             raise ReviewReportError(f"{str(probe)!r}: symlink output directory not allowed")
-        missing.append(probe)
-        if probe.parent == probe:
-            break
-        probe = probe.parent
-    out_dir.mkdir(parents=True, exist_ok=True)
-    # Sync the existing parent and every newly created intermediate directory per CODING_STANDARDS.md.
-    if missing:
-        _fsync_dir_nofollow(missing[-1].parent)
-        for created in reversed(missing[1:]):
-            _fsync_dir_nofollow(created)
+        if not stat.S_ISDIR(st.st_mode):
+            raise ReviewReportError(f"{str(probe)!r}: not a directory")
+        break
+    # Walk and verify every existing ancestor BEFORE creating any missing directory.
+    parent_fd = _open_dir_nofollow(probe)
+    try:
+        if not missing:
+            return
+        flags = os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_NOFOLLOW", 0)
+        for child in reversed(missing):
+            name = child.name
+            try:
+                os.mkdir(name, 0o755, dir_fd=parent_fd)
+            except FileExistsError:
+                pass
+            os.fsync(parent_fd)
+            try:
+                next_fd = os.open(name, flags, dir_fd=parent_fd)
+            except OSError as error:
+                if _is_symlink_errno(error, name, dir_fd=parent_fd):
+                    raise ReviewReportError(
+                        f"{str(child)!r}: symlink output directory not allowed"
+                    ) from None
+                raise ReviewReportError(
+                    f"{str(child)!r}: unable to open directory ({error.strerror or error})"
+                ) from None
+            os.close(parent_fd)
+            parent_fd = next_fd
+        os.fsync(parent_fd)
+    finally:
+        os.close(parent_fd)
 
 
 def _preflight_output_target(dir_fd: int, out_dir: Path, name: str) -> None:
@@ -2867,6 +3154,7 @@ def _stage_temp_file(dir_fd: int, name: str, text: str) -> str:
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
     fd = os.open(tmp_name, flags, 0o644, dir_fd=dir_fd)
     try:
+        os.fchmod(fd, 0o644)
         with os.fdopen(fd, "wb") as handle:
             fd = -1
             handle.write(data)
@@ -2898,30 +3186,35 @@ def write_reports(root: Path, out_dir: Path) -> dict[str, Any]:
     moved: set[str] = set()
     try:
         try:
-            fcntl.flock(dir_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as error:
-            raise ReviewReportError(f"another run is writing {str(out_dir)!r}") from error
-        # Preflight and stage both temp files before replacing either target.
-        for name in ("report.json", "report.md"):
-            _preflight_output_target(dir_fd, out_dir, name)
-        staged.append(("report.json", _stage_temp_file(dir_fd, "report.json", json_text)))
-        staged.append(("report.md", _stage_temp_file(dir_fd, "report.md", md_text)))
-        for target_name, tmp_name in staged:
-            os.replace(tmp_name, target_name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
-            moved.add(tmp_name)
-        os.fsync(dir_fd)
-    finally:
-        unlinked = False
-        for _, tmp_name in staged:
-            if tmp_name in moved:
-                continue
             try:
-                os.unlink(tmp_name, dir_fd=dir_fd)
-                unlinked = True
-            except FileNotFoundError:
-                pass
-        if unlinked:
+                fcntl.flock(dir_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as error:
+                raise ReviewReportError(f"another run holds the lock on {str(out_dir)!r}") from error
+            # Preflight and stage both temp files before replacing either target.
+            for name in ("report.json", "report.md"):
+                _preflight_output_target(dir_fd, out_dir, name)
+            staged.append(("report.json", _stage_temp_file(dir_fd, "report.json", json_text)))
+            staged.append(("report.md", _stage_temp_file(dir_fd, "report.md", md_text)))
+            for target_name, tmp_name in staged:
+                os.replace(tmp_name, target_name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+                moved.add(tmp_name)
             os.fsync(dir_fd)
+        finally:
+            unlinked = False
+            for _, tmp_name in staged:
+                if tmp_name in moved:
+                    continue
+                try:
+                    os.unlink(tmp_name, dir_fd=dir_fd)
+                    unlinked = True
+                except OSError:
+                    pass
+            if unlinked:
+                try:
+                    os.fsync(dir_fd)
+                except OSError:
+                    pass
+    finally:
         os.close(dir_fd)
     return report
 
@@ -2932,14 +3225,12 @@ def _check_existing_reports(root: Path, out_dir: Path) -> dict[str, Any]:
     expected_md = render_markdown(report)
     problems: list[str] = []
 
-    if out_dir.is_symlink() or not out_dir.is_dir():
-        raise ReviewReportError(f"{str(out_dir)!r}: missing or not a directory")
     dir_fd = _open_dir_nofollow(out_dir)
     try:
         try:
             fcntl.flock(dir_fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
         except BlockingIOError as error:
-            raise ReviewReportError(f"another run is writing {str(out_dir)!r}") from error
+            raise ReviewReportError(f"another run holds the lock on {str(out_dir)!r}") from error
         actual_json: str | None = None
         actual_md: str | None = None
         for name in ("report.json", "report.md"):
@@ -2971,6 +3262,17 @@ def _check_existing_reports(root: Path, out_dir: Path) -> dict[str, Any]:
 def _emit_warnings(report: dict[str, Any]) -> None:
     for warning in report.get("warnings", []):
         print(f"WARNING: {warning}", file=sys.stderr)
+
+
+def _silence_stdout_on_broken_pipe() -> None:
+    try:
+        devnull_fd = os.open(os.devnull, os.O_WRONLY)
+        try:
+            os.dup2(devnull_fd, sys.stdout.fileno())
+        finally:
+            os.close(devnull_fd)
+    except OSError:
+        pass
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -3010,6 +3312,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 f"Wrote {out_dir / 'report.json'} and {out_dir / 'report.md'} "
                 f"({report['population']['merged_to_main']} merged PRs)"
             )
+        sys.stdout.flush()
+    except BrokenPipeError:
+        _silence_stdout_on_broken_pipe()
+        return 141
     except (ReviewReportError, OSError) as error:
         print(str(error), file=sys.stderr)
         return 1

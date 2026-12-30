@@ -551,7 +551,11 @@ def test_build_report_refuses_bad_finding_records_and_scales_same_as(tmp_path: P
     with pytest.raises(ReviewReportError, match="unrecognized record filename"):
         build_report(uni_root)
 
-    # Large same_as chain resolves in linear time via memoization.
+    # Large same_as chain resolves in linear time and collapses into exactly 1 group.
+    base_root = _copy_frozen(tmp_path / "chain_base")
+    _refreeze_file(base_root, rel, b"")
+    base_m5 = next(r for r in build_report(base_root)["milestones"] if r["milestone"] == 5)["findings"]
+
     chain_root = _copy_frozen(tmp_path / "chain")
     chain_rows = [
         {
@@ -575,8 +579,61 @@ def test_build_report_refuses_bad_finding_records_and_scales_same_as(tmp_path: P
     chain_report = build_report(chain_root)
     elapsed = time.monotonic() - start
     assert elapsed < 5.0
-    m5 = next(r for r in chain_report["milestones"] if r["milestone"] == 5)
-    assert m5["findings"]["coverage"] == "partial"
+    m5 = next(r for r in chain_report["milestones"] if r["milestone"] == 5)["findings"]
+    assert m5["coverage"] == "partial"
+    assert m5["rows"] == base_m5["rows"] + 4000
+    assert m5["groups"] == base_m5["groups"] + 1
+    assert m5["distinct_historical_real_findings"] == base_m5["distinct_historical_real_findings"] + 1
+
+    # Missing same_as target and 2-node cycle rejected cleanly.
+    miss_root = _copy_frozen(tmp_path / "miss_target")
+    lines_m = (miss_root / rel).read_text(encoding="utf-8").splitlines()
+    r0 = json.loads(lines_m[0])
+    r0["same_as"] = "does-not-exist"
+    lines_m[0] = json.dumps(r0)
+    _refreeze_file(miss_root, rel, ("\n".join(lines_m) + "\n").encode("utf-8"))
+    with pytest.raises(ReviewReportError, match="not found"):
+        build_report(miss_root)
+
+    cyc_root = _copy_frozen(tmp_path / "two_cycle")
+    lines_c = (cyc_root / rel).read_text(encoding="utf-8").splitlines()
+    a, b = json.loads(lines_c[0]), json.loads(lines_c[1])
+    a["same_as"], b["same_as"] = b["id"], a["id"]
+    lines_c[0], lines_c[1] = json.dumps(a), json.dumps(b)
+    _refreeze_file(cyc_root, rel, ("\n".join(lines_c) + "\n").encode("utf-8"))
+    with pytest.raises(ReviewReportError, match="same_as cycle"):
+        build_report(cyc_root)
+
+    # Very long digit suffix in group ID must not crash _group_sort_key with ValueError.
+    big_root = _copy_frozen(tmp_path / "big_gid")
+    long_id = "pr313-" + "9" * 5000
+    big_rows = [
+        {
+            "id": long_id,
+            "reviewer": "codex",
+            "stage": "post-pr",
+            "severity": "minor",
+            "verdict": "real code bug",
+            "verdict_by": "agent",
+            "resolution": "fixed",
+            "same_as": None,
+        },
+        {
+            "id": "pr313-conflict",
+            "reviewer": "claude",
+            "stage": "post-pr",
+            "severity": "minor",
+            "verdict": "nit",
+            "verdict_by": "agent",
+            "resolution": "answered",
+            "same_as": long_id,
+        },
+    ]
+    _refreeze_file(
+        big_root, rel, ("\n".join(json.dumps(r) for r in big_rows) + "\n").encode("utf-8")
+    )
+    big_m5 = next(r for r in build_report(big_root)["milestones"] if r["milestone"] == 5)["findings"]
+    assert long_id in big_m5["conflicting_groups"]
 
 
 def test_build_report_reduces_m5_attempts_and_marks_m1_to_m4_unavailable(tmp_path: Path) -> None:
@@ -704,7 +761,7 @@ def test_build_report_returns_null_rates_for_empty_only_attempts_and_rejects_bad
     base = json.loads(raw_lines[0])
     bad_cases = [
         ("[]", "not an object"),
-        ("{}", "no event_id"),
+        ("{}", "no schema_version"),
         ('{"event_id": NaN}', "nonstandard JSON constant"),
         (json.dumps(_make_attempt_event(base=base, pull_request=2**63)), "invalid pull_request"),
         (json.dumps(_make_attempt_event(base=base, head_sha=None)), "invalid head_sha"),
@@ -785,7 +842,7 @@ def test_build_report_handles_fractional_timestamps_ambiguous_head_and_null_revi
         status="ambiguous",
         provenance={
             **base["provenance"],
-            "head_sha": {"assurance": "disputed", "declared": base["head_sha"], "method": "github_api", "reference": "r", "verified_at": "2026-12-27T05:00:00Z"},
+            "head_sha": {"assurance": "disputed", "declared": base["head_sha"], "method": "github_api", "reference": "pull_request_review/1", "verified_at": "2026-12-27T05:00:00Z"},
         },
     )
     # Disputed superseded attempt with reviewer=None renders as null, never "None".
@@ -801,7 +858,7 @@ def test_build_report_handles_fractional_timestamps_ambiguous_head_and_null_revi
         status="superseded",
         provenance={
             **base["provenance"],
-            "reviewer": {"assurance": "disputed", "declared": "codex", "method": "github_api", "reference": "r", "verified_at": "2026-12-27T04:30:00Z"},
+            "reviewer": {"assurance": "disputed", "declared": "codex", "method": "github_api", "reference": "pull_request_review/1", "verified_at": "2026-12-27T04:30:00Z"},
         },
     )
     rows.extend([frac_event, whole_event, ambig_event, null_rev_event])
@@ -1266,3 +1323,299 @@ def test_committed_reports_match_frozen_evidence_and_agree() -> None:
     assert verify_report_agreement(actual_json, actual_md) == []
     assert actual_json == expected_json
     assert actual_md == expected_md
+
+
+def test_output_locking_parent_symlinks_umask_cleanup_and_broken_pipe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import fcntl
+
+    root = _copy_frozen(tmp_path)
+    out_dir = tmp_path / "locked_out"
+    write_reports(root, out_dir)
+
+    # flock contention refuses both write_reports and --check cleanly.
+    lock_fd = os.open(out_dir, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with pytest.raises(ReviewReportError, match="holds the lock"):
+            write_reports(root, out_dir)
+        assert main([str(root), "--out-dir", str(out_dir), "--check"]) == 1
+    finally:
+        os.close(lock_fd)
+
+    # Existing symlinked parent refuses new_child BEFORE mkdir and refuses existing_child.
+    real_parent = tmp_path / "real_parent"
+    real_parent.mkdir()
+    existing_child = real_parent / "existing_child"
+    existing_child.mkdir()
+    sym_parent = tmp_path / "sym_parent"
+    sym_parent.symlink_to(real_parent)
+    with pytest.raises(ReviewReportError, match="symlink"):
+        write_reports(root, sym_parent / "new_child")
+    assert not (real_parent / "new_child").exists()
+    with pytest.raises(ReviewReportError, match="symlink"):
+        write_reports(root, sym_parent / "existing_child")
+    assert main([str(root), "--out-dir", str(sym_parent / "existing_child"), "--check"]) == 1
+
+    # Symlinked frozen directory reports "symlink", not "Not a directory".
+    sym_root = _copy_frozen(tmp_path / "sym_in")
+    real_m4 = tmp_path / "real_m4"
+    shutil.move(sym_root / "docs/reviews/m4", real_m4)
+    (sym_root / "docs/reviews/m4").symlink_to(real_m4)
+    with pytest.raises(ReviewReportError, match="symlink"):
+        build_report(sym_root)
+
+    # Output files are 0o644 even under umask 0o077.
+    umask_dir = tmp_path / "umask_out"
+    old_umask = os.umask(0o077)
+    try:
+        write_reports(root, umask_dir)
+    finally:
+        os.umask(old_umask)
+    assert stat.S_IMODE((umask_dir / "report.json").stat().st_mode) == 0o644
+    assert stat.S_IMODE((umask_dir / "report.md").stat().st_mode) == 0o644
+
+    # Cleanup unlink/fsync failure inside finally must not mask original OSError or leak fd.
+    import analytics.review_report as rr
+
+    fail_dir = tmp_path / "fail_cleanup"
+    fail_dir.mkdir()
+    opened_fds: list[int] = []
+    closed_fds: list[int] = []
+    real_open = os.open
+    real_close = os.close
+
+    def track_open(path, flags, *args, **kwargs):
+        fd = real_open(path, flags, *args, **kwargs)
+        opened_fds.append(fd)
+        return fd
+
+    def track_close(fd):
+        closed_fds.append(fd)
+        return real_close(fd)
+
+    def boom_replace(*args, **kwargs):
+        raise OSError("ENOSPC simulated")
+
+    def boom_unlink(*args, **kwargs):
+        raise PermissionError("EPERM simulated")
+
+    monkeypatch.setattr(rr.os, "open", track_open)
+    monkeypatch.setattr(rr.os, "close", track_close)
+    monkeypatch.setattr(rr.os, "replace", boom_replace)
+    monkeypatch.setattr(rr.os, "unlink", boom_unlink)
+    with pytest.raises(OSError, match="ENOSPC simulated"):
+        write_reports(root, fail_dir)
+    monkeypatch.undo()
+    assert set(opened_fds) <= set(closed_fds)
+
+    # BrokenPipeError on stdout exits 141 without a traceback.
+    pipe_cmd = (
+        f"{sys.executable} -m analytics.review_report {root} --out-dir {out_dir} --check"
+        " | head -n 0"
+    )
+    pipe_done = subprocess.run(
+        ["bash", "-o", "pipefail", "-c", pipe_cmd],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert pipe_done.returncode == 141
+    assert "BrokenPipeError" not in pipe_done.stderr
+
+
+def test_pulls_validation_unresolved_warning_and_attempt_hardening(tmp_path: Path) -> None:
+    # Unmerged PR with out-of-manifest carried_from rejected (matches frozen.py).
+    root_bad_origin = _copy_frozen(tmp_path / "bad_origin")
+    lines = (root_bad_origin / PULLS_REL).read_text(encoding="utf-8").splitlines()
+    for i, line in enumerate(lines):
+        row = json.loads(line)
+        if row["merged_at"] is None:
+            row["carried_from"] = {"milestone": 99, "path": "docs/x.md"}
+            lines[i] = json.dumps(row)
+            break
+    _refreeze_file(root_bad_origin, PULLS_REL, ("\n".join(lines) + "\n").encode("utf-8"))
+    with pytest.raises(ReviewReportError, match="M99 is not in the manifest"):
+        build_report(root_bad_origin)
+
+    # Unresolved merged PR emits explicit warning naming count and PR number.
+    root_unres = _copy_frozen(tmp_path / "unres")
+    lines_u = (root_unres / PULLS_REL).read_text(encoding="utf-8").splitlines()
+    late_pr = {
+        **_valid_pull_row(),
+        "pull_request": 500,
+        "created_at": "2027-01-01T00:00:00Z",
+        "merged_at": "2027-01-01T00:30:00Z",
+        "milestones": [],
+        "issues": [],
+        "named_in": None,
+        "carried_from": None,
+        "decision": None,
+        "files": ["analytics/src/analytics/review_report.py"],
+    }
+    lines_u.append(json.dumps(late_pr))
+    _refreeze_file(root_unres, PULLS_REL, ("\n".join(lines_u) + "\n").encode("utf-8"))
+    unres_report = build_report(root_unres)
+    assert unres_report["population"]["unresolved_milestones"] == 1
+    assert any("unresolved milestone PRs (1): PR 500" in w for w in unres_report["warnings"])
+
+    # Truncated .attempts.jsonl (missing trailing newline) refused.
+    rel_att = "docs/reviews/m5/pr-313.attempts.jsonl"
+    trunc_root = _copy_frozen(tmp_path / "trunc")
+    raw = (trunc_root / rel_att).read_bytes().rstrip(b"\n")
+    _refreeze_file(trunc_root, rel_att, raw)
+    with pytest.raises(ReviewReportError, match="cut off"):
+        build_report(trunc_root)
+
+    # schema_version != 1, ended_at < started_at, and reviewer == primary_author rejected.
+    base_rows = [json.loads(ln) for ln in (REPO / rel_att).read_text(encoding="utf-8").splitlines()]
+    base = base_rows[0]
+    for idx, (overrides, pattern) in enumerate(
+        [
+            ({"schema_version": 99}, "invalid schema_version"),
+            (
+                {
+                    "started_at": "2026-12-27T04:05:00Z",
+                    "ended_at": "2026-12-27T04:00:00Z",
+                },
+                "invalid ended_at",
+            ),
+            (
+                {
+                    "primary_author": "codex",
+                    "reviewer": "codex",
+                    "provenance": {
+                        **base["provenance"],
+                        "primary_author": {
+                            "assurance": "verified",
+                            "declared": "codex",
+                            "method": "github_api",
+                            "reference": "pull_request/313",
+                            "verified_at": "2026-12-27T04:00:00Z",
+                        },
+                        "reviewer": {
+                            "assurance": "verified",
+                            "declared": "codex",
+                            "method": "github_api",
+                            "reference": "pull_request_review/1",
+                            "verified_at": "2026-12-27T04:00:00Z",
+                        },
+                    },
+                },
+                "invalid reviewer",
+            ),
+        ]
+    ):
+        bad_root = _copy_frozen(tmp_path / f"att_rule_{idx}")
+        ev = _make_attempt_event(base=base, **overrides)
+        _refreeze_file(
+            bad_root, rel_att, ("\n".join(json.dumps(r) for r in [*base_rows, ev]) + "\n").encode("utf-8")
+        )
+        with pytest.raises(ReviewReportError, match=pattern):
+            build_report(bad_root)
+
+    # Late superseded receipt on earlier head and late disputed head/reviewer must not corrupt
+    # final_head_sha or erase a known reviewer.
+    rel_310 = "docs/reviews/m5/pr-310.attempts.jsonl"
+    disp_root = _copy_frozen(tmp_path / "disp_late")
+    rows_310 = [json.loads(ln) for ln in (disp_root / rel_310).read_text(encoding="utf-8").splitlines()]
+    early = rows_310[0]
+    late_sup = _make_attempt_event(
+        base=early,
+        event_id="12121212-1212-4212-8212-121212121212",
+        attempt_id="13131313-1313-4313-8313-131313131313",
+        assignment_id="14141414-1414-4414-8414-141414141414",
+        attempt_number=1,
+        retry_of=None,
+        captured_at="2026-12-28T00:00:00Z",
+        status="superseded",
+        ended_at="2026-12-28T00:00:00Z",
+    )
+    comp_310 = next(r for r in rows_310 if r["status"] == "completed" and r["reviewer"] == "codex")
+    late_disp = _make_attempt_event(
+        base=comp_310,
+        event_id="15151515-1515-4515-8515-151515151515",
+        attempt_id=comp_310["attempt_id"],
+        head_sha="f" * 40,
+        reviewer=None,
+        captured_at="2026-12-28T01:00:00Z",
+        status="completed",
+        provenance={
+            **comp_310["provenance"],
+            "head_sha": {
+                "assurance": "disputed",
+                "declared": comp_310["head_sha"],
+                "method": "github_api",
+                "reference": "commit/" + comp_310["head_sha"],
+                "verified_at": "2026-12-28T01:00:00Z",
+            },
+            "reviewer": {
+                "assurance": "disputed",
+                "declared": "codex",
+                "method": "github_api",
+                "reference": "pull_request_review/2",
+                "verified_at": "2026-12-28T01:00:00Z",
+            },
+        },
+    )
+    rows_310.extend([late_sup, late_disp])
+    _refreeze_file(disp_root, rel_310, ("\n".join(json.dumps(r) for r in rows_310) + "\n").encode("utf-8"))
+    disp_att = next(r for r in build_report(disp_root)["milestones"] if r["milestone"] == 5)["attempts"]
+    assert disp_att["unattributed_reviewer_attempts"] == 0
+    assert disp_att["assignments_final_head"] == 24
+    assert disp_att["final_head_completion_rate"] == {"numerator": 24, "denominator": 24, "rate": 1.0}
+
+
+def test_verify_agreement_handles_shared_group_ids_overflow_extra_tables_and_bools(
+    tmp_path: Path,
+) -> None:
+    # Two M4 PRs sharing an owner-confirmed group_id must pass write_reports and verify_report_agreement.
+    dup_gid_root = _copy_frozen(tmp_path / "dup_gid")
+    for rel in ("docs/reviews/m4/pr-147.jsonl", "docs/reviews/m4/pr-151.jsonl"):
+        rows = [json.loads(ln) for ln in (dup_gid_root / rel).read_text(encoding="utf-8").splitlines()]
+        rows.append(
+            {
+                "id": "shared-dup-id",
+                "reviewer": "codex",
+                "stage": "post-pr",
+                "severity": "major",
+                "verdict": "real code bug",
+                "verdict_by": "owner",
+                "resolution": "fixed",
+                "same_as": None,
+            }
+        )
+        _refreeze_file(dup_gid_root, rel, ("\n".join(json.dumps(r) for r in rows) + "\n").encode("utf-8"))
+    dup_rep = write_reports(dup_gid_root, tmp_path / "dup_gid_out")
+    assert dup_rep["trace"]["m4_owner_confirmed_defects"]["count"] == 3
+
+    report = build_report(_copy_frozen(tmp_path / "clean"))
+    json_text = json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + "\n"
+    md_text = render_markdown(report)
+
+    # Huge int tolerance must return mismatch (never OverflowError).
+    huge_tol_json = json_text.replace('"markdown_seconds_abs": 0.1', f'"markdown_seconds_abs": {10**400}')
+    assert verify_report_agreement(huge_tol_json, md_text)
+
+    # Extra table inside single-table section, duplicate section, and extra unknown section rejected.
+    extra_table = md_text.replace(
+        "## Milestone Population & Non-Docs Delivery",
+        "| Extra | Table |\n| --- | --- |\n| 1 | 2 |\n\n## Milestone Population & Non-Docs Delivery",
+        1,
+    )
+    assert verify_report_agreement(json_text, extra_table)
+    assert verify_report_agreement(json_text, md_text + "\n## Milestones\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n")
+    assert verify_report_agreement(json_text, md_text + "\n## Extra\n")
+
+    # JSON bool standing in for int 0 rejected.
+    bool_obj = json.loads(json_text)
+    bool_obj["milestones"][0]["population"]["carried_over"] = False
+    assert verify_report_agreement(json.dumps(bool_obj), md_text)
+
+    # Mismatched trace count vs len(items) rejected.
+    bad_trace = json.loads(json_text)
+    bad_trace["trace"]["m4_owner_confirmed_defects"]["count"] = 99
+    assert verify_report_agreement(json.dumps(bad_trace), md_text)
+
