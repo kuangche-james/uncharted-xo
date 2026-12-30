@@ -4,7 +4,7 @@
 
 Generated offline on 2026-12-30 from [`docs/evidence/m6/manifest.json`](manifest.json) (version 1, 69 files, `main` at `a550580`, up to PR `#352`) using `analytics.review_report` (schema v1, calculation `1.0.0`, Polars `2.2.0`, linear quantiles).
 
-Tested revision: `feat/m6-review-report` at `0b0fa48` (base `origin/main` at `5be987e`).
+Tested revision: `feat/m6-review-report` at `d28a532` (base `origin/main` at `f5f12ae`).
 
 ## Acceptance checks
 
