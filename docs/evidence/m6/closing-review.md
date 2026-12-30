@@ -1,6 +1,6 @@
 # M6 closing review
 
-**Draft for [#269](https://github.com/kuangche-james/uncharted-xo/issues/269).** The [spec](https://github.com/kuangche-james/uncharted-xo/issues/225) takes its scope from the 2026-12-27 amendment. Two area reports, an audit on merged records and two owner decisions remain open.
+**Draft for [#269](https://github.com/kuangche-james/uncharted-xo/issues/269).** The [spec](https://github.com/kuangche-james/uncharted-xo/issues/225) takes its scope from the 2026-12-27 amendment. Both area reports and the two owner decisions remain open. The merged archive has four documented exceptions.
 
 ## Review boundary
 
@@ -24,9 +24,9 @@ The first seven records cover two Feed number cases ([#401](https://github.com/k
 
 Records 8–11 cover the missing directed breakdown supplied below, a late receipt that can give an old head merge credit ([#407](https://github.com/kuangche-james/uncharted-xo/issues/407)), mutation credit for an unrelated revision ([#408](https://github.com/kuangche-james/uncharted-xo/issues/408)) and a second report of #403. The production sample pins its heads separately. The mutation case used an example. No observed follow-up received credit.
 
-## Merge-window audit through #399
+## Merge-window audit through #400
 
-After [#350](https://github.com/kuangche-james/uncharted-xo/pull/350), 35 PRs merged through #399. By merge time, ten were archive-only (#352, #356, #358, #361, #364, #367, #368, #371, #373 and #391). No Dependabot PR qualified. All 25 remaining PRs belong to M6. This pass includes [batch 02](https://github.com/kuangche-james/uncharted-xo/pull/400) on its branch. **The audit is incomplete.** Refresh the window and repeat on main after the archive merges.
+**The audit is incomplete.** The audit ran on clean [main at 1f5fb96](https://github.com/kuangche-james/uncharted-xo/commit/1f5fb96b00fe03cf813b1b356fc5f189294df02f) after [batch 02](https://github.com/kuangche-james/uncharted-xo/pull/400) merged. Between [#350](https://github.com/kuangche-james/uncharted-xo/pull/350) exclusive and #400 inclusive, 36 PRs merged. Eleven were archive-only (#352, #356, #358, #361, #364, #367, #368, #371, #373, #391 and #400). No Dependabot PR was in this window. The other 25 belong to M6. The last eligible PR was #399.
 
 Run the [batch audit and native audit](../../../tools/review-checks/README.md#batch-archive) with authenticated read access from a clean checkout.
 
@@ -94,7 +94,7 @@ An additional offline run used four eligible records per Layer and injected a ti
 ## Advisory pilots and handoff
 
 - **[#341](https://github.com/kuangche-james/uncharted-xo/issues/341) remains inconclusive.** [Cohort v3](../../reviews/m6/diff-cover-trial/cohort-v3.json) supersedes the earlier four-PR handoff for intake. Five enrolled, four complete baselines, three qualifying, no assigned or completed follow-ups. #392 lacked a usable first baseline. #396 did not qualify. Carry #386, #389 and #398 for owner decisions and 15 further enrollments into M7. Gains in both groups and their difference are undefined. Neither enrollment nor replay delays M6.
-- **[#355](promptfoo.md) adds no observed detection.** Keep the native checks and stop short of adopting Promptfoo as a recurring check. Historical replay reproduced four known discrepancies in 23 comparisons. The 40 historical and 20 M6 controls are separate. Both receipts matched byte for byte on the same Git tree as `979cfa5`. The M6 receipt pins [v2](../../reviews/m6/diff-cover-trial/cohort.json). Verify a new pin and repeat when follow-up results exist. Until [#411](https://github.com/kuangche-james/uncharted-xo/issues/411) lands, run the following for current intake on a checkout with the original line endings.
+- **[#355](promptfoo.md) adds no observed detection.** Keep the native checks and stop short of adopting Promptfoo as a recurring check. Historical replay reproduced four known discrepancies in 23 comparisons. The 40 historical and 20 M6 controls are separate. Both receipts matched byte for byte on the same Git tree as `979cfa5`. The M6 receipt pins [v2](../../reviews/m6/diff-cover-trial/cohort.json). Verify a new pin and repeat when follow-up results exist. See the [index](../../reviews/m6/diff-cover-trial/README.md) for current intake and [#411](https://github.com/kuangche-james/uncharted-xo/issues/411) for the guide and checkout fixes. Reproduce the M6 intake from the repository root.
 
 ```sh
 python3 -B tools/evidence/diff_cover_trial.py report docs/reviews/m6/diff-cover-trial/cohort-v3.json
