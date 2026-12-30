@@ -15,7 +15,7 @@ python3 -B tools/evidence/production_report.py --json | diff docs/evidence/m6/pr
 python3 -B -m unittest discover -s tools/evidence -p test_production_report.py
 ```
 
-On 2026-12-30, the [selector](../../../tools/evidence/production_sample.py) received the merge times and all changed paths from [the freeze](manifest.json). Of 116 closed PRs, #22, #23, #24 and #148 never merged to main. Of the 112 merges, 84 were setup and #304 was bootstrap. Before the fifth eligible merge, only #306 and #312 were excluded after bootstrap, both for documentation. PR #313 fixed a malformed AirBox record before #310 merged. The planned fixes #183, #192 and #193 landed first, second and fourth with the planned authors.
+On 2026-12-30, the [selector](../../../tools/evidence/production_sample.py) received the merge times and recorded paths from [the freeze](manifest.json). Of 116 closed PRs, #22, #23, #24 and #148 never merged to main. Of the 112 merges, 84 were setup and #304 was bootstrap. Before the fifth eligible merge, only #306 and #312 were excluded after bootstrap, both for documentation. PR #313 fixed a malformed AirBox record before #310 merged. The planned fixes #183, #192 and #193 landed first, second and fourth with the planned authors.
 
 For an online cross-check, repeat [the GitHub selection](../m5/production-sample.md#repeat) through #352. The merge times and paths of all 28 frozen merges from #304 on matched GitHub REST on 2026-12-30, including `previous_filename` when present. For each selected PR, the head returned by GitHub also matched the second parent of the merge commit in [pulls.jsonl](pulls.jsonl). The [audit](../../../tools/evidence/production_report.py) pins these heads for shallow checkouts. The checks ran on those revisions before GitHub created the merge commits.
 
@@ -25,6 +25,37 @@ for pr in 307 308 313 310 314; do
   merge=$(jq -r --argjson pr "$pr" 'select(.pull_request==$pr).merge_commit' docs/evidence/m6/pulls.jsonl)
   git rev-parse "$merge^2"
 done
+```
+
+### Both paths of every rename
+
+The freeze lacks 27 old paths on two setup PRs. GitHub’s `previous_filename` supplied one for #11 and 26 for #146. No path is missing from bootstrap onwards. A second run using both names on **all 112 merges** returned exactly the same five, later merges and exclusion reasons. The freeze stays unchanged.
+
+Repeat this cross-check in a full clone. Disabling rename detection lists the old and new paths separately.
+
+```sh
+PYTHONPATH=tools/evidence python3 -B - <<'PY'
+import json
+import subprocess
+from pathlib import Path
+from production_sample import select_sample
+
+folder = Path("docs/evidence/m6")
+merges = []
+for p in map(json.loads, (folder / "pulls.jsonl").read_text().splitlines()):
+    if p["merged_at"] and p["base"] == "main":
+        sha = p["merge_commit"]
+        files = subprocess.check_output(
+            ["git", "diff", "--no-renames", "--name-only", sha+"^", sha], text=True
+        ).splitlines()
+        merges.append(dict(pull_request=p["pull_request"], merged_at=p["merged_at"], files=files))
+result = select_sample(merges, 304)
+saved = json.loads((folder / "production-sample.json").read_text())
+assert result["sample"] == [case["pr"] for case in saved["cases"]]
+assert result["later"] == saved["later"]
+assert result["excluded"] == {int(pr): reason for pr, reason in saved["excluded"].items()}
+print("All choices match")
+PY
 ```
 
 ## What counted
@@ -48,6 +79,6 @@ Only a shortfall warrants asking the owner about extension, in order through #31
 
 ## Limits
 
-- The [M5 retro](../../retros/m5.md) records no known missed Major after #304. Any later confirmation needs immediate investigation regardless of coverage. The two P3s on #307 and #314 had no reply and neither became a confirmed defect. Their self-review findings are missing. The archive now includes [#314's attempts](../../reviews/m5/pr-314.attempts.jsonl).
+- The [M5 retro](../../retros/m5.md) records no known missed Major after #304. Any later confirmation needs immediate investigation regardless of coverage. The two P3s on #307 and #314 had no reply on the PRs and neither became a confirmed defect. Their self-review findings are missing. The archive now includes [#314's attempts](../../reviews/m5/pr-314.attempts.jsonl).
 - [The original audit](../m5/review-pairings.md) describes possible early exposure, a late submission and unknown prompts inside sessions. The frozen evidence has no owner-confirmed defect for these five, so recall is undefined. Follow-up prompts and misses cannot be compared reliably. These results cannot rank reviewers or establish equivalence. The blinded replay is deferred to M13.
 - The live check statuses were verified through GitHub REST. This environment could not fetch the Actions artifact downloads to rerun the complete archive audit. The offline audit verifies the frozen bytes and recorded outcomes, without reauthenticating receipts or calling providers.
