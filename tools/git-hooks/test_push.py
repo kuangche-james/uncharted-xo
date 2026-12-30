@@ -13,6 +13,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class Push(unittest.TestCase):
     def setUp(self):
+        self.create_repository(ROOT)
+
+    def create_repository(self, source):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name)
@@ -28,8 +31,15 @@ class Push(unittest.TestCase):
         self.git("config", "core.sshCommand", str(self.home / "ssh"))
         self.git("config", "ssh.variant", "simple")
         self.git("remote", "add", "origin", "git@github.com:owner/project.git")
-        for name in ("git-hooks", "fast-checks", "evidence"):
-            shutil.copytree(ROOT / "tools" / name, self.repo / "tools" / name)
+        # Copy only the hook, its lint selector and the frozen-evidence checker with its imports.
+        for name in (
+            "git-hooks/pre-push", "git-hooks/check_push.py", "fast-checks/run.py",
+            "evidence/frozen.py", "evidence/docs_only.py", "evidence/production_sample.py",
+            "evidence/review_attempts.py",
+        ):
+            target = self.repo / "tools" / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source / "tools" / name, target)
         self.write("docs/note.md", "base")
         self.commit()
         self.git("push", "origin", "main")
@@ -59,6 +69,17 @@ class Push(unittest.TestCase):
     def commit(self):
         self.git("add", "-A")
         self.git("commit", "-qm", "change")
+
+    def test_local_promptfoo_dependencies_stay_out_of_the_fixture(self):
+        marker = "tools/evidence/promptfoo/node_modules/local/marker"
+        original = self.write(marker, "local only")
+
+        # Use the first temporary checkout as the source, leaving the real install alone.
+        self.create_repository(self.repo)
+
+        self.assertFalse((self.repo / marker).exists())
+        self.assertEqual(self.git("ls-tree", "-r", "HEAD", "--", marker), "")
+        self.assertEqual(original.read_text(), "local only")
 
     def test_workflow_finding_stops_a_new_branch_from_a_subfolder(self):
         self.write(".github/workflows/test.yml", "broken")
