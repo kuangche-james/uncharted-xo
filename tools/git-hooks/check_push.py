@@ -13,8 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "fast-checks"))
 from run import quick_lints
 
 
-def run(args, deadline):
-    remaining = min(4, deadline - time.monotonic())
+def run(args, deadline, limit=4):
+    remaining = min(limit, deadline - time.monotonic())
     if remaining <= 0:
         raise TimeoutError("push check budget exhausted")
     with subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -39,7 +39,8 @@ def git(deadline, *args):
 
 def refuses(command, deadline, tip, *, frozen=False):
     try:
-        status, out, err = run(["bash", "-c", command], deadline)
+        # ShellCheck on the full Omarchy scripts can take over four seconds on a busy VM.
+        status, out, err = run(["bash", "-c", command], deadline, limit=8)
     except OSError as error:
         print(f"pre-push: skipped {command} ({error})", file=sys.stderr)
         return False
