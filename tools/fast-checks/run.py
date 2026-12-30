@@ -36,7 +36,7 @@ SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
 # No suite reads these either, though a change to them is not docs-only.
 UNREAD = ("docs/*", ".agents/*")
-# Except these docs, which the tests in tools/evidence/ check (#256, #341).
+# Except these docs, which tools/evidence/ (#256, #341) and analytics/review_report.py (#258) check.
 FROZEN = ("docs/evidence/m6/*", "docs/reviews/m4/*", "docs/reviews/m5/*")
 CHECKED = (*FROZEN, "docs/reviews/m6/diff-cover-trial/*")
 
@@ -101,7 +101,7 @@ SUITES = {
          "infra/gcp/test/run.sh"],
     ),
     "analytics": (
-        ["analytics/*"],
+        ["analytics/*", *FROZEN],
         [Lint(f"cd analytics && .venv/bin/{RUFF} --no-fix --no-fix-only",
               f"cd analytics && uv sync --locked && uv run {RUFF}"),
          "cd analytics && uv run pytest"],
@@ -141,6 +141,8 @@ def matches(path, patterns):
 
 
 def quick_lints(paths):
+    # Frozen records are analytics test inputs. Changing them alone needs no Python lint.
+    paths = [path for path in paths if not matches(path, FROZEN)]
     for patterns, commands in SUITES.values():
         if any(matches(path, patterns) for path in paths):
             for command in commands:
