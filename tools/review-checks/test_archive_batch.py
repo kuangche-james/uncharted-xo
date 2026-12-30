@@ -362,6 +362,68 @@ class Batch(unittest.TestCase):
             self.assertIn("comment 60", str(r))
         self.assertFalse(list(self.folder.iterdir()))
 
+    def test_push_before_release_keeps_the_attempt_without_a_disposition(self):
+        h = assigned()
+        review(h, "claude", "P1")
+        push(h)
+        h.commits.append(dict(h.commits[0], sha=PUSHED))
+        h.pull["commits"] = 2
+        review(h, "claude")
+        review(h, "codex")
+        mark_merged(h)
+
+        self.assert_archivable(h)
+        events = batch.rows((self.folder / "pr-300.attempts.jsonl").read_text())
+        self.assertCountEqual(
+            [e["status"] for e in events if e["head_sha"] == HEAD],
+            ["pending", "superseded"],
+        )
+        self.assertEqual((self.folder / "pr-300.jsonl").read_text(), "")
+
+    def test_failed_release_keeps_the_attempt_even_if_the_seal_reappears(self):
+        h = assigned()
+        review(h, "claude", "P1")
+        unavailable = h.artifacts.pop()
+        review(h, "codex")
+        h.artifacts.append(unavailable)
+        review(h, "claude")
+        mark_merged(h)
+
+        self.assert_archivable(h)
+        events = batch.rows((self.folder / "pr-300.attempts.jsonl").read_text())
+        [failed] = [e for e in events if e["status"] == "failed"]
+        [retry] = [e for e in events if e["retry_of"] and e["status"] == "completed"]
+        self.assertEqual(retry["retry_of"], failed["attempt_id"])
+        self.assertEqual((self.folder / "pr-300.jsonl").read_text(), "")
+
+    def check_round_after_clean_seal(self, *, released, expected):
+        h = assigned()
+        review(h, "claude")
+        if released:
+            review(h, "codex")
+        push(h)
+        h.commits.append(dict(h.commits[0], sha=PUSHED))
+        h.pull["commits"] = 2
+        review(h, "claude", "P3")
+        review(h, "codex")
+        mark_merged(h)
+
+        key = f"claude:{PUSHED[:7]}:{expected}:1"
+        self.assertIn(key, str(self.collect(h)))
+        h.comments.append(record("## Review dispositions", {
+            "id": key, "verdict": "nit", "resolution": "answered",
+            "fixed_in": None, "same_as": None, "introduced": "this-pr",
+        }))
+        self.assert_archivable(h)
+        [row] = batch.rows((self.folder / "pr-300.jsonl").read_text())
+        self.assertEqual((row["reviewed_sha"], row["round"]), (PUSHED[:7], expected))
+
+    def test_unreleased_clean_seal_leaves_the_first_published_round_at_one(self):
+        self.check_round_after_clean_seal(released=False, expected=1)
+
+    def test_released_clean_review_counts_as_a_round(self):
+        self.check_round_after_clean_seal(released=True, expected=2)
+
     @patch("batch_findings.DECISION_CHANGE", "2030-01-02T00:00:00Z")
     def test_rounds_and_timeout_survive_clean_final_head(self):
         h = assigned(author="codex")

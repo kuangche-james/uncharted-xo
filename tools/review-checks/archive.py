@@ -111,16 +111,20 @@ def archive(github, number: int) -> Files:
                     previous = events.setdefault(event["event_id"], event)
                     if previous != event:
                         problems.append(f"Conflicting event for attempt {attempt}.")
+            # A push or failure can end a sealed attempt before release. Only
+            # completed reviews consume a published round, even when clean.
+            if record["status"] != "completed":
+                continue
             sealed = SEALED.search(run["output"]["summary"] or "")
-            if record["status"] == "completed" and not sealed:
+            if not sealed:
                 problems.append(f"Missing seal for attempt {attempt}.")
-            if sealed:
-                name = sealed_name(number, head_sha, record["reviewer"])
-                submission = matching(github.artifact_texts(name), sealed[1])
-                if submission:
-                    submissions.append(submission)
-                else:
-                    problems.append(f"The findings of attempt {record['attempt_id']} are gone.")
+                continue
+            name = sealed_name(number, head_sha, record["reviewer"])
+            submission = matching(github.artifact_texts(name), sealed[1])
+            if submission:
+                submissions.append(submission)
+            else:
+                problems.append(f"The findings of attempt {attempt} are gone.")
     rows, turns = [], {}
     for submission in sorted(submissions, key=lambda item: item["ended_at"]):
         reviewer = submission["reviewer"]

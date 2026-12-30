@@ -230,7 +230,9 @@ GITHUB_REPOSITORY=kuangche-james/uncharted-xo GITHUB_TOKEN=... \
   python3 -B tools/review-checks/archive.py <PR number> <scratch directory>
 ```
 
-It writes `pr-<n>.attempts.jsonl`, with every attempt and its original IDs and times, and `pr-<n>.jsonl`, with one row per finding. It replaces no file, and exits with an error that names any attempt whose findings are gone. `docs/reviews/README.md` says how to complete the rows.
+It writes `pr-<n>.attempts.jsonl` with every attempt and its original IDs and times. Only released reviews contribute to `pr-<n>.jsonl` and advance the reviewer's round. A clean release advances the round without adding a finding. A seal that fails or is superseded before release stays in the attempt history only.
+
+The command replaces no file and names any completed review whose findings are gone. `docs/reviews/README.md` says how to complete the rows.
 
 ## Audit
 
