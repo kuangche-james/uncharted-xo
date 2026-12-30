@@ -12,7 +12,7 @@ The [comparison](https://github.com/kuangche-james/uncharted-xo/compare/dfba8797
 | Antigravity | B · all remaining paths including all tools and pilot modules, workflows, hooks, Omarchy, infrastructure and related docs | Fresh review complete. Five P2 and two P3, no P0 or P1. The earlier supplemental pass is separate. |
 | Code review against #225 | Standards and Spec over both areas, with the review guidelines' exclusions | [11 observations](../../reviews/m6/signoff.jsonl) including two references to previously reported defects, no Major |
 
-The reports put the whole Promptfoo pilot in B. This differs from the proposed split but leaves no unassigned changed paths outside the review exclusions. Counting additions and deletions by PR primary author, Claude has 524 of 7,118 lines in A and Antigravity has 380 of 11,375 in B. These are the smallest totals for each area. This estimate omits the generated package lock, binaries and owner-only paths.
+B covered the Promptfoo tools and their tests. A covered the analytics report integration, its tests and the architecture guide. This differs from the proposed split but leaves no unassigned changed paths outside the review exclusions. Counting additions and deletions by PR primary author, Claude has 524 of 7,118 lines in A and Antigravity has 380 of 11,375 in B. These are the smallest totals for each area. This estimate omits the generated package lock, binaries and owner-only paths.
 
 ### Owner-started reviews
 
