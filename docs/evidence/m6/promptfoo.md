@@ -12,7 +12,7 @@ The replay checked all 69 file digests before taking 23 comparisons from the sav
 
 | Saved output | Independent comparison | Result |
 | --- | --- | --- |
-| [Groma on #103](../m5/pr-analysis.md#groma) | The change included both the Contract and its tests. | One false alarm. Groma counted the tests as production and warned that tests were missing. It blocked nothing. |
+| [Groma on #103](../m5/pr-analysis.md#groma) | The change included both the Contract and its tests. | The selected negative case gave 1/1 false positives. Groma counted the tests as production and warned that tests were missing. It blocked nothing. |
 | [diff-cover on #156 and #307](../m5/pr-analysis.md#diff-cover) | Recount the executable additions from the [saved diffs and XML](../../../tools/evidence/examples/diff-cover/) and check the base, tested revision and digests. | Both matched, 35/39 and 59/61 lines. Only those historical artifacts are used from the demonstration. |
 | [Defect replay](../m5/defect-replay.md) | The regression tests establish the state of five revisions. The old and new analytics suites passed on all five. | Both suites missed `496d71a`, `ae2e46a` and `87b21ae`. These are three revisions of two defects. Recall was 0/3 by revision and false positives were 0/2 on fixed revisions. The unrelated Omarchy execution errors earned no credit. |
 | Step 4 on the five production PRs | Compare the saved skill names to the [attribution key](../../../tools/evidence/pilot_history.py) and deduplicate the code findings against the Polars totals. | Eleven records describe nine agent-assessed code findings. Self-review evidence exists for 3/5 PRs. #307 and #314 are unknown. A prior fix earns no later miss. |

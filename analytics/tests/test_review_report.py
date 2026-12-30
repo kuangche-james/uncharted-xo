@@ -2049,4 +2049,5 @@ def test_pilot_receipts_stay_separate_and_optional(tmp_path: Path) -> None:
     degraded = build_report(root)
     assert degraded["cohorts"] == report["cohorts"]
     assert "unavailable" in degraded["offline_pilot"][0]
+    assert any("history unavailable" in warning for warning in degraded["warnings"])
     assert degraded["offline_pilot"][1] == report["offline_pilot"][1]

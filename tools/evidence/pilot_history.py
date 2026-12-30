@@ -123,7 +123,13 @@ def historical(root):
         "cost_per_confirmed_defect": None, "missing_self_review_prs": missing,
         "self_review_completeness": rate(len(SAMPLE) - len(missing), len(SAMPLE)),
     }
-    cases.extend(advisory(root))
+    tools = advisory(root)
+    cases.extend(tools)
+    negatives = [c for c in tools if c["surface"] == "groma"
+                 and not c["expected"]["missing_test_warning"]]
+    summary["groma"] = {"false_positive_rate": rate(
+        sum(c["actual"]["missing_test_warning"] for c in negatives), len(negatives)
+    )}
     checks = defect_replay(root)
     cases.extend(checks)
     positive = [r for r in checks if r["expected"] == "defective"]
@@ -154,6 +160,10 @@ def recount(diff, xml):
     return [sum(n > 0 for n in measured), len(measured)]
 
 
+def missing_test(paths):
+    return "exact-app/app.contract" in paths and "exact-app/app.test.contract" not in paths
+
+
 def advisory(root):
     source = "docs/evidence/m5/pr-analysis.md"
     text = (root / source).read_text()
@@ -181,13 +191,23 @@ def advisory(root):
     pull = next(p for p in map(json.loads, (root / "docs/evidence/m6/pulls.jsonl").read_text().splitlines())
                 if p["pull_request"] == 103)
     warning = any("| `7095dd7` |" in line for line in text.splitlines())
-    production = "exact-app/app.contract" in pull["files"]
-    tests = "exact-app/app.test.contract" in pull["files"]
     results.append(case("groma-103", "groma", {"missing_test_warning": warning},
-                        {"missing_test_warning": production and not tests},
+                        {"missing_test_warning": missing_test(pull["files"])},
                         pr=103, revision=pull["merge_commit"], evidence=source,
                         disposition="false alarm, advisory", stage="ci", policy="advisory"))
     return results
+
+
+def check_result(status, defective, required=False):
+    if status in ("execution error", "skip", "missing"):
+        return status
+    if status == "pass":
+        return "missed failure" if defective else "true negative"
+    if status != "fail":
+        raise ValueError(f"unknown check result: {status}")
+    if defective:
+        return "caught"
+    return "unnecessary block" if required else "false alarm"
 
 
 def defect_replay(root):
@@ -205,7 +225,7 @@ def defect_replay(root):
             raise ValueError(f"#290 {revision}: unknown outcome, recheck both suites")
         results.append(case(f"checks-{revision}", "checks", "fixed", label, pr=pr,
                             revision=revision, evidence=source, stage="ci", policy="defect replay",
-                            disposition="missed failure" if label == "defective" else "true negative",
+                            disposition=check_result("pass", label == "defective"),
                             exclusions=["unrelated Omarchy execution error"]))
     return results
 
@@ -213,10 +233,10 @@ def defect_replay(root):
 def controls(cases):
     """Deliberately corrupt one field of each known answer. Never enter observed totals."""
     fixtures = []
-    def pair(surface, name, correct, wrong):
+    def pair(surface, name, correct, wrong, *, key=None):
         for passed, value in ((True, correct), (False, wrong)):
             fixtures.append(case(f"{name}-{'valid' if passed else 'invalid'}", surface,
-                                 value, correct, policy="control", should_pass=passed,
+                                 value, correct if key is None else key, policy="control", should_pass=passed,
                                  exclusions=["control"], evidence="tools/evidence/pilot_history.py"))
 
     coverage = next(c["expected"] for c in cases if c["case"] == "coverage-307")
@@ -225,15 +245,33 @@ def controls(cases):
         changed[i] = 0 if i >= 4 else "0" * len(changed[i])
         pair("diff-cover", field, coverage, changed)
     pair("diff-cover", "skipped", None, 100)
-    pair("groma", "mixed", ["production", "test"], ["production", "production"])
-    pair("self-review", "skipped-skill", [], ["skipped"])
-    pair("self-review", "unknown-skill", [], ["unknown"])
-    pair("self-review", "fixed-before-pr", {"misses": []}, {"misses": ["pr313-1"]})
-    pair("independent", "same-head-union", ["A"], ["A", "A"])
-    pair("independent", "unequal-heads", None, 0)
-    pair("independent", "failed-assignment", 10, 9)
-    pair("checks", "known-bug", "defective", "fixed")
-    for status in ("unnecessary block", "execution error", "skip", "missing"):
-        pair("checks", status, status, "false alarm")
-    pair("checks", "advisory-block", False, True)
+    pair("groma", "mixed", missing_test(["exact-app/app.contract", "exact-app/app.test.contract"]),
+         missing_test(["exact-app/app.contract"]), key=False)
+    skill = next(r for r in cases if r["case"] == "pr313-1")
+    for name, reviewer in (("skipped-skill", "skipped"), ("unknown-skill", None)):
+        pair("self-review", name, skill["actual"], reviewer, key=skill["expected"])
+
+    # Same behavior on one head. Change one fact at a time in the saved submission.
+    head = skill["revision"]
+    finding = {"stage": "post-pr", "id": "agent-1", "reviewer": "codex", "same_as": None,
+               "reviewed_sha": head, "verdict_by": "owner", "verdict": "real code bug"}
+    shared = finding | {"reviewer": "claude", "id": "agent-2", "same_as": "agent-1"}
+    fixed = finding | {"stage": "self-review", "resolution": "fixed"}
+    done = {"codex", "claude"}
+    def union(rows, completed=done):
+        return compare_head(rows, head, completed, "codex")["union"]
+    pair("self-review", "fixed-before-pr", union([fixed, shared]), union([shared]), key=0)
+    pair("independent", "same-head-union", union([finding, shared]),
+         union([finding, shared | {"same_as": None}]), key=1)
+    pair("independent", "unequal-heads", union([finding], {"codex"}), union([finding]))
+    attempts = next(c for c in cases if c["case"] == "attempts")
+    pair("independent", "failed-assignment", attempts["actual"], [12, 12, 0], key=attempts["expected"])
+    pair("checks", "known-bug", check_result("pass", True), check_result("pass", False),
+         key="missed failure")
+    pair("checks", "unnecessary block", check_result("fail", False, required=True),
+         check_result("fail", False), key="unnecessary block")
+    for status in ("execution error", "skip", "missing"):
+        pair("checks", status, check_result(status, False), check_result("fail", False), key=status)
+    pair("checks", "advisory-block", check_result("fail", False),
+         check_result("fail", False, required=True), key="false alarm")
     return fixtures

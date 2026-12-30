@@ -1947,13 +1947,14 @@ def _collect_optional_gap_warnings(
             )
     for item in report["pending_cohorts"]:
         warnings.append(f"pending cohort {item['cohort_id']}: {item['coverage']}")
+    warnings.extend(note for note in report["offline_pilot"] if " unavailable " in note)
     return warnings
 
 
 # Receipts are optional, frozen observations, never inputs to the Polars metrics.
 # Pin both separately. A missing or altered receipt must not discard native results.
 PILOT_RECEIPTS = {
-    "history": "5366fdf132383db69d7d695b849e3e3be940adc92814cb771fcf44a9a3553b30",
+    "history": "943f6385899344107512e2b38610221a3a0cf04594a5ab5580e4dec666b3eaf9",
     "m6": "e5ca596ed1a107a4086e1d0df28004041d09ad3629db8399db6da8b35e8908fa",
 }
 

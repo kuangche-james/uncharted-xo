@@ -27,9 +27,12 @@ class Trial(unittest.TestCase):
         cohort.update(version=2, cohort="m6", pull_requests=cohort["pull_requests"][:2])
         for pr, entry in zip((386, 389), cohort["pull_requests"], strict=True):
             name = f"pr-{pr}.attempts.jsonl"
-            attempts = (ROOT / COHORT).parent.parent / name
-            shutil.copyfile(attempts, folder.parent / name)
-            head = json.loads(attempts.read_text().splitlines()[0])["head_sha"]
+            sample = (ROOT / "docs/reviews/m5/pr-307.attempts.jsonl").read_text()
+            attempts = [r for r in map(json.loads, sample.splitlines()) if r["reviewer"] == "claude"]
+            (folder.parent / name).write_text("".join(
+                json.dumps(dict(r, pull_request=pr, milestone=6)) + "\n" for r in attempts
+            ))
+            head = attempts[0]["head_sha"]
             line = 305 if pr == 386 else 364
             xml = (
                 '<root><class filename="engine.py"/><class filename="_taipei.py"/>'
@@ -66,6 +69,8 @@ class Trial(unittest.TestCase):
         self.assertEqual([], checks["duplicate"]["actual"]["protection"])
         for name in ("wrong-test", "wrong-revision", "wrong-mutation", "wrong-reason"):
             self.assertFalse(checks[name]["should_pass"])
+            self.assertEqual([], checks[name]["actual"]["protection"], name)
+        self.assertEqual([], checks["withheld"]["actual"]["protection"])
         for name in ("mismatch", "duplicate", "leaked", "dropped", "existing", "false-bug"):
             self.assertFalse(checks[name]["should_pass"])
         for case in controls:
@@ -96,8 +101,35 @@ class Trial(unittest.TestCase):
         self.assertEqual(cases[1]["actual"], cases[1]["expected"])
         self.assertEqual(1, summary["eligible"])
 
-    def test_lost_baseline_does_not_give_partial_results(self):
+    def assert_only_first_unverified(self):
+        cases, _, summary = trial(self.root)
+        self.assertEqual("unverified", cases[0]["disposition"])
+        self.assertTrue(cases[0]["exclusions"])
+        self.assertNotEqual(cases[0]["actual"], cases[0]["expected"])
+        self.assertEqual(cases[1]["actual"], cases[1]["expected"])
+        self.assertEqual(1, summary["eligible"])
+        self.assertEqual(0.5, summary["evidence_completeness"]["rate"])
+
+    def test_lost_baseline_only_excludes_its_own_case(self):
         path = (self.root / COHORT).parent.parent / "pr-386.attempts.jsonl"
         path.write_text(path.read_text().splitlines()[0] + "\n")
-        with self.assertRaisesRegex(ValueError, "baseline"):
-            trial(self.root)
+        self.assert_only_first_unverified()
+
+    def test_corrupt_or_missing_xml_only_excludes_its_own_case(self):
+        path = (self.root / COHORT).parent / "pr-386.xml.gz"
+        for data in (gzip.compress(b"<root/>"), gzip.compress(b"<"), b"corrupt", b"\x1f\x8b"):
+            with self.subTest(data=data):
+                path.write_bytes(data)
+                self.assert_only_first_unverified()
+        path.unlink()
+        self.assert_only_first_unverified()
+
+    def test_unknown_hint_exposure_cannot_earn_protection(self):
+        path = self.root / EXAMPLE
+        example = json.loads(path.read_bytes())
+        example["pull_requests"][2]["follow_up"]["hints_shown"] = None
+        path.write_text(json.dumps(example))
+        _, controls, _ = trial(self.root)
+        fallback = next(c for c in controls if c["case"] == "fallback")
+        self.assertFalse(fallback["actual"]["valid"])
+        self.assertEqual([], fallback["actual"]["protection"])

@@ -1,4 +1,7 @@
 """Offline adapter tests. The separately installed Promptfoo pilot stays outside CI."""
+import json
+import shutil
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -8,8 +11,33 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class HistoryTest(unittest.TestCase):
+    def setUp(self):
+        # Exercise the Markdown readers on small fixture tables. The live M5
+        # narratives can change without making the advisory pilot a PR check.
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        for folder in ("docs/reviews/m5", "tools/evidence/examples/diff-cover"):
+            shutil.copytree(ROOT / folder, self.root / folder)
+        for filename in ("report.json", "pulls.jsonl"):
+            path = Path("docs/evidence/m6") / filename
+            (self.root / path).parent.mkdir(exist_ok=True, parents=True)
+            shutil.copyfile(ROOT / path, self.root / path)
+        docs = self.root / "docs/evidence/m5"
+        docs.mkdir()
+        (docs / "defect-replay.md").write_text("".join(
+            f"| `{rev}` | state | 1 passed | 1 passed |\n"
+            for rev in ("496d71a", "ae2e46a", "d31df04", "87b21ae", "cb93be1")
+        ))
+        examples = json.loads((ROOT / "tools/evidence/examples/diff-cover/cohort.json").read_bytes())
+        table = ["| `7095dd7` | contract |", "| PR 156 | 35 of 39 |", "| PR 307 | 59 of 61 |"]
+        for item in examples["pull_requests"]:
+            cov = item["coverage"]
+            table.append(f"| PR {item['pull_request']} | `{cov['base']}` | `{cov['tested']}` |")
+        (docs / "pr-analysis.md").write_text("\n".join(table))
+
     def test_slot_and_finding_reconciliation(self):
-        cases, _, summary = historical(ROOT)
+        cases, _, summary = historical(self.root)
         self.assertEqual(summary["sample"], [307, 308, 313, 310, 314])
         self.assertEqual(summary["attempts"], 14)
         self.assertEqual(summary["timed_out"], 2)
@@ -21,10 +49,12 @@ class HistoryTest(unittest.TestCase):
         self.assertEqual([c["case"] for c in cases if c["policy"] == "m5_two_reviewers" and c["actual"] != c["expected"]], [])
 
     def test_advisories_and_defect_replay_use_separate_labels(self):
-        cases, controls, summary = historical(ROOT)
+        cases, controls, summary = historical(self.root)
         failed = [c["case"] for c in cases if c["actual"] != c["expected"]]
         self.assertEqual(failed, ["groma-103", "checks-496d71a", "checks-ae2e46a", "checks-87b21ae"])
         self.assertEqual(summary["checks"]["recall"]["denominator"], 3)
+        self.assertEqual(summary["groma"]["false_positive_rate"],
+                         {"numerator": 1, "denominator": 1, "rate": 1})
         self.assertEqual(summary["checks"]["false_positive_rate"]["denominator"], 2)
         for surface in ("diff-cover", "groma", "self-review", "independent", "checks"):
             self.assertEqual({c["should_pass"] for c in controls if c["surface"] == surface},
@@ -46,7 +76,6 @@ class IntakeTest(unittest.TestCase):
         self.assertEqual(reconcile("history", [row, control], [True, False]), [])
 
     def test_engine_cannot_claim_a_different_installed_version(self):
-        import tempfile
 
         from pilot import pinned_version
         with tempfile.TemporaryDirectory() as tmp:

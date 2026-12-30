@@ -1,11 +1,12 @@
 """Read the #341 snapshot and replay saved outputs for #355. No trial sessions run here."""
 
 import gzip
+import zlib
 from hashlib import sha256
 from pathlib import Path
 
 import diff_cover_cohort as native
-from diff_cover_trial import SOURCE, read_hits
+from diff_cover_trial import SOURCE, Unusable, read_hits
 from review_attempts import read_jsonl
 
 COHORT = "docs/reviews/m6/diff-cover-trial/cohort.json"
@@ -57,6 +58,18 @@ def _case(entry, name, actual, expected):
 
 
 def _intake(root, entry):
+    try:
+        return _recount(root, entry)
+    except (OSError, EOFError, zlib.error, ValueError, Unusable) as error:
+        # Keep the enrollment visible without making unreadable evidence look eligible.
+        pr = entry["pull_request"]
+        case = _case(entry, f"intake-{pr}", {"verified": False}, {"verified": True})
+        case.update(stage="intake", disposition="unverified",
+                    exclusions=[f"#{pr}: unverified report or baseline ({type(error).__name__})"])
+        return case
+
+
+def _recount(root, entry):
     pr = entry["pull_request"]
     folder = (root / COHORT).parent
     attempts = read_jsonl((folder.parent / f"pr-{pr}.attempts.jsonl").read_text())
@@ -78,6 +91,8 @@ def _intake(root, entry):
     missed, measurable = {}, 0
     for filename, lines in ADDED[pr].items():
         path = SOURCE + filename
+        if path not in hits:
+            raise ValueError(f"#{pr}: coverage missing {path}")
         measured = sorted(set(lines).intersection(hits[path]))
         measurable += len(measured)
         if lost := [line for line in measured if not hits[path][line]]:
@@ -164,16 +179,27 @@ def _metrics(entries):
         gains = sum(bool(s[name]) for s in scores)
         result[name + "_assigned"] = _rate(gains, len(entries))
         result[name + "_completed"] = _rate(gains, rows["Completed"])
-        result[name + "_unknown"] = sum(not known(e) and not s[name]
+        result[name + "_unknown"] = sum((not s["valid"] or not known(e)) and not s[name]
                                         for e, s in zip(entries, scores, strict=True))
     return result
+
+
+# Only the documented #307 demonstration has independent mutation evidence in v2.
+FALLBACK_PROOF = [
+    "test_an_impossible_version_date_falls_back_to_the_sensor_time",
+    "307-1-a", "5f5b031eee6d8e31f6b213deb9e14f7aaa64886d",
+    "ValueError: month must be in 1..12 instead of the fallback time", "new protection",
+]
 
 
 def _score(entry):
     """Retain failed draws. A credited behavior needs a sealed baseline and valid proof."""
     follow = entry["follow_up"] or {}
     assigned = native.assigned(entry)
-    valid = assigned and not native.follow_up_problems(entry) and native.comparable(entry)
+    valid = (
+        assigned and not native.follow_up_problems(entry) and native.comparable(entry)
+        and follow["hints_shown"] is (follow["group"] == "B") and follow["prompt_version"] == 1
+    )
     defects, protection, proof = set(), set(), []
     for finding in native.credited(entry) if valid else ():
         if native.finding_problems(finding, entry["coverage"]):
@@ -186,8 +212,11 @@ def _score(entry):
             outcome = native.mutation_outcome(mutation)
             proof.append([test["name"], mutation["id"], mutation["revision"],
                           mutation["expected_failure"], outcome])
-            if (mutation["revision"] == (test["revision"] or entry["coverage"]["tested"])
-                    and outcome == "new protection" and finding["verdict"] in native.REAL):
+            if (
+                entry["pull_request"] == 307 and finding["behavior"] == "airbox-impossible-date"
+                and proof[-1] == FALLBACK_PROOF and finding["verdict"] in native.REAL
+                and mutation["revision"] == (test["revision"] or entry["coverage"]["tested"])
+            ):
                 protection.add(finding["behavior"])
     return {
         "valid": valid, "group": follow.get("group"), "shown": follow.get("hints_shown"),
@@ -207,11 +236,7 @@ def _controls(root):
     }
     correct = baseline | {
         "protection": ["airbox-impossible-date"],
-        "proof": [[
-            "test_an_impossible_version_date_falls_back_to_the_sensor_time",
-            "307-1-a", "5f5b031eee6d8e31f6b213deb9e14f7aaa64886d",
-            "ValueError: month must be in 1..12 instead of the fallback time", "new protection",
-        ]],
+        "proof": [FALLBACK_PROOF],
     }
     uncompleted = baseline | {"group": "A", "shown": False, "status": "quota_exhausted"}
 

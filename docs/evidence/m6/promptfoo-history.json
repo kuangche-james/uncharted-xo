@@ -728,6 +728,13 @@
       "numerator": 0,
       "rate": null
     },
+    "groma": {
+      "false_positive_rate": {
+        "denominator": 1,
+        "numerator": 1,
+        "rate": 1.0
+      }
+    },
     "heads": [
       {
         "additional": 0,

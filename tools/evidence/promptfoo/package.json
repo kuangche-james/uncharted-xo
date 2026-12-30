@@ -1,5 +1,6 @@
 {
   "name": "promptfoo-pilot",
+  "packageManager": "npm@11.19.1",
   "private": true,
   "dependencies": {
     "promptfoo": "0.128.0"
