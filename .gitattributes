@@ -2,5 +2,5 @@
 docs/evidence/m6/** -text
 docs/reviews/m4/** -text
 docs/reviews/m5/** -text
-# Its report names its SHA-256.
-docs/reviews/m6/diff-cover-trial/cohort.json -text
+# Each trial report names its snapshot SHA-256.
+docs/reviews/m6/diff-cover-trial/cohort*.json -text

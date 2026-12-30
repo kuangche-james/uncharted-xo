@@ -7,7 +7,7 @@
 ```sh
 python3 -B tools/evidence/diff_cover_trial.py check HEAD TESTED coverage.xml > check.json
 python3 -B tools/evidence/diff_cover_trial.py draw PULL_REQUEST COMMENT_ID check.json
-python3 -B tools/evidence/diff_cover_trial.py report docs/reviews/m6/diff-cover-trial/cohort.json
+python3 -B tools/evidence/diff_cover_trial.py report docs/reviews/m6/diff-cover-trial/cohort-v3.json
 ```
 
 ## Which PRs
@@ -36,7 +36,9 @@ The agent that drives the PR does all of this, except where the owner is named.
 
 ## The cohort
 
-[docs/reviews/m6/diff-cover-trial/cohort.json](../../docs/reviews/m6/diff-cover-trial/cohort.json) is the versioned, sanitized export that [#355](https://github.com/kuangche-james/uncharted-xo/issues/355) reads. The coverage report of each PR in a group goes beside it as `pr-<n>.xml.gz`, because GitHub's copy is gone after a day. Update both in the [batch archive PR](../../docs/reviews/README.md#archive-prs), and raise `version` each time. [The example](examples/diff-cover/cohort.json) shows a filled one. Only the coverage of #156 and #307 and the mutation run of #307 are real, as each `note` says, and none of it counts.
+Use [cohort v3](../../docs/reviews/m6/diff-cover-trial/cohort-v3.json) for the M7 handoff. The [v2 snapshot](../../docs/reviews/m6/diff-cover-trial/cohort.json) stays at its original path because the saved [Promptfoo replay](../../docs/evidence/m6/promptfoo.md) checks its digest. Keep each coverage report alongside the cohort as `pr-<n>.xml.gz`. GitHub's copy expires after a day. In the next [batch archive PR](../../docs/reviews/README.md#archive-prs), copy the current intake to `cohort-v<N>.json` with the next version number (v4 after v3). Set `version` to that number and keep all previous enrollments. Update the report command and the links in both guides. The report test checks each snapshot and the latest version named by the guides.
+
+[The example](examples/diff-cover/cohort.json) shows a filled one. Only the coverage of #156 and #307 and the mutation run of #307 are real, as each `note` says, and none of it counts.
 
 Each PR has every field below. `null` means unknown or not applicable.
 
