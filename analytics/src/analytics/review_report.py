@@ -1993,6 +1993,27 @@ def _pilot_notes(root_fd: int, manifest_sha: str) -> list[str]:
     return notes
 
 
+# Reference rows for the #256 freeze, captured with calculation 1.0.0 (#266).
+# A correction to the evidence gets its own manifest and reference values.
+FROZEN_MANIFEST_SHA = "02381a8421f0bcddea1b68bf4286207d941c544c6acc4f8d6cf106e70c924355"
+NORMALIZED_SHA = {
+    "merges": "352ea72d2b0a0d0f3fad00a10b890708419f40a485046b5cb931aad187628ca2",
+    "findings": "f78b806b8fd5be3458ccd6d70722696ab83002ef8f896307e15e4d909fdd4c2c",
+    "events": "88a055ad429c36c2241a6a12ebc57511c64ac09d2fbe7a429399325311d67735",
+    "attempts": "9a4e19e97fc4a973d6dd3be56376da831209e26bb18b4089e161115f5f611c70",
+}
+
+
+def _check_rows(name: str, frame: pl.DataFrame) -> None:
+    """Check every row, including duplicates, independently of Polars group order."""
+    rows = sorted(
+        json.dumps(row, sort_keys=True, allow_nan=False, default=datetime.isoformat)
+        for row in frame.iter_rows(named=True)
+    )
+    if hashlib.sha256("\n".join(rows).encode()).hexdigest() != NORMALIZED_SHA[name]:
+        raise ReviewReportError(f"normalized {name} differ from the frozen calculation")
+
+
 def build_report(root: Path) -> dict[str, Any]:
     """Validate #256's frozen evidence under root and compute the M6 report with Polars."""
     root_fd = _open_dir_nofollow(root, allow_root_symlink=True)
@@ -2007,6 +2028,12 @@ def build_report(root: Path) -> dict[str, Any]:
     pr_files, findings_df = _load_review_files(verified)
     attempt_files, events_df = _load_attempt_files(verified)
     attempts_df = _reduce_attempts_df(events_df)
+
+    if manifest_sha == FROZEN_MANIFEST_SHA:
+        _check_rows("merges", pulls_df)
+        _check_rows("findings", findings_df)
+        _check_rows("events", events_df)
+        _check_rows("attempts", attempts_df)
 
     milestones_out: list[dict[str, Any]] = []
     for window in manifest["milestones"]:

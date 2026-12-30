@@ -1,7 +1,6 @@
 """Rebuild the two M6 reports offline, without writing any reference files (#266)."""
 
 import argparse
-import json
 import sys
 from pathlib import Path
 
@@ -14,7 +13,7 @@ def main():
     root = parser.parse_args().root.resolve()
     # Install the filter before importing Polars or starting any worker threads.
     deny_network()
-    print("Network denied (IPv4 and IPv6 probes passed)")
+    print("Network denied (IPv4 and IPv6 probes passed)", flush=True)
     from analytics import review_report
 
     # #258 validates the #256 manifest and all its files before calculating anything.
@@ -25,7 +24,7 @@ def main():
 
     report = production_report.build_report(root)
     outputs = {
-        "production-sample.json": json.dumps(report, indent=2) + "\n",
+        "production-sample.json": production_report.render_json(report),
         "production-sample.md": production_report.render_markdown(report),
     }
     for name, text in outputs.items():
