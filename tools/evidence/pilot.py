@@ -1,15 +1,13 @@
 """Replay one sealed Git snapshot with Promptfoo, offline. Print a receipt only on success."""
 import argparse
-import ctypes as ct
-import errno
 import json
 import shutil
-import socket
 import subprocess
 import tempfile
 from hashlib import sha256
 from pathlib import Path
 
+from offline import deny_network
 from pilot_history import REPORT, historical
 from pilot_trial import COHORT, EXAMPLE, INTAKE, trial
 
@@ -21,30 +19,6 @@ SNAPSHOTS = {
                 "02381a8421f0bcddea1b68bf4286207d941c544c6acc4f8d6cf106e70c924355"),
     "m6": (COHORT, "7d2f192d4e4e783e03d3027a892f2a8c224abe5e1dba6edef8a9f80240322c2d"),
 }
-
-
-def deny_network():
-    """Linux libseccomp. The process and its children can no longer open network sockets."""
-    lib = ct.CDLL("libseccomp.so.2")
-    lib.seccomp_init.restype = ct.c_void_p
-    ctx = ct.c_void_p(lib.seccomp_init(0x7fff0000))  # SCMP_ACT_ALLOW
-    if not ctx:
-        raise RuntimeError("seccomp init failed")
-    try:
-        for name in (b"socket", b"connect", b"io_uring_setup"):
-            nr = lib.seccomp_syscall_resolve_name(name)
-            if nr < 0 or lib.seccomp_rule_add(ctx, 0x50000 | errno.EPERM, nr, 0):
-                raise RuntimeError(f"cannot deny {name!r}")
-        if lib.seccomp_load(ctx):
-            raise RuntimeError("cannot enforce offline execution")
-    finally:
-        lib.seccomp_release(ctx)
-    for family in (socket.AF_INET, socket.AF_INET6):
-        try:
-            with socket.socket(family):
-                raise RuntimeError("network was not denied")
-        except PermissionError:
-            pass
 
 
 def snapshot(cohort, root):

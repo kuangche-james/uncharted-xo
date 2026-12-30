@@ -39,6 +39,11 @@ UNREAD = ("docs/*", ".agents/*")
 # Except these docs, which tools/evidence/ (#256, #341) and analytics/review_report.py (#258) check.
 FROZEN = ("docs/evidence/m6/*", "docs/reviews/m4/*", "docs/reviews/m5/*")
 CHECKED = (*FROZEN, "docs/reviews/m6/diff-cover-trial/*")
+# The analytics suite runs the offline rebuild with the locked Polars installation.
+REBUILD = tuple(f"tools/evidence/{name}.py" for name in (
+    "rebuild", "offline", "production_report", "frozen", "production_sample",
+    "docs_only", "review_attempts",
+))
 
 
 class Lint(NamedTuple):
@@ -101,7 +106,7 @@ SUITES = {
          "infra/gcp/test/run.sh"],
     ),
     "analytics": (
-        ["analytics/*", *FROZEN],
+        ["analytics/*", *FROZEN, *REBUILD],
         [Lint(f"cd analytics && .venv/bin/{RUFF} --no-fix --no-fix-only",
               f"cd analytics && uv sync --locked && uv run {RUFF}"),
          "cd analytics && uv run pytest"],

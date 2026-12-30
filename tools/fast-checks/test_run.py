@@ -139,7 +139,8 @@ wait
 
     def test_frozen_evidence_runs_the_suites_that_read_it(self):
         cases = (
-            ("tools/evidence/frozen.py", {"review-checks", "git-hooks"}),
+            ("tools/evidence/frozen.py", {"review-checks", "git-hooks", "analytics"}),
+            ("tools/evidence/rebuild.py", {"review-checks", "git-hooks", "analytics"}),
             ("docs/reviews/m4/pr-147.jsonl", {"review-checks", "git-hooks", "analytics"}),
             ("docs/reviews/m5/pr-313.attempts.jsonl", {"review-checks", "git-hooks", "analytics"}),
             ("docs/evidence/m6/inventory.md", {"review-checks", "git-hooks", "analytics"}),
