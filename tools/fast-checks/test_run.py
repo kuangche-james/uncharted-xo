@@ -135,13 +135,17 @@ wait
         self.assertRegex(self.out, r"skipped +omarchy +no change it checks under .*analytics/")
 
     def test_a_change_to_the_frozen_evidence_runs_the_suite_that_checks_it(self):
-        for path in ("docs/reviews/m4/pr-147.jsonl", "docs/evidence/m6/inventory.md",
-                     "docs/reviews/m6/diff-cover-trial/cohort.json"):  # fmt: skip
+        cases = (
+            ("docs/reviews/m4/pr-147.jsonl", {"review-checks", "analytics"}),
+            ("docs/evidence/m6/inventory.md", {"review-checks", "analytics"}),
+            ("docs/reviews/m6/diff-cover-trial/cohort.json", {"review-checks"}),
+        )
+        for path, expected in cases:
             with self.subTest(path):
                 self.write(path, "text\n")
 
                 self.assertEqual(self.run_checks(), 0, self.out)
-                self.assertEqual(self.suites("passed"), {"review-checks"})
+                self.assertEqual(self.suites("passed"), expected)
                 (self.repo / path).unlink()
 
     def test_archive_staging_checks_use_the_repository_ignore_rules(self):

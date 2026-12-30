@@ -35,9 +35,9 @@ SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
 # No suite reads these either, though a change to them is not docs-only.
 UNREAD = ("docs/*", ".agents/*")
-# Except these docs, which the tests in tools/evidence/ check (#256, #341).
-CHECKED = ("docs/evidence/m6/*", "docs/reviews/m4/*", "docs/reviews/m5/*",
-           "docs/reviews/m6/diff-cover-trial/*")
+# Except these docs, which tools/evidence/ (#256, #341) and analytics/review_report.py (#258) check.
+FROZEN = ("docs/evidence/m6/*", "docs/reviews/m4/*", "docs/reviews/m5/*")
+CHECKED = (*FROZEN, "docs/reviews/m6/diff-cover-trial/*")
 
 # Each suite: the paths it depends on, and its commands. `*` crosses folders. A path that no
 # suite names, such as this file, runs them all. Quick suites come first.
@@ -87,7 +87,7 @@ SUITES = {
          "infra/gcp/test/run.sh"],
     ),
     "analytics": (
-        ["analytics/*"],
+        ["analytics/*", *FROZEN],
         ["cd analytics && uv sync --locked && uv run ruff check .",
          "cd analytics && uv run pytest"],
     ),

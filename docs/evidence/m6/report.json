@@ -1,0 +1,4197 @@
+{
+  "calculation_version": "1.0.0",
+  "cohorts": [
+    {
+      "attempts": {
+        "assignments_final_head": 10,
+        "assignments_total": 12,
+        "attempt_completion_rate": {
+          "denominator": 14,
+          "numerator": 12,
+          "rate": 0.8571428571428571
+        },
+        "by_reviewer": [
+          {
+            "assignments_final_head": 4,
+            "assignments_total": 4,
+            "attempt_completion_rate": {
+              "denominator": 6,
+              "numerator": 4,
+              "rate": 0.6666666666666666
+            },
+            "completed": 4,
+            "completed_on_final_head": 4,
+            "disputed_status_attempts": 0,
+            "final_head_completion_rate": {
+              "denominator": 4,
+              "numerator": 4,
+              "rate": 1.0
+            },
+            "made_stale": 0,
+            "made_stale_invalidated_after_completion": 0,
+            "made_stale_superseded": 0,
+            "other_statuses": {
+              "ambiguous": 0,
+              "failed": 0,
+              "pending": 0,
+              "quota_exhausted": 0,
+              "unavailable": 0
+            },
+            "retries": 2,
+            "reviewer": "antigravity",
+            "stale_rate": {
+              "denominator": 6,
+              "numerator": 0,
+              "rate": 0.0
+            },
+            "started": 6,
+            "timed_out": 2,
+            "timeout_rate": {
+              "denominator": 6,
+              "numerator": 2,
+              "rate": 0.3333333333333333
+            }
+          },
+          {
+            "assignments_final_head": 3,
+            "assignments_total": 4,
+            "attempt_completion_rate": {
+              "denominator": 4,
+              "numerator": 4,
+              "rate": 1.0
+            },
+            "completed": 4,
+            "completed_on_final_head": 3,
+            "disputed_status_attempts": 0,
+            "final_head_completion_rate": {
+              "denominator": 3,
+              "numerator": 3,
+              "rate": 1.0
+            },
+            "made_stale": 1,
+            "made_stale_invalidated_after_completion": 1,
+            "made_stale_superseded": 0,
+            "other_statuses": {
+              "ambiguous": 0,
+              "failed": 0,
+              "pending": 0,
+              "quota_exhausted": 0,
+              "unavailable": 0
+            },
+            "retries": 0,
+            "reviewer": "claude",
+            "stale_rate": {
+              "denominator": 4,
+              "numerator": 1,
+              "rate": 0.25
+            },
+            "started": 4,
+            "timed_out": 0,
+            "timeout_rate": {
+              "denominator": 4,
+              "numerator": 0,
+              "rate": 0.0
+            }
+          },
+          {
+            "assignments_final_head": 3,
+            "assignments_total": 4,
+            "attempt_completion_rate": {
+              "denominator": 4,
+              "numerator": 4,
+              "rate": 1.0
+            },
+            "completed": 4,
+            "completed_on_final_head": 3,
+            "disputed_status_attempts": 0,
+            "final_head_completion_rate": {
+              "denominator": 3,
+              "numerator": 3,
+              "rate": 1.0
+            },
+            "made_stale": 1,
+            "made_stale_invalidated_after_completion": 1,
+            "made_stale_superseded": 0,
+            "other_statuses": {
+              "ambiguous": 0,
+              "failed": 0,
+              "pending": 0,
+              "quota_exhausted": 0,
+              "unavailable": 0
+            },
+            "retries": 0,
+            "reviewer": "codex",
+            "stale_rate": {
+              "denominator": 4,
+              "numerator": 1,
+              "rate": 0.25
+            },
+            "started": 4,
+            "timed_out": 0,
+            "timeout_rate": {
+              "denominator": 4,
+              "numerator": 0,
+              "rate": 0.0
+            }
+          }
+        ],
+        "completed": 12,
+        "completed_on_final_head": 10,
+        "completeness": {
+          "denominator": 5,
+          "numerator": 5,
+          "rate": 1.0
+        },
+        "coverage": "complete",
+        "disputed_status_attempts": 0,
+        "empty_record_prs": [],
+        "extra_exempt_observed_prs": [],
+        "final_head_completion_rate": {
+          "denominator": 10,
+          "numerator": 10,
+          "rate": 1.0
+        },
+        "made_stale": 2,
+        "made_stale_invalidated_after_completion": 2,
+        "made_stale_superseded": 0,
+        "missing_record_prs": [],
+        "observed_files": 5,
+        "other_statuses": {
+          "ambiguous": 0,
+          "failed": 0,
+          "pending": 0,
+          "quota_exhausted": 0,
+          "unavailable": 0
+        },
+        "retries": 2,
+        "stale_rate": {
+          "denominator": 14,
+          "numerator": 2,
+          "rate": 0.14285714285714285
+        },
+        "started": 14,
+        "timed_out": 2,
+        "timeout_rate": {
+          "denominator": 14,
+          "numerator": 2,
+          "rate": 0.14285714285714285
+        },
+        "unattributed_reviewer_attempts": 0
+      },
+      "cohort_id": "m5_production_sample",
+      "delivery_time": {
+        "all_merged": {
+          "coverage": "complete",
+          "excluded_count": 0,
+          "exclusions": {},
+          "median_minutes": 59.07,
+          "median_seconds": 3544.0,
+          "p90_minutes": 73.71,
+          "p90_seconds": 4422.4,
+          "population": 5
+        },
+        "non_docs_non_bot": {
+          "coverage": "complete",
+          "excluded_count": 0,
+          "exclusions": {
+            "bot": 0,
+            "docs_only": 0
+          },
+          "median_minutes": 59.07,
+          "median_seconds": 3544.0,
+          "p90_minutes": 73.71,
+          "p90_seconds": 4422.4,
+          "population": 5
+        }
+      },
+      "description": "#241 first five eligible merges in merge order",
+      "distinct_confirmed_defects": {
+        "all_stages": 0,
+        "buckets": {
+          "real_code_bug": 0,
+          "real_doc_error": 0,
+          "real_test_gap": 0
+        },
+        "post_pr_buckets": {
+          "real_code_bug": 0,
+          "real_doc_error": 0,
+          "real_test_gap": 0
+        },
+        "post_pr_only": 0
+      },
+      "distinct_historical_real_findings": {
+        "agent_assessed_groups": 15,
+        "all_stages": 15,
+        "buckets": {
+          "real_code_bug": 9,
+          "real_doc_error": 4,
+          "real_test_gap": 2
+        },
+        "conflicting_groups": [],
+        "owner_confirmed_groups": 0,
+        "owner_disputed_or_overruled_groups": 0,
+        "post_pr_buckets": {
+          "real_code_bug": 0,
+          "real_doc_error": 0,
+          "real_test_gap": 0
+        },
+        "post_pr_only": 0
+      },
+      "findings": {
+        "by_review": [
+          {
+            "distinct_buckets": {
+              "real_code_bug": 6,
+              "real_doc_error": 1,
+              "real_test_gap": 1
+            },
+            "distinct_real": 8,
+            "reviewer": "failure-path-check",
+            "shared_real": 2,
+            "unique_buckets": {
+              "real_code_bug": 4,
+              "real_doc_error": 1,
+              "real_test_gap": 1
+            },
+            "unique_real": 6
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 2,
+              "real_doc_error": 3,
+              "real_test_gap": 0
+            },
+            "distinct_real": 5,
+            "reviewer": "mattpocock-skills:code-review",
+            "shared_real": 0,
+            "unique_buckets": {
+              "real_code_bug": 2,
+              "real_doc_error": 3,
+              "real_test_gap": 0
+            },
+            "unique_real": 5
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 3,
+              "real_doc_error": 0,
+              "real_test_gap": 0
+            },
+            "distinct_real": 3,
+            "reviewer": "ponytail-review",
+            "shared_real": 2,
+            "unique_buckets": {
+              "real_code_bug": 1,
+              "real_doc_error": 0,
+              "real_test_gap": 0
+            },
+            "unique_real": 1
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 0,
+              "real_doc_error": 0,
+              "real_test_gap": 1
+            },
+            "distinct_real": 1,
+            "reviewer": "thermo-nuclear-review",
+            "shared_real": 0,
+            "unique_buckets": {
+              "real_code_bug": 0,
+              "real_doc_error": 0,
+              "real_test_gap": 1
+            },
+            "unique_real": 1
+          }
+        ],
+        "completeness": {
+          "denominator": 5,
+          "numerator": 5,
+          "rate": 1.0
+        },
+        "confirmed_buckets": {
+          "real_code_bug": 0,
+          "real_doc_error": 0,
+          "real_test_gap": 0
+        },
+        "conflicting_groups": [],
+        "coverage": "complete",
+        "disputed_owner_groups": [],
+        "distinct_confirmed_defects": 0,
+        "distinct_historical_real_findings": 15,
+        "empty_record_prs": [],
+        "extra_exempt_observed_prs": [],
+        "groups": 43,
+        "historical_buckets": {
+          "real_code_bug": 9,
+          "real_doc_error": 4,
+          "real_test_gap": 2
+        },
+        "missing_record_prs": [],
+        "observed_files": 5,
+        "raw_real_rows": {
+          "agent": 17,
+          "owner": 0,
+          "total": 17
+        },
+        "rows": 47,
+        "shared_real_groups": 2
+      },
+      "merged_prs": 5,
+      "policy_id": "m5_two_reviewers",
+      "pull_requests": [
+        307,
+        308,
+        313,
+        310,
+        314
+      ],
+      "shared_defects_counted_once": true
+    },
+    {
+      "attempts": {
+        "assignments_final_head": 10,
+        "assignments_total": 14,
+        "attempt_completion_rate": {
+          "denominator": 15,
+          "numerator": 12,
+          "rate": 0.8
+        },
+        "by_reviewer": [
+          {
+            "assignments_final_head": 5,
+            "assignments_total": 7,
+            "attempt_completion_rate": {
+              "denominator": 8,
+              "numerator": 6,
+              "rate": 0.75
+            },
+            "completed": 6,
+            "completed_on_final_head": 5,
+            "disputed_status_attempts": 0,
+            "final_head_completion_rate": {
+              "denominator": 5,
+              "numerator": 5,
+              "rate": 1.0
+            },
+            "made_stale": 1,
+            "made_stale_invalidated_after_completion": 1,
+            "made_stale_superseded": 0,
+            "other_statuses": {
+              "ambiguous": 0,
+              "failed": 0,
+              "pending": 0,
+              "quota_exhausted": 0,
+              "unavailable": 0
+            },
+            "retries": 1,
+            "reviewer": "antigravity",
+            "stale_rate": {
+              "denominator": 8,
+              "numerator": 1,
+              "rate": 0.125
+            },
+            "started": 8,
+            "timed_out": 2,
+            "timeout_rate": {
+              "denominator": 8,
+              "numerator": 2,
+              "rate": 0.25
+            }
+          },
+          {
+            "assignments_final_head": 5,
+            "assignments_total": 7,
+            "attempt_completion_rate": {
+              "denominator": 7,
+              "numerator": 6,
+              "rate": 0.8571428571428571
+            },
+            "completed": 6,
+            "completed_on_final_head": 5,
+            "disputed_status_attempts": 0,
+            "final_head_completion_rate": {
+              "denominator": 5,
+              "numerator": 5,
+              "rate": 1.0
+            },
+            "made_stale": 2,
+            "made_stale_invalidated_after_completion": 1,
+            "made_stale_superseded": 1,
+            "other_statuses": {
+              "ambiguous": 0,
+              "failed": 0,
+              "pending": 0,
+              "quota_exhausted": 0,
+              "unavailable": 0
+            },
+            "retries": 0,
+            "reviewer": "codex",
+            "stale_rate": {
+              "denominator": 7,
+              "numerator": 2,
+              "rate": 0.2857142857142857
+            },
+            "started": 7,
+            "timed_out": 0,
+            "timeout_rate": {
+              "denominator": 7,
+              "numerator": 0,
+              "rate": 0.0
+            }
+          }
+        ],
+        "completed": 12,
+        "completed_on_final_head": 10,
+        "completeness": {
+          "denominator": 5,
+          "numerator": 5,
+          "rate": 1.0
+        },
+        "coverage": "complete",
+        "disputed_status_attempts": 0,
+        "empty_record_prs": [],
+        "extra_exempt_observed_prs": [],
+        "final_head_completion_rate": {
+          "denominator": 10,
+          "numerator": 10,
+          "rate": 1.0
+        },
+        "made_stale": 3,
+        "made_stale_invalidated_after_completion": 2,
+        "made_stale_superseded": 1,
+        "missing_record_prs": [],
+        "observed_files": 5,
+        "other_statuses": {
+          "ambiguous": 0,
+          "failed": 0,
+          "pending": 0,
+          "quota_exhausted": 0,
+          "unavailable": 0
+        },
+        "retries": 1,
+        "stale_rate": {
+          "denominator": 15,
+          "numerator": 3,
+          "rate": 0.2
+        },
+        "started": 15,
+        "timed_out": 2,
+        "timeout_rate": {
+          "denominator": 15,
+          "numerator": 2,
+          "rate": 0.13333333333333333
+        },
+        "unattributed_reviewer_attempts": 0
+      },
+      "cohort_id": "m5_later_eligible",
+      "delivery_time": {
+        "all_merged": {
+          "coverage": "complete",
+          "excluded_count": 0,
+          "exclusions": {},
+          "median_minutes": 21.95,
+          "median_seconds": 1317.0,
+          "p90_minutes": 102.48,
+          "p90_seconds": 6148.6,
+          "population": 5
+        },
+        "non_docs_non_bot": {
+          "coverage": "complete",
+          "excluded_count": 0,
+          "exclusions": {
+            "bot": 0,
+            "docs_only": 0
+          },
+          "median_minutes": 21.95,
+          "median_seconds": 1317.0,
+          "p90_minutes": 102.48,
+          "p90_seconds": 6148.6,
+          "population": 5
+        }
+      },
+      "description": "#241 eligible merges after the first five",
+      "distinct_confirmed_defects": {
+        "all_stages": 0,
+        "buckets": {
+          "real_code_bug": 0,
+          "real_doc_error": 0,
+          "real_test_gap": 0
+        },
+        "post_pr_buckets": {
+          "real_code_bug": 0,
+          "real_doc_error": 0,
+          "real_test_gap": 0
+        },
+        "post_pr_only": 0
+      },
+      "distinct_historical_real_findings": {
+        "agent_assessed_groups": 58,
+        "all_stages": 58,
+        "buckets": {
+          "real_code_bug": 26,
+          "real_doc_error": 26,
+          "real_test_gap": 6
+        },
+        "conflicting_groups": [],
+        "owner_confirmed_groups": 0,
+        "owner_disputed_or_overruled_groups": 0,
+        "post_pr_buckets": {
+          "real_code_bug": 1,
+          "real_doc_error": 0,
+          "real_test_gap": 2
+        },
+        "post_pr_only": 3
+      },
+      "findings": {
+        "by_review": [
+          {
+            "distinct_buckets": {
+              "real_code_bug": 5,
+              "real_doc_error": 19,
+              "real_test_gap": 1
+            },
+            "distinct_real": 25,
+            "reviewer": "mattpocock-skills:code-review",
+            "shared_real": 1,
+            "unique_buckets": {
+              "real_code_bug": 4,
+              "real_doc_error": 19,
+              "real_test_gap": 1
+            },
+            "unique_real": 24
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 15,
+              "real_doc_error": 2,
+              "real_test_gap": 1
+            },
+            "distinct_real": 18,
+            "reviewer": "failure-path-check",
+            "shared_real": 6,
+            "unique_buckets": {
+              "real_code_bug": 10,
+              "real_doc_error": 1,
+              "real_test_gap": 1
+            },
+            "unique_real": 12
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 7,
+              "real_doc_error": 6,
+              "real_test_gap": 1
+            },
+            "distinct_real": 14,
+            "reviewer": "ponytail-review",
+            "shared_real": 6,
+            "unique_buckets": {
+              "real_code_bug": 2,
+              "real_doc_error": 5,
+              "real_test_gap": 1
+            },
+            "unique_real": 8
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 2,
+              "real_doc_error": 0,
+              "real_test_gap": 2
+            },
+            "distinct_real": 4,
+            "reviewer": "antigravity",
+            "shared_real": 1,
+            "unique_buckets": {
+              "real_code_bug": 1,
+              "real_doc_error": 0,
+              "real_test_gap": 2
+            },
+            "unique_real": 3
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 1,
+              "real_doc_error": 0,
+              "real_test_gap": 1
+            },
+            "distinct_real": 2,
+            "reviewer": "thermo-nuclear-review",
+            "shared_real": 0,
+            "unique_buckets": {
+              "real_code_bug": 1,
+              "real_doc_error": 0,
+              "real_test_gap": 1
+            },
+            "unique_real": 2
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 1,
+              "real_doc_error": 0,
+              "real_test_gap": 0
+            },
+            "distinct_real": 1,
+            "reviewer": "ci",
+            "shared_real": 0,
+            "unique_buckets": {
+              "real_code_bug": 1,
+              "real_doc_error": 0,
+              "real_test_gap": 0
+            },
+            "unique_real": 1
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 1,
+              "real_doc_error": 0,
+              "real_test_gap": 0
+            },
+            "distinct_real": 1,
+            "reviewer": "code-review-and-quality",
+            "shared_real": 0,
+            "unique_buckets": {
+              "real_code_bug": 1,
+              "real_doc_error": 0,
+              "real_test_gap": 0
+            },
+            "unique_real": 1
+          }
+        ],
+        "completeness": {
+          "denominator": 5,
+          "numerator": 5,
+          "rate": 1.0
+        },
+        "confirmed_buckets": {
+          "real_code_bug": 0,
+          "real_doc_error": 0,
+          "real_test_gap": 0
+        },
+        "conflicting_groups": [],
+        "coverage": "complete",
+        "disputed_owner_groups": [],
+        "distinct_confirmed_defects": 0,
+        "distinct_historical_real_findings": 58,
+        "empty_record_prs": [],
+        "extra_exempt_observed_prs": [],
+        "groups": 84,
+        "historical_buckets": {
+          "real_code_bug": 26,
+          "real_doc_error": 26,
+          "real_test_gap": 6
+        },
+        "missing_record_prs": [],
+        "observed_files": 5,
+        "raw_real_rows": {
+          "agent": 66,
+          "owner": 0,
+          "total": 66
+        },
+        "rows": 96,
+        "shared_real_groups": 7
+      },
+      "merged_prs": 5,
+      "policy_id": "m5_two_reviewers",
+      "pull_requests": [
+        316,
+        328,
+        330,
+        331,
+        339
+      ],
+      "shared_defects_counted_once": true
+    },
+    {
+      "attempts": {
+        "assignments_final_head": 4,
+        "assignments_total": 4,
+        "attempt_completion_rate": {
+          "denominator": 4,
+          "numerator": 4,
+          "rate": 1.0
+        },
+        "by_reviewer": [
+          {
+            "assignments_final_head": 2,
+            "assignments_total": 2,
+            "attempt_completion_rate": {
+              "denominator": 2,
+              "numerator": 2,
+              "rate": 1.0
+            },
+            "completed": 2,
+            "completed_on_final_head": 2,
+            "disputed_status_attempts": 0,
+            "final_head_completion_rate": {
+              "denominator": 2,
+              "numerator": 2,
+              "rate": 1.0
+            },
+            "made_stale": 0,
+            "made_stale_invalidated_after_completion": 0,
+            "made_stale_superseded": 0,
+            "other_statuses": {
+              "ambiguous": 0,
+              "failed": 0,
+              "pending": 0,
+              "quota_exhausted": 0,
+              "unavailable": 0
+            },
+            "retries": 0,
+            "reviewer": "antigravity",
+            "stale_rate": {
+              "denominator": 2,
+              "numerator": 0,
+              "rate": 0.0
+            },
+            "started": 2,
+            "timed_out": 0,
+            "timeout_rate": {
+              "denominator": 2,
+              "numerator": 0,
+              "rate": 0.0
+            }
+          },
+          {
+            "assignments_final_head": 2,
+            "assignments_total": 2,
+            "attempt_completion_rate": {
+              "denominator": 2,
+              "numerator": 2,
+              "rate": 1.0
+            },
+            "completed": 2,
+            "completed_on_final_head": 2,
+            "disputed_status_attempts": 0,
+            "final_head_completion_rate": {
+              "denominator": 2,
+              "numerator": 2,
+              "rate": 1.0
+            },
+            "made_stale": 0,
+            "made_stale_invalidated_after_completion": 0,
+            "made_stale_superseded": 0,
+            "other_statuses": {
+              "ambiguous": 0,
+              "failed": 0,
+              "pending": 0,
+              "quota_exhausted": 0,
+              "unavailable": 0
+            },
+            "retries": 0,
+            "reviewer": "codex",
+            "stale_rate": {
+              "denominator": 2,
+              "numerator": 0,
+              "rate": 0.0
+            },
+            "started": 2,
+            "timed_out": 0,
+            "timeout_rate": {
+              "denominator": 2,
+              "numerator": 0,
+              "rate": 0.0
+            }
+          }
+        ],
+        "completed": 4,
+        "completed_on_final_head": 4,
+        "completeness": {
+          "denominator": 1,
+          "numerator": 1,
+          "rate": 1.0
+        },
+        "coverage": "complete",
+        "disputed_status_attempts": 0,
+        "empty_record_prs": [],
+        "extra_exempt_observed_prs": [
+          324
+        ],
+        "final_head_completion_rate": {
+          "denominator": 4,
+          "numerator": 4,
+          "rate": 1.0
+        },
+        "made_stale": 0,
+        "made_stale_invalidated_after_completion": 0,
+        "made_stale_superseded": 0,
+        "missing_record_prs": [],
+        "observed_files": 2,
+        "other_statuses": {
+          "ambiguous": 0,
+          "failed": 0,
+          "pending": 0,
+          "quota_exhausted": 0,
+          "unavailable": 0
+        },
+        "retries": 0,
+        "stale_rate": {
+          "denominator": 4,
+          "numerator": 0,
+          "rate": 0.0
+        },
+        "started": 4,
+        "timed_out": 0,
+        "timeout_rate": {
+          "denominator": 4,
+          "numerator": 0,
+          "rate": 0.0
+        },
+        "unattributed_reviewer_attempts": 0
+      },
+      "cohort_id": "m5_other_reviewed",
+      "delivery_time": {
+        "all_merged": {
+          "coverage": "complete",
+          "excluded_count": 0,
+          "exclusions": {},
+          "median_minutes": 17.98,
+          "median_seconds": 1078.5,
+          "p90_minutes": 19.09,
+          "p90_seconds": 1145.3,
+          "population": 2
+        },
+        "non_docs_non_bot": {
+          "coverage": "complete",
+          "excluded_count": 1,
+          "exclusions": {
+            "bot": 0,
+            "docs_only": 1
+          },
+          "median_minutes": 16.58,
+          "median_seconds": 995.0,
+          "p90_minutes": 16.58,
+          "p90_seconds": 995.0,
+          "population": 1
+        }
+      },
+      "description": "Non-sample M5 two-reviewer PRs with attempt records",
+      "distinct_confirmed_defects": {
+        "all_stages": 0,
+        "buckets": {
+          "real_code_bug": 0,
+          "real_doc_error": 0,
+          "real_test_gap": 0
+        },
+        "post_pr_buckets": {
+          "real_code_bug": 0,
+          "real_doc_error": 0,
+          "real_test_gap": 0
+        },
+        "post_pr_only": 0
+      },
+      "distinct_historical_real_findings": {
+        "agent_assessed_groups": 16,
+        "all_stages": 16,
+        "buckets": {
+          "real_code_bug": 0,
+          "real_doc_error": 16,
+          "real_test_gap": 0
+        },
+        "conflicting_groups": [],
+        "owner_confirmed_groups": 0,
+        "owner_disputed_or_overruled_groups": 0,
+        "post_pr_buckets": {
+          "real_code_bug": 0,
+          "real_doc_error": 0,
+          "real_test_gap": 0
+        },
+        "post_pr_only": 0
+      },
+      "findings": {
+        "by_review": [
+          {
+            "distinct_buckets": {
+              "real_code_bug": 0,
+              "real_doc_error": 10,
+              "real_test_gap": 0
+            },
+            "distinct_real": 10,
+            "reviewer": "mattpocock-skills:code-review",
+            "shared_real": 1,
+            "unique_buckets": {
+              "real_code_bug": 0,
+              "real_doc_error": 9,
+              "real_test_gap": 0
+            },
+            "unique_real": 9
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 0,
+              "real_doc_error": 5,
+              "real_test_gap": 0
+            },
+            "distinct_real": 5,
+            "reviewer": "ponytail-review",
+            "shared_real": 2,
+            "unique_buckets": {
+              "real_code_bug": 0,
+              "real_doc_error": 3,
+              "real_test_gap": 0
+            },
+            "unique_real": 3
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 0,
+              "real_doc_error": 3,
+              "real_test_gap": 0
+            },
+            "distinct_real": 3,
+            "reviewer": "failure-path-check",
+            "shared_real": 1,
+            "unique_buckets": {
+              "real_code_bug": 0,
+              "real_doc_error": 2,
+              "real_test_gap": 0
+            },
+            "unique_real": 2
+          }
+        ],
+        "completeness": {
+          "denominator": 2,
+          "numerator": 2,
+          "rate": 1.0
+        },
+        "confirmed_buckets": {
+          "real_code_bug": 0,
+          "real_doc_error": 0,
+          "real_test_gap": 0
+        },
+        "conflicting_groups": [],
+        "coverage": "complete",
+        "disputed_owner_groups": [],
+        "distinct_confirmed_defects": 0,
+        "distinct_historical_real_findings": 16,
+        "empty_record_prs": [],
+        "extra_exempt_observed_prs": [],
+        "groups": 25,
+        "historical_buckets": {
+          "real_code_bug": 0,
+          "real_doc_error": 16,
+          "real_test_gap": 0
+        },
+        "missing_record_prs": [],
+        "observed_files": 2,
+        "raw_real_rows": {
+          "agent": 20,
+          "owner": 0,
+          "total": 20
+        },
+        "rows": 29,
+        "shared_real_groups": 2
+      },
+      "merged_prs": 2,
+      "policy_id": "m5_two_reviewers",
+      "pull_requests": [
+        324,
+        335
+      ],
+      "shared_defects_counted_once": true
+    }
+  ],
+  "m4_reference_cohorts": {
+    "published_17_code_prs": {
+      "coderabbit_exclusive_bugs": 50,
+      "count": 17,
+      "definition": "M4 code PRs in #147-#181 excluding bots, docs/, .agents/, .coderabbit.yaml",
+      "median_minutes": 99.97,
+      "median_seconds": 5998.0,
+      "p90_minutes": 283.48,
+      "p90_seconds": 17008.800000000003,
+      "published_median_minutes": 100,
+      "pull_requests": [
+        181,
+        164,
+        174,
+        153,
+        163,
+        152,
+        165,
+        178,
+        166,
+        177,
+        155,
+        156,
+        157,
+        161,
+        147,
+        176,
+        172
+      ]
+    },
+    "retro_27_ledgers": {
+      "agent_assessed_real_groups": 329,
+      "by_review": [
+        {
+          "distinct_buckets": {
+            "real_code_bug": 35,
+            "real_doc_error": 78,
+            "real_test_gap": 7
+          },
+          "distinct_real": 120,
+          "reviewer": "mattpocock-skills:code-review",
+          "shared_real": 18,
+          "unique_buckets": {
+            "real_code_bug": 31,
+            "real_doc_error": 65,
+            "real_test_gap": 6
+          },
+          "unique_real": 102
+        },
+        {
+          "distinct_buckets": {
+            "real_code_bug": 52,
+            "real_doc_error": 14,
+            "real_test_gap": 2
+          },
+          "distinct_real": 68,
+          "reviewer": "coderabbit",
+          "shared_real": 3,
+          "unique_buckets": {
+            "real_code_bug": 50,
+            "real_doc_error": 13,
+            "real_test_gap": 2
+          },
+          "unique_real": 65
+        },
+        {
+          "distinct_buckets": {
+            "real_code_bug": 26,
+            "real_doc_error": 33,
+            "real_test_gap": 14
+          },
+          "distinct_real": 73,
+          "reviewer": "ponytail-review",
+          "shared_real": 16,
+          "unique_buckets": {
+            "real_code_bug": 19,
+            "real_doc_error": 26,
+            "real_test_gap": 12
+          },
+          "unique_real": 57
+        },
+        {
+          "distinct_buckets": {
+            "real_code_bug": 16,
+            "real_doc_error": 14,
+            "real_test_gap": 1
+          },
+          "distinct_real": 31,
+          "reviewer": "thermo-nuclear-review",
+          "shared_real": 10,
+          "unique_buckets": {
+            "real_code_bug": 13,
+            "real_doc_error": 7,
+            "real_test_gap": 1
+          },
+          "unique_real": 21
+        },
+        {
+          "distinct_buckets": {
+            "real_code_bug": 22,
+            "real_doc_error": 5,
+            "real_test_gap": 3
+          },
+          "distinct_real": 30,
+          "reviewer": "failure-path-check",
+          "shared_real": 10,
+          "unique_buckets": {
+            "real_code_bug": 14,
+            "real_doc_error": 4,
+            "real_test_gap": 2
+          },
+          "unique_real": 20
+        },
+        {
+          "distinct_buckets": {
+            "real_code_bug": 3,
+            "real_doc_error": 13,
+            "real_test_gap": 9
+          },
+          "distinct_real": 25,
+          "reviewer": "code-review-and-quality",
+          "shared_real": 8,
+          "unique_buckets": {
+            "real_code_bug": 3,
+            "real_doc_error": 5,
+            "real_test_gap": 9
+          },
+          "unique_real": 17
+        },
+        {
+          "distinct_buckets": {
+            "real_code_bug": 12,
+            "real_doc_error": 0,
+            "real_test_gap": 0
+          },
+          "distinct_real": 12,
+          "reviewer": "codex",
+          "shared_real": 1,
+          "unique_buckets": {
+            "real_code_bug": 11,
+            "real_doc_error": 0,
+            "real_test_gap": 0
+          },
+          "unique_real": 11
+        },
+        {
+          "distinct_buckets": {
+            "real_code_bug": 5,
+            "real_doc_error": 0,
+            "real_test_gap": 1
+          },
+          "distinct_real": 6,
+          "reviewer": "ci",
+          "shared_real": 0,
+          "unique_buckets": {
+            "real_code_bug": 5,
+            "real_doc_error": 0,
+            "real_test_gap": 1
+          },
+          "unique_real": 6
+        },
+        {
+          "distinct_buckets": {
+            "real_code_bug": 1,
+            "real_doc_error": 3,
+            "real_test_gap": 0
+          },
+          "distinct_real": 4,
+          "reviewer": "security-and-hardening",
+          "shared_real": 3,
+          "unique_buckets": {
+            "real_code_bug": 1,
+            "real_doc_error": 0,
+            "real_test_gap": 0
+          },
+          "unique_real": 1
+        }
+      ],
+      "confirmed_buckets": {
+        "real_code_bug": 1,
+        "real_doc_error": 0,
+        "real_test_gap": 0
+      },
+      "confirmed_post_pr_buckets": {
+        "real_code_bug": 1,
+        "real_doc_error": 0,
+        "real_test_gap": 0
+      },
+      "confirmed_post_pr_only": 1,
+      "conflicting_groups": [
+        "pr147-7",
+        "pr147-37",
+        "pr157-21",
+        "pr166-6",
+        "pr174-1",
+        "pr177-34"
+      ],
+      "definition": "The 27 finding files pr-141.jsonl through pr-196.jsonl counted by the M4 retro",
+      "disputed_owner_groups": [],
+      "distinct_confirmed_defects": 1,
+      "distinct_historical_real_findings": 330,
+      "files": 27,
+      "groups": 598,
+      "historical_buckets": {
+        "real_code_bug": 159,
+        "real_doc_error": 136,
+        "real_test_gap": 35
+      },
+      "historical_post_pr_buckets": {
+        "real_code_bug": 67,
+        "real_doc_error": 23,
+        "real_test_gap": 3
+      },
+      "historical_post_pr_only": 93,
+      "owner_confirmed_real_groups": 1,
+      "owner_disputed_or_overruled_groups": 0,
+      "pull_requests": [
+        141,
+        142,
+        145,
+        146,
+        147,
+        151,
+        152,
+        153,
+        155,
+        156,
+        157,
+        160,
+        161,
+        163,
+        164,
+        165,
+        166,
+        171,
+        172,
+        174,
+        176,
+        177,
+        178,
+        181,
+        188,
+        190,
+        196
+      ],
+      "raw_real_rows": {
+        "agent": 396,
+        "owner": 1,
+        "total": 397
+      },
+      "rows": 687,
+      "shared_real_groups": 30
+    },
+    "standardized_18_code_prs": {
+      "count": 18,
+      "definition": "M4 code PRs in #141-#196 excluding bots, docs/, .agents/, .coderabbit.yaml",
+      "median_minutes": 99.57,
+      "median_seconds": 5974.0,
+      "p90_minutes": 275.04,
+      "p90_seconds": 16502.100000000002,
+      "pull_requests": [
+        181,
+        188,
+        164,
+        174,
+        153,
+        163,
+        152,
+        165,
+        178,
+        166,
+        177,
+        155,
+        156,
+        157,
+        161,
+        147,
+        176,
+        172
+      ]
+    }
+  },
+  "manifest": {
+    "api_version": "2022-11-28",
+    "extracted_from": "2026-12-27T15:26:00Z",
+    "extracted_to": "2026-12-27T15:32:00Z",
+    "file_count": 69,
+    "last_pull_request": 352,
+    "main_at": "a550580",
+    "sha256": "02381a8421f0bcddea1b68bf4286207d941c544c6acc4f8d6cf106e70c924355",
+    "version": 1
+  },
+  "milestones": [
+    {
+      "attempts": {
+        "assignments_final_head": null,
+        "assignments_total": null,
+        "attempt_completion_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "by_reviewer": [],
+        "completed": null,
+        "completed_on_final_head": null,
+        "completeness": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "coverage": "unavailable",
+        "disputed_status_attempts": null,
+        "empty_record_prs": [],
+        "extra_exempt_observed_prs": [],
+        "final_head_completion_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "made_stale": null,
+        "made_stale_invalidated_after_completion": null,
+        "made_stale_superseded": null,
+        "missing_record_prs": [],
+        "observed_files": 0,
+        "other_statuses": null,
+        "retries": null,
+        "stale_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "started": null,
+        "timed_out": null,
+        "timeout_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "unattributed_reviewer_attempts": null
+      },
+      "closed_at": "2026-12-07T01:04:12Z",
+      "delivery_time": {
+        "all_merged": {
+          "coverage": "complete",
+          "excluded_count": 0,
+          "exclusions": {},
+          "median_minutes": 52.25,
+          "median_seconds": 3135.0,
+          "p90_minutes": 347.51,
+          "p90_seconds": 20850.699999999993,
+          "population": 10
+        },
+        "non_docs_non_bot": {
+          "coverage": "complete",
+          "excluded_count": 3,
+          "exclusions": {
+            "bot": 0,
+            "docs_only": 3
+          },
+          "median_minutes": 58.95,
+          "median_seconds": 3537.0,
+          "p90_minutes": 360.61,
+          "p90_seconds": 21636.40000000001,
+          "population": 7
+        }
+      },
+      "findings": {
+        "by_review": [],
+        "completeness": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "confirmed_buckets": null,
+        "conflicting_groups": [],
+        "coverage": "unavailable",
+        "disputed_owner_groups": [],
+        "distinct_confirmed_defects": null,
+        "distinct_historical_real_findings": null,
+        "empty_record_prs": [],
+        "extra_exempt_observed_prs": [],
+        "groups": null,
+        "historical_buckets": null,
+        "missing_record_prs": [],
+        "observed_files": 0,
+        "raw_real_rows": null,
+        "rows": null,
+        "shared_real_groups": null
+      },
+      "milestone": 1,
+      "population": {
+        "archive_only": 0,
+        "bot": 0,
+        "carried_over": 0,
+        "code_prs_m4_rule": 6,
+        "docs_only": 3,
+        "merged_prs": 10
+      }
+    },
+    {
+      "attempts": {
+        "assignments_final_head": null,
+        "assignments_total": null,
+        "attempt_completion_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "by_reviewer": [],
+        "completed": null,
+        "completed_on_final_head": null,
+        "completeness": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "coverage": "unavailable",
+        "disputed_status_attempts": null,
+        "empty_record_prs": [],
+        "extra_exempt_observed_prs": [],
+        "final_head_completion_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "made_stale": null,
+        "made_stale_invalidated_after_completion": null,
+        "made_stale_superseded": null,
+        "missing_record_prs": [],
+        "observed_files": 0,
+        "other_statuses": null,
+        "retries": null,
+        "stale_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "started": null,
+        "timed_out": null,
+        "timeout_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "unattributed_reviewer_attempts": null
+      },
+      "closed_at": "2026-12-12T13:17:46Z",
+      "delivery_time": {
+        "all_merged": {
+          "coverage": "complete",
+          "excluded_count": 0,
+          "exclusions": {},
+          "median_minutes": 24.52,
+          "median_seconds": 1471.0,
+          "p90_minutes": 158.85,
+          "p90_seconds": 9531.000000000027,
+          "population": 20
+        },
+        "non_docs_non_bot": {
+          "coverage": "complete",
+          "excluded_count": 4,
+          "exclusions": {
+            "bot": 0,
+            "docs_only": 4
+          },
+          "median_minutes": 28.91,
+          "median_seconds": 1734.5,
+          "p90_minutes": 289.98,
+          "p90_seconds": 17399.0,
+          "population": 16
+        }
+      },
+      "findings": {
+        "by_review": [],
+        "completeness": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "confirmed_buckets": null,
+        "conflicting_groups": [],
+        "coverage": "unavailable",
+        "disputed_owner_groups": [],
+        "distinct_confirmed_defects": null,
+        "distinct_historical_real_findings": null,
+        "empty_record_prs": [],
+        "extra_exempt_observed_prs": [],
+        "groups": null,
+        "historical_buckets": null,
+        "missing_record_prs": [],
+        "observed_files": 0,
+        "raw_real_rows": null,
+        "rows": null,
+        "shared_real_groups": null
+      },
+      "milestone": 2,
+      "population": {
+        "archive_only": 0,
+        "bot": 0,
+        "carried_over": 4,
+        "code_prs_m4_rule": 15,
+        "docs_only": 4,
+        "merged_prs": 20
+      }
+    },
+    {
+      "attempts": {
+        "assignments_final_head": null,
+        "assignments_total": null,
+        "attempt_completion_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "by_reviewer": [],
+        "completed": null,
+        "completed_on_final_head": null,
+        "completeness": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "coverage": "unavailable",
+        "disputed_status_attempts": null,
+        "empty_record_prs": [],
+        "extra_exempt_observed_prs": [],
+        "final_head_completion_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "made_stale": null,
+        "made_stale_invalidated_after_completion": null,
+        "made_stale_superseded": null,
+        "missing_record_prs": [],
+        "observed_files": 0,
+        "other_statuses": null,
+        "retries": null,
+        "stale_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "started": null,
+        "timed_out": null,
+        "timeout_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "unattributed_reviewer_attempts": null
+      },
+      "closed_at": "2026-12-16T11:02:08Z",
+      "delivery_time": {
+        "all_merged": {
+          "coverage": "complete",
+          "excluded_count": 0,
+          "exclusions": {},
+          "median_minutes": 33.15,
+          "median_seconds": 1989.0,
+          "p90_minutes": 197.01,
+          "p90_seconds": 11820.400000000005,
+          "population": 13
+        },
+        "non_docs_non_bot": {
+          "coverage": "complete",
+          "excluded_count": 2,
+          "exclusions": {
+            "bot": 0,
+            "docs_only": 2
+          },
+          "median_minutes": 46.25,
+          "median_seconds": 2775.0,
+          "p90_minutes": 216.23,
+          "p90_seconds": 12974.0,
+          "population": 11
+        }
+      },
+      "findings": {
+        "by_review": [],
+        "completeness": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "confirmed_buckets": null,
+        "conflicting_groups": [],
+        "coverage": "unavailable",
+        "disputed_owner_groups": [],
+        "distinct_confirmed_defects": null,
+        "distinct_historical_real_findings": null,
+        "empty_record_prs": [],
+        "extra_exempt_observed_prs": [],
+        "groups": null,
+        "historical_buckets": null,
+        "missing_record_prs": [],
+        "observed_files": 0,
+        "raw_real_rows": null,
+        "rows": null,
+        "shared_real_groups": null
+      },
+      "milestone": 3,
+      "population": {
+        "archive_only": 0,
+        "bot": 0,
+        "carried_over": 1,
+        "code_prs_m4_rule": 10,
+        "docs_only": 2,
+        "merged_prs": 13
+      }
+    },
+    {
+      "attempts": {
+        "assignments_final_head": null,
+        "assignments_total": null,
+        "attempt_completion_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "by_reviewer": [],
+        "completed": null,
+        "completed_on_final_head": null,
+        "completeness": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "coverage": "unavailable",
+        "disputed_status_attempts": null,
+        "empty_record_prs": [],
+        "extra_exempt_observed_prs": [],
+        "final_head_completion_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "made_stale": null,
+        "made_stale_invalidated_after_completion": null,
+        "made_stale_superseded": null,
+        "missing_record_prs": [],
+        "observed_files": 0,
+        "other_statuses": null,
+        "retries": null,
+        "stale_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "started": null,
+        "timed_out": null,
+        "timeout_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "unattributed_reviewer_attempts": null
+      },
+      "closed_at": "2026-12-23T15:27:18Z",
+      "delivery_time": {
+        "all_merged": {
+          "coverage": "complete",
+          "excluded_count": 0,
+          "exclusions": {},
+          "median_minutes": 99.17,
+          "median_seconds": 5950.0,
+          "p90_minutes": 893.23,
+          "p90_seconds": 53594.0,
+          "population": 31
+        },
+        "non_docs_non_bot": {
+          "coverage": "complete",
+          "excluded_count": 10,
+          "exclusions": {
+            "bot": 1,
+            "docs_only": 9
+          },
+          "median_minutes": 99.97,
+          "median_seconds": 5998.0,
+          "p90_minutes": 334.15,
+          "p90_seconds": 20049.0,
+          "population": 21
+        }
+      },
+      "findings": {
+        "by_review": [
+          {
+            "distinct_buckets": {
+              "real_code_bug": 35,
+              "real_doc_error": 89,
+              "real_test_gap": 7
+            },
+            "distinct_real": 131,
+            "reviewer": "mattpocock-skills:code-review",
+            "shared_real": 19,
+            "unique_buckets": {
+              "real_code_bug": 31,
+              "real_doc_error": 75,
+              "real_test_gap": 6
+            },
+            "unique_real": 112
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 52,
+              "real_doc_error": 14,
+              "real_test_gap": 2
+            },
+            "distinct_real": 68,
+            "reviewer": "coderabbit",
+            "shared_real": 3,
+            "unique_buckets": {
+              "real_code_bug": 50,
+              "real_doc_error": 13,
+              "real_test_gap": 2
+            },
+            "unique_real": 65
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 26,
+              "real_doc_error": 37,
+              "real_test_gap": 14
+            },
+            "distinct_real": 77,
+            "reviewer": "ponytail-review",
+            "shared_real": 17,
+            "unique_buckets": {
+              "real_code_bug": 19,
+              "real_doc_error": 29,
+              "real_test_gap": 12
+            },
+            "unique_real": 60
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 16,
+              "real_doc_error": 14,
+              "real_test_gap": 1
+            },
+            "distinct_real": 31,
+            "reviewer": "thermo-nuclear-review",
+            "shared_real": 10,
+            "unique_buckets": {
+              "real_code_bug": 13,
+              "real_doc_error": 7,
+              "real_test_gap": 1
+            },
+            "unique_real": 21
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 22,
+              "real_doc_error": 5,
+              "real_test_gap": 3
+            },
+            "distinct_real": 30,
+            "reviewer": "failure-path-check",
+            "shared_real": 10,
+            "unique_buckets": {
+              "real_code_bug": 14,
+              "real_doc_error": 4,
+              "real_test_gap": 2
+            },
+            "unique_real": 20
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 3,
+              "real_doc_error": 13,
+              "real_test_gap": 9
+            },
+            "distinct_real": 25,
+            "reviewer": "code-review-and-quality",
+            "shared_real": 8,
+            "unique_buckets": {
+              "real_code_bug": 3,
+              "real_doc_error": 5,
+              "real_test_gap": 9
+            },
+            "unique_real": 17
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 12,
+              "real_doc_error": 0,
+              "real_test_gap": 0
+            },
+            "distinct_real": 12,
+            "reviewer": "codex",
+            "shared_real": 1,
+            "unique_buckets": {
+              "real_code_bug": 11,
+              "real_doc_error": 0,
+              "real_test_gap": 0
+            },
+            "unique_real": 11
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 5,
+              "real_doc_error": 0,
+              "real_test_gap": 1
+            },
+            "distinct_real": 6,
+            "reviewer": "ci",
+            "shared_real": 0,
+            "unique_buckets": {
+              "real_code_bug": 5,
+              "real_doc_error": 0,
+              "real_test_gap": 1
+            },
+            "unique_real": 6
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 1,
+              "real_doc_error": 3,
+              "real_test_gap": 0
+            },
+            "distinct_real": 4,
+            "reviewer": "security-and-hardening",
+            "shared_real": 3,
+            "unique_buckets": {
+              "real_code_bug": 1,
+              "real_doc_error": 0,
+              "real_test_gap": 0
+            },
+            "unique_real": 1
+          }
+        ],
+        "completeness": {
+          "denominator": 27,
+          "numerator": 27,
+          "rate": 1.0
+        },
+        "confirmed_buckets": {
+          "real_code_bug": 1,
+          "real_doc_error": 0,
+          "real_test_gap": 0
+        },
+        "conflicting_groups": [
+          "pr147-7",
+          "pr147-37",
+          "pr157-21",
+          "pr166-6",
+          "pr174-1",
+          "pr177-34"
+        ],
+        "coverage": "complete",
+        "disputed_owner_groups": [],
+        "distinct_confirmed_defects": 1,
+        "distinct_historical_real_findings": 344,
+        "empty_record_prs": [],
+        "extra_exempt_observed_prs": [
+          196
+        ],
+        "groups": 615,
+        "historical_buckets": {
+          "real_code_bug": 159,
+          "real_doc_error": 150,
+          "real_test_gap": 35
+        },
+        "missing_record_prs": [],
+        "observed_files": 28,
+        "raw_real_rows": {
+          "agent": 411,
+          "owner": 1,
+          "total": 412
+        },
+        "rows": 705,
+        "shared_real_groups": 31
+      },
+      "milestone": 4,
+      "population": {
+        "archive_only": 1,
+        "bot": 1,
+        "carried_over": 0,
+        "code_prs_m4_rule": 19,
+        "docs_only": 9,
+        "merged_prs": 31
+      }
+    },
+    {
+      "attempts": {
+        "assignments_final_head": 24,
+        "assignments_total": 30,
+        "attempt_completion_rate": {
+          "denominator": 33,
+          "numerator": 28,
+          "rate": 0.8484848484848485
+        },
+        "by_reviewer": [
+          {
+            "assignments_final_head": 11,
+            "assignments_total": 13,
+            "attempt_completion_rate": {
+              "denominator": 16,
+              "numerator": 12,
+              "rate": 0.75
+            },
+            "completed": 12,
+            "completed_on_final_head": 11,
+            "disputed_status_attempts": 0,
+            "final_head_completion_rate": {
+              "denominator": 11,
+              "numerator": 11,
+              "rate": 1.0
+            },
+            "made_stale": 1,
+            "made_stale_invalidated_after_completion": 1,
+            "made_stale_superseded": 0,
+            "other_statuses": {
+              "ambiguous": 0,
+              "failed": 0,
+              "pending": 0,
+              "quota_exhausted": 0,
+              "unavailable": 0
+            },
+            "retries": 3,
+            "reviewer": "antigravity",
+            "stale_rate": {
+              "denominator": 16,
+              "numerator": 1,
+              "rate": 0.0625
+            },
+            "started": 16,
+            "timed_out": 4,
+            "timeout_rate": {
+              "denominator": 16,
+              "numerator": 4,
+              "rate": 0.25
+            }
+          },
+          {
+            "assignments_final_head": 3,
+            "assignments_total": 4,
+            "attempt_completion_rate": {
+              "denominator": 4,
+              "numerator": 4,
+              "rate": 1.0
+            },
+            "completed": 4,
+            "completed_on_final_head": 3,
+            "disputed_status_attempts": 0,
+            "final_head_completion_rate": {
+              "denominator": 3,
+              "numerator": 3,
+              "rate": 1.0
+            },
+            "made_stale": 1,
+            "made_stale_invalidated_after_completion": 1,
+            "made_stale_superseded": 0,
+            "other_statuses": {
+              "ambiguous": 0,
+              "failed": 0,
+              "pending": 0,
+              "quota_exhausted": 0,
+              "unavailable": 0
+            },
+            "retries": 0,
+            "reviewer": "claude",
+            "stale_rate": {
+              "denominator": 4,
+              "numerator": 1,
+              "rate": 0.25
+            },
+            "started": 4,
+            "timed_out": 0,
+            "timeout_rate": {
+              "denominator": 4,
+              "numerator": 0,
+              "rate": 0.0
+            }
+          },
+          {
+            "assignments_final_head": 10,
+            "assignments_total": 13,
+            "attempt_completion_rate": {
+              "denominator": 13,
+              "numerator": 12,
+              "rate": 0.9230769230769231
+            },
+            "completed": 12,
+            "completed_on_final_head": 10,
+            "disputed_status_attempts": 0,
+            "final_head_completion_rate": {
+              "denominator": 10,
+              "numerator": 10,
+              "rate": 1.0
+            },
+            "made_stale": 3,
+            "made_stale_invalidated_after_completion": 2,
+            "made_stale_superseded": 1,
+            "other_statuses": {
+              "ambiguous": 0,
+              "failed": 0,
+              "pending": 0,
+              "quota_exhausted": 0,
+              "unavailable": 0
+            },
+            "retries": 0,
+            "reviewer": "codex",
+            "stale_rate": {
+              "denominator": 13,
+              "numerator": 3,
+              "rate": 0.23076923076923078
+            },
+            "started": 13,
+            "timed_out": 0,
+            "timeout_rate": {
+              "denominator": 13,
+              "numerator": 0,
+              "rate": 0.0
+            }
+          }
+        ],
+        "completed": 28,
+        "completed_on_final_head": 24,
+        "completeness": {
+          "denominator": 12,
+          "numerator": 11,
+          "rate": 0.9166666666666666
+        },
+        "coverage": "partial",
+        "disputed_status_attempts": 0,
+        "empty_record_prs": [],
+        "extra_exempt_observed_prs": [
+          324
+        ],
+        "final_head_completion_rate": {
+          "denominator": 24,
+          "numerator": 24,
+          "rate": 1.0
+        },
+        "made_stale": 5,
+        "made_stale_invalidated_after_completion": 4,
+        "made_stale_superseded": 1,
+        "missing_record_prs": [
+          350
+        ],
+        "observed_files": 12,
+        "other_statuses": {
+          "ambiguous": 0,
+          "failed": 0,
+          "pending": 0,
+          "quota_exhausted": 0,
+          "unavailable": 0
+        },
+        "retries": 3,
+        "stale_rate": {
+          "denominator": 33,
+          "numerator": 5,
+          "rate": 0.15151515151515152
+        },
+        "started": 33,
+        "timed_out": 4,
+        "timeout_rate": {
+          "denominator": 33,
+          "numerator": 4,
+          "rate": 0.12121212121212122
+        },
+        "unattributed_reviewer_attempts": 0
+      },
+      "closed_at": "2026-12-27T12:30:32Z",
+      "delivery_time": {
+        "all_merged": {
+          "coverage": "complete",
+          "excluded_count": 0,
+          "exclusions": {},
+          "median_minutes": 22.43,
+          "median_seconds": 1346.0,
+          "p90_minutes": 103.34,
+          "p90_seconds": 6200.600000000019,
+          "population": 38
+        },
+        "non_docs_non_bot": {
+          "coverage": "complete",
+          "excluded_count": 17,
+          "exclusions": {
+            "bot": 0,
+            "docs_only": 17
+          },
+          "median_minutes": 46.68,
+          "median_seconds": 2801.0,
+          "p90_minutes": 80.98,
+          "p90_seconds": 4859.0,
+          "population": 21
+        }
+      },
+      "findings": {
+        "by_review": [
+          {
+            "distinct_buckets": {
+              "real_code_bug": 25,
+              "real_doc_error": 74,
+              "real_test_gap": 4
+            },
+            "distinct_real": 103,
+            "reviewer": "mattpocock-skills:code-review",
+            "shared_real": 4,
+            "unique_buckets": {
+              "real_code_bug": 23,
+              "real_doc_error": 72,
+              "real_test_gap": 4
+            },
+            "unique_real": 99
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 42,
+              "real_doc_error": 11,
+              "real_test_gap": 4
+            },
+            "distinct_real": 57,
+            "reviewer": "failure-path-check",
+            "shared_real": 13,
+            "unique_buckets": {
+              "real_code_bug": 31,
+              "real_doc_error": 9,
+              "real_test_gap": 4
+            },
+            "unique_real": 44
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 24,
+              "real_doc_error": 25,
+              "real_test_gap": 6
+            },
+            "distinct_real": 55,
+            "reviewer": "ponytail-review",
+            "shared_real": 14,
+            "unique_buckets": {
+              "real_code_bug": 13,
+              "real_doc_error": 22,
+              "real_test_gap": 6
+            },
+            "unique_real": 41
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 20,
+              "real_doc_error": 3,
+              "real_test_gap": 4
+            },
+            "distinct_real": 27,
+            "reviewer": "antigravity",
+            "shared_real": 2,
+            "unique_buckets": {
+              "real_code_bug": 18,
+              "real_doc_error": 3,
+              "real_test_gap": 4
+            },
+            "unique_real": 25
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 7,
+              "real_doc_error": 3,
+              "real_test_gap": 2
+            },
+            "distinct_real": 12,
+            "reviewer": "thermo-nuclear-review",
+            "shared_real": 2,
+            "unique_buckets": {
+              "real_code_bug": 6,
+              "real_doc_error": 2,
+              "real_test_gap": 2
+            },
+            "unique_real": 10
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 2,
+              "real_doc_error": 1,
+              "real_test_gap": 1
+            },
+            "distinct_real": 4,
+            "reviewer": "claude",
+            "shared_real": 0,
+            "unique_buckets": {
+              "real_code_bug": 2,
+              "real_doc_error": 1,
+              "real_test_gap": 1
+            },
+            "unique_real": 4
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 2,
+              "real_doc_error": 0,
+              "real_test_gap": 0
+            },
+            "distinct_real": 2,
+            "reviewer": "ci",
+            "shared_real": 0,
+            "unique_buckets": {
+              "real_code_bug": 2,
+              "real_doc_error": 0,
+              "real_test_gap": 0
+            },
+            "unique_real": 2
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 2,
+              "real_doc_error": 0,
+              "real_test_gap": 0
+            },
+            "distinct_real": 2,
+            "reviewer": "code-review-and-quality",
+            "shared_real": 0,
+            "unique_buckets": {
+              "real_code_bug": 2,
+              "real_doc_error": 0,
+              "real_test_gap": 0
+            },
+            "unique_real": 2
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 2,
+              "real_doc_error": 0,
+              "real_test_gap": 0
+            },
+            "distinct_real": 2,
+            "reviewer": "codex",
+            "shared_real": 1,
+            "unique_buckets": {
+              "real_code_bug": 1,
+              "real_doc_error": 0,
+              "real_test_gap": 0
+            },
+            "unique_real": 1
+          }
+        ],
+        "completeness": {
+          "denominator": 26,
+          "numerator": 24,
+          "rate": 0.9230769230769231
+        },
+        "confirmed_buckets": {
+          "real_code_bug": 0,
+          "real_doc_error": 0,
+          "real_test_gap": 0
+        },
+        "conflicting_groups": [],
+        "coverage": "partial",
+        "disputed_owner_groups": [],
+        "distinct_confirmed_defects": 0,
+        "distinct_historical_real_findings": 246,
+        "empty_record_prs": [
+          202
+        ],
+        "extra_exempt_observed_prs": [],
+        "groups": 381,
+        "historical_buckets": {
+          "real_code_bug": 112,
+          "real_doc_error": 113,
+          "real_test_gap": 21
+        },
+        "missing_record_prs": [
+          334,
+          337
+        ],
+        "observed_files": 24,
+        "raw_real_rows": {
+          "agent": 272,
+          "owner": 0,
+          "total": 272
+        },
+        "rows": 419,
+        "shared_real_groups": 18
+      },
+      "milestone": 5,
+      "population": {
+        "archive_only": 12,
+        "bot": 0,
+        "carried_over": 2,
+        "code_prs_m4_rule": 20,
+        "docs_only": 17,
+        "merged_prs": 38
+      }
+    }
+  ],
+  "pending_cohorts": [
+    {
+      "cohort_id": "m6_one_reviewer_adr_0007",
+      "coverage": "unavailable",
+      "description": "M6 code PRs under ADR-0007 one-reviewer policy (after #346)",
+      "distinct_confirmed_defects": null,
+      "distinct_historical_real_findings": null,
+      "status": "pending"
+    },
+    {
+      "cohort_id": "m6_diff_cover_pilot_341",
+      "coverage": "unavailable",
+      "description": "Prospective M6 diff-cover trial cohort (#341), never pooled with M1-M5",
+      "distinct_confirmed_defects": null,
+      "distinct_historical_real_findings": null,
+      "status": "pending"
+    },
+    {
+      "cohort_id": "m6_promptfoo_pilot_355",
+      "coverage": "unavailable",
+      "description": "Offline Promptfoo evaluation pilot (#355), never pooled with M1-M5",
+      "distinct_confirmed_defects": null,
+      "distinct_historical_real_findings": null,
+      "status": "pending"
+    }
+  ],
+  "policies": [
+    {
+      "attempts": {
+        "assignments_final_head": null,
+        "assignments_total": null,
+        "attempt_completion_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "by_reviewer": [],
+        "completed": null,
+        "completed_on_final_head": null,
+        "completeness": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "coverage": "unavailable",
+        "disputed_status_attempts": null,
+        "empty_record_prs": [],
+        "extra_exempt_observed_prs": [],
+        "final_head_completion_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "made_stale": null,
+        "made_stale_invalidated_after_completion": null,
+        "made_stale_superseded": null,
+        "missing_record_prs": [],
+        "observed_files": 0,
+        "other_statuses": null,
+        "retries": null,
+        "stale_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "started": null,
+        "timed_out": null,
+        "timeout_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "unattributed_reviewer_attempts": null
+      },
+      "delivery_time": {
+        "all_merged": {
+          "coverage": "complete",
+          "excluded_count": 0,
+          "exclusions": {},
+          "median_minutes": 41.83,
+          "median_seconds": 2510.0,
+          "p90_minutes": 55.53,
+          "p90_seconds": 3331.6000000000004,
+          "population": 2
+        },
+        "non_docs_non_bot": {
+          "coverage": "complete",
+          "excluded_count": 0,
+          "exclusions": {
+            "bot": 0,
+            "docs_only": 0
+          },
+          "median_minutes": 41.83,
+          "median_seconds": 2510.0,
+          "p90_minutes": 55.53,
+          "p90_seconds": 3331.6000000000004,
+          "population": 2
+        }
+      },
+      "description": "M1 PRs #6-#7 before .coderabbit.yaml",
+      "distinct_confirmed_defects": {
+        "all_stages": null,
+        "buckets": null,
+        "post_pr_buckets": null,
+        "post_pr_only": null
+      },
+      "distinct_historical_real_findings": {
+        "agent_assessed_groups": null,
+        "all_stages": null,
+        "buckets": null,
+        "conflicting_groups": [],
+        "owner_confirmed_groups": null,
+        "owner_disputed_or_overruled_groups": null,
+        "post_pr_buckets": null,
+        "post_pr_only": null
+      },
+      "findings": {
+        "by_review": [],
+        "completeness": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "confirmed_buckets": null,
+        "conflicting_groups": [],
+        "coverage": "unavailable",
+        "disputed_owner_groups": [],
+        "distinct_confirmed_defects": null,
+        "distinct_historical_real_findings": null,
+        "empty_record_prs": [],
+        "extra_exempt_observed_prs": [],
+        "groups": null,
+        "historical_buckets": null,
+        "missing_record_prs": [],
+        "observed_files": 0,
+        "raw_real_rows": null,
+        "rows": null,
+        "shared_real_groups": null
+      },
+      "merged_prs": 2,
+      "policy_id": "m1_pre_coderabbit",
+      "pull_requests": [
+        6,
+        7
+      ],
+      "shared_defects_counted_once": true
+    },
+    {
+      "attempts": {
+        "assignments_final_head": null,
+        "assignments_total": null,
+        "attempt_completion_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "by_reviewer": [],
+        "completed": null,
+        "completed_on_final_head": null,
+        "completeness": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "coverage": "unavailable",
+        "disputed_status_attempts": null,
+        "empty_record_prs": [],
+        "extra_exempt_observed_prs": [],
+        "final_head_completion_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "made_stale": null,
+        "made_stale_invalidated_after_completion": null,
+        "made_stale_superseded": null,
+        "missing_record_prs": [],
+        "observed_files": 0,
+        "other_statuses": null,
+        "retries": null,
+        "stale_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "started": null,
+        "timed_out": null,
+        "timeout_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "unattributed_reviewer_attempts": null
+      },
+      "delivery_time": {
+        "all_merged": {
+          "coverage": "complete",
+          "excluded_count": 0,
+          "exclusions": {},
+          "median_minutes": 79.51,
+          "median_seconds": 4770.5,
+          "p90_minutes": 406.44,
+          "p90_seconds": 24386.1,
+          "population": 8
+        },
+        "non_docs_non_bot": {
+          "coverage": "complete",
+          "excluded_count": 3,
+          "exclusions": {
+            "bot": 0,
+            "docs_only": 3
+          },
+          "median_minutes": 113.47,
+          "median_seconds": 6808.0,
+          "p90_minutes": 444.63,
+          "p90_seconds": 26677.600000000002,
+          "population": 5
+        }
+      },
+      "description": "M1 PRs #8-#20 with CodeRabbit",
+      "distinct_confirmed_defects": {
+        "all_stages": null,
+        "buckets": null,
+        "post_pr_buckets": null,
+        "post_pr_only": null
+      },
+      "distinct_historical_real_findings": {
+        "agent_assessed_groups": null,
+        "all_stages": null,
+        "buckets": null,
+        "conflicting_groups": [],
+        "owner_confirmed_groups": null,
+        "owner_disputed_or_overruled_groups": null,
+        "post_pr_buckets": null,
+        "post_pr_only": null
+      },
+      "findings": {
+        "by_review": [],
+        "completeness": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "confirmed_buckets": null,
+        "conflicting_groups": [],
+        "coverage": "unavailable",
+        "disputed_owner_groups": [],
+        "distinct_confirmed_defects": null,
+        "distinct_historical_real_findings": null,
+        "empty_record_prs": [],
+        "extra_exempt_observed_prs": [],
+        "groups": null,
+        "historical_buckets": null,
+        "missing_record_prs": [],
+        "observed_files": 0,
+        "raw_real_rows": null,
+        "rows": null,
+        "shared_real_groups": null
+      },
+      "merged_prs": 8,
+      "policy_id": "m1_coderabbit",
+      "pull_requests": [
+        8,
+        9,
+        10,
+        11,
+        12,
+        14,
+        19,
+        20
+      ],
+      "shared_defects_counted_once": true
+    },
+    {
+      "attempts": {
+        "assignments_final_head": null,
+        "assignments_total": null,
+        "attempt_completion_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "by_reviewer": [],
+        "completed": null,
+        "completed_on_final_head": null,
+        "completeness": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "coverage": "unavailable",
+        "disputed_status_attempts": null,
+        "empty_record_prs": [],
+        "extra_exempt_observed_prs": [],
+        "final_head_completion_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "made_stale": null,
+        "made_stale_invalidated_after_completion": null,
+        "made_stale_superseded": null,
+        "missing_record_prs": [],
+        "observed_files": 0,
+        "other_statuses": null,
+        "retries": null,
+        "stale_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "started": null,
+        "timed_out": null,
+        "timeout_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "unattributed_reviewer_attempts": null
+      },
+      "delivery_time": {
+        "all_merged": {
+          "coverage": "complete",
+          "excluded_count": 0,
+          "exclusions": {},
+          "median_minutes": 27.22,
+          "median_seconds": 1633.0,
+          "p90_minutes": 198.2,
+          "p90_seconds": 11892.000000000004,
+          "population": 33
+        },
+        "non_docs_non_bot": {
+          "coverage": "complete",
+          "excluded_count": 6,
+          "exclusions": {
+            "bot": 0,
+            "docs_only": 6
+          },
+          "median_minutes": 33.15,
+          "median_seconds": 1989.0,
+          "p90_minutes": 311.3,
+          "p90_seconds": 18678.00000000003,
+          "population": 27
+        }
+      },
+      "description": "M2-M3 PRs #21-#110 with CodeRabbit and cubic",
+      "distinct_confirmed_defects": {
+        "all_stages": null,
+        "buckets": null,
+        "post_pr_buckets": null,
+        "post_pr_only": null
+      },
+      "distinct_historical_real_findings": {
+        "agent_assessed_groups": null,
+        "all_stages": null,
+        "buckets": null,
+        "conflicting_groups": [],
+        "owner_confirmed_groups": null,
+        "owner_disputed_or_overruled_groups": null,
+        "post_pr_buckets": null,
+        "post_pr_only": null
+      },
+      "findings": {
+        "by_review": [],
+        "completeness": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "confirmed_buckets": null,
+        "conflicting_groups": [],
+        "coverage": "unavailable",
+        "disputed_owner_groups": [],
+        "distinct_confirmed_defects": null,
+        "distinct_historical_real_findings": null,
+        "empty_record_prs": [],
+        "extra_exempt_observed_prs": [],
+        "groups": null,
+        "historical_buckets": null,
+        "missing_record_prs": [],
+        "observed_files": 0,
+        "raw_real_rows": null,
+        "rows": null,
+        "shared_real_groups": null
+      },
+      "merged_prs": 33,
+      "policy_id": "m2_m3_coderabbit_cubic",
+      "pull_requests": [
+        21,
+        26,
+        51,
+        52,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63,
+        64,
+        66,
+        67,
+        69,
+        70,
+        71,
+        72,
+        96,
+        97,
+        98,
+        99,
+        100,
+        101,
+        102,
+        103,
+        104,
+        105,
+        106,
+        110
+      ],
+      "shared_defects_counted_once": true
+    },
+    {
+      "attempts": {
+        "assignments_final_head": null,
+        "assignments_total": null,
+        "attempt_completion_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "by_reviewer": [],
+        "completed": null,
+        "completed_on_final_head": null,
+        "completeness": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "coverage": "unavailable",
+        "disputed_status_attempts": null,
+        "empty_record_prs": [],
+        "extra_exempt_observed_prs": [],
+        "final_head_completion_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "made_stale": null,
+        "made_stale_invalidated_after_completion": null,
+        "made_stale_superseded": null,
+        "missing_record_prs": [],
+        "observed_files": 0,
+        "other_statuses": null,
+        "retries": null,
+        "stale_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "started": null,
+        "timed_out": null,
+        "timeout_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "unattributed_reviewer_attempts": null
+      },
+      "delivery_time": {
+        "all_merged": {
+          "coverage": "complete",
+          "excluded_count": 0,
+          "exclusions": {},
+          "median_minutes": 111.03,
+          "median_seconds": 6661.5,
+          "p90_minutes": 1081.91,
+          "p90_seconds": 64914.5,
+          "population": 6
+        },
+        "non_docs_non_bot": {
+          "coverage": "complete",
+          "excluded_count": 3,
+          "exclusions": {
+            "bot": 0,
+            "docs_only": 3
+          },
+          "median_minutes": 146.17,
+          "median_seconds": 8770.0,
+          "p90_minutes": 1045.7,
+          "p90_seconds": 62742.0,
+          "population": 3
+        }
+      },
+      "description": "M4 PRs #112-#146 with CodeRabbit only",
+      "distinct_confirmed_defects": {
+        "all_stages": 0,
+        "buckets": {
+          "real_code_bug": 0,
+          "real_doc_error": 0,
+          "real_test_gap": 0
+        },
+        "post_pr_buckets": {
+          "real_code_bug": 0,
+          "real_doc_error": 0,
+          "real_test_gap": 0
+        },
+        "post_pr_only": 0
+      },
+      "distinct_historical_real_findings": {
+        "agent_assessed_groups": 28,
+        "all_stages": 28,
+        "buckets": {
+          "real_code_bug": 0,
+          "real_doc_error": 28,
+          "real_test_gap": 0
+        },
+        "conflicting_groups": [],
+        "owner_confirmed_groups": 0,
+        "owner_disputed_or_overruled_groups": 0,
+        "post_pr_buckets": {
+          "real_code_bug": 0,
+          "real_doc_error": 13,
+          "real_test_gap": 0
+        },
+        "post_pr_only": 13
+      },
+      "findings": {
+        "by_review": [
+          {
+            "distinct_buckets": {
+              "real_code_bug": 0,
+              "real_doc_error": 11,
+              "real_test_gap": 0
+            },
+            "distinct_real": 11,
+            "reviewer": "ponytail-review",
+            "shared_real": 2,
+            "unique_buckets": {
+              "real_code_bug": 0,
+              "real_doc_error": 9,
+              "real_test_gap": 0
+            },
+            "unique_real": 9
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 0,
+              "real_doc_error": 11,
+              "real_test_gap": 0
+            },
+            "distinct_real": 11,
+            "reviewer": "code-review-and-quality",
+            "shared_real": 8,
+            "unique_buckets": {
+              "real_code_bug": 0,
+              "real_doc_error": 3,
+              "real_test_gap": 0
+            },
+            "unique_real": 3
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 0,
+              "real_doc_error": 4,
+              "real_test_gap": 0
+            },
+            "distinct_real": 4,
+            "reviewer": "coderabbit",
+            "shared_real": 1,
+            "unique_buckets": {
+              "real_code_bug": 0,
+              "real_doc_error": 3,
+              "real_test_gap": 0
+            },
+            "unique_real": 3
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 0,
+              "real_doc_error": 8,
+              "real_test_gap": 0
+            },
+            "distinct_real": 8,
+            "reviewer": "thermo-nuclear-review",
+            "shared_real": 6,
+            "unique_buckets": {
+              "real_code_bug": 0,
+              "real_doc_error": 2,
+              "real_test_gap": 0
+            },
+            "unique_real": 2
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 0,
+              "real_doc_error": 9,
+              "real_test_gap": 0
+            },
+            "distinct_real": 9,
+            "reviewer": "mattpocock-skills:code-review",
+            "shared_real": 8,
+            "unique_buckets": {
+              "real_code_bug": 0,
+              "real_doc_error": 1,
+              "real_test_gap": 0
+            },
+            "unique_real": 1
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 0,
+              "real_doc_error": 3,
+              "real_test_gap": 0
+            },
+            "distinct_real": 3,
+            "reviewer": "security-and-hardening",
+            "shared_real": 3,
+            "unique_buckets": {
+              "real_code_bug": 0,
+              "real_doc_error": 0,
+              "real_test_gap": 0
+            },
+            "unique_real": 0
+          }
+        ],
+        "completeness": {
+          "denominator": 4,
+          "numerator": 4,
+          "rate": 1.0
+        },
+        "confirmed_buckets": {
+          "real_code_bug": 0,
+          "real_doc_error": 0,
+          "real_test_gap": 0
+        },
+        "conflicting_groups": [],
+        "coverage": "complete",
+        "disputed_owner_groups": [],
+        "distinct_confirmed_defects": 0,
+        "distinct_historical_real_findings": 28,
+        "empty_record_prs": [],
+        "extra_exempt_observed_prs": [],
+        "groups": 48,
+        "historical_buckets": {
+          "real_code_bug": 0,
+          "real_doc_error": 28,
+          "real_test_gap": 0
+        },
+        "missing_record_prs": [],
+        "observed_files": 4,
+        "raw_real_rows": {
+          "agent": 48,
+          "owner": 0,
+          "total": 48
+        },
+        "rows": 69,
+        "shared_real_groups": 10
+      },
+      "merged_prs": 6,
+      "policy_id": "m4_coderabbit_only",
+      "pull_requests": [
+        112,
+        129,
+        141,
+        142,
+        145,
+        146
+      ],
+      "shared_defects_counted_once": true
+    },
+    {
+      "attempts": {
+        "assignments_final_head": null,
+        "assignments_total": null,
+        "attempt_completion_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "by_reviewer": [],
+        "completed": null,
+        "completed_on_final_head": null,
+        "completeness": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "coverage": "unavailable",
+        "disputed_status_attempts": null,
+        "empty_record_prs": [],
+        "extra_exempt_observed_prs": [],
+        "final_head_completion_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "made_stale": null,
+        "made_stale_invalidated_after_completion": null,
+        "made_stale_superseded": null,
+        "missing_record_prs": [],
+        "observed_files": 0,
+        "other_statuses": null,
+        "retries": null,
+        "stale_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "started": null,
+        "timed_out": null,
+        "timeout_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "unattributed_reviewer_attempts": null
+      },
+      "delivery_time": {
+        "all_merged": {
+          "coverage": "complete",
+          "excluded_count": 0,
+          "exclusions": {},
+          "median_minutes": 99.17,
+          "median_seconds": 5950.0,
+          "p90_minutes": 426.15,
+          "p90_seconds": 25569.000000000015,
+          "population": 25
+        },
+        "non_docs_non_bot": {
+          "coverage": "complete",
+          "excluded_count": 7,
+          "exclusions": {
+            "bot": 1,
+            "docs_only": 6
+          },
+          "median_minutes": 99.57,
+          "median_seconds": 5974.0,
+          "p90_minutes": 275.04,
+          "p90_seconds": 16502.100000000002,
+          "population": 18
+        }
+      },
+      "description": "M4 PRs #147-#200 with CodeRabbit and Codex",
+      "distinct_confirmed_defects": {
+        "all_stages": 1,
+        "buckets": {
+          "real_code_bug": 1,
+          "real_doc_error": 0,
+          "real_test_gap": 0
+        },
+        "post_pr_buckets": {
+          "real_code_bug": 1,
+          "real_doc_error": 0,
+          "real_test_gap": 0
+        },
+        "post_pr_only": 1
+      },
+      "distinct_historical_real_findings": {
+        "agent_assessed_groups": 315,
+        "all_stages": 316,
+        "buckets": {
+          "real_code_bug": 159,
+          "real_doc_error": 122,
+          "real_test_gap": 35
+        },
+        "conflicting_groups": [
+          "pr147-7",
+          "pr147-37",
+          "pr157-21",
+          "pr166-6",
+          "pr174-1",
+          "pr177-34"
+        ],
+        "owner_confirmed_groups": 1,
+        "owner_disputed_or_overruled_groups": 0,
+        "post_pr_buckets": {
+          "real_code_bug": 67,
+          "real_doc_error": 10,
+          "real_test_gap": 3
+        },
+        "post_pr_only": 80
+      },
+      "findings": {
+        "by_review": [
+          {
+            "distinct_buckets": {
+              "real_code_bug": 35,
+              "real_doc_error": 80,
+              "real_test_gap": 7
+            },
+            "distinct_real": 122,
+            "reviewer": "mattpocock-skills:code-review",
+            "shared_real": 11,
+            "unique_buckets": {
+              "real_code_bug": 31,
+              "real_doc_error": 74,
+              "real_test_gap": 6
+            },
+            "unique_real": 111
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 52,
+              "real_doc_error": 10,
+              "real_test_gap": 2
+            },
+            "distinct_real": 64,
+            "reviewer": "coderabbit",
+            "shared_real": 2,
+            "unique_buckets": {
+              "real_code_bug": 50,
+              "real_doc_error": 10,
+              "real_test_gap": 2
+            },
+            "unique_real": 62
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 26,
+              "real_doc_error": 26,
+              "real_test_gap": 14
+            },
+            "distinct_real": 66,
+            "reviewer": "ponytail-review",
+            "shared_real": 15,
+            "unique_buckets": {
+              "real_code_bug": 19,
+              "real_doc_error": 20,
+              "real_test_gap": 12
+            },
+            "unique_real": 51
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 22,
+              "real_doc_error": 5,
+              "real_test_gap": 3
+            },
+            "distinct_real": 30,
+            "reviewer": "failure-path-check",
+            "shared_real": 10,
+            "unique_buckets": {
+              "real_code_bug": 14,
+              "real_doc_error": 4,
+              "real_test_gap": 2
+            },
+            "unique_real": 20
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 16,
+              "real_doc_error": 6,
+              "real_test_gap": 1
+            },
+            "distinct_real": 23,
+            "reviewer": "thermo-nuclear-review",
+            "shared_real": 4,
+            "unique_buckets": {
+              "real_code_bug": 13,
+              "real_doc_error": 5,
+              "real_test_gap": 1
+            },
+            "unique_real": 19
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 3,
+              "real_doc_error": 2,
+              "real_test_gap": 9
+            },
+            "distinct_real": 14,
+            "reviewer": "code-review-and-quality",
+            "shared_real": 0,
+            "unique_buckets": {
+              "real_code_bug": 3,
+              "real_doc_error": 2,
+              "real_test_gap": 9
+            },
+            "unique_real": 14
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 12,
+              "real_doc_error": 0,
+              "real_test_gap": 0
+            },
+            "distinct_real": 12,
+            "reviewer": "codex",
+            "shared_real": 1,
+            "unique_buckets": {
+              "real_code_bug": 11,
+              "real_doc_error": 0,
+              "real_test_gap": 0
+            },
+            "unique_real": 11
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 5,
+              "real_doc_error": 0,
+              "real_test_gap": 1
+            },
+            "distinct_real": 6,
+            "reviewer": "ci",
+            "shared_real": 0,
+            "unique_buckets": {
+              "real_code_bug": 5,
+              "real_doc_error": 0,
+              "real_test_gap": 1
+            },
+            "unique_real": 6
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 1,
+              "real_doc_error": 0,
+              "real_test_gap": 0
+            },
+            "distinct_real": 1,
+            "reviewer": "security-and-hardening",
+            "shared_real": 0,
+            "unique_buckets": {
+              "real_code_bug": 1,
+              "real_doc_error": 0,
+              "real_test_gap": 0
+            },
+            "unique_real": 1
+          }
+        ],
+        "completeness": {
+          "denominator": 23,
+          "numerator": 23,
+          "rate": 1.0
+        },
+        "confirmed_buckets": {
+          "real_code_bug": 1,
+          "real_doc_error": 0,
+          "real_test_gap": 0
+        },
+        "conflicting_groups": [
+          "pr147-7",
+          "pr147-37",
+          "pr157-21",
+          "pr166-6",
+          "pr174-1",
+          "pr177-34"
+        ],
+        "coverage": "complete",
+        "disputed_owner_groups": [],
+        "distinct_confirmed_defects": 1,
+        "distinct_historical_real_findings": 316,
+        "empty_record_prs": [],
+        "extra_exempt_observed_prs": [
+          196
+        ],
+        "groups": 567,
+        "historical_buckets": {
+          "real_code_bug": 159,
+          "real_doc_error": 122,
+          "real_test_gap": 35
+        },
+        "missing_record_prs": [],
+        "observed_files": 24,
+        "raw_real_rows": {
+          "agent": 363,
+          "owner": 1,
+          "total": 364
+        },
+        "rows": 636,
+        "shared_real_groups": 21
+      },
+      "merged_prs": 25,
+      "policy_id": "m4_coderabbit_codex",
+      "pull_requests": [
+        147,
+        151,
+        152,
+        153,
+        155,
+        156,
+        157,
+        160,
+        161,
+        162,
+        163,
+        164,
+        165,
+        166,
+        171,
+        172,
+        174,
+        176,
+        177,
+        178,
+        181,
+        188,
+        190,
+        196,
+        200
+      ],
+      "shared_defects_counted_once": true
+    },
+    {
+      "attempts": {
+        "assignments_final_head": null,
+        "assignments_total": null,
+        "attempt_completion_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "by_reviewer": [],
+        "completed": null,
+        "completed_on_final_head": null,
+        "completeness": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "coverage": "unavailable",
+        "disputed_status_attempts": null,
+        "empty_record_prs": [],
+        "extra_exempt_observed_prs": [],
+        "final_head_completion_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "made_stale": null,
+        "made_stale_invalidated_after_completion": null,
+        "made_stale_superseded": null,
+        "missing_record_prs": [],
+        "observed_files": 0,
+        "other_statuses": null,
+        "retries": null,
+        "stale_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "started": null,
+        "timed_out": null,
+        "timeout_rate": {
+          "denominator": null,
+          "numerator": null,
+          "rate": null
+        },
+        "unattributed_reviewer_attempts": null
+      },
+      "delivery_time": {
+        "all_merged": {
+          "coverage": "complete",
+          "excluded_count": 0,
+          "exclusions": {},
+          "median_minutes": 51.65,
+          "median_seconds": 3099.0,
+          "p90_minutes": 236.3,
+          "p90_seconds": 14178.0,
+          "population": 11
+        },
+        "non_docs_non_bot": {
+          "coverage": "complete",
+          "excluded_count": 2,
+          "exclusions": {
+            "bot": 0,
+            "docs_only": 2
+          },
+          "median_minutes": 51.65,
+          "median_seconds": 3099.0,
+          "p90_minutes": 116.19,
+          "p90_seconds": 6971.4000000000015,
+          "population": 9
+        }
+      },
+      "description": "M5 PRs #202 and #291-#304 before #150 bootstrap",
+      "distinct_confirmed_defects": {
+        "all_stages": 0,
+        "buckets": {
+          "real_code_bug": 0,
+          "real_doc_error": 0,
+          "real_test_gap": 0
+        },
+        "post_pr_buckets": {
+          "real_code_bug": 0,
+          "real_doc_error": 0,
+          "real_test_gap": 0
+        },
+        "post_pr_only": 0
+      },
+      "distinct_historical_real_findings": {
+        "agent_assessed_groups": 135,
+        "all_stages": 135,
+        "buckets": {
+          "real_code_bug": 77,
+          "real_doc_error": 45,
+          "real_test_gap": 13
+        },
+        "conflicting_groups": [],
+        "owner_confirmed_groups": 0,
+        "owner_disputed_or_overruled_groups": 0,
+        "post_pr_buckets": {
+          "real_code_bug": 21,
+          "real_doc_error": 4,
+          "real_test_gap": 3
+        },
+        "post_pr_only": 28
+      },
+      "findings": {
+        "by_review": [
+          {
+            "distinct_buckets": {
+              "real_code_bug": 18,
+              "real_doc_error": 29,
+              "real_test_gap": 3
+            },
+            "distinct_real": 50,
+            "reviewer": "mattpocock-skills:code-review",
+            "shared_real": 2,
+            "unique_buckets": {
+              "real_code_bug": 17,
+              "real_doc_error": 28,
+              "real_test_gap": 3
+            },
+            "unique_real": 48
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 21,
+              "real_doc_error": 5,
+              "real_test_gap": 2
+            },
+            "distinct_real": 28,
+            "reviewer": "failure-path-check",
+            "shared_real": 4,
+            "unique_buckets": {
+              "real_code_bug": 17,
+              "real_doc_error": 5,
+              "real_test_gap": 2
+            },
+            "unique_real": 24
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 18,
+              "real_doc_error": 3,
+              "real_test_gap": 2
+            },
+            "distinct_real": 23,
+            "reviewer": "antigravity",
+            "shared_real": 1,
+            "unique_buckets": {
+              "real_code_bug": 17,
+              "real_doc_error": 3,
+              "real_test_gap": 2
+            },
+            "unique_real": 22
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 14,
+              "real_doc_error": 5,
+              "real_test_gap": 5
+            },
+            "distinct_real": 24,
+            "reviewer": "ponytail-review",
+            "shared_real": 4,
+            "unique_buckets": {
+              "real_code_bug": 10,
+              "real_doc_error": 5,
+              "real_test_gap": 5
+            },
+            "unique_real": 20
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 6,
+              "real_doc_error": 3,
+              "real_test_gap": 0
+            },
+            "distinct_real": 9,
+            "reviewer": "thermo-nuclear-review",
+            "shared_real": 2,
+            "unique_buckets": {
+              "real_code_bug": 5,
+              "real_doc_error": 2,
+              "real_test_gap": 0
+            },
+            "unique_real": 7
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 2,
+              "real_doc_error": 1,
+              "real_test_gap": 1
+            },
+            "distinct_real": 4,
+            "reviewer": "claude",
+            "shared_real": 0,
+            "unique_buckets": {
+              "real_code_bug": 2,
+              "real_doc_error": 1,
+              "real_test_gap": 1
+            },
+            "unique_real": 4
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 2,
+              "real_doc_error": 0,
+              "real_test_gap": 0
+            },
+            "distinct_real": 2,
+            "reviewer": "codex",
+            "shared_real": 1,
+            "unique_buckets": {
+              "real_code_bug": 1,
+              "real_doc_error": 0,
+              "real_test_gap": 0
+            },
+            "unique_real": 1
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 1,
+              "real_doc_error": 0,
+              "real_test_gap": 0
+            },
+            "distinct_real": 1,
+            "reviewer": "ci",
+            "shared_real": 0,
+            "unique_buckets": {
+              "real_code_bug": 1,
+              "real_doc_error": 0,
+              "real_test_gap": 0
+            },
+            "unique_real": 1
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 1,
+              "real_doc_error": 0,
+              "real_test_gap": 0
+            },
+            "distinct_real": 1,
+            "reviewer": "code-review-and-quality",
+            "shared_real": 0,
+            "unique_buckets": {
+              "real_code_bug": 1,
+              "real_doc_error": 0,
+              "real_test_gap": 0
+            },
+            "unique_real": 1
+          }
+        ],
+        "completeness": {
+          "denominator": 11,
+          "numerator": 11,
+          "rate": 1.0
+        },
+        "confirmed_buckets": {
+          "real_code_bug": 0,
+          "real_doc_error": 0,
+          "real_test_gap": 0
+        },
+        "conflicting_groups": [],
+        "coverage": "complete",
+        "disputed_owner_groups": [],
+        "distinct_confirmed_defects": 0,
+        "distinct_historical_real_findings": 135,
+        "empty_record_prs": [
+          202
+        ],
+        "extra_exempt_observed_prs": [],
+        "groups": 205,
+        "historical_buckets": {
+          "real_code_bug": 77,
+          "real_doc_error": 45,
+          "real_test_gap": 13
+        },
+        "missing_record_prs": [],
+        "observed_files": 11,
+        "raw_real_rows": {
+          "agent": 147,
+          "owner": 0,
+          "total": 147
+        },
+        "rows": 223,
+        "shared_real_groups": 7
+      },
+      "merged_prs": 11,
+      "policy_id": "m5_pre_bootstrap",
+      "pull_requests": [
+        202,
+        291,
+        293,
+        294,
+        295,
+        296,
+        297,
+        298,
+        302,
+        303,
+        304
+      ],
+      "shared_defects_counted_once": true
+    },
+    {
+      "attempts": {
+        "assignments_final_head": 24,
+        "assignments_total": 30,
+        "attempt_completion_rate": {
+          "denominator": 33,
+          "numerator": 28,
+          "rate": 0.8484848484848485
+        },
+        "by_reviewer": [
+          {
+            "assignments_final_head": 11,
+            "assignments_total": 13,
+            "attempt_completion_rate": {
+              "denominator": 16,
+              "numerator": 12,
+              "rate": 0.75
+            },
+            "completed": 12,
+            "completed_on_final_head": 11,
+            "disputed_status_attempts": 0,
+            "final_head_completion_rate": {
+              "denominator": 11,
+              "numerator": 11,
+              "rate": 1.0
+            },
+            "made_stale": 1,
+            "made_stale_invalidated_after_completion": 1,
+            "made_stale_superseded": 0,
+            "other_statuses": {
+              "ambiguous": 0,
+              "failed": 0,
+              "pending": 0,
+              "quota_exhausted": 0,
+              "unavailable": 0
+            },
+            "retries": 3,
+            "reviewer": "antigravity",
+            "stale_rate": {
+              "denominator": 16,
+              "numerator": 1,
+              "rate": 0.0625
+            },
+            "started": 16,
+            "timed_out": 4,
+            "timeout_rate": {
+              "denominator": 16,
+              "numerator": 4,
+              "rate": 0.25
+            }
+          },
+          {
+            "assignments_final_head": 3,
+            "assignments_total": 4,
+            "attempt_completion_rate": {
+              "denominator": 4,
+              "numerator": 4,
+              "rate": 1.0
+            },
+            "completed": 4,
+            "completed_on_final_head": 3,
+            "disputed_status_attempts": 0,
+            "final_head_completion_rate": {
+              "denominator": 3,
+              "numerator": 3,
+              "rate": 1.0
+            },
+            "made_stale": 1,
+            "made_stale_invalidated_after_completion": 1,
+            "made_stale_superseded": 0,
+            "other_statuses": {
+              "ambiguous": 0,
+              "failed": 0,
+              "pending": 0,
+              "quota_exhausted": 0,
+              "unavailable": 0
+            },
+            "retries": 0,
+            "reviewer": "claude",
+            "stale_rate": {
+              "denominator": 4,
+              "numerator": 1,
+              "rate": 0.25
+            },
+            "started": 4,
+            "timed_out": 0,
+            "timeout_rate": {
+              "denominator": 4,
+              "numerator": 0,
+              "rate": 0.0
+            }
+          },
+          {
+            "assignments_final_head": 10,
+            "assignments_total": 13,
+            "attempt_completion_rate": {
+              "denominator": 13,
+              "numerator": 12,
+              "rate": 0.9230769230769231
+            },
+            "completed": 12,
+            "completed_on_final_head": 10,
+            "disputed_status_attempts": 0,
+            "final_head_completion_rate": {
+              "denominator": 10,
+              "numerator": 10,
+              "rate": 1.0
+            },
+            "made_stale": 3,
+            "made_stale_invalidated_after_completion": 2,
+            "made_stale_superseded": 1,
+            "other_statuses": {
+              "ambiguous": 0,
+              "failed": 0,
+              "pending": 0,
+              "quota_exhausted": 0,
+              "unavailable": 0
+            },
+            "retries": 0,
+            "reviewer": "codex",
+            "stale_rate": {
+              "denominator": 13,
+              "numerator": 3,
+              "rate": 0.23076923076923078
+            },
+            "started": 13,
+            "timed_out": 0,
+            "timeout_rate": {
+              "denominator": 13,
+              "numerator": 0,
+              "rate": 0.0
+            }
+          }
+        ],
+        "completed": 28,
+        "completed_on_final_head": 24,
+        "completeness": {
+          "denominator": 12,
+          "numerator": 11,
+          "rate": 0.9166666666666666
+        },
+        "coverage": "partial",
+        "disputed_status_attempts": 0,
+        "empty_record_prs": [],
+        "extra_exempt_observed_prs": [
+          324
+        ],
+        "final_head_completion_rate": {
+          "denominator": 24,
+          "numerator": 24,
+          "rate": 1.0
+        },
+        "made_stale": 5,
+        "made_stale_invalidated_after_completion": 4,
+        "made_stale_superseded": 1,
+        "missing_record_prs": [
+          350
+        ],
+        "observed_files": 12,
+        "other_statuses": {
+          "ambiguous": 0,
+          "failed": 0,
+          "pending": 0,
+          "quota_exhausted": 0,
+          "unavailable": 0
+        },
+        "retries": 3,
+        "stale_rate": {
+          "denominator": 33,
+          "numerator": 5,
+          "rate": 0.15151515151515152
+        },
+        "started": 33,
+        "timed_out": 4,
+        "timeout_rate": {
+          "denominator": 33,
+          "numerator": 4,
+          "rate": 0.12121212121212122
+        },
+        "unattributed_reviewer_attempts": 0
+      },
+      "delivery_time": {
+        "all_merged": {
+          "coverage": "complete",
+          "excluded_count": 0,
+          "exclusions": {},
+          "median_minutes": 16.58,
+          "median_seconds": 995.0,
+          "p90_minutes": 76.62,
+          "p90_seconds": 4597.2,
+          "population": 27
+        },
+        "non_docs_non_bot": {
+          "coverage": "complete",
+          "excluded_count": 15,
+          "exclusions": {
+            "bot": 0,
+            "docs_only": 15
+          },
+          "median_minutes": 30.74,
+          "median_seconds": 1844.5,
+          "p90_minutes": 76.85,
+          "p90_seconds": 4611.2,
+          "population": 12
+        }
+      },
+      "description": "M5 PRs #306-#352 with two independent reviewers per non-docs PR",
+      "distinct_confirmed_defects": {
+        "all_stages": 0,
+        "buckets": {
+          "real_code_bug": 0,
+          "real_doc_error": 0,
+          "real_test_gap": 0
+        },
+        "post_pr_buckets": {
+          "real_code_bug": 0,
+          "real_doc_error": 0,
+          "real_test_gap": 0
+        },
+        "post_pr_only": 0
+      },
+      "distinct_historical_real_findings": {
+        "agent_assessed_groups": 111,
+        "all_stages": 111,
+        "buckets": {
+          "real_code_bug": 35,
+          "real_doc_error": 68,
+          "real_test_gap": 8
+        },
+        "conflicting_groups": [],
+        "owner_confirmed_groups": 0,
+        "owner_disputed_or_overruled_groups": 0,
+        "post_pr_buckets": {
+          "real_code_bug": 1,
+          "real_doc_error": 0,
+          "real_test_gap": 2
+        },
+        "post_pr_only": 3
+      },
+      "findings": {
+        "by_review": [
+          {
+            "distinct_buckets": {
+              "real_code_bug": 7,
+              "real_doc_error": 45,
+              "real_test_gap": 1
+            },
+            "distinct_real": 53,
+            "reviewer": "mattpocock-skills:code-review",
+            "shared_real": 2,
+            "unique_buckets": {
+              "real_code_bug": 6,
+              "real_doc_error": 44,
+              "real_test_gap": 1
+            },
+            "unique_real": 51
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 10,
+              "real_doc_error": 20,
+              "real_test_gap": 1
+            },
+            "distinct_real": 31,
+            "reviewer": "ponytail-review",
+            "shared_real": 10,
+            "unique_buckets": {
+              "real_code_bug": 3,
+              "real_doc_error": 17,
+              "real_test_gap": 1
+            },
+            "unique_real": 21
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 21,
+              "real_doc_error": 6,
+              "real_test_gap": 2
+            },
+            "distinct_real": 29,
+            "reviewer": "failure-path-check",
+            "shared_real": 9,
+            "unique_buckets": {
+              "real_code_bug": 14,
+              "real_doc_error": 4,
+              "real_test_gap": 2
+            },
+            "unique_real": 20
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 2,
+              "real_doc_error": 0,
+              "real_test_gap": 2
+            },
+            "distinct_real": 4,
+            "reviewer": "antigravity",
+            "shared_real": 1,
+            "unique_buckets": {
+              "real_code_bug": 1,
+              "real_doc_error": 0,
+              "real_test_gap": 2
+            },
+            "unique_real": 3
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 1,
+              "real_doc_error": 0,
+              "real_test_gap": 2
+            },
+            "distinct_real": 3,
+            "reviewer": "thermo-nuclear-review",
+            "shared_real": 0,
+            "unique_buckets": {
+              "real_code_bug": 1,
+              "real_doc_error": 0,
+              "real_test_gap": 2
+            },
+            "unique_real": 3
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 1,
+              "real_doc_error": 0,
+              "real_test_gap": 0
+            },
+            "distinct_real": 1,
+            "reviewer": "ci",
+            "shared_real": 0,
+            "unique_buckets": {
+              "real_code_bug": 1,
+              "real_doc_error": 0,
+              "real_test_gap": 0
+            },
+            "unique_real": 1
+          },
+          {
+            "distinct_buckets": {
+              "real_code_bug": 1,
+              "real_doc_error": 0,
+              "real_test_gap": 0
+            },
+            "distinct_real": 1,
+            "reviewer": "code-review-and-quality",
+            "shared_real": 0,
+            "unique_buckets": {
+              "real_code_bug": 1,
+              "real_doc_error": 0,
+              "real_test_gap": 0
+            },
+            "unique_real": 1
+          }
+        ],
+        "completeness": {
+          "denominator": 15,
+          "numerator": 13,
+          "rate": 0.8666666666666667
+        },
+        "confirmed_buckets": {
+          "real_code_bug": 0,
+          "real_doc_error": 0,
+          "real_test_gap": 0
+        },
+        "conflicting_groups": [],
+        "coverage": "partial",
+        "disputed_owner_groups": [],
+        "distinct_confirmed_defects": 0,
+        "distinct_historical_real_findings": 111,
+        "empty_record_prs": [],
+        "extra_exempt_observed_prs": [],
+        "groups": 176,
+        "historical_buckets": {
+          "real_code_bug": 35,
+          "real_doc_error": 68,
+          "real_test_gap": 8
+        },
+        "missing_record_prs": [
+          334,
+          337
+        ],
+        "observed_files": 13,
+        "raw_real_rows": {
+          "agent": 125,
+          "owner": 0,
+          "total": 125
+        },
+        "rows": 196,
+        "shared_real_groups": 11
+      },
+      "merged_prs": 27,
+      "policy_id": "m5_two_reviewers",
+      "pull_requests": [
+        306,
+        307,
+        308,
+        310,
+        312,
+        313,
+        314,
+        315,
+        316,
+        320,
+        324,
+        326,
+        327,
+        328,
+        329,
+        330,
+        331,
+        332,
+        333,
+        334,
+        335,
+        336,
+        337,
+        339,
+        340,
+        350,
+        352
+      ],
+      "shared_defects_counted_once": true
+    }
+  ],
+  "population": {
+    "excluded_not_merged_to_main": [
+      22,
+      23,
+      24,
+      148
+    ],
+    "merged_to_main": 112,
+    "unresolved_milestones": 0
+  },
+  "quantile_method": "linear",
+  "schema_version": 1,
+  "tolerances": {
+    "json_float_abs": 1e-06,
+    "markdown_minutes_abs": 0.01,
+    "markdown_rate_abs": 0.0001,
+    "markdown_seconds_abs": 0.1
+  },
+  "trace": {
+    "m4_owner_confirmed_defects": {
+      "count": 1,
+      "items": [
+        {
+          "contributing_rows": [
+            "pr147-37",
+            "pr147-44",
+            "pr147-45",
+            "pr147-46",
+            "pr147-50",
+            "pr147-52"
+          ],
+          "group_id": "pr147-37",
+          "owner_rows": [
+            "pr147-44"
+          ],
+          "pull_request": 147,
+          "reviewers": [
+            "coderabbit",
+            "codex"
+          ],
+          "source_file": "docs/reviews/m4/pr-147.jsonl",
+          "verdict": "real code bug"
+        }
+      ]
+    },
+    "m4_published_17_code_median": {
+      "count": 17,
+      "median_pr": 166,
+      "median_seconds": 5998.0,
+      "sorted_prs": [
+        {
+          "elapsed_seconds": 823.0,
+          "pull_request": 181
+        },
+        {
+          "elapsed_seconds": 4166.0,
+          "pull_request": 164
+        },
+        {
+          "elapsed_seconds": 4445.0,
+          "pull_request": 174
+        },
+        {
+          "elapsed_seconds": 4683.0,
+          "pull_request": 153
+        },
+        {
+          "elapsed_seconds": 5213.0,
+          "pull_request": 163
+        },
+        {
+          "elapsed_seconds": 5256.0,
+          "pull_request": 152
+        },
+        {
+          "elapsed_seconds": 5918.0,
+          "pull_request": 165
+        },
+        {
+          "elapsed_seconds": 5950.0,
+          "pull_request": 178
+        },
+        {
+          "elapsed_seconds": 5998.0,
+          "pull_request": 166
+        },
+        {
+          "elapsed_seconds": 7555.0,
+          "pull_request": 177
+        },
+        {
+          "elapsed_seconds": 7781.0,
+          "pull_request": 155
+        },
+        {
+          "elapsed_seconds": 8675.0,
+          "pull_request": 156
+        },
+        {
+          "elapsed_seconds": 9564.0,
+          "pull_request": 157
+        },
+        {
+          "elapsed_seconds": 10146.0,
+          "pull_request": 161
+        },
+        {
+          "elapsed_seconds": 14982.0,
+          "pull_request": 147
+        },
+        {
+          "elapsed_seconds": 20049.0,
+          "pull_request": 176
+        },
+        {
+          "elapsed_seconds": 29249.0,
+          "pull_request": 172
+        }
+      ],
+      "source_file": "docs/evidence/m6/pulls.jsonl"
+    },
+    "m5_attempts_made_stale": {
+      "count": 5,
+      "items": [
+        {
+          "attempt_id": "2c04c448-1831-4848-882f-dd9284e66251",
+          "final_head_sha": "f9e909ffb42cdc1f196af7d8617b832fe7c34e01",
+          "head_sha": "23418dd6934989f31e137a9e4904ee1f3ca2605c",
+          "pull_request": 310,
+          "reviewer": "claude",
+          "source_file": "docs/reviews/m5/pr-310.attempts.jsonl",
+          "stale_kind": "invalidated_after_completion"
+        },
+        {
+          "attempt_id": "696aa12e-6e21-4922-83ed-afab62dd42c1",
+          "final_head_sha": "f9e909ffb42cdc1f196af7d8617b832fe7c34e01",
+          "head_sha": "23418dd6934989f31e137a9e4904ee1f3ca2605c",
+          "pull_request": 310,
+          "reviewer": "codex",
+          "source_file": "docs/reviews/m5/pr-310.attempts.jsonl",
+          "stale_kind": "invalidated_after_completion"
+        },
+        {
+          "attempt_id": "aee50efb-1214-433b-9097-aa9dc4a7c0fe",
+          "final_head_sha": "9ec388e0c4bc2efd94c8501b857fd842c0481ee4",
+          "head_sha": "fb4fa6505323ad572380112b1cfd9ba63b9d09f1",
+          "pull_request": 316,
+          "reviewer": "antigravity",
+          "source_file": "docs/reviews/m5/pr-316.attempts.jsonl",
+          "stale_kind": "invalidated_after_completion"
+        },
+        {
+          "attempt_id": "5e06652b-ec95-4444-8a41-3f4e14432097",
+          "final_head_sha": "9ec388e0c4bc2efd94c8501b857fd842c0481ee4",
+          "head_sha": "fb4fa6505323ad572380112b1cfd9ba63b9d09f1",
+          "pull_request": 316,
+          "reviewer": "codex",
+          "source_file": "docs/reviews/m5/pr-316.attempts.jsonl",
+          "stale_kind": "invalidated_after_completion"
+        },
+        {
+          "attempt_id": "5efdfd37-7a92-49c1-adc5-69b347756020",
+          "final_head_sha": "9ec388e0c4bc2efd94c8501b857fd842c0481ee4",
+          "head_sha": "d915fff5812ddb83d90784d61dcf08deec3fcaae",
+          "pull_request": 316,
+          "reviewer": "codex",
+          "source_file": "docs/reviews/m5/pr-316.attempts.jsonl",
+          "stale_kind": "superseded"
+        }
+      ]
+    }
+  },
+  "warnings": [
+    "M4 extra-exempt finding records: PR 196",
+    "M4 conflicting finding groups: pr147-7,pr147-37,pr157-21,pr166-6,pr174-1,pr177-34",
+    "M5 missing finding records: PR 334,337",
+    "M5 empty finding records: PR 202",
+    "M5 missing attempt records: PR 350",
+    "M5 extra-exempt attempt records: PR 324",
+    "pending cohort m6_one_reviewer_adr_0007: unavailable",
+    "pending cohort m6_diff_cover_pilot_341: unavailable",
+    "pending cohort m6_promptfoo_pilot_355: unavailable"
+  ]
+}
