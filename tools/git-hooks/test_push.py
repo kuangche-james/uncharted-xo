@@ -34,7 +34,7 @@ class Push(unittest.TestCase):
         self.commit()
         self.git("push", "origin", "main")
         self.git("config", "core.hooksPath", "tools/git-hooks")
-        self.fake("gh", "echo '[]'")
+        self.fake("gh", """[ "$1" = api ] || echo '[]'""")
         self.fake("uvx", 'echo "$*"')
         self.env.pop("ALLOW_STALE_REVIEW", None)
 
@@ -108,7 +108,7 @@ class Push(unittest.TestCase):
     def reviews(self, checks, *other_prs, exclude=""):
         data = [*other_prs, {"headRefOid": self.git("rev-parse", "origin/main"),
                              "isCrossRepository": False, "statusCheckRollup": checks}]
-        script = 'echo "$*" >> "$HOME/query"\n'
+        script = '[ "$1" = api ] && exit 0\necho "$*" >> "$HOME/query"\n'
         if exclude:
             script += f"""case "$*" in *{exclude}*) echo '[]'; exit 0;; esac\n"""
         self.fake("gh", script + "printf '%s\\n' '" + json.dumps(data) + "'")
@@ -330,3 +330,26 @@ echo changed > test.py
         self.git("push", "origin", "main")
         time.sleep(0.7)
         self.assertFalse((self.home / "leaked").exists())
+
+    def test_ignored_ruff_configuration_cannot_block_a_valid_push(self):
+        self.write("analytics/ok.py", "pass")
+        self.write(".gitignore", ".venv/\n.ruff.toml\n")
+        self.write("analytics/.ruff.toml", "select = ['D100']")
+        self.write("analytics/.venv/bin/ruff", "#!/bin/sh\necho D100; exit 1\n").chmod(0o755)
+        self.commit()
+        self.assertIn("skipped", self.git("push", "origin", "main"))
+
+    def test_fork_push_checks_matching_head_in_parent(self):
+        pr = {"headRefOid": self.git("rev-parse", "origin/main"), "isCrossRepository": True,
+              "headRepositoryOwner": {"login": "owner"}, "headRepository": {"name": "project"},
+              "statusCheckRollup": [{"name": "Review: Claude", "status": "IN_PROGRESS"}]}
+        self.fake("gh", f"""
+case "$*" in
+  api*) echo upstream/project ;;
+  *upstream/project*--head=main*) echo '{json.dumps([pr])}' ;;
+  *) echo '[]' ;;
+esac""")
+        self.write("docs/note.md", "new")
+        self.commit()
+        out = self.git("push", "origin", "main", blocked=True)
+        self.assertIn("Review: Claude", out)

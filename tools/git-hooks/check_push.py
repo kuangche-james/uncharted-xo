@@ -68,27 +68,50 @@ def reviewing(ref, old, deadline):
     if not target:
         print(f"pre-push: skipped review for {branch} (unknown GitHub destination)", file=sys.stderr)
         return False
+    repo = target[1]
     try:
-        status, out, _ = run(["gh", "pr", "list", f"--repo=github.com/{target[1]}",
-                              f"--head={branch}", "--json",
-                              "headRefOid,isCrossRepository,statusCheckRollup"], deadline)
+        if active_review(repo, repo, branch, old, deadline):
+            return True
+        # Pushing a fork can also invalidate an authorized review in its parent.
+        status, out, _ = run(["gh", "api", "--hostname", "github.com", f"repos/{repo}",
+                              "--jq", '.parent.full_name // ""'], deadline)
         if status:
-            raise OSError(f"gh exited {status}")
-        pulls = json.loads(out, parse_int=lambda _: None)
-        if not isinstance(pulls, list):
-            raise ValueError("expected a list of PRs")
+            raise OSError(f"gh parent lookup exited {status}")
+        parent = out.strip()
+        if parent:
+            if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", parent):
+                raise ValueError("unreadable GitHub parent")
+            return active_review(parent, repo, branch, old, deadline)
     except (OSError, ValueError, RecursionError) as error:
         print(f"pre-push: skipped review for {branch} ({error})", file=sys.stderr)
-        return False
+    return False
 
+
+def active_review(base, repo, branch, old, deadline):
+    fields = "headRefOid,isCrossRepository,headRepositoryOwner,headRepository,statusCheckRollup"
+    status, out, _ = run(["gh", "pr", "list", f"--repo=github.com/{base}",
+                          f"--head={branch}", "--json", fields], deadline)
+    if status:
+        raise OSError(f"gh exited {status}")
+    pulls = json.loads(out, parse_int=lambda _: None)
+    if not isinstance(pulls, list):
+        raise ValueError("expected a list of PRs")
     for index, pr in enumerate(pulls, 1):
         if (not isinstance(pr, dict) or not isinstance(pr.get("headRefOid"), str)
                 or not isinstance(pr.get("isCrossRepository"), bool)
                 or not isinstance(pr.get("statusCheckRollup"), list)):
             print(f"pre-push: skipped unreadable PR {index} for {branch}", file=sys.stderr)
             continue
-        if pr["headRefOid"] != old or pr.get("isCrossRepository"):
+        if pr["headRefOid"] != old or pr["isCrossRepository"] != (base != repo):
             continue
+        if base != repo:
+            try:
+                source = pr["headRepositoryOwner"]["login"] + "/" + pr["headRepository"]["name"]
+            except (KeyError, TypeError):
+                print(f"pre-push: skipped unreadable fork on PR {index}", file=sys.stderr)
+                continue
+            if source.lower() != repo.lower():
+                continue
         for i, check in enumerate(pr["statusCheckRollup"], 1):
             if isinstance(check, dict) and check.get("__typename") == "StatusContext":
                 continue
@@ -108,7 +131,9 @@ def reviewing(ref, old, deadline):
 # An ignored local file there can change the result even when git status is clean.
 FROZEN = ("docs/reviews/m4/", "docs/reviews/m5/")
 DIRECT = (*FROZEN, ".github/workflows/", "infra/gcp/", "omarchy/bin/", "omarchy/hooks/",
-          "omarchy/test/", "exact-app/scripts/", "exact-app/test/")
+          "omarchy/test/", "exact-app/scripts/", "exact-app/test/",
+          ":(glob)analytics/**/.ruff.toml", ":(glob)analytics/**/ruff.toml",
+          ":(glob)analytics/**/pyproject.toml", ":(exclude)analytics/.venv/")
 
 
 def verify_checkout(tip, deadline):
