@@ -661,12 +661,16 @@ def _milestone_at(history: list[dict[str, Any]], timestamp: str) -> int | None:
 
 def _origin_milestones(pull: dict[str, Any]) -> list[int]:
     merged_at = pull["merged_at"]
-    started = [
-        change["milestone"]
-        for issue in pull["issues"]
-        for change in issue["milestones"]
-        if change["milestone"] is not None and (merged_at is None or change["at"] <= merged_at)
-    ]
+    started = (
+        [
+            change["milestone"]
+            for issue in pull["issues"]
+            for change in issue["milestones"]
+            if change["milestone"] is not None and change["at"] <= merged_at
+        ]
+        if merged_at is not None
+        else []
+    )
     if pull["carried_from"]:
         started.append(pull["carried_from"]["milestone"])
     return started
@@ -685,7 +689,10 @@ def _validate_milestones(
 
 
 def _attribute_milestone(
-    pull: dict[str, Any], manifest: dict[str, Any], listed: set[str]
+    pull: dict[str, Any],
+    manifest: dict[str, Any],
+    listed: set[str],
+    candidates: list[int] | None = None,
 ) -> tuple[int | None, int | None]:
     """Return (delivered, origin) matching #210/#256 rule order."""
     merged_at = pull["merged_at"]
@@ -709,7 +716,14 @@ def _attribute_milestone(
             claims.append(("Date window", window["milestone"]))
             break
     valid_milestones = {window["milestone"] for window in manifest["milestones"]}
-    candidates = _validate_milestones(pull, valid_milestones, [claim[1] for claim in claims])
+    if candidates is None:
+        candidates = _validate_milestones(pull, valid_milestones, [claim[1] for claim in claims])
+    else:
+        for _, milestone in claims:
+            if milestone not in valid_milestones:
+                raise ReviewReportError(
+                    f"{PULLS_PATH}: PR {pull['pull_request']}: M{milestone} is not in the manifest"
+                )
     if not claims:
         return None, None
     _, delivered = claims[0]
@@ -784,11 +798,11 @@ def _load_pulls_df(
     for line_no, pull in enumerate(pulls, 1):
         if pull["merged_at"] and pull["merged_at"] < pull["created_at"]:
             raise ReviewReportError(f"{PULLS_PATH}:{line_no}: merged before it was created")
-        _validate_milestones(pull, valid_milestones)
+        candidates = _validate_milestones(pull, valid_milestones)
         if pull["merged_at"] is None or pull["base"] != "main":
             excluded_not_merged.append(pull["pull_request"])
             continue
-        delivered, origin = _attribute_milestone(pull, manifest, listed)
+        delivered, origin = _attribute_milestone(pull, manifest, listed, candidates)
         if delivered is None:
             unresolved_prs.append(pull["pull_request"])
         created = datetime.fromisoformat(pull["created_at"])
@@ -1423,6 +1437,7 @@ def _load_attempt_files(verified: dict[str, bytes]) -> tuple[dict[int, str], pl.
                     "head_sha": row["head_sha"],
                     "head_sha_disputed": _provenance_is_disputed(row, "head_sha"),
                     "reviewer": row["reviewer"],
+                    "reviewer_disputed": _provenance_is_disputed(row, "reviewer"),
                     "captured_at_dt": datetime.fromisoformat(row["captured_at"]),
                     "status": row["status"],
                     "status_rank": 0 if row["status"] == "pending" else 1,
@@ -1439,6 +1454,7 @@ def _load_attempt_files(verified: dict[str, bytes]) -> tuple[dict[int, str], pl.
         "head_sha": pl.String,
         "head_sha_disputed": pl.Boolean,
         "reviewer": pl.String,
+        "reviewer_disputed": pl.Boolean,
         "captured_at_dt": pl.Datetime(time_unit="us", time_zone="UTC"),
         "status": pl.String,
         "status_rank": pl.Int64,
@@ -1481,8 +1497,8 @@ def _reduce_attempts_df(events_df: pl.DataFrame) -> pl.DataFrame:
             pl.col("pull_request").last(),
             pl.col("source_file").last(),
             pl.col("assignment_id").last(),
-            pl.col("reviewer").drop_nulls().last(),
-            pl.col("head_sha").drop_nulls().last(),
+            pl.col("reviewer").filter(~pl.col("reviewer_disputed")).drop_nulls().last().alias("reviewer"),
+            pl.col("head_sha").filter(~pl.col("head_sha_disputed")).drop_nulls().last().alias("head_sha"),
             pl.col("retry_of").last(),
             pl.col("status").last().alias("final_status"),
         )
@@ -2520,6 +2536,9 @@ def _check_ascii_float(
         if actual != "null":
             mismatches.append(f"{label}: json=null md={actual!r}")
         return
+    if type(expected) not in (int, float) or not math.isfinite(expected):
+        mismatches.append(f"{label}: json={expected!r} is not a finite number")
+        return
     if ASCII_FLOAT_RE.fullmatch(actual) is None:
         mismatches.append(f"{label}: json={expected} md={actual!r}")
         return
@@ -2537,6 +2556,9 @@ def _check_rate(
     if num is None or den is None:
         if actual != "null":
             mismatches.append(f"{label}: json=null md={actual!r}")
+        return
+    if type(num) is not int or type(den) is not int:
+        mismatches.append(f"{label}: json={num!r}/{den!r} are not integers")
         return
     match = ASCII_RATE_RE.fullmatch(actual)
     if not match:
@@ -2824,7 +2846,14 @@ def verify_report_agreement(json_text: str, md_text: str) -> list[str]:
                 _check_str(mismatches, f"M4.{key}", expected, row[1])
 
         # Findings per Review
-        expected_fpr = [(scope, rev) for scope, rows in _fpr_scopes(report) for rev in rows]
+        expected_fpr = [
+            ("M4_retro_27", rev)
+            for rev in report["m4_reference_cohorts"]["retro_27_ledgers"]["by_review"]
+        ] + [
+            (f"M{ms['milestone']}", rev)
+            for ms in report["milestones"]
+            for rev in ms["findings"]["by_review"]
+        ]
         fpr_data = _check_table_header(
             mismatches, "FindingsPerReview", tables_by_section.get("Findings per Review", []), 0, HDR_FPR
         )
@@ -2933,7 +2962,11 @@ def verify_report_agreement(json_text: str, md_text: str) -> list[str]:
             _check_rate(mismatches, f"Cohorts.{cid}.stale_rate", att["stale_rate"], row[17], tol_r)
 
         # Attempts by Reviewer (all milestones with attempts)
-        expected_att_rev = _attempt_reviewer_rows(report)
+        expected_att_rev = [
+            (f"M{ms['milestone']}", rev)
+            for ms in report["milestones"]
+            for rev in ms["attempts"]["by_reviewer"]
+        ]
         att_rev_data = _check_table_header(
             mismatches,
             "AttemptsByReviewer",
@@ -3089,8 +3122,6 @@ def verify_report_agreement(json_text: str, md_text: str) -> list[str]:
 
 def _ensure_dir_no_symlink(out_dir: Path) -> None:
     abs_out = out_dir if out_dir.is_absolute() else Path.cwd() / out_dir
-    if abs_out.is_symlink():
-        raise ReviewReportError(f"{str(out_dir)!r}: symlink output directory not allowed")
     missing: list[Path] = []
     probe = abs_out
     while True:
@@ -3264,11 +3295,15 @@ def _emit_warnings(report: dict[str, Any]) -> None:
         print(f"WARNING: {warning}", file=sys.stderr)
 
 
-def _silence_stdout_on_broken_pipe() -> None:
+def _silence_streams_on_broken_pipe() -> None:
     try:
         devnull_fd = os.open(os.devnull, os.O_WRONLY)
         try:
-            os.dup2(devnull_fd, sys.stdout.fileno())
+            for stream in (sys.stdout, sys.stderr):
+                try:
+                    os.dup2(devnull_fd, stream.fileno())
+                except (OSError, ValueError):
+                    pass
         finally:
             os.close(devnull_fd)
     except OSError:
@@ -3313,8 +3348,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 f"({report['population']['merged_to_main']} merged PRs)"
             )
         sys.stdout.flush()
+        sys.stderr.flush()
     except BrokenPipeError:
-        _silence_stdout_on_broken_pipe()
         return 141
     except (ReviewReportError, OSError) as error:
         print(str(error), file=sys.stderr)
@@ -3323,4 +3358,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    exit_code = main()
+    if exit_code == 141:
+        _silence_streams_on_broken_pipe()
+    sys.exit(exit_code)

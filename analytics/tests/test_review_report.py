@@ -349,10 +349,8 @@ def test_build_report_single_pr_milestone_and_zero_denominator_completeness(
             "group_id": pl.String,
             "reviewer": pl.String,
             "stage": pl.String,
-            "severity": pl.String,
             "verdict": pl.String,
             "verdict_by": pl.String,
-            "resolution": pl.String,
             "is_real": pl.Boolean,
         },
     )
@@ -1410,20 +1408,21 @@ def test_output_locking_parent_symlinks_umask_cleanup_and_broken_pipe(
     monkeypatch.undo()
     assert set(opened_fds) <= set(closed_fds)
 
-    # BrokenPipeError on stdout exits 141 without a traceback.
-    pipe_cmd = (
-        f"{sys.executable} -m analytics.review_report {root} --out-dir {out_dir} --check"
-        " | head -n 0"
-    )
-    pipe_done = subprocess.run(
-        ["bash", "-o", "pipefail", "-c", pipe_cmd],
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
-    assert pipe_done.returncode == 141
-    assert "BrokenPipeError" not in pipe_done.stderr
+    # BrokenPipeError on stdout and piped stderr exits 141 without a traceback.
+    for redirect in ("| head -n 0", "2>&1 | head -n 0"):
+        pipe_cmd = (
+            f"{sys.executable} -m analytics.review_report {root} --out-dir {out_dir} --check"
+            f" {redirect}"
+        )
+        pipe_done = subprocess.run(
+            ["bash", "-o", "pipefail", "-c", pipe_cmd],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert pipe_done.returncode == 141
+        assert "BrokenPipeError" not in pipe_done.stderr
 
 
 def test_pulls_validation_unresolved_warning_and_attempt_hardening(tmp_path: Path) -> None:
@@ -1439,6 +1438,24 @@ def test_pulls_validation_unresolved_warning_and_attempt_hardening(tmp_path: Pat
     _refreeze_file(root_bad_origin, PULLS_REL, ("\n".join(lines) + "\n").encode("utf-8"))
     with pytest.raises(ReviewReportError, match="M99 is not in the manifest"):
         build_report(root_bad_origin)
+
+    # Unmerged PR with out-of-manifest linked issue milestone is ignored (matches frozen.py).
+    root_unmerged_issue = _copy_frozen(tmp_path / "unmerged_issue")
+    lines_ui = (root_unmerged_issue / PULLS_REL).read_text(encoding="utf-8").splitlines()
+    for i, line in enumerate(lines_ui):
+        row = json.loads(line)
+        if row["merged_at"] is None:
+            row["issues"] = [
+                {
+                    "number": 999,
+                    "relation": "closes",
+                    "milestones": [{"milestone": 99, "at": "2026-12-28T00:00:00Z"}],
+                }
+            ]
+            lines_ui[i] = json.dumps(row)
+            break
+    _refreeze_file(root_unmerged_issue, PULLS_REL, ("\n".join(lines_ui) + "\n").encode("utf-8"))
+    assert build_report(root_unmerged_issue)["population"]["merged_to_main"] == 112
 
     # Unresolved merged PR emits explicit warning naming count and PR number.
     root_unres = _copy_frozen(tmp_path / "unres")
@@ -1516,8 +1533,8 @@ def test_pulls_validation_unresolved_warning_and_attempt_hardening(tmp_path: Pat
         with pytest.raises(ReviewReportError, match=pattern):
             build_report(bad_root)
 
-    # Late superseded receipt on earlier head and late disputed head/reviewer must not corrupt
-    # final_head_sha or erase a known reviewer.
+    # Late superseded receipt on earlier head and late disputed head/reviewer on final-head codex
+    # attempt (d36aca48, f9e909ff) must not corrupt final_head_sha, reviewer, or stale counts.
     rel_310 = "docs/reviews/m5/pr-310.attempts.jsonl"
     disp_root = _copy_frozen(tmp_path / "disp_late")
     rows_310 = [json.loads(ln) for ln in (disp_root / rel_310).read_text(encoding="utf-8").splitlines()]
@@ -1533,13 +1550,17 @@ def test_pulls_validation_unresolved_warning_and_attempt_hardening(tmp_path: Pat
         status="superseded",
         ended_at="2026-12-28T00:00:00Z",
     )
-    comp_310 = next(r for r in rows_310 if r["status"] == "completed" and r["reviewer"] == "codex")
+    comp_310 = next(
+        r
+        for r in rows_310
+        if r["attempt_id"] == "d36aca48-6b4b-4b71-8646-169fb494143d" and r["status"] == "completed"
+    )
     late_disp = _make_attempt_event(
         base=comp_310,
         event_id="15151515-1515-4515-8515-151515151515",
         attempt_id=comp_310["attempt_id"],
         head_sha="f" * 40,
-        reviewer=None,
+        reviewer="claude",
         captured_at="2026-12-28T01:00:00Z",
         status="completed",
         provenance={
@@ -1562,14 +1583,29 @@ def test_pulls_validation_unresolved_warning_and_attempt_hardening(tmp_path: Pat
     )
     rows_310.extend([late_sup, late_disp])
     _refreeze_file(disp_root, rel_310, ("\n".join(json.dumps(r) for r in rows_310) + "\n").encode("utf-8"))
-    disp_att = next(r for r in build_report(disp_root)["milestones"] if r["milestone"] == 5)["attempts"]
+    disp_report = build_report(disp_root)
+    disp_att = next(r for r in disp_report["milestones"] if r["milestone"] == 5)["attempts"]
+    baseline_att = next(r for r in build_report(REPO)["milestones"] if r["milestone"] == 5)["attempts"]
     assert disp_att["unattributed_reviewer_attempts"] == 0
     assert disp_att["assignments_final_head"] == 24
+    assert disp_att["completed_on_final_head"] == 24
+    assert disp_att["made_stale"] == baseline_att["made_stale"] + 1
+    assert disp_att["made_stale_superseded"] == baseline_att["made_stale_superseded"] + 1
+    assert disp_att["made_stale_invalidated_after_completion"] == 4
     assert disp_att["final_head_completion_rate"] == {"numerator": 24, "denominator": 24, "rate": 1.0}
+    disp_rev = {r["reviewer"]: r for r in disp_att["by_reviewer"]}
+    base_rev = {r["reviewer"]: r for r in baseline_att["by_reviewer"]}
+    assert disp_rev["claude"] == base_rev["claude"]
+    assert disp_rev["codex"]["completed_on_final_head"] == base_rev["codex"]["completed_on_final_head"]
+    assert (
+        disp_rev["codex"]["made_stale_invalidated_after_completion"]
+        == base_rev["codex"]["made_stale_invalidated_after_completion"]
+    )
+    assert disp_rev["codex"]["made_stale_superseded"] == base_rev["codex"]["made_stale_superseded"] + 1
 
 
 def test_verify_agreement_handles_shared_group_ids_overflow_extra_tables_and_bools(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Two M4 PRs sharing an owner-confirmed group_id must pass write_reports and verify_report_agreement.
     dup_gid_root = _copy_frozen(tmp_path / "dup_gid")
@@ -1609,13 +1645,57 @@ def test_verify_agreement_handles_shared_group_ids_overflow_extra_tables_and_boo
     assert verify_report_agreement(json_text, md_text + "\n## Milestones\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n")
     assert verify_report_agreement(json_text, md_text + "\n## Extra\n")
 
-    # JSON bool standing in for int 0 rejected.
+    # JSON bool standing in for int, float, or rate fields rejected.
     bool_obj = json.loads(json_text)
     bool_obj["milestones"][0]["population"]["carried_over"] = False
     assert verify_report_agreement(json.dumps(bool_obj), md_text)
+
+    bool_float_md = md_text.replace(
+        f"{report['milestones'][0]['delivery_time']['all_merged']['median_seconds']:.1f}",
+        "0.0",
+        1,
+    )
+    bool_float_obj = json.loads(json_text)
+    bool_float_obj["milestones"][0]["delivery_time"]["all_merged"]["median_seconds"] = False
+    assert any(
+        "not a finite number" in m
+        for m in verify_report_agreement(json.dumps(bool_float_obj), bool_float_md)
+    )
+
+    bool_rate_md = md_text.replace("24/24 (1.0000)", "1/1 (1.0000)", 1)
+    bool_rate_int_obj = json.loads(json_text)
+    bool_rate_int_obj["milestones"][4]["attempts"]["final_head_completion_rate"] = {
+        "numerator": True,
+        "denominator": True,
+        "rate": 1.0,
+    }
+    assert any(
+        "not integers" in m
+        for m in verify_report_agreement(json.dumps(bool_rate_int_obj), bool_rate_md)
+    )
+
+    bool_rate_float_obj = json.loads(json_text)
+    bool_rate_float_obj["milestones"][4]["attempts"]["final_head_completion_rate"] = {
+        "numerator": 1,
+        "denominator": 1,
+        "rate": True,
+    }
+    assert any(
+        "not a finite number" in m
+        for m in verify_report_agreement(json.dumps(bool_rate_float_obj), bool_rate_md)
+    )
 
     # Mismatched trace count vs len(items) rejected.
     bad_trace = json.loads(json_text)
     bad_trace["trace"]["m4_owner_confirmed_defects"]["count"] = 99
     assert verify_report_agreement(json.dumps(bad_trace), md_text)
+
+    # Verifier catches dropped Findings per Review / Attempts by Reviewer rows even if render helpers return [].
+    import analytics.review_report as rr
+
+    monkeypatch.setattr(rr, "_fpr_scopes", lambda _rep: [])
+    assert verify_report_agreement(json_text, render_markdown(report))
+    monkeypatch.undo()
+    monkeypatch.setattr(rr, "_attempt_reviewer_rows", lambda _rep: [])
+    assert verify_report_agreement(json_text, render_markdown(report))
 
