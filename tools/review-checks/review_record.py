@@ -57,7 +57,7 @@ def refresh(github, number):
     if reason := _publication_gap(pull, github.issue_comments(number)):
         missing.append(reason)
     output = {"title": "Review record", "summary": "Missing: " + ", ".join(missing)}
-    fields = dict(status="queued", output=output)
+    fields = {"status": "queued", "output": output}
     if not missing:
         output.update(
             title="Review record complete", summary="Milestone and self-review record present."
