@@ -56,8 +56,12 @@ BUDGET = 1.5
 def use_loopback(port: int, patch: pytest.MonkeyPatch) -> None:
     # Keep the original URL in the path so the tests check the real endpoint choices.
     root = f"http://127.0.0.1:{port}/"
-    patch.setenv("no_proxy", "127.0.0.1")
-    patch.setenv("NO_PROXY", "127.0.0.1")
+    # HTTPX can try to construct even an unused proxy before dialing loopback.
+    for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+        patch.delenv(name, raising=False)
+        patch.delenv(name.lower(), raising=False)
+    patch.delenv("SSL_CERT_FILE", raising=False)
+    patch.delenv("SSL_CERT_DIR", raising=False)
     for layer, spec in LAYER_TABLE.items():
         secondary = root + spec.secondary_url if spec.secondary_url else None
         patch.setitem(
