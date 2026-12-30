@@ -25,6 +25,7 @@ class Files(NamedTuple):
     attempts: str
     findings: str
     problems: list[str]
+    clean_sources: set[str]
 
 
 def reviewed_commits(github, number: int) -> tuple[list[str], list[str]]:
@@ -76,6 +77,16 @@ def _rows(number: int, submission: dict, link: str | None, turn: int) -> list[di
     ]
 
 
+def _same_receipt(first, second):
+    """A retry can release a native review that the earlier check could not."""
+    return (
+        first["reviewer"] == second["reviewer"]
+        and first["head_sha"] == second["head_sha"]
+        and first["result"].get("reference") == second["result"].get("reference")
+        and first["result"]["findings"] == second["result"]["findings"]
+    )
+
+
 def archive(github, number: int) -> Files:
     """Every attempt and every finding of this PR, and what could not be found."""
     if not github.pull_request(number)["merged"]:
@@ -86,6 +97,7 @@ def archive(github, number: int) -> Files:
         if comment["user"]["login"] == "github-actions[bot]"
     }
     events, submissions, problems = {}, [], []
+    interrupted, clean_sources = [], set()
     attempts = set()
     commits, replaced = reviewed_commits(github, number)
     for head_sha in [*commits, *replaced]:
@@ -126,16 +138,29 @@ def archive(github, number: int) -> Files:
             name = sealed_name(number, head_sha, record["reviewer"])
             submission = matching(github.artifact_texts(name), sealed[1])
             if not submission:
-                problems.append(f"The findings of attempt {attempt} are gone.")
+                if comment and not completed:
+                    problems.append(f"Missing sealed result for attempt {attempt}. See {comment}.")
+                else:
+                    problems.append(f"The findings of attempt {attempt} are gone.")
             elif completed:
                 # Only released reviews advance the round, including clean ones.
                 submissions.append(submission)
-            elif submission["result"]["findings"]:
-                # A native receipt or bot comment can be public before the check
-                # finishes. Flag it for reconciliation without inventing a round.
-                source = submission["result"].get("reference") or comment
-                if source:
-                    problems.append(f"Reconcile findings at {source} for incomplete attempt {attempt}.")
+            else:
+                interrupted.append((submission, comment))
+
+    # Public receipts can precede the final check update. Account for clean
+    # comments without assigning a round. A retry can release the same receipt.
+    for prior, comment in interrupted:
+        result = prior["result"]
+        reference = result.get("reference")
+        if not (reference or comment):
+            continue
+        attempt = prior["attempt"]
+        if not result["findings"]:
+            clean_sources.add(reference or f"<!-- {MARK}{attempt} -->")
+        elif not reference or not any(_same_receipt(prior, done) for done in submissions):
+            problems.append(f"Reconcile findings at {reference or comment} for incomplete attempt {attempt}.")
+
     rows, turns = [], {}
     for submission in sorted(submissions, key=lambda item: item["ended_at"]):
         reviewer = submission["reviewer"]
@@ -151,6 +176,7 @@ def archive(github, number: int) -> Files:
             for place, row in enumerate(rows, 1)
         ),
         problems,
+        clean_sources,
     )
 
 

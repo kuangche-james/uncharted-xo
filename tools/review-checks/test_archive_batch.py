@@ -8,12 +8,12 @@ from pathlib import Path
 from unittest.mock import patch
 
 import archive_batch as batch
-from publisher import seal
+from publisher import release, seal
 from test_archive import begin
 from test_audit import review
 from test_publisher import HEAD, PUSHED, assigned, comment, keep, result
 from test_push import push
-from test_receipts import finding_receipt, finish
+from test_receipts import finding_receipt, finish, session_result
 
 MERGE = "2030-01-01T14:00:00Z"
 
@@ -395,6 +395,30 @@ class Batch(unittest.TestCase):
         )
         self.assertEqual((self.folder / "pr-300.jsonl").read_text(), "")
 
+    def interrupt_after_comment(self, *priorities):
+        h = assigned(author="codex")
+        attempt = begin(h, "@claude review")
+        keep(h, "claude", attempt, seal(h, 300, "claude", attempt, result(*priorities)))
+        with patch.object(h, "update_check_run", side_effect=ConnectionError):
+            with self.assertRaises(ConnectionError):
+                release(h, 300, HEAD)
+        push_second_commit(h)
+        review(h, "claude", "P3")
+        return h
+
+    def test_interrupted_bot_publication_identifies_the_public_finding(self):
+        h = self.interrupt_after_comment("P1")
+        mark_merged(h)
+        for lost in (False, True):
+            if lost:
+                h.artifacts.pop(1)
+            report = self.collect(h, write=True)["results"][0]
+            self.assertIn(h.comments[0]["html_url"], str(report["problems"]))
+            self.assertFalse(list(self.folder.iterdir()))
+
+    def test_interrupted_clean_bot_comment_does_not_consume_a_round(self):
+        self.check_published_round(self.interrupt_after_comment(), PUSHED, 1)
+
     def test_native_finding_posted_before_supersession_needs_reconciliation(self):
         h = assigned()
         attempt = begin(h, "@codex review")
@@ -408,6 +432,29 @@ class Batch(unittest.TestCase):
         result = self.collect(h, write=True)["results"][0]
         self.assertIn(attempt["attempt"], str(result["problems"]))
         self.assertIn("pull_request_review/81", str(result["problems"]))
+        self.assertFalse(list(self.folder.iterdir()))
+
+    def retry_native_receipt(self, priority):
+        h = assigned()
+        attempt = begin(h, "@codex review")
+        h.reviews.append(finding_receipt("P3"))
+        finish(h, "codex", attempt)
+        unavailable = h.artifacts.pop()
+        review(h, "claude")
+        h.artifacts.append(unavailable)
+        h.reviews[0] = finding_receipt(priority)
+        retry = begin(h, "/accept-review codex pull_request_review/81")
+        finish(h, "codex", retry)
+        return h
+
+    def test_retry_releasing_the_same_native_finding_resolves_the_gap(self):
+        self.check_published_round(self.retry_native_receipt("P3"), HEAD, 1, reviewer="codex")
+
+    def test_retry_with_different_findings_still_needs_reconciliation(self):
+        h = self.retry_native_receipt("P2")
+        mark_merged(h)
+        report = self.collect(h, write=True)["results"][0]
+        self.assertIn("pull_request_review/81", str(report["problems"]))
         self.assertFalse(list(self.folder.iterdir()))
 
     def test_failed_release_keeps_the_attempt_even_if_the_seal_reappears(self):
@@ -435,7 +482,9 @@ class Batch(unittest.TestCase):
 
     def check_round_after_clean_seal(self, *, released, expected):
         h = assigned()
-        review(h, "claude")
+        attempt = begin(h, "/start-review claude")
+        h.comments.append(comment(session_result(attempt)))
+        finish(h, "claude", attempt)
         if released:
             review(h, "codex")
         push_second_commit(h)
@@ -443,10 +492,10 @@ class Batch(unittest.TestCase):
         review(h, "codex")
         self.check_published_round(h, PUSHED, expected)
 
-    def check_published_round(self, h, head, expected):
+    def check_published_round(self, h, head, expected, reviewer="claude"):
         mark_merged(h)
 
-        key = f"claude:{head[:7]}:{expected}:1"
+        key = f"{reviewer}:{head[:7]}:{expected}:1"
         self.assertIn(key, str(self.collect(h)["results"][0]["problems"]))
         disposition = {
             "id": key,
