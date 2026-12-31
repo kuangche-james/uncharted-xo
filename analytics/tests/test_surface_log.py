@@ -11,6 +11,7 @@ import pytest
 
 from analytics import surface_log
 from analytics.engine import PulseEngine, dispatch_http
+from analytics.surface_log import read_lines
 from conftest import GRUVBOX_TOML, T0
 
 
@@ -170,3 +171,23 @@ def test_a_short_append_leaves_no_part_of_a_line_behind(
     ]
     assert log[-2]["state"]["district"] == "信義區"
     writer.close()
+
+
+@pytest.mark.parametrize(
+    "nested",
+    [b"[" * 10_000 + b"]" * 10_000, b'{"a":' * 10_000 + b"1" + b"}" * 10_000],
+    ids=["array", "object"],
+)
+def test_a_line_nested_too_deeply_to_decode_costs_only_itself(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, nested: bytes
+) -> None:
+    path = tmp_path / "surface_log.jsonl"
+    text = b'{"kind": "first"}\n' + nested + b'\n{"kind": "last"}\n'
+    path.write_bytes(text)
+
+    assert list(read_lines(path)) == [{"kind": "first"}, {"kind": "last"}]
+
+    assert path.read_bytes() == text
+    [warning] = caplog.messages
+    assert "skipped" in warning
+    assert len(warning) < 200

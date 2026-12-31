@@ -259,7 +259,7 @@ def failed_verdicts(labelled: list[Labelled]) -> list[str]:
 
 def unreadable_lines(log_path: Path, commits: list[CommitVerdict]) -> int:
     """Whole lines of the Surface Log that could hide a Surface Commit: every reader skips a
-    line that is not a JSON object, and a commit line without its fields."""
+    line that can't be decoded or is not a JSON object, and a commit line without its fields."""
     lines = list(read_lines(log_path))
     commit_lines = sum(line.get("kind") == "commit" for line in lines)
     return log_path.read_bytes().count(b"\n") - len(lines) + commit_lines - len(commits)

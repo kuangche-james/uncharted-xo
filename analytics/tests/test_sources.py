@@ -177,17 +177,59 @@ def test_frozen_feeds_keep_their_rows_and_show_their_dates_after_reopening(
     }
 
 
-def test_parking_lot_metadata_is_refetched_only_after_an_hour(feeds: TaipeiFeeds) -> None:
-    now = T0
-    source = HttpxTaipeiSource(clock=lambda: now)
+def test_parking_lot_metadata_is_refetched_once_an_hour_has_elapsed(feeds: TaipeiFeeds) -> None:
+    elapsed = 0.0
+    source = HttpxTaipeiSource(monotonic=lambda: elapsed)
 
-    for minutes in (0, 59, 61):
-        now = T0 + timedelta(minutes=minutes)
+    for elapsed, fetches in ((0.0, 1), (3599.0, 1), (3600.0, 2), (7199.0, 2), (7200.0, 3)):
         payload = source.fetch_layer("Parking")
         assert payload.secondary == feeds.bodies[TCMSV_DESC_URL]
+        assert feeds.requests[TCMSV_DESC_URL] == fetches
 
-    assert feeds.requests[TCMSV_AVAILABLE_URL] == 3
-    assert feeds.requests[TCMSV_DESC_URL] == 2
+    assert feeds.requests[TCMSV_AVAILABLE_URL] == 5
+
+
+def test_time_the_vm_spends_suspended_ages_the_parking_lot_metadata(
+    feeds: TaipeiFeeds, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The source's own clock. On Linux only CLOCK_BOOTTIME counts a suspend and can't be set.
+    since_boot = 0.0
+    read_clock = time.clock_gettime
+    monkeypatch.setattr(time, "CLOCK_BOOTTIME", 7, raising=False)  # macOS has none
+    monkeypatch.setattr(
+        time,
+        "clock_gettime",
+        lambda clock: since_boot if clock == time.CLOCK_BOOTTIME else read_clock(clock),
+    )
+    source = HttpxTaipeiSource()
+
+    for since_boot, fetches in ((0.0, 1), (3599.0, 1), (3600.0, 2)):
+        source.fetch_layer("Parking")
+        assert feeds.requests[TCMSV_DESC_URL] == fetches
+
+
+@pytest.mark.parametrize("jump", [timedelta(hours=-8), timedelta(hours=8)], ids=["back", "ahead"])
+def test_setting_the_wall_clock_does_not_change_when_parking_lots_are_refetched(
+    feeds: TaipeiFeeds, tmp_path: Path, jump: timedelta
+) -> None:
+    wall, elapsed = T0, 0.0
+    engine = PulseEngine.open(
+        config=PulseConfig(data_dir=tmp_path / "data"),
+        source=HttpxTaipeiSource(monotonic=lambda: elapsed),
+        clock=lambda: wall,
+    )
+    assert engine.capture_snapshot().entity_counts["Parking"] == 47
+    metadata = json.loads(feeds.bodies[TCMSV_DESC_URL])
+    metadata["data"]["park"] = [
+        lot for lot in metadata["data"]["park"] if lot["id"] != "TPE0011"
+    ]  # TCMSV retires a lot within the hour
+    feeds.bodies[TCMSV_DESC_URL] = json.dumps(metadata, ensure_ascii=False).encode("utf-8")
+
+    for elapsed, lots in ((3599.0, 47), (3600.0, 46)):
+        wall = T0 + jump + timedelta(seconds=elapsed)
+        report = engine.capture_snapshot()
+        assert report.origins["Parking"] == "live"
+        assert report.entity_counts["Parking"] == lots
 
 
 def test_live_source_raises_on_a_non_200_response(feeds: TaipeiFeeds) -> None:
@@ -257,7 +299,7 @@ def test_live_source_raises_on_a_non_200_response(feeds: TaipeiFeeds) -> None:
 def test_unusable_parking_lot_metadata_is_not_cached(feeds: TaipeiFeeds, body: bytes) -> None:
     good = feeds.bodies[TCMSV_DESC_URL]
     feeds.bodies[TCMSV_DESC_URL] = body
-    source = HttpxTaipeiSource(clock=lambda: T0)
+    source = HttpxTaipeiSource(monotonic=lambda: 0.0)
 
     with pytest.raises(ValueError):
         source.fetch_layer("Parking")
@@ -299,7 +341,7 @@ def test_metadata_with_one_malformed_lot_is_still_served_and_cached(
     metadata["data"]["park"].append(None)
     body = json.dumps(metadata, ensure_ascii=False).encode("utf-8")
     feeds.bodies[TCMSV_DESC_URL] = body
-    source = HttpxTaipeiSource(clock=lambda: T0)
+    source = HttpxTaipeiSource(monotonic=lambda: 0.0)
 
     assert source.fetch_layer("Parking").secondary == body
     assert source.fetch_layer("Parking").secondary == body
@@ -311,7 +353,7 @@ def test_metadata_with_an_oversized_integer_is_still_served_and_cached(feeds: Ta
     metadata["data"]["park"][0]["totalcar"] = OVERSIZED
     body = oversize(json.dumps(metadata, ensure_ascii=False).encode("utf-8"))
     feeds.bodies[TCMSV_DESC_URL] = body
-    source = HttpxTaipeiSource(clock=lambda: T0)
+    source = HttpxTaipeiSource(monotonic=lambda: 0.0)
 
     assert source.fetch_layer("Parking").secondary == body
     assert source.fetch_layer("Parking").secondary == body
@@ -324,7 +366,7 @@ def test_metadata_with_mostly_malformed_lots_is_refused_and_not_cached(feeds: Ta
     for lot in metadata["data"]["park"][1:]:
         del lot["tw97x"]
     feeds.bodies[TCMSV_DESC_URL] = json.dumps(metadata, ensure_ascii=False).encode("utf-8")
-    source = HttpxTaipeiSource(clock=lambda: T0)
+    source = HttpxTaipeiSource(monotonic=lambda: 0.0)
 
     with pytest.raises(ValueError, match="1 of 48"):
         source.fetch_layer("Parking")
@@ -342,16 +384,16 @@ def test_parking_lot_metadata_that_joins_no_live_lot_is_refetched_next_capture(
     for lot in metadata["data"]["park"]:
         lot["id"] = f"NOT-IN-AVAILABILITY-{lot['id']}"
     feeds.bodies[TCMSV_DESC_URL] = json.dumps(metadata, ensure_ascii=False).encode("utf-8")
-    now = T0
+    elapsed = 0.0
     engine = PulseEngine.open(
         config=PulseConfig(data_dir=tmp_path / "data"),
-        source=HttpxTaipeiSource(clock=lambda: now),
-        clock=lambda: now,
+        source=HttpxTaipeiSource(monotonic=lambda: elapsed),
+        clock=lambda: T0 + timedelta(seconds=elapsed),
     )
 
     first = engine.capture_snapshot()
     feeds.bodies[TCMSV_DESC_URL] = good  # TCMSV corrects its metadata within the hour
-    now = T0 + timedelta(minutes=5)
+    elapsed = 300.0
     second = engine.capture_snapshot()
 
     assert first.origins["Parking"] == "fixture"
@@ -362,15 +404,14 @@ def test_parking_lot_metadata_that_joins_no_live_lot_is_refetched_next_capture(
 def test_parking_lot_metadata_that_yields_live_lots_stays_cached_for_the_hour(
     feeds: TaipeiFeeds, tmp_path: Path
 ) -> None:
-    now = T0
+    elapsed = 0.0
     engine = PulseEngine.open(
         config=PulseConfig(data_dir=tmp_path / "data"),
-        source=HttpxTaipeiSource(clock=lambda: now),
-        clock=lambda: now,
+        source=HttpxTaipeiSource(monotonic=lambda: elapsed),
+        clock=lambda: T0 + timedelta(seconds=elapsed),
     )
 
-    for minutes in (0, 59):
-        now = T0 + timedelta(minutes=minutes)
+    for elapsed in (0.0, 3599.0):
         assert engine.capture_snapshot().origins["Parking"] == "live"
 
     assert feeds.requests[TCMSV_AVAILABLE_URL] == 2

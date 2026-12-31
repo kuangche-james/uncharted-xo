@@ -70,8 +70,15 @@ class WriterLockedError(RuntimeError):
 
 
 def utc_now() -> datetime:
-    """The default clock of PulseEngine and HttpxTaipeiSource."""
+    """The default clock of PulseEngine."""
     return datetime.now(UTC)
+
+
+def seconds_since_boot() -> float:
+    """The default clock of HttpxTaipeiSource: it can't be set, and unlike `time.monotonic` it
+    counts the time the VM spends suspended. macOS has no CLOCK_BOOTTIME; its CLOCK_MONOTONIC
+    counts sleep."""
+    return time.clock_gettime(getattr(time, "CLOCK_BOOTTIME", time.CLOCK_MONOTONIC))
 
 
 class _Unset(Enum):
@@ -128,19 +135,20 @@ class _NoLayerSource:
         """Holds no cache to drop."""
 
 
-PARKING_METADATA_TTL = timedelta(hours=1)
+PARKING_METADATA_TTL_SECONDS = 3600.0
 
 
 class HttpxTaipeiSource:
     """Fetches each Layer from Taipei's open-data endpoints; raises on network errors and non-2xx.
 
     Parking Lot metadata (names, capacities, positions) changes rarely, so it is cached for an hour,
-    unless the engine rejects a Parking payload built on it.
+    unless the engine rejects a Parking payload built on it. `monotonic` times that hour in seconds:
+    a wall clock set back would keep old metadata for longer (#417).
     """
 
-    def __init__(self, *, clock: Callable[[], datetime] | None = None) -> None:
-        self._clock = clock or utc_now
-        self._metadata: tuple[datetime, bytes] | None = None
+    def __init__(self, *, monotonic: Callable[[], float] = seconds_since_boot) -> None:
+        self._monotonic = monotonic
+        self._metadata: tuple[float, bytes] | None = None  # when it was fetched, and the body
         self._metadata_lock = Lock()
 
     def fetch_layer(self, layer: Layer) -> RawLayerPayload:
@@ -154,8 +162,8 @@ class HttpxTaipeiSource:
 
     def _parking_metadata(self, url: str) -> bytes:
         with self._metadata_lock:
-            now = self._clock()
-            if self._metadata is None or now - self._metadata[0] >= PARKING_METADATA_TTL:
+            now = self._monotonic()
+            if self._metadata is None or now - self._metadata[0] >= PARKING_METADATA_TTL_SECONDS:
                 body = download(url)
                 # Cache only metadata parse_parking can use; a bad body is retried next capture.
                 # One malformed lot costs only itself, but a mostly broken body would be served for
