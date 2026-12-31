@@ -387,15 +387,17 @@ def checked_comments(github, number):
     return comments
 
 
-def check_submissions(comments, attempts, result, refused=()):
+def check_submissions(comments, attempts, result, refused=(), *, clean_sources=()):
     events = read_jsonl(attempts) if attempts else []
     refs = {event["execution_ref"] for event in events}
     markers = {f"<!-- {MARK}{e['attempt_id']} -->" for e in events if e["status"] == "completed"}
     for c in comments:
+        marker = c["body"].partition("\n")[0].strip()
         if (
             c["user"]["login"] == "github-actions[bot]"
             and c["body"].startswith(f"<!-- {MARK}")
-            and c["body"].partition("\n")[0].strip() not in markers
+            and marker not in markers
+            and marker not in clean_sources
         ):
             raise Gap(
                 f"missing attempt for release comment {int(c['id'])}",
@@ -405,6 +407,8 @@ def check_submissions(comments, attempts, result, refused=()):
         if not match or unrelated(c, result.setdefault("warnings", [])):
             continue
         reference = f"issue_comment/{c['id']}"
+        if reference in clean_sources and c["created_at"] == c["updated_at"]:
+            continue
         if match[1] == "antigravity" and reference in refused and direct_owner(c):
             continue
         if reference not in refs:
@@ -459,7 +463,7 @@ def process(github, folder, pull, result, *, write, auditing, now):
     live = archive(github, n)
     if live.problems:
         raise Gap("; ".join(live.problems), "missing evidence")
-    check_submissions(comments, live.attempts, result, refused)
+    check_submissions(comments, live.attempts, result, refused, clean_sources=live.clean_sources)
     if existing:
         if attempts != live.attempts:
             raise Gap("attempt history differs", "audit failure")

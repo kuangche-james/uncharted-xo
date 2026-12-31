@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from assign import MARK, checks_of
-from attempts import SEALED, attempt_name, record_of
+from attempts import ROUTE, SEALED, attempt_name, record_of
 from client import GitHub
 from publisher import SEVERITY, Refused, inert, matching, sealed_name
 from review_attempts import InvalidRecord, read_jsonl, write_jsonl
@@ -25,6 +25,7 @@ class Files(NamedTuple):
     attempts: str
     findings: str
     problems: list[str]
+    clean_sources: set[str]
 
 
 def reviewed_commits(github, number: int) -> tuple[list[str], list[str]]:
@@ -76,6 +77,16 @@ def _rows(number: int, submission: dict, link: str | None, turn: int) -> list[di
     ]
 
 
+def _same_receipt(first, second):
+    """A retry can release a native review that the earlier check could not."""
+    return (
+        first["reviewer"] == second["reviewer"]
+        and first["head_sha"] == second["head_sha"]
+        and first["result"].get("reference") == second["result"].get("reference")
+        and first["result"]["findings"] == second["result"]["findings"]
+    )
+
+
 def archive(github, number: int) -> Files:
     """Every attempt and every finding of this PR, and what could not be found."""
     if not github.pull_request(number)["merged"]:
@@ -86,6 +97,7 @@ def archive(github, number: int) -> Files:
         if comment["user"]["login"] == "github-actions[bot]"
     }
     events, submissions, problems = {}, [], []
+    interrupted, clean_sources = [], set()
     attempts = set()
     commits, replaced = reviewed_commits(github, number)
     for head_sha in [*commits, *replaced]:
@@ -111,16 +123,44 @@ def archive(github, number: int) -> Files:
                     previous = events.setdefault(event["event_id"], event)
                     if previous != event:
                         problems.append(f"Conflicting event for attempt {attempt}.")
-            sealed = SEALED.search(run["output"]["summary"] or "")
-            if record["status"] == "completed" and not sealed:
-                problems.append(f"Missing seal for attempt {attempt}.")
-            if sealed:
-                name = sealed_name(number, head_sha, record["reviewer"])
-                submission = matching(github.artifact_texts(name), sealed[1])
-                if submission:
-                    submissions.append(submission)
+            summary = run["output"]["summary"] or ""
+            completed = record["status"] == "completed"
+            sealed = SEALED.search(summary)
+            if not sealed:
+                if completed:
+                    problems.append(f"Missing seal for attempt {attempt}.")
+                continue
+            # Claude in Actions can publish only through the bot comment.
+            comment = links.get(f"<!-- {MARK}{attempt}")
+            route = ROUTE.search(summary)
+            if not completed and not comment and route and route[1] == "claude_action":
+                continue
+            name = sealed_name(number, head_sha, record["reviewer"])
+            submission = matching(github.artifact_texts(name), sealed[1])
+            if not submission:
+                if comment and not completed:
+                    problems.append(f"Missing sealed result for attempt {attempt}. See {comment}.")
                 else:
-                    problems.append(f"The findings of attempt {record['attempt_id']} are gone.")
+                    problems.append(f"The findings of attempt {attempt} are gone.")
+            elif completed:
+                # Only released reviews advance the round, including clean ones.
+                submissions.append(submission)
+            else:
+                interrupted.append((submission, comment))
+
+    # Public receipts can precede the final check update. Account for clean
+    # comments without assigning a round. A retry can release the same receipt.
+    for prior, comment in interrupted:
+        result = prior["result"]
+        reference = result.get("reference")
+        if not (reference or comment):
+            continue
+        attempt = prior["attempt"]
+        if not result["findings"]:
+            clean_sources.add(reference or f"<!-- {MARK}{attempt} -->")
+        elif not reference or not any(_same_receipt(prior, done) for done in submissions):
+            problems.append(f"Reconcile findings at {reference or comment} for incomplete attempt {attempt}.")
+
     rows, turns = [], {}
     for submission in sorted(submissions, key=lambda item: item["ended_at"]):
         reviewer = submission["reviewer"]
@@ -136,6 +176,7 @@ def archive(github, number: int) -> Files:
             for place, row in enumerate(rows, 1)
         ),
         problems,
+        clean_sources,
     )
 
 

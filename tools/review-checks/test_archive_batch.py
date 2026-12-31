@@ -8,11 +8,12 @@ from pathlib import Path
 from unittest.mock import patch
 
 import archive_batch as batch
-from publisher import seal
+from publisher import release, seal
 from test_archive import begin
 from test_audit import review
-from test_publisher import HEAD, PUSHED, assigned, comment
+from test_publisher import HEAD, PUSHED, assigned, comment, keep, result
 from test_push import push
+from test_receipts import finding_receipt, finish, session_result
 
 MERGE = "2030-01-01T14:00:00Z"
 
@@ -66,6 +67,22 @@ def development(number, *rows, path="docs/change.md", **changes):
     h.files = [{"filename": path}]
     h.comments.append(record("Self-review findings", *rows))
     return h
+
+
+def push_second_commit(h):
+    push(h)
+    h.commits.append(dict(h.commits[0], sha=PUSHED))
+    h.pull["commits"] = 2
+
+
+def fail_before_release(h, *priorities):
+    """The artifact is unavailable when the second reviewer finishes."""
+    attempt = begin(h, "@claude review")
+    sealed = seal(h, 300, "claude", attempt, result(*priorities))
+    keep(h, "claude", attempt, sealed)
+    unavailable = h.artifacts.pop()
+    review(h, "codex")
+    return unavailable
 
 
 def mark_merged(h):
@@ -362,6 +379,159 @@ class Batch(unittest.TestCase):
             self.assertIn("comment 60", str(r))
         self.assertFalse(list(self.folder.iterdir()))
 
+    def test_push_before_release_keeps_the_attempt_without_a_disposition(self):
+        h = assigned()
+        review(h, "claude", "P1")
+        push_second_commit(h)
+        review(h, "claude")
+        review(h, "codex")
+        mark_merged(h)
+
+        self.assert_archivable(h)
+        events = batch.rows((self.folder / "pr-300.attempts.jsonl").read_text())
+        self.assertCountEqual(
+            [e["status"] for e in events if e["head_sha"] == HEAD],
+            ["pending", "superseded"],
+        )
+        self.assertEqual((self.folder / "pr-300.jsonl").read_text(), "")
+
+    def interrupt_after_comment(self, *priorities):
+        h = assigned(author="codex")
+        attempt = begin(h, "@claude review")
+        keep(h, "claude", attempt, seal(h, 300, "claude", attempt, result(*priorities)))
+        with patch.object(h, "update_check_run", side_effect=ConnectionError):
+            with self.assertRaises(ConnectionError):
+                release(h, 300, HEAD)
+        push_second_commit(h)
+        review(h, "claude", "P3")
+        return h
+
+    def test_interrupted_bot_publication_identifies_the_public_finding(self):
+        h = self.interrupt_after_comment("P1")
+        mark_merged(h)
+        for lost in (False, True):
+            if lost:
+                h.artifacts.pop(1)
+            report = self.collect(h, write=True)["results"][0]
+            self.assertIn(h.comments[0]["html_url"], str(report["problems"]))
+            self.assertFalse(list(self.folder.iterdir()))
+
+    def test_interrupted_clean_bot_comment_does_not_consume_a_round(self):
+        self.check_published_round(self.interrupt_after_comment(), PUSHED, 1)
+
+    def test_native_finding_posted_before_supersession_needs_reconciliation(self):
+        h = assigned()
+        attempt = begin(h, "@codex review")
+        h.reviews.append(finding_receipt("P1"))
+        finish(h, "codex", attempt)
+        push_second_commit(h)
+        review(h, "claude")
+        review(h, "codex")
+        mark_merged(h)
+
+        result = self.collect(h, write=True)["results"][0]
+        self.assertIn(attempt["attempt"], str(result["problems"]))
+        self.assertIn("pull_request_review/81", str(result["problems"]))
+        self.assertFalse(list(self.folder.iterdir()))
+
+    def retry_native_receipt(self, priority):
+        h = assigned()
+        attempt = begin(h, "@codex review")
+        h.reviews.append(finding_receipt("P3"))
+        finish(h, "codex", attempt)
+        unavailable = h.artifacts.pop()
+        review(h, "claude")
+        h.artifacts.append(unavailable)
+        h.reviews[0] = finding_receipt(priority)
+        retry = begin(h, "/accept-review codex pull_request_review/81")
+        finish(h, "codex", retry)
+        return h
+
+    def test_retry_releasing_the_same_native_finding_resolves_the_gap(self):
+        self.check_published_round(self.retry_native_receipt("P3"), HEAD, 1, reviewer="codex")
+
+    def test_retry_with_different_findings_still_needs_reconciliation(self):
+        h = self.retry_native_receipt("P2")
+        mark_merged(h)
+        report = self.collect(h, write=True)["results"][0]
+        self.assertIn("pull_request_review/81", str(report["problems"]))
+        self.assertFalse(list(self.folder.iterdir()))
+
+    def test_failed_release_keeps_the_attempt_even_if_the_seal_reappears(self):
+        h = assigned()
+        unavailable = fail_before_release(h, "P1")
+        h.artifacts.append(unavailable)
+        review(h, "claude")
+        mark_merged(h)
+
+        self.assert_archivable(h)
+        events = batch.rows((self.folder / "pr-300.attempts.jsonl").read_text())
+        [failed] = [e for e in events if e["status"] == "failed"]
+        [retry] = [e for e in events if e["retry_of"] and e["status"] == "completed"]
+        self.assertEqual(retry["retry_of"], failed["attempt_id"])
+        self.assertEqual((self.folder / "pr-300.jsonl").read_text(), "")
+
+    def test_failed_clean_seal_does_not_advance_the_retry_round(self):
+        h = assigned()
+        unavailable = fail_before_release(h)
+        h.artifacts.append(unavailable)
+        review(h, "claude", "P3")
+        self.check_published_round(h, HEAD, 1)
+        h.artifacts.remove(unavailable)
+        self.assertEqual(self.collect(h, auditing=True)["audit"], "PASS")
+
+    def check_round_after_clean_seal(self, *, released, expected):
+        h = assigned()
+        attempt = begin(h, "/start-review claude")
+        h.comments.append(comment(session_result(attempt)))
+        finish(h, "claude", attempt)
+        if released:
+            review(h, "codex")
+        push_second_commit(h)
+        review(h, "claude", "P3")
+        review(h, "codex")
+        self.check_published_round(h, PUSHED, expected)
+
+    def check_published_round(self, h, head, expected, reviewer="claude"):
+        mark_merged(h)
+
+        key = f"{reviewer}:{head[:7]}:{expected}:1"
+        self.assertIn(key, str(self.collect(h)["results"][0]["problems"]))
+        disposition = {
+            "id": key,
+            "verdict": "nit",
+            "resolution": "answered",
+            "fixed_in": None,
+            "same_as": None,
+            "introduced": "this-pr",
+        }
+        h.comments.append(record("## Review dispositions", disposition))
+        self.assert_archivable(h)
+        [row] = batch.rows((self.folder / "pr-300.jsonl").read_text())
+        self.assertEqual((row["reviewed_sha"], row["round"]), (head[:7], expected))
+
+    def test_unreleased_clean_seal_leaves_the_first_published_round_at_one(self):
+        self.check_round_after_clean_seal(released=False, expected=1)
+
+    def test_released_clean_review_counts_as_a_round(self):
+        self.check_round_after_clean_seal(released=True, expected=2)
+
+    def test_edited_clean_submission_cannot_hide_a_later_finding(self):
+        h = assigned()
+        attempt = begin(h, "/start-review claude")
+        receipt = comment(session_result(attempt), id=61)
+        h.comments.append(receipt)
+        finish(h, "claude", attempt)
+        push_second_commit(h)
+        receipt.update(body=session_result(attempt, "P1"), updated_at="2030-01-01T12:05:00Z")
+        review(h, "claude")
+        review(h, "codex")
+        mark_merged(h)
+
+        report = self.collect(h, write=True)["results"][0]
+        self.assertIn("unmatched submission in comment 61", str(report["problems"]))
+        self.assertFalse(list(self.folder.iterdir()))
+
     @patch("batch_findings.DECISION_CHANGE", "2030-01-02T00:00:00Z")
     def test_rounds_and_timeout_survive_clean_final_head(self):
         h = assigned(author="codex")
@@ -369,9 +539,8 @@ class Batch(unittest.TestCase):
         h.clock += timedelta(minutes=16)
         seal(h, 300, "claude", late, None)
         review(h, "claude", "P1")
-        push(h)
-        h.commits.append(dict(h.commits[0], sha=PUSHED))
-        h.pull.update(commits=2, merged_at=MERGE, milestone={"number": 6}, user={"login": "dev"})
+        push_second_commit(h)
+        h.pull.update(merged_at=MERGE, milestone={"number": 6}, user={"login": "dev"})
         review(h, "claude")
         h.pull.update(merged=True, state="closed")
         h.comments.append(record("Self-review findings", finding()))

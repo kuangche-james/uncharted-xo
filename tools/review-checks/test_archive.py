@@ -112,9 +112,10 @@ class Archive(unittest.TestCase):
         self.assertEqual({r["status"] for r in records}, {"pending", "superseded"})
         self.assertEqual(json.loads(files.findings)["reviewed_sha"], PUSHED[:7])
 
-    def test_findings_of_a_sealed_then_superseded_review_are_kept(self):
+    def test_findings_released_before_a_push_are_kept(self):
         hub = assigned()
         submit(hub, "claude", result("P1"))
+        submit(hub, "codex", result())
         push(hub)
         files = merged(hub)
         self.assertEqual(json.loads(files.findings)["reviewed_sha"], HEAD[:7])
