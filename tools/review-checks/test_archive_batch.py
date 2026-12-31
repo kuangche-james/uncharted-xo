@@ -1,5 +1,6 @@
 """Run the batch against the same offline publisher as the single-PR archive."""
 
+import io
 import json
 import tempfile
 import unittest
@@ -134,7 +135,7 @@ class Repository:
     def now(self):
         return batch.instant(MERGE) + timedelta(days=1)
 
-    def end(self):
+    def end(self, milestone):
         return None
 
 
@@ -188,6 +189,44 @@ class Batch(unittest.TestCase):
         self.one.comments.pop()
         self.assert_archivable(self.one)
 
+    def test_m7_uses_merge_time_after_436_through_the_cutoff(self):
+        boundary = development(436, merged_at="2030-01-01T13:59:59Z")
+        at_start = development(450, merged_at=boundary.pull["merged_at"])
+        first = development(414, milestone={"number": 7})
+        at_close = development(441, milestone=None, merged_at="2030-01-02T14:00:00Z")
+        later = development(442, merged_at="2030-01-02T14:00:01Z")
+        repo = Repository(later, first, boundary, at_close, at_start)
+        preview = batch.collect(repo, self.folder, milestone=7)
+        self.assertEqual([r["pr"] for r in preview["results"]], [414, 441])
+        self.assertIn("no milestone", preview["results"][1]["warnings"][0])
+        self.assertIn("Review Archive — M7", batch.markdown(preview))
+        with patch.object(repo, "end", return_value=MERGE) as end:
+            closed = batch.collect(repo, self.folder, milestone=7, prs=[414, 441])
+            end.assert_called_once_with(7)
+        self.assertEqual([r["pr"] for r in closed["results"]], [414])
+        self.assertIn("#441 outside the merged M7 window", str(closed["errors"]))
+
+    def test_m7_discovery_tracks_only_its_own_open_work_and_batches(self):
+        boundary = development(436, merged_at="2029-12-31T13:00:00Z")
+        first = development(414, milestone=None, merged_at="2029-12-31T14:00:00Z")
+        conflict = development(439)
+        bot = development(440, user={"login": "dependabot[bot]"})
+        previous = development(441, path="docs/reviews/m6/pr-414.jsonl", title="batch")
+        opened = development(
+            442, path="docs/reviews/m7/pr-414.attempts.jsonl", state="open", merged_at=None,
+            merged=False,
+        )
+        repo = Repository(boundary, first, conflict, bot, previous, opened)
+        with patch.object(repo, "now", return_value=batch.instant("2030-01-07T14:00:00Z")):
+            report = batch.collect(repo, self.folder, milestone=7, write=True)
+        self.assertEqual(set(report["excluded"]), {440, 441})
+        self.assertEqual(report["triggers"], ["7 days"])
+        pending, mismatch = report["results"]
+        self.assertEqual(pending["state"], "in progress")
+        self.assertIn("open archive PR #442", pending["problems"])
+        self.assertIn("conflicts with M7", str(mismatch["problems"]))
+        self.assertFalse(list(self.folder.iterdir()))
+
     def test_dry_run_and_empty_batch(self):
         self.assertEqual(self.collect()["results"], [])
         report = self.collect(self.two, self.one)
@@ -238,6 +277,31 @@ class Batch(unittest.TestCase):
                 self.collect(self.one, recent, trigger="halfway")["triggers"], ["halfway"]
             )
             self.assertFalse(self.collect(recent, trigger="close")["triggers"])
+
+    def test_earliest_trigger_is_window_wide_even_with_explicit_selection(self):
+        boundary = development(436, merged_at="2029-12-31T12:00:00Z")
+        pending = [development(n, milestone={"number": 7}) for n in range(310, 320)]
+        pending[-1].pull["merged_at"] = "2030-01-09T14:00:00Z"
+        repo = Repository(boundary, *pending)
+        week = "2030-01-08T14:00:00+00:00"
+        first = batch.collect(repo, self.folder, milestone=7, prs=[310])
+        self.assertEqual(first["triggers"], [])
+        self.assertEqual(first["earliest_trigger"], {"reason": "7 days", "at": week})
+        self.assertIn(week, batch.markdown(first))
+        for reason in ("owner", "halfway", "close"):
+            manual = batch.collect(repo, self.folder, milestone=7, trigger=reason)
+            self.assertEqual(manual["earliest_trigger"]["reason"], reason)
+        with patch.object(repo, "now", return_value=batch.instant("2030-01-10T14:00:00Z")):
+            due = batch.collect(repo, self.folder, milestone=7, prs=[310], trigger="close")
+            self.assertEqual(due["earliest_trigger"], {"reason": "7 days", "at": week})
+            self.assertEqual(due["pending_before"], 10)
+            pending[-1].pull["merged_at"] = "2030-01-03T14:00:00Z"
+            earlier = batch.collect(repo, self.folder, milestone=7)
+            self.assertEqual(earlier["earliest_trigger"], {
+                "reason": "10 pending", "at": "2030-01-03T14:00:00+00:00",
+            })
+        empty = batch.collect(Repository(boundary), self.folder, milestone=7, trigger="owner")
+        self.assertIsNone(empty["earliest_trigger"])
 
     def test_already_partial_or_invalid(self):
         target = self.folder / "pr-300.jsonl"
@@ -657,11 +721,33 @@ class Batch(unittest.TestCase):
                 self.assertRegex(str(report["results"][0]["problems"]), "attempt|findings")
         self.assertEqual(before, {p: p.read_bytes() for p in self.folder.iterdir()})
 
-    def test_pagination(self):
-        g = batch.BatchGitHub("example/repo", "token")
-        with patch.object(g, "_call", side_effect=[list(range(100)), [100]]) as call:
-            self.assertEqual(g.pulls(), list(range(101)))
-            self.assertIn("page=2", call.call_args.args[1])
+    def test_paginated_main_window_uses_the_selected_milestone_closure(self):
+        first_page = [dict(number=n, state="closed", merged_at=None) for n in range(1, 101)]
+        final = development(414, merged_at=MERGE, user={"login": "dependabot[bot]"})
+        after = development(415, merged_at="2030-01-01T14:00:01Z")
+        for milestone, boundary in ((6, 350), (7, 436)):
+            responses = {
+                f"/pulls/{boundary}": {"merged_at": "2029-12-31T12:00:00Z"},
+                f"/milestones/{milestone}": {"closed_at": MERGE},
+                "/pulls?state=all&base=main&per_page=100&page=1": first_page,
+                "/pulls?state=all&base=main&per_page=100&page=2": [final.pull, after.pull],
+            }
+            github = batch.BatchGitHub("example/repo", "token")
+            def fetch(method, path, fields):
+                self.assertEqual(method, "GET")
+                return json.dumps(responses[path])
+
+            with patch.object(github, "_fetch", side_effect=fetch):
+                report = batch.collect(github, self.folder, milestone=milestone, auditing=True)
+            self.assertEqual(report["excluded"], {414: "Dependabot"})
+            self.assertEqual(report["audit"], "PASS", report)
+
+    def test_m7_audit_cannot_pass_an_inverted_window(self):
+        boundary = development(436)
+        repo = Repository(boundary)
+        with patch.object(repo, "end", return_value="2029-12-30T00:00:00Z"):
+            with self.assertRaises(ValueError):
+                batch.collect(repo, self.folder, milestone=7, auditing=True)
 
     @patch("batch_findings.DECISION_CHANGE", "2030-01-02T00:00:00Z")
     def test_historical_group_requires_all_three_filed_matches(self):
@@ -787,11 +873,41 @@ Please record these three findings in the review archive with verdict_by: "owner
         report = self.collect(h, auditing=True)
         self.assertIn("source mismatch", str(report))
 
-    def test_dry_run_json_and_no_automatic_archive(self):
-        import io
+    def test_first_m7_batch_from_a_fresh_checkout(self):
+        m7 = self.folder / "m7"
+        m6 = self.folder / "m6"
+        m6.mkdir()
+        prior = m6 / "pr-300.jsonl"
+        prior.write_bytes(b"prior evidence")
+        self.one.pull["milestone"] = {"number": 7}
+        boundary = development(436, merged_at="2030-01-01T13:59:59Z")
+        repo = Repository(boundary, self.one)
 
+        def run(*args):
+            with (
+                patch.object(batch, "REVIEWS", self.folder),
+                patch.object(batch.BatchGitHub, "from_env", return_value=repo),
+                patch("sys.stdout", new_callable=io.StringIO) as output,
+            ):
+                code = batch.main(["--milestone", "7", "--json", *args])
+            return code, json.loads(output.getvalue())
+
+        self.assertEqual(run("--dry-run")[1]["results"][0]["state"], "ready")
+        self.assertEqual(run("--audit")[0], 1)
+        self.assertFalse(m7.exists())
+        self.assertEqual(run("--missing-only", "--prs", "300")[0], 0)
+        self.assertEqual(
+            {p.name for p in m7.iterdir()}, {"pr-300.attempts.jsonl", "pr-300.jsonl"}
+        )
+        self.assertEqual(run("--missing-only")[1]["results"][0]["state"], "existing")
+        self.assertEqual(run("--audit")[1]["audit"], "PASS")
+        self.assertEqual(prior.read_bytes(), b"prior evidence")
+
+    def test_dry_run_json_and_no_automatic_archive(self):
+        m6 = self.folder / "m6"
+        m6.mkdir()
         with (
-            patch.object(batch, "FOLDER", self.folder),
+            patch.object(batch, "REVIEWS", self.folder),
             patch.object(
                 batch.BatchGitHub, "from_env", return_value=Repository(self.one, self.two)
             ),
@@ -799,7 +915,7 @@ Please record these three findings in the review archive with verdict_by: "owner
         ):
             self.assertEqual(batch.main(["--milestone", "6", "--prs", "301", "--json"]), 0)
             self.assertEqual([r["pr"] for r in json.loads(output.getvalue())["results"]], [301])
-        self.assertFalse(list(self.folder.iterdir()))
+        self.assertFalse(list(m6.iterdir()))
 
     def test_attempt_date_when_artifact_time_unknown(self):
         h = assigned(author="codex")

@@ -1,4 +1,4 @@
-"""Manual M6 archive batches. Read GitHub, publish complete local pairs only on request."""
+"""Manual review archive batches. Read GitHub, publish complete local pairs only on request."""
 
 import argparse
 import json
@@ -22,8 +22,8 @@ from publisher import COMMANDS, STOP, STOPS, Refused
 from receipts import SUBMISSION, unedited_from_owner, unique_keys
 from review_attempts import InvalidRecord, read_jsonl
 
-FOLDER = Path(__file__).resolve().parents[2] / "docs/reviews/m6"
-BOUNDARY = 350
+REVIEWS = Path(__file__).resolve().parents[2] / "docs/reviews"
+BOUNDARIES = {6: 350, 7: 436}
 WEEK = timedelta(days=7)
 BAD = (
     OSError,
@@ -38,7 +38,6 @@ BAD = (
     Unassigned,
     Refused,
 )
-PAIR = re.compile(r"docs/reviews/m6/pr-([1-9][0-9]*)\.(?:attempts\.)?jsonl")
 
 
 class BatchGitHub(GitHub):
@@ -47,8 +46,8 @@ class BatchGitHub(GitHub):
     def pulls(self):
         return self._pages("/pulls?state=all&base=main")
 
-    def end(self):
-        return self._call("GET", "/milestones/6")["closed_at"]
+    def end(self, milestone):
+        return self._call("GET", f"/milestones/{milestone}")["closed_at"]
 
     def artifacts(self):
         valid = []
@@ -116,10 +115,16 @@ def archive_only(paths):
     )
 
 
-def discover(github, report):
+def discover(github, report, now):
     """Discover by merge window, including PRs whose milestones were never set."""
-    start = instant(github.pull_request(BOUNDARY)["merged_at"])
-    end = github.end()
+    milestone = report["milestone"]
+    start = instant(github.pull_request(BOUNDARIES[milestone])["merged_at"])
+    closed = github.end(milestone)
+    end = instant(closed) if closed is not None else now
+    if end < start:
+        raise ValueError("merge cutoff precedes archive boundary")
+    report["cutoff"] = end.isoformat()
+    pair = re.compile(rf"docs/reviews/m{milestone}/pr-([1-9][0-9]*)\.(?:attempts\.)?jsonl")
     candidates, opened, batches = {}, {}, []
     seen = set()
     for index, item in enumerate(github.pulls(), 1):
@@ -139,9 +144,7 @@ def discover(github, report):
                 raise ValueError()
             if merged is None and item["state"] != "open":
                 continue
-            if merged is not None and not (
-                start < instant(merged) and (not end or instant(merged) <= instant(end))
-            ):
+            if merged is not None and not start < instant(merged) <= end:
                 continue
             if dependabot(item):
                 report["excluded"][n] = "Dependabot"
@@ -150,7 +153,7 @@ def discover(github, report):
             if pull["number"] != n or pull["merged_at"] != merged or pull["merged"] != bool(merged):
                 raise ValueError()
             paths = changed_paths(github, n)
-            sources = {int(m[1]) for path in paths if (m := PAIR.fullmatch(path))}
+            sources = {int(m[1]) for path in paths if (m := pair.fullmatch(path))}
             if not merged:
                 opened.update(dict.fromkeys(sources, n))
             elif archive_only(paths):
@@ -165,7 +168,7 @@ def discover(github, report):
             if not isinstance(item, dict) or item.get("state") != "closed":
                 report["unknown_open"] = True
             report["errors"].append(f"{label}: discovery failed ({type(error).__name__})")
-    return candidates, opened, max(batches, default=None)
+    return candidates, opened, max(batches, default=None), end if closed else None
 
 
 def read_pair(number, paths):
@@ -182,6 +185,13 @@ def read_pair(number, paths):
 
 def publish(folder, paths, texts):
     """Stage both, then link without replacement. A crash between links leaves a visible gap."""
+    if not folder.exists():
+        folder.mkdir()
+        parent = os.open(folder.parent, os.O_RDONLY)
+        try:
+            os.fsync(parent)
+        finally:
+            os.close(parent)
     with tempfile.TemporaryDirectory(dir=folder, prefix=".archive-stage-") as stage:
         for path, text in zip(paths, texts, strict=True):
             save(Path(stage, path.name), text)
@@ -484,8 +494,9 @@ def process(github, folder, pull, result, *, write, auditing, now):
     return "archived"
 
 
-def collect(github, folder, *, write=False, auditing=False, prs=None, trigger=None):
+def collect(github, folder, *, milestone=6, write=False, auditing=False, prs=None, trigger=None):
     report = {
+        "milestone": milestone,
         "results": [],
         "excluded": {},
         "errors": [],
@@ -494,8 +505,8 @@ def collect(github, folder, *, write=False, auditing=False, prs=None, trigger=No
             "Observed Major findings with owner verdicts (historical direct or agent-attested)"
         ),
     }
-    candidates, opened, last = discover(github, report)
     now = github.now()
+    candidates, opened, last, closed = discover(github, report, now)
     pending = {}
     for n, pull in sorted(candidates.items(), key=lambda p: (p[1]["merged_at"], p[0])):
         if not all((folder / f"pr-{n}.{s}").is_file() for s in ("attempts.jsonl", "jsonl")):
@@ -505,11 +516,11 @@ def collect(github, folder, *, write=False, auditing=False, prs=None, trigger=No
         result = {"pr": n, "warnings": [], "problems": []}
         report["results"].append(result)
         try:
-            milestone = pull["milestone"]
-            if milestone is None:
+            tag = pull["milestone"]
+            if tag is None:
                 result["warnings"].append("no milestone, included by merge window")
-            elif milestone["number"] != 6:
-                raise Gap("milestone conflicts with M6 merge window")
+            elif tag["number"] != milestone:
+                raise Gap(f"milestone conflicts with M{milestone} merge window")
             if n in opened:
                 raise Gap(f"open archive PR #{opened[n]}", "in progress")
             if report.get("unknown_open") and write:
@@ -529,14 +540,23 @@ def collect(github, folder, *, write=False, auditing=False, prs=None, trigger=No
             )
     report["errors"].extend(getattr(github, "gaps", []))
     for n in sorted(set(prs or []) - candidates.keys() - report["excluded"].keys()):
-        report["errors"].append(f"PR #{n} outside the merged M6 window")
+        report["errors"].append(f"PR #{n} outside the merged M{milestone} window")
+    report["earliest_trigger"] = None
     if pending:
-        if len(pending) >= 10:
-            report["triggers"].append("10 pending")
-        if now - (last or min(pending.values())) >= WEEK:
-            report["triggers"].append("7 days")
+        times = sorted(pending.values())
+        deadlines = {"7 days": max(times[0], (last or times[0]) + WEEK)}
+        if len(times) >= 10:
+            deadlines["10 pending"] = times[9]
         if trigger:
-            report["triggers"].append(trigger)
+            deadlines[trigger] = now
+        if closed:
+            deadlines["close"] = closed
+        for reason in sorted(deadlines, key=deadlines.get):
+            at = deadlines[reason]
+            if report["earliest_trigger"] is None:
+                report["earliest_trigger"] = {"reason": reason, "at": at.isoformat()}
+            if at <= now:
+                report["triggers"].append(reason)
     report["pending_before"] = len(pending)
     incomplete = report["errors"] or any(
         r["state"] not in ("archived", "existing") for r in report["results"]
@@ -548,8 +568,10 @@ def collect(github, folder, *, write=False, auditing=False, prs=None, trigger=No
 def markdown(report):
     results = report["results"]
     states = Counter(r["state"] for r in results)
+    earliest = report["earliest_trigger"]
+    due = f"{earliest['reason']} at {earliest['at']}" if earliest else "none"
     lines = [
-        "## Review Archive — M6",
+        f"## Review Archive — M{report['milestone']}",
         "",
         "| Metric | Result |",
         "| --- | ---: |",
@@ -576,6 +598,8 @@ def markdown(report):
     lines += [
         f"| Audit | {report['audit']} |",
         "",
+        f"Earliest trigger — {due}",
+        "",
         "Triggers — " + (", ".join(report["triggers"]) or "none"),
         "",
         "### Owner Attention Required",
@@ -598,11 +622,11 @@ def markdown(report):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--milestone", type=int, choices=[6], required=True)
+    parser.add_argument("--milestone", type=int, choices=BOUNDARIES, required=True)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="preview only (default)")
     mode.add_argument("--missing-only", action="store_true", help="write new local pairs")
-    mode.add_argument("--audit", action="store_true", help="read the entire M6 window")
+    mode.add_argument("--audit", action="store_true", help="read the entire merge window")
     parser.add_argument("--prs", nargs="+", type=int)
     parser.add_argument("--trigger", choices=["halfway", "close", "owner"])
     parser.add_argument("--json", action="store_true")
@@ -612,11 +636,15 @@ def main(argv=None):
     try:
         if os.environ.get("GITHUB_REPOSITORY", REPOSITORY) != REPOSITORY:
             parser.error(f"expected {REPOSITORY}")
-        if FOLDER.resolve() != FOLDER or not FOLDER.is_dir():
-            parser.error("expected the existing M6 folder without symbolic links")
+        folder = REVIEWS / f"m{args.milestone}"
+        if folder.resolve() != folder or (folder.exists() and not folder.is_dir()):
+            parser.error("expected a review folder without symbolic links")
+        if args.milestone == 6 and not folder.is_dir():
+            parser.error("expected the existing M6 folder")
         report = collect(
             BatchGitHub.from_env(),
-            FOLDER,
+            folder,
+            milestone=args.milestone,
             write=args.missing_only,
             auditing=args.audit,
             prs=args.prs,
