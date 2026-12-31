@@ -11,7 +11,7 @@ import sys
 import time
 from collections import Counter
 from collections.abc import Iterator
-from contextlib import closing, suppress
+from contextlib import closing, contextmanager, suppress
 from dataclasses import replace
 from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -22,7 +22,7 @@ import httpx
 import pytest
 
 from analytics import _feed, poller
-from analytics.engine import HttpxTaipeiSource, PulseConfig, PulseEngine, dispatch_http
+from analytics.engine import HttpxTaipeiSource, HudReadout, PulseConfig, PulseEngine, dispatch_http
 from analytics.transforms import LAYER_TABLE
 from conftest import FIXTURES_DIR, T0, free_port
 
@@ -394,22 +394,8 @@ def test_only_the_slow_layer_falls_back_and_it_recovers_next_capture(
             assert hud.snapshot_count == minute + 1
 
 
-@pytest.mark.parametrize(
-    ("group", "stalled"),
-    [(True, False), (True, True), (False, True)],
-    ids=["group-healthy", "group-trickle", "parent-trickle"],
-)
-def test_writer_stops_during_downloads(
-    scaled_feeds: TaipeiFeeds,
-    tmp_path: Path,
-    capfd: pytest.CaptureFixture[str],
-    group: bool,
-    stalled: bool,
-) -> None:
-    feeds = scaled_feeds
-    feeds.slow = stalled
-    if not stalled:
-        feeds.pending = {url: Event() for url in (YOUBIKE_URL, TCMSV_AVAILABLE_URL, AIRBOX_URL)}
+@contextmanager
+def running_writer(feeds: TaipeiFeeds, tmp_path: Path) -> Iterator[subprocess.Popen[bytes]]:
     with subprocess.Popen(
         [
             sys.executable,
@@ -425,32 +411,49 @@ def test_writer_stops_during_downloads(
         start_new_session=True,
     ) as writer:
         try:
-            for url, pending in feeds.pending.items():
-                assert pending.wait(10), f"the Writer never reached {url}"
-            if stalled:
-                assert feeds.sending.wait(10), "the Writer never reached the Feed"
-            if group:
-                os.killpg(writer.pid, signal.SIGTERM)
-            else:
-                writer.terminate()
-            feeds.release.set()
+            yield writer
             assert writer.wait(timeout=BUDGET + 2) == 0
         finally:
             feeds.release.set()
             if writer.poll() is None:
                 with suppress(ProcessLookupError):
                     os.killpg(writer.pid, signal.SIGKILL)
-    if stalled:
-        assert feeds.disconnected.wait(1), "the download outlived the Writer"
-        assert f"exceeded {BUDGET}s" in capfd.readouterr().err
+
+
+def saved_snapshot(tmp_path: Path) -> HudReadout:
     with closing(PulseEngine.open(config=PulseConfig(data_dir=tmp_path), read_only=True)) as reader:
         hud = reader.hud_readout()
         assert hud.snapshot_count == 1
-        assert hud.layer_origins == {
-            "YouBike": "fixture" if stalled else "live",
-            "Parking": "live",
-            "AirBox": "live",
-        }
+        return hud
+
+
+def test_group_stop_finishes_healthy_downloads(scaled_feeds: TaipeiFeeds, tmp_path: Path) -> None:
+    feeds = scaled_feeds
+    feeds.pending = {url: Event() for url in (YOUBIKE_URL, TCMSV_AVAILABLE_URL, AIRBOX_URL)}
+    with running_writer(feeds, tmp_path) as writer:
+        for url, pending in feeds.pending.items():
+            assert pending.wait(10), f"the Writer never reached {url}"
+        os.killpg(writer.pid, signal.SIGTERM)
+        feeds.release.set()
+    hud = saved_snapshot(tmp_path)
+    assert hud.layer_origins == {"YouBike": "live", "Parking": "live", "AirBox": "live"}
+    assert hud.citywide_bikes == feeds.bikes
+
+
+@pytest.mark.parametrize("group", [False, True], ids=["parent", "group"])
+def test_writer_stops_during_a_trickling_download(
+    trickle: TaipeiFeeds, tmp_path: Path, capfd: pytest.CaptureFixture[str], group: bool
+) -> None:
+    with running_writer(trickle, tmp_path) as writer:
+        assert trickle.sending.wait(10), "the Writer never reached the Feed"
+        if group:
+            os.killpg(writer.pid, signal.SIGTERM)
+        else:
+            writer.terminate()
+    assert trickle.disconnected.wait(1), "the download outlived the Writer"
+    assert f"exceeded {BUDGET}s" in capfd.readouterr().err
+    hud = saved_snapshot(tmp_path)
+    assert hud.layer_origins == {"YouBike": "fixture", "Parking": "live", "AirBox": "live"}
 
 
 if __name__ == "__main__":
