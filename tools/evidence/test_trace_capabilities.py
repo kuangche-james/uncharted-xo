@@ -1,0 +1,728 @@
+"""Tests for tools/evidence/trace_capabilities.py (#270)."""
+
+import copy
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+
+import trace_capabilities as tc
+
+
+def _valid_record(platform: str = "antigravity_remote_agent") -> dict:
+    """A minimal valid runtime-probed record matching the version 1 schema."""
+    return {
+        "schema_version": 1,
+        "record_type": "trace_capability_inventory",
+        "platform": platform,
+        "captured_at": "2026-12-31T03:00:00.123456Z",
+        "tested_revision": "a" * 40,
+        "working_tree_clean": True,
+        "backend_required": False,
+        "runtime": {
+            "os": "Linux",
+            "machine": "x86_64",
+            "python_version": "3.12.16",
+            "docker_cli_present": True,
+            "docker_daemon_reachable": True,
+            "docker_compose_present": True,
+        },
+        "signals": {
+            "otel_env_present": {name: False for name in tc.ALLOWED_OTEL_ENV_VARS},
+            "platform_env_present": {
+                name: (name == "ANTIGRAVITY_APP_DATA_DIR")
+                for name in tc.ALLOWED_PLATFORM_ENV_MARKERS
+            },
+            "tools_present": {
+                name: (name in ("python3", "git", "uv", "docker"))
+                for name in tc.ALLOWED_TOOLS
+            },
+            "python_packages": {
+                name: ("1.45.2" if name == "opentelemetry-api" else None)
+                for name in tc.ALLOWED_PYTHON_PACKAGES
+            },
+        },
+        "observations": {
+            "native": {
+                "observation_kind": "native",
+                "status": "unknown",
+                "assurance": "unknown",
+                "evidence_method": None,
+                "backend_independent": True,
+                "duration_inferred_from_wall_clock": False,
+                "upstream_reference": "https://github.com/kuangche-james/uncharted-xo/issues/206",
+                "fields": {
+                    name: {"available": None, "assurance": "unknown"}
+                    for name in tc.NATIVE_FIELDS
+                },
+            },
+            "instrumented": {
+                "observation_kind": "instrumented",
+                "status": "supported",
+                "assurance": "verified",
+                "evidence_method": "runtime_probe",
+                "backend_independent": True,
+                "monotonic_clock_ok": True,
+                "local_otlp_json_roundtrip_ok": True,
+                "atomic_write_ok": True,
+                "probe_duration_ms": 1.25,
+            },
+            "synthetic": {
+                "observation_kind": "synthetic",
+                "status": "supported",
+                "assurance": "verified",
+                "evidence_method": "runtime_probe",
+                "backend_independent": True,
+                "distinct_from_native_and_instrumented": True,
+                "root_and_child_linkage_ok": True,
+                "timestamp_precision_ns_ok": True,
+                "allowlist_only_ok": True,
+                "probe_duration_ms": 0.75,
+            },
+        },
+        "fallback": {
+            "level_1_standard_evidence": {
+                "status": "supported",
+                "assurance": "verified",
+                "evidence_method": "runtime_probe",
+                "review_attempts_import_ok": True,
+                "first_capture_import_ok": True,
+                "git_revision_ok": True,
+            },
+            "strategy": "standard_evidence_and_repo_instrumentation",
+        },
+        "gaps": ["native_provider_spans_unobserved", "otel_collector_not_installed"],
+        "limitations": [
+            "no_live_collector_or_backend_tested",
+            "unobserved_native_fields_left_unknown",
+        ],
+    }
+
+
+class ValidateRecordTests(unittest.TestCase):
+    def assert_rejected_without_leak(self, record: object, secret: str) -> None:
+        with self.assertRaises(tc.InvalidRecord) as ctx:
+            tc.validate_record(record)
+        self.assertNotIn(secret, str(ctx.exception))
+
+    def test_accepts_valid_record_and_returns_copy_safe_dict(self) -> None:
+        record = _valid_record()
+        result = tc.validate_record(record)
+        self.assertEqual(result, record)
+        self.assertIsNot(result, record)
+
+    def test_rejects_non_dict_and_missing_or_extra_top_level_keys(self) -> None:
+        for bad in (None, [], "string", 42, True):
+            with self.subTest(bad=bad):
+                with self.assertRaises(tc.InvalidRecord):
+                    tc.validate_record(bad)
+
+        missing = _valid_record()
+        del missing["fallback"]
+        with self.assertRaisesRegex(tc.InvalidRecord, "fallback"):
+            tc.validate_record(missing)
+
+        extra = _valid_record()
+        extra["SECRET_EXTRA_KEY"] = "SECRET_VALUE"
+        self.assert_rejected_without_leak(extra, "SECRET_EXTRA_KEY")
+        self.assert_rejected_without_leak(extra, "SECRET_VALUE")
+
+    def test_rejects_bad_schema_version_type_platform_time_and_revision(self) -> None:
+        for field, bad_value in (
+            ("schema_version", True),
+            ("schema_version", 2),
+            ("record_type", "SECRET_TYPE"),
+            ("platform", "SECRET_PLATFORM"),
+            ("captured_at", "2026-02-30T00:00:00Z"),
+            ("captured_at", "2026-12-31T03:00:00+00:00"),
+            ("captured_at", "SECRET_TIME"),
+            ("tested_revision", "ABC123"),
+            ("tested_revision", "a" * 39),
+            ("working_tree_clean", "yes"),
+            ("backend_required", True),
+        ):
+            with self.subTest(field=field, bad_value=bad_value):
+                record = _valid_record()
+                record[field] = bad_value
+                self.assert_rejected_without_leak(record, str(bad_value))
+
+        no_rev = _valid_record()
+        no_rev["tested_revision"] = None
+        no_rev["working_tree_clean"] = True
+        with self.assertRaisesRegex(tc.InvalidRecord, "working_tree_clean"):
+            tc.validate_record(no_rev)
+
+        no_rev["working_tree_clean"] = None
+        self.assertIsNone(tc.validate_record(no_rev)["tested_revision"])
+
+    def test_rejects_unsafe_runtime_and_docker_inconsistency(self) -> None:
+        bad_os = _valid_record()
+        bad_os["runtime"]["os"] = "/secret/path"
+        self.assert_rejected_without_leak(bad_os, "/secret/path")
+
+        bad_docker = _valid_record()
+        bad_docker["runtime"]["docker_cli_present"] = False
+        bad_docker["runtime"]["docker_daemon_reachable"] = True
+        with self.assertRaisesRegex(tc.InvalidRecord, "docker_daemon_reachable"):
+            tc.validate_record(bad_docker)
+
+        bad_compose = _valid_record()
+        bad_compose["runtime"]["docker_cli_present"] = False
+        bad_compose["runtime"]["docker_daemon_reachable"] = False
+        bad_compose["runtime"]["docker_compose_present"] = True
+        with self.assertRaisesRegex(tc.InvalidRecord, "docker_compose_present"):
+            tc.validate_record(bad_compose)
+
+    def test_rejects_signal_values_instead_of_booleans_and_bad_versions(self) -> None:
+        leak = _valid_record()
+        leak["signals"]["otel_env_present"]["OTEL_EXPORTER_OTLP_HEADERS"] = (
+            "Bearer SECRET_TOKEN"
+        )
+        self.assert_rejected_without_leak(leak, "SECRET_TOKEN")
+
+        extra_tool = _valid_record()
+        extra_tool["signals"]["tools_present"]["SECRET_TOOL"] = True
+        self.assert_rejected_without_leak(extra_tool, "SECRET_TOOL")
+
+        bad_ver = _valid_record()
+        bad_ver["signals"]["python_packages"]["opentelemetry-api"] = "/home/secret"
+        self.assert_rejected_without_leak(bad_ver, "/home/secret")
+
+    def test_enforces_native_provenance_and_separation(self) -> None:
+        inferred = _valid_record()
+        inferred["observations"]["native"]["duration_inferred_from_wall_clock"] = True
+        with self.assertRaisesRegex(
+            tc.InvalidRecord, "duration_inferred_from_wall_clock"
+        ):
+            tc.validate_record(inferred)
+
+        bad_kind = _valid_record()
+        bad_kind["observations"]["native"]["observation_kind"] = "synthetic"
+        with self.assertRaisesRegex(tc.InvalidRecord, "observation_kind"):
+            tc.validate_record(bad_kind)
+
+        false_verified = _valid_record()
+        false_verified["observations"]["native"]["fields"]["model"] = {
+            "available": True,
+            "assurance": "verified",
+        }
+        with self.assertRaisesRegex(tc.InvalidRecord, "native.fields.model"):
+            tc.validate_record(false_verified)
+
+        unknown_available = _valid_record()
+        unknown_available["observations"]["native"]["fields"]["trace_id"] = {
+            "available": False,
+            "assurance": "unknown",
+        }
+        with self.assertRaisesRegex(tc.InvalidRecord, "native.fields.trace_id"):
+            tc.validate_record(unknown_available)
+
+        null_verified = _valid_record()
+        null_verified["observations"]["native"]["status"] = "supported"
+        null_verified["observations"]["native"]["assurance"] = "verified"
+        null_verified["observations"]["native"]["evidence_method"] = "runtime_probe"
+        null_verified["observations"]["native"]["fields"]["trace_id"] = {
+            "available": None,
+            "assurance": "verified",
+        }
+        with self.assertRaisesRegex(tc.InvalidRecord, "native.fields.trace_id"):
+            tc.validate_record(null_verified)
+
+        declared_wrong_method = _valid_record()
+        declared_wrong_method["observations"]["native"]["assurance"] = "declared"
+        declared_wrong_method["observations"]["native"]["evidence_method"] = (
+            "runtime_probe"
+        )
+        with self.assertRaisesRegex(tc.InvalidRecord, "native.evidence_method"):
+            tc.validate_record(declared_wrong_method)
+
+        bad_upstream = _valid_record()
+        bad_upstream["observations"]["native"]["upstream_reference"] = (
+            "https://evil.example/SECRET_PATH"
+        )
+        self.assert_rejected_without_leak(bad_upstream, "SECRET_PATH")
+
+        declared_ok = _valid_record()
+        declared_ok["observations"]["native"]["status"] = "unknown"
+        declared_ok["observations"]["native"]["assurance"] = "declared"
+        declared_ok["observations"]["native"]["evidence_method"] = "upstream_source"
+        declared_ok["observations"]["native"]["fields"]["trace_id"] = {
+            "available": True,
+            "assurance": "declared",
+        }
+        tc.validate_record(declared_ok)
+
+    def test_enforces_instrumented_synthetic_and_fallback_invariants(self) -> None:
+        for bad_dur in (True, -1.0, float("nan"), float("inf"), float("-inf"), 2**53):
+            with self.subTest(bad_dur=bad_dur):
+                rec = _valid_record()
+                rec["observations"]["instrumented"]["probe_duration_ms"] = bad_dur
+                with self.assertRaisesRegex(tc.InvalidRecord, "probe_duration_ms"):
+                    tc.validate_record(rec)
+
+        bad_inst = _valid_record()
+        bad_inst["observations"]["instrumented"]["atomic_write_ok"] = False
+        with self.assertRaisesRegex(tc.InvalidRecord, "instrumented"):
+            tc.validate_record(bad_inst)
+
+        bad_syn = _valid_record()
+        bad_syn["observations"]["synthetic"]["distinct_from_native_and_instrumented"] = False
+        with self.assertRaisesRegex(tc.InvalidRecord, "synthetic"):
+            tc.validate_record(bad_syn)
+
+        bad_syn_flag = _valid_record()
+        bad_syn_flag["observations"]["synthetic"]["root_and_child_linkage_ok"] = False
+        with self.assertRaisesRegex(tc.InvalidRecord, "synthetic"):
+            tc.validate_record(bad_syn_flag)
+
+        bad_fallback = _valid_record()
+        bad_fallback["fallback"]["level_1_standard_evidence"]["first_capture_import_ok"] = False
+        with self.assertRaisesRegex(tc.InvalidRecord, "level_1_standard_evidence"):
+            tc.validate_record(bad_fallback)
+
+        bad_strategy = _valid_record()
+        bad_strategy["fallback"]["strategy"] = "SECRET_STRATEGY"
+        self.assert_rejected_without_leak(bad_strategy, "SECRET_STRATEGY")
+
+    def test_rejects_duplicate_or_free_text_gaps_and_limitations(self) -> None:
+        for field in ("gaps", "limitations"):
+            with self.subTest(field=field, kind="free_text"):
+                rec = _valid_record()
+                rec[field] = ["Bearer SECRET_GAP"]
+                self.assert_rejected_without_leak(rec, "SECRET_GAP")
+
+            with self.subTest(field=field, kind="duplicate"):
+                rec = _valid_record()
+                rec[field] = ["missing_item", "missing_item"]
+                with self.assertRaisesRegex(tc.InvalidRecord, field):
+                    tc.validate_record(rec)
+
+            with self.subTest(field=field, kind="not_list"):
+                rec = copy.deepcopy(_valid_record())
+                rec[field] = "missing_item"
+                with self.assertRaisesRegex(tc.InvalidRecord, field):
+                    tc.validate_record(rec)
+
+
+class ProbeEnvironmentTests(unittest.TestCase):
+    def _init_repo(self, root: Path) -> str:
+        clean_env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        cfg = (
+            "-c",
+            "user.name=test",
+            "-c",
+            "user.email=test@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+        )
+        subprocess.run(
+            ["git", "init", "-q", "-b", "main"], cwd=root, env=clean_env, check=True
+        )
+        (root / "tracked.txt").write_text("ok\n", encoding="utf-8")
+        subprocess.run(["git", "add", "tracked.txt"], cwd=root, env=clean_env, check=True)
+        subprocess.run(
+            ["git", *cfg, "commit", "-qm", "init"],
+            cwd=root,
+            env=clean_env,
+            check=True,
+        )
+        return subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=root,
+            env=clean_env,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+
+    def test_rejects_invalid_platform_without_echoing_it(self) -> None:
+        with self.assertRaises(tc.InvalidRecord) as ctx:
+            tc.probe_environment("SECRET_BAD_PLATFORM")
+        self.assertNotIn("SECRET_BAD_PLATFORM", str(ctx.exception))
+
+    def test_records_env_presence_without_values_and_separates_layers(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp, "repo")
+            repo.mkdir()
+            sha = self._init_repo(repo)
+            env = {
+                "OTEL_EXPORTER_OTLP_HEADERS": "Bearer SECRET_OTEL_HEADER_VALUE",
+                "OTEL_EXPORTER_OTLP_ENDPOINT": "https://SECRET_ENDPOINT.example",
+                "ANTIGRAVITY_APP_DATA_DIR": "/home/SECRET_USER/.gemini",
+                "SECRET_UNRELATED_VAR": "SECRET_UNRELATED_VALUE",
+            }
+            seen_cmds: list[list[str]] = []
+
+            def fake_run(cmd, **kwargs):
+                seen_cmds.append(list(cmd))
+                self.assertIn("timeout", kwargs)
+                self.assertGreater(kwargs["timeout"], 0)
+                if cmd[0] == "docker":
+                    return subprocess.CompletedProcess(cmd, 0, stdout="ok\n", stderr="")
+                # Let real git run on temp repo (stripped of GIT_* vars)
+                self.assertFalse(
+                    any(k.startswith("GIT_") for k in kwargs.get("env", {}))
+                )
+                return subprocess.run(cmd, **kwargs)
+
+            record = tc.probe_environment(
+                "antigravity_remote_agent",
+                repo_root=repo,
+                now=datetime(2026, 12, 31, 3, 0, 0, tzinfo=timezone.utc),
+                environ=env,
+                which=lambda name: (
+                    f"/bin/{name}" if name in ("python3", "git", "uv", "docker") else None
+                ),
+                distributions=lambda: {
+                    "opentelemetry-api": "1.45.2",
+                    "unrelated-secret-pkg": "9.9.9",
+                },
+                run_cmd=fake_run,
+            )
+
+        tc.validate_record(record)
+        serialized = json.dumps(record, sort_keys=True)
+        for marker in (
+            "SECRET_OTEL_HEADER_VALUE",
+            "SECRET_ENDPOINT",
+            "SECRET_USER",
+            ".gemini",
+            "SECRET_UNRELATED_VAR",
+            "SECRET_UNRELATED_VALUE",
+            "unrelated-secret-pkg",
+        ):
+            self.assertNotIn(marker, serialized)
+
+        self.assertEqual(record["tested_revision"], sha)
+        self.assertTrue(record["working_tree_clean"])
+        self.assertFalse(record["backend_required"])
+        self.assertTrue(record["signals"]["otel_env_present"]["OTEL_EXPORTER_OTLP_HEADERS"])
+        self.assertFalse(record["signals"]["otel_env_present"]["OTEL_SDK_DISABLED"])
+        self.assertTrue(
+            record["signals"]["platform_env_present"]["ANTIGRAVITY_APP_DATA_DIR"]
+        )
+        self.assertEqual(
+            record["signals"]["python_packages"]["opentelemetry-api"], "1.45.2"
+        )
+        self.assertIsNone(record["signals"]["python_packages"]["opentelemetry-sdk"])
+        self.assertEqual(record["observations"]["native"]["status"], "unknown")
+        self.assertEqual(record["observations"]["native"]["assurance"], "unknown")
+        self.assertIsNone(record["observations"]["native"]["evidence_method"])
+        self.assertTrue(
+            all(
+                entry == {"available": None, "assurance": "unknown"}
+                for entry in record["observations"]["native"]["fields"].values()
+            )
+        )
+        self.assertEqual(record["observations"]["instrumented"]["status"], "supported")
+        self.assertEqual(record["observations"]["instrumented"]["assurance"], "verified")
+        self.assertEqual(record["observations"]["synthetic"]["status"], "supported")
+        self.assertEqual(record["observations"]["synthetic"]["assurance"], "verified")
+        self.assertEqual(
+            record["fallback"]["level_1_standard_evidence"]["status"], "supported"
+        )
+        self.assertIn("native_provider_spans_unobserved", record["gaps"])
+        self.assertIn("opentelemetry_sdk_not_installed", record["gaps"])
+        self.assertIn("otel_collector_not_installed", record["gaps"])
+        self.assertIn("provider_cli_not_installed", record["gaps"])
+        self.assertNotIn("native_otlp_env_not_configured", record["gaps"])
+        self.assertNotIn("docker_daemon_unavailable", record["gaps"])
+        self.assertTrue(any(cmd[0] == "docker" for cmd in seen_cmds))
+
+    def test_failed_or_missing_docker_and_git_probes_report_gaps(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            def failing_docker(cmd, **kwargs):
+                if cmd[0] == "docker" and "info" in cmd:
+                    raise subprocess.TimeoutExpired(cmd, timeout=5)
+                if cmd[0] == "docker" and "compose" in cmd:
+                    return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="no")
+                raise OSError("missing git")
+
+            record = tc.probe_environment(
+                "codex_cloud",
+                repo_root=Path(tmp),
+                now=datetime(2026, 12, 31, 3, 0, 0, tzinfo=timezone.utc),
+                environ={},
+                which=lambda name: "/bin/docker" if name == "docker" else None,
+                distributions=lambda: {},
+                run_cmd=failing_docker,
+            )
+
+        tc.validate_record(record)
+        self.assertIsNone(record["tested_revision"])
+        self.assertIsNone(record["working_tree_clean"])
+        self.assertTrue(record["runtime"]["docker_cli_present"])
+        self.assertFalse(record["runtime"]["docker_daemon_reachable"])
+        self.assertFalse(record["runtime"]["docker_compose_present"])
+        self.assertIn("docker_daemon_unavailable", record["gaps"])
+        self.assertIn("docker_compose_unavailable", record["gaps"])
+        self.assertIn("git_revision_unavailable", record["gaps"])
+        self.assertIn("native_otlp_env_not_configured", record["gaps"])
+
+    def test_probe_with_caller_git_dir_leaves_caller_repo_untouched(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            caller = Path(tmp, "caller")
+            target = Path(tmp, "target")
+            caller.mkdir()
+            target.mkdir()
+            self._init_repo(caller)
+            target_sha = self._init_repo(target)
+            caller_git = caller / ".git"
+            before = {
+                p: p.read_bytes() for p in caller_git.rglob("*") if p.is_file()
+            }
+            env = {
+                "GIT_DIR": str(caller_git),
+                "GIT_INDEX_FILE": str(caller_git / "index"),
+                "GIT_WORK_TREE": str(caller),
+            }
+            record = tc.probe_environment(
+                "claude_code_cloud",
+                repo_root=target,
+                now=datetime(2026, 12, 31, 3, 0, 0, tzinfo=timezone.utc),
+                environ=env,
+                which=lambda name: "/bin/git" if name == "git" else None,
+                distributions=lambda: {},
+            )
+            after = {
+                p: p.read_bytes() for p in caller_git.rglob("*") if p.is_file()
+            }
+        self.assertEqual(record["tested_revision"], target_sha)
+        self.assertEqual(before, after)
+
+    def test_missing_docker_cli_does_not_invoke_docker(self) -> None:
+        calls: list[list[str]] = []
+
+        def spy_run(cmd, **kwargs):
+            calls.append(list(cmd))
+            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            record = tc.probe_environment(
+                "codex_cloud",
+                repo_root=Path(tmp),
+                now=datetime(2026, 12, 31, 3, 0, 0, tzinfo=timezone.utc),
+                environ={},
+                which=lambda _name: None,
+                distributions=lambda: {},
+                run_cmd=spy_run,
+            )
+        self.assertFalse(record["runtime"]["docker_cli_present"])
+        self.assertFalse(record["runtime"]["docker_daemon_reachable"])
+        self.assertFalse(record["runtime"]["docker_compose_present"])
+        self.assertFalse(any(cmd[0] == "docker" for cmd in calls))
+        self.assertIn("docker_cli_not_installed", record["gaps"])
+
+
+class InventoryAndRenderTests(unittest.TestCase):
+    def test_write_record_validates_before_touching_disk_and_roundtrips(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_path = Path(tmp, "nested", "bad.json")
+            bad = _valid_record()
+            bad["backend_required"] = True
+            with self.assertRaises(tc.InvalidRecord):
+                tc.write_record(bad_path, bad)
+            self.assertFalse(bad_path.exists())
+            self.assertFalse(bad_path.parent.exists())
+
+            good_path = Path(tmp, "inv", "antigravity_remote_agent.json")
+            rec = _valid_record("antigravity_remote_agent")
+            tc.write_record(good_path, rec)
+            self.assertTrue(good_path.is_file())
+            self.assertEqual(list(good_path.parent.glob("*.tmp*")), [])
+            raw = good_path.read_text(encoding="utf-8")
+            self.assertTrue(raw.endswith("\n"))
+            self.assertEqual(json.loads(raw), rec)
+
+    def test_load_inventory_isolates_bad_files_without_leaking_values(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            inv = Path(tmp, "inv")
+            inv.mkdir()
+            good = _valid_record("antigravity_remote_agent")
+            tc.write_record(inv / "antigravity_remote_agent.json", good)
+            (inv / ".ignored.json").write_text("SECRET_DOTFILE", encoding="utf-8")
+            (inv / "a_not_object.json").write_text('["SECRET_ARR"]', encoding="utf-8")
+            (inv / "b_malformed.json").write_text("{SECRET_JSON", encoding="utf-8")
+            (inv / "c_dup_key.json").write_text(
+                '{"platform":"codex_cloud","platform":"codex_cloud","s":"SECRET_DUP"}',
+                encoding="utf-8",
+            )
+            (inv / "d_nan.json").write_text(
+                json.dumps(good).replace("1.25", "NaN"), encoding="utf-8"
+            )
+            (inv / "e_huge_int.json").write_text(
+                '{"schema_version": ' + ("9" * 5000) + "}", encoding="utf-8"
+            )
+            (inv / "f_deep.json").write_text(
+                ("[" * 1200) + ("]" * 1200), encoding="utf-8"
+            )
+            (inv / "g_bad_utf8.json").write_bytes(b"\xff\xfeSECRET_BYTES")
+            wrong_stem = _valid_record("codex_cloud")
+            tc.write_record(inv / "wrong_name.json", wrong_stem)
+
+            result = tc.load_inventory(inv)
+
+        self.assertEqual(list(result.records.keys()), ["antigravity_remote_agent"])
+        self.assertEqual(
+            result.missing_platforms, ("claude_code_cloud", "codex_cloud")
+        )
+        error_files = {err.filename for err in result.errors}
+        self.assertEqual(
+            error_files,
+            {
+                "a_not_object.json",
+                "b_malformed.json",
+                "c_dup_key.json",
+                "d_nan.json",
+                "e_huge_int.json",
+                "f_deep.json",
+                "g_bad_utf8.json",
+                "wrong_name.json",
+            },
+        )
+        joined = " ".join(err.reason for err in result.errors)
+        for secret in ("SECRET_ARR", "SECRET_JSON", "SECRET_DUP", "SECRET_BYTES", "SECRET_DOTFILE"):
+            self.assertNotIn(secret, joined)
+
+    def test_load_inventory_on_missing_directory_reports_all_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            result = tc.load_inventory(Path(tmp, "absent"))
+        self.assertEqual(result.records, {})
+        self.assertEqual(result.errors, [])
+        self.assertEqual(result.missing_platforms, tc.PLATFORMS)
+
+    def test_render_markdown_is_deterministic_for_partial_and_complete_inventories(self) -> None:
+        partial = tc.InventoryResult(
+            records={"antigravity_remote_agent": _valid_record("antigravity_remote_agent")},
+            errors=[],
+            missing_platforms=("claude_code_cloud", "codex_cloud"),
+        )
+        md_partial = tc.render_markdown(partial)
+        self.assertEqual(md_partial, tc.render_markdown(partial))
+        self.assertIn(
+            "1 of 3 cloud environments probed; pending: Claude Code Cloud, Codex Cloud",
+            md_partial,
+        )
+        self.assertIn("Pending live probe", md_partial)
+        self.assertIn("--platform claude_code_cloud", md_partial)
+        self.assertIn("--platform codex_cloud", md_partial)
+        self.assertIn("native", md_partial)
+        self.assertIn("instrumented", md_partial)
+        self.assertIn("synthetic", md_partial)
+        self.assertIn("unknown", md_partial)
+
+        complete = tc.InventoryResult(
+            records={p: _valid_record(p) for p in tc.PLATFORMS},
+            errors=[],
+            missing_platforms=(),
+        )
+        md_complete = tc.render_markdown(complete)
+        self.assertIn("3 of 3 cloud environments probed", md_complete)
+        self.assertNotIn("Pending live probe", md_complete)
+
+
+class CliTests(unittest.TestCase):
+    SCRIPT = Path(__file__).with_name("trace_capabilities.py")
+
+    def _run_cli(self, *args: str, env: dict[str, str] | None = None):
+        base_env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        if env is not None:
+            base_env.update(env)
+        return subprocess.run(
+            [sys.executable, "-B", str(self.SCRIPT), *args],
+            env=base_env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+
+    def test_probe_check_and_render_workflow_with_caller_git_dir_isolated(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            caller = Path(tmp, "caller")
+            inv = Path(tmp, "inv")
+            md_path = Path(tmp, "report.md")
+            caller.mkdir()
+            clean_env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            subprocess.run(
+                ["git", "init", "-q", "-b", "main"],
+                cwd=caller,
+                env=clean_env,
+                check=True,
+            )
+            caller_git = caller / ".git"
+            before = {p: p.read_bytes() for p in caller_git.rglob("*") if p.is_file()}
+            caller_env = {
+                "GIT_DIR": str(caller_git),
+                "GIT_INDEX_FILE": str(caller_git / "index"),
+                "OTEL_EXPORTER_OTLP_HEADERS": "Bearer SECRET_CLI_TOKEN",
+            }
+
+            probed = self._run_cli(
+                "probe",
+                "--platform",
+                "antigravity_remote_agent",
+                "--repo",
+                str(caller),
+                "--output",
+                str(inv / "antigravity_remote_agent.json"),
+                env=caller_env,
+            )
+            self.assertEqual(probed.returncode, 0, probed.stderr)
+            self.assertNotIn("SECRET_CLI_TOKEN", probed.stdout + probed.stderr)
+            written = (inv / "antigravity_remote_agent.json").read_text(encoding="utf-8")
+            self.assertNotIn("SECRET_CLI_TOKEN", written)
+
+            # Partial inventory fails strict check, passes --allow-partial
+            strict = self._run_cli("check", str(inv))
+            self.assertEqual(strict.returncode, 1)
+            self.assertIn("claude_code_cloud", strict.stderr)
+            self.assertIn("codex_cloud", strict.stderr)
+
+            partial = self._run_cli("check", "--allow-partial", str(inv))
+            self.assertEqual(partial.returncode, 0, partial.stderr)
+
+            # Render writes markdown cleanly
+            rendered = self._run_cli("render", str(inv), "--output", str(md_path))
+            self.assertEqual(rendered.returncode, 0, rendered.stderr)
+            self.assertIn("1 of 3 cloud environments probed", md_path.read_text(encoding="utf-8"))
+
+            # Empty directory fails even with --allow-partial
+            empty = Path(tmp, "empty")
+            empty.mkdir()
+            empty_check = self._run_cli("check", "--allow-partial", str(empty))
+            self.assertEqual(empty_check.returncode, 1)
+
+            # Invalid file causes check failure and prevents render --output overwrite
+            (inv / "bad.json").write_text('{"x": "SECRET_BAD_BODY"}', encoding="utf-8")
+            bad_check = self._run_cli("check", "--allow-partial", str(inv))
+            self.assertEqual(bad_check.returncode, 1)
+            self.assertIn("bad.json", bad_check.stderr)
+            self.assertNotIn("SECRET_BAD_BODY", bad_check.stderr)
+
+            prev_md = md_path.read_text(encoding="utf-8")
+            bad_render = self._run_cli("render", str(inv), "--output", str(md_path))
+            self.assertEqual(bad_render.returncode, 1)
+            self.assertEqual(md_path.read_text(encoding="utf-8"), prev_md)
+            self.assertNotIn("SECRET_BAD_BODY", bad_render.stderr)
+
+            after = {p: p.read_bytes() for p in caller_git.rglob("*") if p.is_file()}
+            self.assertEqual(before, after)
+
+    def test_probe_stdout_and_bad_platform_exit_code(self) -> None:
+        bad = self._run_cli("probe", "--platform", "invalid_platform")
+        self.assertEqual(bad.returncode, 2)
+
+        ok = self._run_cli("probe", "--platform", "codex_cloud")
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        parsed = json.loads(ok.stdout)
+        tc.validate_record(parsed)
+        self.assertEqual(parsed["platform"], "codex_cloud")
+
+
+if __name__ == "__main__":
+    unittest.main()

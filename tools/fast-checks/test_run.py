@@ -172,6 +172,17 @@ wait
                 self.assertEqual(self.suites("passed"), suites)
                 (self.repo / path).unlink()
 
+    def test_m7_trace_capabilities_select_review_checks(self):
+        for path in (
+            "docs/evidence/m7/trace-capabilities.md",
+            "docs/evidence/m7/trace-capabilities/antigravity_remote_agent.json",
+        ):
+            with self.subTest(path):
+                self.write(path, "text\n")
+                self.assertEqual(self.run_checks(), 0, self.out)
+                self.assertEqual(self.suites("passed"), {"review-checks"})
+                (self.repo / path).unlink()
+
     def test_a_path_no_suite_claims_runs_everything(self):
         self.write("somewhere/new.sh", "true\n")
         self.commit()
