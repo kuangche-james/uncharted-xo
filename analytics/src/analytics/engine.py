@@ -906,15 +906,21 @@ def serve_http(
         timeout = REQUEST_TIMEOUT_SECONDS
 
         def _respond(self) -> None:
-            try:
-                length = int(self.headers.get("Content-Length") or 0)
-            except ValueError:
-                length = -1
-            if not 0 <= length <= MAX_BODY_BYTES:
-                response = HttpResponse(413, {"error": f"body must be 0-{MAX_BODY_BYTES} bytes"})
+            if self.headers.get("Transfer-Encoding"):
+                response = HttpResponse(400, {"error": "Transfer-Encoding is not supported"})
             else:
-                body = self.rfile.read(length)
-                response = self._dispatch(body)
+                try:
+                    length = int(self.headers.get("Content-Length") or 0)
+                except ValueError:
+                    length = -1
+                if not 0 <= length <= MAX_BODY_BYTES:
+                    response = HttpResponse(413, {"error": f"body must be 0-{MAX_BODY_BYTES} bytes"})
+                else:
+                    body = self.rfile.read(length)
+                    if len(body) != length:
+                        response = HttpResponse(400, {"error": "incomplete request body"})
+                    else:
+                        response = self._dispatch(body)
             payload = json.dumps(response.body, ensure_ascii=False).encode("utf-8")
             self.send_response(response.status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
