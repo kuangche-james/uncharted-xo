@@ -62,21 +62,35 @@ class BatchDecisions(unittest.TestCase):
     def collect(self, *others, **options):
         return batch.collect(Repository(self.hub, *others), self.folder, **options)
 
-    def test_one_publication_credits_only_the_eligible_source_and_audit_rechecks_it(
-        self,
-    ):
+    def test_one_publication_credits_only_the_eligible_source_and_audit_rechecks_it(self):
+        for milestone in (6, 7):
+            with self.subTest(milestone=milestone):
+                self.check_owner_decision(milestone)
+
+    def check_owner_decision(self, milestone):
+        self.hub.pull["milestone"] = {"number": milestone}
+        folder = self.folder / f"m{milestone}"
+        repo = Repository(self.hub)
+
+        def collect(**options):
+            return batch.collect(repo, folder, milestone=milestone, **options)
+
+        blocked = collect(write=True)
+        self.assertIn(KEY, str(blocked["results"][0]["problems"]))
+        self.assertFalse(folder.exists())
         self.hub.comments.append(self.proposal)
-        self.assertEqual(self.collect(write=True)["results"][0]["state"], "archived")
-        root, post = batch.rows((self.folder / "pr-300.jsonl").read_text())
+        saved = collect(write=True)["results"][0]
+        self.assertEqual((saved["state"], saved["attempts"]), ("archived", 1))
+        root, post = batch.rows((folder / "pr-300.jsonl").read_text())
         self.assertEqual(root["verdict_by"], "agent")
         self.assertEqual((post["id"], post["same_as"]), ("pr300-2", "pr300-1"))
         self.assertEqual(
-            (post["verdict_by"], post["verdict"]), ("owner", "speculative")
+            (post["round"], post["verdict_by"], post["verdict"]), (1, "owner", "speculative")
         )
         self.assertEqual((post["resolution"], post["fixed_in"]), ("fixed", "1234567"))
-        self.assertEqual(self.collect(auditing=True)["audit"], "PASS")
+        self.assertEqual(collect(auditing=True)["audit"], "PASS")
         self.hub.comments.pop()
-        self.assertEqual(self.collect(auditing=True)["audit"], "INCOMPLETE")
+        self.assertEqual(collect(auditing=True)["audit"], "INCOMPLETE")
 
     def test_owner_major_count_discloses_agent_attestation_in_both_reports(self):
         self.prepare_review("P1")

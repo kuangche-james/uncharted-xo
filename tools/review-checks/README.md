@@ -16,7 +16,7 @@ python3 -B -m unittest discover -s tools/review-checks -v
 | `receipts.py` | Finds the result of a Codex review or a signed-in session on the PR |
 | `claude_result.py` | Turns the Claude action's log into a result |
 | `attempts.py` | Keeps the record of each attempt in its check |
-| `archive_batch.py` | Reports and collects M6 batches, using `batch_findings.py` for PR comments |
+| `archive_batch.py` | Reports and collects M6 and M7 batches, using `batch_findings.py` for PR comments |
 | `archive.py` | Copies a merged PR's reviews into `docs/reviews/` |
 | `audit.py` | Shows who reviewed whom on the merge revision, and compares the archive with GitHub |
 
@@ -201,17 +201,19 @@ Run from the repository root on an up-to-date checkout. Use a read-only token wi
 ```sh
 export GITHUB_REPOSITORY=kuangche-james/uncharted-xo
 export GITHUB_TOKEN="$(gh auth token)"
-python3 -B tools/review-checks/archive_batch.py --milestone 6 --dry-run
-python3 -B tools/review-checks/archive_batch.py --milestone 6 --prs 369 370
-python3 -B tools/review-checks/archive_batch.py --milestone 6 --missing-only
-python3 -B tools/review-checks/archive_batch.py --milestone 6 --audit
+python3 -B tools/review-checks/archive_batch.py --milestone 7 --dry-run
+python3 -B tools/review-checks/archive_batch.py --milestone 7 --prs 414 439
+python3 -B tools/review-checks/archive_batch.py --milestone 7 --missing-only
+python3 -B tools/review-checks/archive_batch.py --milestone 7 --audit
 ```
 
-- Default, `--dry-run`, and `--prs` alone are read-only previews. **Only `--missing-only` writes**, to new pairs in `docs/reviews/m6/`. Combine with `--prs` to limit writes. It stages and syncs both files before publishing without replacement. No command commits, pushes or opens a PR.
-- After an interruption, inspect `git status --ignored --short -- docs/reviews/m6` and `git add --dry-run docs/reviews/m6`. Git ignores the writer's private `.archive-stage-*` directories. Older `tmp*` directories can still appear. Never force-add staging files, edit hard-linked copies or sweep temporary directories. Leave a directory alone unless you can verify it belongs to a stopped writer.
+- Default, `--dry-run`, and `--prs` alone are read-only previews. **Only `--missing-only` writes**, to new pairs in `docs/reviews/m7/`. The first write creates the M7 directory. Combine with `--prs` to limit writes. It stages and syncs both files before publishing without replacement. No command commits, pushes or opens a PR.
+- After an interruption, inspect `git status --ignored --short -- docs/reviews/m7` and `git add --dry-run docs/reviews/m7`. Git ignores the writer's private `.archive-stage-*` directories. Older `tmp*` directories can still appear. Never force-add staging files, edit hard-linked copies or sweep temporary directories. Leave a directory alone unless you can verify it belongs to a stopped writer.
 - If neither final file exists, retry collection. A stop between the two links can leave a visible partial pair. Keep it out of the archive PR, preserve a copy outside the checkout and reconcile it against the source PR before manual recovery. The collector refuses to overwrite it. When both files exist, run `--audit` and inspect the staged paths before committing.
-- Discovery reads every page of PRs into main since [#350](https://github.com/kuangche-james/uncharted-xo/pull/350), through M6 closure if closed. Only M6 is supported. Missing milestones are flagged and included by date. Conflicts wait for reconciliation. Exclude Dependabot and PRs changing only per-PR JSONL records in milestone review folders, with or without the diff-cover trial's files beside them. A change to the review guide still counts. Open PRs touching a source pair mark it in progress. A merged archive covering multiple M6 sources or naming a batch in its title starts the next seven-day interval.
-- The [batch policy](../../docs/reviews/README.md#archive-prs) applies to the full queue. Pass `--trigger halfway`, `--trigger close` or `--trigger owner` to report a manual trigger. Check the oldest attempt and artifact deadlines. The CLI warns within seven days of expiry. A preview can run anytime.
+- Discovery reads all pages of PRs into `main`. M7 starts strictly after [#436](https://github.com/kuangche-james/uncharted-xo/pull/436), the last merge in the [M6 closing audit](https://github.com/kuangche-james/uncharted-xo/issues/225#issuecomment-8223398428). Use `--milestone 6` for the existing M6 folder and window after [#350](https://github.com/kuangche-james/uncharted-xo/pull/350). Both windows include merges through milestone closure or, while open, the time the run started. Use merge time even for a lower PR number such as #414.
+- Missing milestones are flagged and included by date. Conflicts wait for reconciliation. Exclude Dependabot and PRs changing only per-PR JSONL records or diff-cover trial files in milestone review folders. A change to the review guide still counts. Open PRs touching a source pair in the selected folder mark it in progress.
+- Check the [batch policy](../../docs/reviews/README.md#archive-prs) against the full queue, even with `--prs`. With work pending the report gives the earliest known trigger and lists those already due. Compare the tenth pending merge with seven days from the last batch (the oldest pending merge for batch one). A merged archive with pairs for this milestone starts a new interval if it covers multiple sources or names a batch in its title.
+- Pass `--trigger halfway`, `--trigger close` or `--trigger owner` when that event occurs. The collector also recognizes a recorded closure. It schedules nothing. Check the oldest attempt and artifact deadlines. The CLI warns within seven days of expiry. A preview can run anytime.
 - The collector reads the original PR's published records, applies dispositions and verifies [owner decisions](#owner-decisions) by source ID, then renumbers with self-reviews first. For the historical decision on #370, it checks the exact owner comment and the three reproduced bugs filed in #372 against the reviewer, revision, round and source link. Other ambiguous prose, missing dispositions, malformed records or lost artifacts require manual reconciliation on the source evidence. Never infer a decision or recreate missing evidence. Keep a gap visible when it cannot be recovered.
 - The collector warns about submissions and record headings from unrelated accounts and ignores them. An authorized Antigravity app can still answer a started review. Only self-reviews and dispositions accept the standard Claude Code footer. Direct decisions must be unedited and predate the merge of #382 (2026-12-29 12:33:28 UTC). Preserve their historical matching rules for Major duplicates.
 - For PRs merged after #382, collection and audit require verified delegated evidence for every eligible P0–P2. Skip publication when none qualify. On a PR spanning both workflows, a verified summary can reconfirm earlier verdicts. If a source edit invalidated older verdicts outside the new scope, report those IDs and keep their agent verdicts. Conflicting verdicts still block collection. Never extend a delegated answer through a duplicate link.
