@@ -383,7 +383,7 @@ class ProbeEnvironmentTests(unittest.TestCase):
                 self.assertFalse(
                     any(k.startswith("GIT_") for k in kwargs.get("env", {}))
                 )
-                return subprocess.run(cmd, check=False, **kwargs)
+                return subprocess.run(cmd, check=kwargs.pop("check", False), **kwargs)
 
             record = tc.probe_environment(
                 "antigravity_remote_agent",
