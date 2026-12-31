@@ -47,6 +47,7 @@ from analytics.transforms import (
     SourceOrigin,
     airbox_in_taipei,
     count_live_snapshots,
+    load_feed,
     parking_lots,
     query_latest_entities,
     query_temporal_series,
@@ -159,7 +160,7 @@ class HttpxTaipeiSource:
                 # Cache only metadata parse_parking can use; a bad body is retried next capture.
                 # One malformed lot costs only itself, but a mostly broken body would be served for
                 # an hour. About 97% of the live lots are usable.
-                usable, listed = parking_lots(body).height, len(json.loads(body)["data"]["park"])
+                usable, listed = parking_lots(body).height, len(load_feed(body)["data"]["park"])
                 if 2 * usable <= listed:
                     raise ValueError(f"TCMSV metadata has {usable} of {listed} Parking Lots usable")
                 self._metadata = (now, body)

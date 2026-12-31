@@ -6,10 +6,11 @@ import gzip
 import json
 import math
 import re
+import sys
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
-from typing import Literal
+from typing import Any, Literal
 
 import polars as pl
 
@@ -116,6 +117,18 @@ def _newest_time(times: Iterable[datetime | None], captured_at: datetime) -> dat
 FEED_NUMBER_LIMIT = 1e6
 
 
+def _feed_integer(token: str) -> int | float:
+    """A JSON integer. CPython refuses to convert one over 4,300 digits, which would discard the
+    whole Feed, so one too long to be any Feed value becomes an infinity: present, but unusable."""
+    # Up to 640 digits converts under any process-wide limit, so that limit can stay as it is.
+    return int(token) if len(token) <= sys.int_info.str_digits_check_threshold else float(token)
+
+
+def load_feed(raw_json: bytes) -> Any:
+    """Decode a Feed's JSON so that an oversized integer costs only its own record (#401)."""
+    return json.loads(raw_json, parse_int=_feed_integer)
+
+
 def _feed_text(value: object) -> str | None:
     """`value` as text, if it is a whole number or text that can be stored as UTF-8 (JSON allows
     half a surrogate pair)."""
@@ -162,7 +175,7 @@ def parse_youbike(
     """YouBike 2.0 payload -> one Pulse Snapshot row per Bike Station."""
     # A malformed record costs only itself: without a readable sno it names no Bike Station.
     eligible = [
-        r for r in json.loads(raw_json) if not (isinstance(r, dict) and _feed_text(r.get("act")) == "0")
+        r for r in load_feed(raw_json) if not (isinstance(r, dict) and _feed_text(r.get("act")) == "0")
     ]
     records = [r for r in eligible if isinstance(r, dict) and _feed_text(r.get("sno"))]
     stations = pl.DataFrame(
@@ -213,7 +226,7 @@ def parse_youbike(
 def parking_lots(meta_json: bytes) -> pl.DataFrame:
     """The usable Parking Lots in TCMSV metadata, one row each: `entity_id`, `name`, `district`,
     `capacity`, `lat` and `lon`. A malformed lot costs only itself."""
-    parks = json.loads(meta_json)["data"]["park"]
+    parks = load_feed(meta_json)["data"]["park"]
     lots = [p for p in parks if isinstance(p, dict) and _feed_text(p.get("id"))]
     return (
         pl.DataFrame(
@@ -242,7 +255,7 @@ def parse_parking(
     is_fallback: bool = False,
 ) -> pl.DataFrame:
     """TCMSV availability joined onto TCMSV metadata -> one Pulse Snapshot row per Parking Lot."""
-    data = json.loads(avail_json)["data"]
+    data = load_feed(avail_json)["data"]
     feed_at = _taipei_time(data.get("UPDATETIME"), "%a %b %d %H:%M:%S CST %Y")
     parks = [p for p in data["park"] if isinstance(p, dict) and _feed_text(p.get("id"))]
     availability = pl.DataFrame(
@@ -331,7 +344,7 @@ def parse_airbox(
     raw: bytes, captured_at: datetime, *, is_fallback: bool = False, live: bool = False
 ) -> pl.DataFrame:
     """AirBox payload (plain or gzipped JSON) -> one Pulse Snapshot row per Air Sensor in Taipei."""
-    payload = json.loads(gzip.decompress(raw) if raw[:2] == GZIP_MAGIC else raw)
+    payload = load_feed(gzip.decompress(raw) if raw[:2] == GZIP_MAGIC else raw)
     # Confirmed out-of-city sensors never count against the live majority (#357).
     # Malformed records still count, even when they cannot name or locate a sensor.
     eligible = [f for f in payload["feeds"] if not _outside_taipei(f)]
