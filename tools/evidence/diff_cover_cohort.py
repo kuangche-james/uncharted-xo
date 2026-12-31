@@ -246,7 +246,9 @@ def read_cohort(content: bytes) -> dict:
 # What the records add up to. Nothing below trusts a saved conclusion that it can work out.
 
 
-def mutation_outcome(mutation: dict) -> str:
+def mutation_outcome(mutation: dict, test: dict, coverage: dict) -> str:
+    if mutation["revision"] != (test["revision"] or coverage["tested"]):
+        return "invalid"
     runs = [mutation[run] for run in ("correct", "existing", "with_new", "restored")]
     if mutation["equivalent"]:
         return "equivalent"
@@ -302,18 +304,21 @@ def is_defect(finding: dict) -> bool:
     return finding["verdict"] == "confirmed defect"
 
 
-def mutation_outcomes(finding: dict) -> set[str]:
-    return {mutation_outcome(mutation) for mutation in finding["mutations"]}
+def mutation_outcomes(entry: dict, finding: dict) -> list[str]:
+    return [mutation_outcome(m, finding["test"], entry["coverage"]) for m in finding["mutations"]]
 
 
-def is_protection(finding: dict) -> bool:
-    return finding["verdict"] in REAL and "new protection" in mutation_outcomes(finding)
+def has_protection(entry: dict) -> bool:
+    return any(
+        finding["verdict"] in REAL and "new protection" in mutation_outcomes(entry, finding)
+        for finding in credited(entry)
+    )
 
 
 def protection_known(entry: dict) -> bool:
     """A new test proves nothing, for or against it, until a mutation run gave an answer."""
     return outcome_known(entry) and all(
-        mutation_outcomes(finding) & set(DECIDED)
+        any(outcome in DECIDED for outcome in mutation_outcomes(entry, finding))
         for finding in credited(entry)
         if finding["verdict"] in REAL and (finding["test"] or finding["resolution"] == "open")
     )
@@ -338,7 +343,10 @@ def total(values) -> str:
 def group_rows(entries: list[dict]) -> dict[str, str]:
     findings = [finding for entry in entries for finding in entry["findings"]]
     judged = [finding for finding in findings if finding["verdict"] != "unknown"]
-    outcomes = [mutation_outcome(m) for finding in findings for m in finding["mutations"]]
+    outcomes = [
+        outcome for entry in entries for finding in entry["findings"]
+        for outcome in mutation_outcomes(entry, finding)
+    ]
 
     exposed = [
         None if (shown := entry["follow_up"]["hints_shown"]) is None
@@ -346,8 +354,11 @@ def group_rows(entries: list[dict]) -> dict[str, str]:
         for entry in entries
     ]  # fmt: skip
 
+    def has_defect(entry):
+        return any(map(is_defect, credited(entry)))
+
     def share(wanted, population):
-        hit = sum(behaviors([entry], wanted) > 0 for entry in population)
+        hit = sum(map(wanted, population))
         return f"{hit} of {len(population)}" if population else "unknown"
 
     rows = {
@@ -357,10 +368,10 @@ def group_rows(entries: list[dict]) -> dict[str, str]:
         "Exposure unknown": exposed.count(None),
     }
     for label, wanted, is_known in (
-        ("an additional confirmed defect", is_defect, outcome_known),
-        ("newly verified protection", is_protection, protection_known),
+        ("an additional confirmed defect", has_defect, outcome_known),
+        ("newly verified protection", has_protection, protection_known),
     ):
-        known = [entry for entry in entries if behaviors([entry], wanted) or is_known(entry)]
+        known = [entry for entry in entries if wanted(entry) or is_known(entry)]
         rows[f"PRs with {label}, of assigned"] = share(wanted, entries)
         rows[f"PRs with {label}, of known outcomes"] = share(wanted, known)
         rows[f"PRs with {label}, missing outcomes"] = len(entries) - len(known)

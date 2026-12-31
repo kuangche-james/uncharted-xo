@@ -501,7 +501,9 @@ class Report(unittest.TestCase):
     def test_one_behavior_counts_once(self):
         self.gap["findings"].append(self.gap["findings"][0] | {"id": "307-2"})
         self.assertEqual(self.row("Unique test gaps"), ["0", "1"])
-        self.marimo["findings"] = [self.gap["findings"][0] | {"id": "156-2"}]
+        finding = self.gap["findings"][0]
+        mutation = finding["mutations"][0] | {"revision": self.marimo["coverage"]["tested"]}
+        self.marimo["findings"] = [finding | {"id": "156-2", "mutations": [mutation]}]
         self.assertEqual(self.row("Unique test gaps"), ["0", "1"])
         label = "PRs with newly verified protection, of assigned"
         self.assertEqual(self.row(label), ["0 of 1", "2 of 2"])
@@ -522,6 +524,29 @@ class Report(unittest.TestCase):
                 self.gap["findings"] = [proven, other]
                 self.assertEqual(self.row(f"PRs with {kind}, of known outcomes")[1], "1 of 2")
                 self.assertEqual(self.row(f"PRs with {kind}, missing outcomes")[1], "0")
+
+    def test_an_unrelated_revision_cannot_prove_protection_for_the_tested_merge(self):
+        self.gap["findings"][0]["mutations"][0]["revision"] = "f" * 40
+        self.assertEqual(self.row("PRs with newly verified protection, of assigned")[1], "0 of 2")
+        self.assertEqual(self.row("PRs with newly verified protection, of known outcomes")[1], "0 of 1")
+        self.assertEqual(self.row("PRs with newly verified protection, missing outcomes")[1], "1")
+        self.assertEqual(self.row("Mutations: new protection")[1], "0")
+        self.assertEqual(self.row("Mutations: invalid")[1], "1")
+
+    def test_an_added_test_revision_takes_precedence_over_the_tested_merge(self):
+        finding = self.gap["findings"][0]
+        finding["test"]["revision"] = "a" * 40
+        label = "PRs with newly verified protection, of assigned"
+        self.assertEqual(self.row(label)[1], "0 of 2")
+        finding["mutations"][0]["revision"] = "a" * 40
+        self.assertEqual(self.row(label)[1], "1 of 2")
+
+    def test_a_mismatched_run_does_not_hide_valid_mutations(self):
+        runs = self.gap["findings"][0]["mutations"]
+        runs.append(runs[0] | {"id": "307-1-b", "revision": "f" * 40})
+        self.assertEqual(self.row("Mutations: new protection")[1], "1")
+        self.assertEqual(self.row("Mutations: invalid")[1], "1")
+        self.assertEqual(self.row("PRs with newly verified protection, of known outcomes")[1], "1 of 2")
 
     def test_only_a_mutation_the_old_tests_miss_proves_new_protection(self):
         mutation = self.gap["findings"][0]["mutations"][0]

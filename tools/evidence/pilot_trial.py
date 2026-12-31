@@ -220,13 +220,12 @@ def _score(entry):
             defects.add(finding["behavior"])
         for mutation in finding["mutations"]:
             test = finding["test"]
-            outcome = native.mutation_outcome(mutation)
+            outcome = native.mutation_outcome(mutation, test, entry["coverage"])
             proof.append([test["name"], mutation["id"], mutation["revision"],
                           mutation["expected_failure"], outcome])
             if (
                 entry["pull_request"] == 307 and finding["behavior"] == "airbox-impossible-date"
                 and proof[-1] == FALLBACK_PROOF and finding["verdict"] in native.REAL
-                and mutation["revision"] == (test["revision"] or entry["coverage"]["tested"])
             ):
                 protection.add(finding["behavior"])
     return {

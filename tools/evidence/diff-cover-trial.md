@@ -58,7 +58,7 @@ Each PR has every field below. `null` means unknown or not applicable.
 - **Of assigned** counts a failed or unjudged follow-up as no gain. **Of known outcomes** leaves it out. Read both. For protection, an open gap or a new test without a decisive mutation run is a missing outcome.
 - A broken baseline keeps its assignment and earns no credit.
 - A follow-up shown the wrong material stays in its group and is counted under **Not shown as assigned**.
-- A mutation proves protection at most, never a defect.
+- A mutation proves protection at most, never a defect. Its revision must match `test.revision` when recorded, otherwise `coverage.tested` (the tested merge). A mismatch counts as an invalid run and leaves protection unknown unless another run settles it.
 - The owner's time is never recorded.
 
 [#269](https://github.com/kuangche-james/uncharted-xo/issues/269) decides what to do with the result. An unfinished trial carries on after M6.
