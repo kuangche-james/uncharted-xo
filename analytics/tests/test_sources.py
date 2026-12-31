@@ -415,7 +415,8 @@ def running_writer(feeds: TaipeiFeeds, tmp_path: Path) -> Iterator[subprocess.Po
             assert writer.wait(timeout=BUDGET + 2) == 0
         finally:
             feeds.release.set()
-            if writer.poll() is None:
+            # A crashed Writer may have left download processes behind.
+            if writer.returncode != 0:
                 with suppress(ProcessLookupError):
                     os.killpg(writer.pid, signal.SIGKILL)
 
