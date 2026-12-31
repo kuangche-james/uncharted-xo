@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from datetime import timedelta
 
 import polars as pl
@@ -17,7 +18,7 @@ from analytics.transforms import (
     query_temporal_series,
     summarize_district_pulses,
 )
-from conftest import T0
+from conftest import OVERSIZED, T0, oversize
 
 
 def station(
@@ -444,6 +445,30 @@ def test_a_malformed_bike_station_costs_only_itself(malformed: object) -> None:
     assert frame["entity_id"].to_list() == ["a", "b"]
     assert frame["bike_fill"].to_list() == [0.5, 0.5]
     assert dict(frame.schema) == PULSE_SCHEMA
+
+
+def test_a_live_youbike_feed_survives_an_oversized_integer_in_one_station() -> None:
+    good = [station("a"), station("b"), station("c")]
+    bad = station("bad") | {"Quantity": OVERSIZED}
+
+    frame = parse_youbike(oversize(youbike_payload(*good, bad)), T0, live=True)
+
+    assert frame["entity_id"].to_list() == ["a", "b", "c"]
+    assert frame["bike_fill"].to_list() == [0.5, 0.5, 0.5]
+    with pytest.raises(ValueError, match="1 of 2"):  # the bad station still counts as eligible
+        parse_youbike(oversize(youbike_payload(good[0], bad)), T0, live=True)
+
+
+def test_an_oversized_integer_costs_only_its_station_under_the_lowest_process_limit() -> None:
+    limit = sys.get_int_max_str_digits()
+    raw = youbike_payload(station("a"), station("bad") | {"Quantity": 10**640})  # 641 digits
+    sys.set_int_max_str_digits(640)
+    try:
+        frame = parse_youbike(raw, T0)
+    finally:
+        sys.set_int_max_str_digits(limit)
+
+    assert frame["entity_id"].to_list() == ["a"]
 
 
 @pytest.mark.parametrize("bikes", ["x", True, -1, 2.5, 10**12, float("nan"), [5]])

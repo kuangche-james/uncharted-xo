@@ -15,6 +15,17 @@ from analytics.transforms import Layer
 FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures"
 T0 = datetime(2026, 12, 6, 8, 0, tzinfo=UTC)  # the instant every test captures at
 
+# One digit past what CPython converts by default. `json.dumps` can't write such an integer either,
+# so a test puts OVERSIZED where the integer goes and passes the payload through `oversize`.
+OVERSIZED = "<oversized integer>"
+
+
+def oversize(payload: bytes) -> bytes:
+    """`payload` with each OVERSIZED value as a bare 4,301-digit JSON integer."""
+    assert json.dumps(OVERSIZED).encode() in payload
+    return payload.replace(json.dumps(OVERSIZED).encode(), b"9" * 4301)
+
+
 GRUVBOX_TOML = """
 accent = "#d79921"
 foreground = "#ebdbb2"

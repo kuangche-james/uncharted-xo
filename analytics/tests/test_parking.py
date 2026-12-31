@@ -7,7 +7,7 @@ import json
 import pytest
 
 from analytics.transforms import parse_parking
-from conftest import FIXTURES_DIR, T0
+from conftest import FIXTURES_DIR, OVERSIZED, T0, oversize
 
 # Expected WGS84 positions from pyproj (EPSG:3826 -> EPSG:4326), computed once outside the
 # project: lots spread from the south (文山區) to the north (士林區) of the city.
@@ -163,6 +163,22 @@ def test_a_malformed_lot_costs_only_itself(feed: str, change: dict[str, object])
     bad_avail, bad_desc = lot_pair("bad")
     (bad_avail if feed == "availability" else bad_desc).update(change)
     avail, desc = tcmsv_payloads([lot_pair("a"), (bad_avail, bad_desc), lot_pair("b")])
+
+    frame = parse_parking(avail, desc, T0)
+
+    assert frame["entity_id"].to_list() == ["a", "b"]
+    assert frame["parking_saturation"].to_list() == [0.75, 0.75]
+
+
+@pytest.mark.parametrize(
+    ("feed", "field"),
+    [("availability", "id"), ("availability", "availablecar"), ("metadata", "id"), ("metadata", "totalcar")],
+)
+def test_an_oversized_integer_costs_only_its_own_lot(feed: str, field: str) -> None:
+    bad_avail, bad_desc = lot_pair("bad")
+    (bad_avail if feed == "availability" else bad_desc)[field] = OVERSIZED
+    avail, desc = tcmsv_payloads([lot_pair("a"), (bad_avail, bad_desc), lot_pair("b")])
+    avail, desc = (oversize(avail), desc) if feed == "availability" else (avail, oversize(desc))
 
     frame = parse_parking(avail, desc, T0)
 
