@@ -81,11 +81,15 @@ def _serve(engine: PulseEngine, args: argparse.Namespace) -> int:
         LOG.info("%s: stopping the poller and the HTTP API", signal.Signals(signum).name)
         halt.set()
 
-    previous = {signum: signal.signal(signum, stop) for signum in (signal.SIGINT, signal.SIGTERM)}
+    stop_signals = (signal.SIGINT, signal.SIGTERM)
+    previous = {signum: signal.signal(signum, stop) for signum in stop_signals}
     crashed = Event()
 
     def poll() -> None:
         try:
+            # Feed workers and their children inherit this mask. The main thread
+            # handles a group stop while downloads keep their hard deadline.
+            signal.pthread_sigmask(signal.SIG_BLOCK, stop_signals)
             run_poller(engine, interval_seconds=args.interval, halt=halt)
         except Exception:
             LOG.exception("the poller crashed; stopping the Writer so systemd restarts it")
