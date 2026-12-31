@@ -63,9 +63,14 @@ def _intake(root, entry):
     except (OSError, EOFError, zlib.error, ValueError, Unusable) as error:
         # Keep the enrollment visible without making unreadable evidence look eligible.
         pr = entry["pull_request"]
-        case = _case(entry, f"intake-{pr}", {"verified": False}, {"verified": True})
+        actual = {"verified": False}
+        reason = type(error).__name__
+        if isinstance(error, Unusable):
+            status, reason = error.args
+            actual.update(status=status, reason=reason)
+        case = _case(entry, f"intake-{pr}", actual, {"verified": True})
         case.update(stage="intake", disposition="unverified",
-                    exclusions=[f"#{pr}: unverified report or baseline ({type(error).__name__})"])
+                    exclusions=[f"#{pr}: unverified report or baseline ({reason})"])
         return case
 
 

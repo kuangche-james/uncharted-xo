@@ -110,6 +110,26 @@ class Trial(unittest.TestCase):
         self.assertEqual(1, summary["eligible"])
         self.assertEqual(0.5, summary["evidence_completeness"]["rate"])
 
+    def test_conflicting_hits_keep_the_enrollment_but_remove_eligibility(self):
+        path = self.root / COHORT
+        report = path.parent / "pr-386.xml.gz"
+        # The final zero and the digest both agree with the saved miss.
+        xml = gzip.decompress(report.read_bytes()).replace(
+            b'<line number="305"', b'<line number="305" hits="1"/><line number="305"'
+        )
+        report.write_bytes(gzip.compress(xml))
+        cohort = json.loads(path.read_bytes())
+        cohort["pull_requests"][0]["coverage"]["coverage_sha256"] = sha256(xml).hexdigest()
+        path.write_text(json.dumps(cohort))
+
+        cases, _, summary = trial(self.root)
+        self.assertEqual(2, summary["intake"])
+        self.assertEqual(1, summary["eligible"])
+        self.assertEqual("unverified", cases[0]["disposition"])
+        self.assertEqual("unavailable", cases[0]["actual"]["status"])
+        self.assertIn("conflicting hits", cases[0]["exclusions"][0])
+        self.assertEqual(cases[1]["actual"], cases[1]["expected"])
+
     def test_lost_baseline_only_excludes_its_own_case(self):
         path = (self.root / COHORT).parent.parent / "pr-386.attempts.jsonl"
         path.write_text(path.read_text().splitlines()[0] + "\n")
