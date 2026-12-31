@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import trace_capabilities as tc
@@ -117,9 +117,8 @@ class ValidateRecordTests(unittest.TestCase):
 
     def test_rejects_non_dict_and_missing_or_extra_top_level_keys(self) -> None:
         for bad in (None, [], "string", 42, True):
-            with self.subTest(bad=bad):
-                with self.assertRaises(tc.InvalidRecord):
-                    tc.validate_record(bad)
+            with self.subTest(bad=bad), self.assertRaises(tc.InvalidRecord):
+                tc.validate_record(bad)
 
         missing = _valid_record()
         del missing["fallback"]
@@ -256,6 +255,23 @@ class ValidateRecordTests(unittest.TestCase):
         }
         tc.validate_record(declared_ok)
 
+        disputed_no_method = _valid_record()
+        disputed_no_method["observations"]["native"]["assurance"] = "disputed"
+        disputed_no_method["observations"]["native"]["evidence_method"] = None
+        with self.assertRaisesRegex(tc.InvalidRecord, "native.evidence_method"):
+            tc.validate_record(disputed_no_method)
+
+        verified_unknown = _valid_record()
+        verified_unknown["observations"]["instrumented"]["status"] = "unknown"
+        with self.assertRaisesRegex(tc.InvalidRecord, "instrumented.status"):
+            tc.validate_record(verified_unknown)
+
+        unknown_supported = _valid_record()
+        unknown_supported["observations"]["synthetic"]["assurance"] = "unknown"
+        unknown_supported["observations"]["synthetic"]["evidence_method"] = None
+        with self.assertRaisesRegex(tc.InvalidRecord, "synthetic.status"):
+            tc.validate_record(unknown_supported)
+
     def test_enforces_instrumented_synthetic_and_fallback_invariants(self) -> None:
         for bad_dur in (True, -1.0, float("nan"), float("inf"), float("-inf"), 2**53):
             with self.subTest(bad_dur=bad_dur):
@@ -367,12 +383,12 @@ class ProbeEnvironmentTests(unittest.TestCase):
                 self.assertFalse(
                     any(k.startswith("GIT_") for k in kwargs.get("env", {}))
                 )
-                return subprocess.run(cmd, **kwargs)
+                return subprocess.run(cmd, check=False, **kwargs)
 
             record = tc.probe_environment(
                 "antigravity_remote_agent",
                 repo_root=repo,
-                now=datetime(2026, 12, 31, 3, 0, 0, tzinfo=timezone.utc),
+                now=datetime(2026, 12, 31, 3, 0, 0, tzinfo=UTC),
                 environ=env,
                 which=lambda name: (
                     f"/bin/{name}" if name in ("python3", "git", "uv", "docker") else None
@@ -445,10 +461,10 @@ class ProbeEnvironmentTests(unittest.TestCase):
             record = tc.probe_environment(
                 "codex_cloud",
                 repo_root=Path(tmp),
-                now=datetime(2026, 12, 31, 3, 0, 0, tzinfo=timezone.utc),
+                now=datetime(2026, 12, 31, 3, 0, 0, tzinfo=UTC),
                 environ={},
                 which=lambda name: "/bin/docker" if name == "docker" else None,
-                distributions=lambda: {},
+                distributions=dict,
                 run_cmd=failing_docker,
             )
 
@@ -483,10 +499,10 @@ class ProbeEnvironmentTests(unittest.TestCase):
             record = tc.probe_environment(
                 "claude_code_cloud",
                 repo_root=target,
-                now=datetime(2026, 12, 31, 3, 0, 0, tzinfo=timezone.utc),
+                now=datetime(2026, 12, 31, 3, 0, 0, tzinfo=UTC),
                 environ=env,
                 which=lambda name: "/bin/git" if name == "git" else None,
-                distributions=lambda: {},
+                distributions=dict,
             )
             after = {
                 p: p.read_bytes() for p in caller_git.rglob("*") if p.is_file()
@@ -505,10 +521,10 @@ class ProbeEnvironmentTests(unittest.TestCase):
             record = tc.probe_environment(
                 "codex_cloud",
                 repo_root=Path(tmp),
-                now=datetime(2026, 12, 31, 3, 0, 0, tzinfo=timezone.utc),
+                now=datetime(2026, 12, 31, 3, 0, 0, tzinfo=UTC),
                 environ={},
                 which=lambda _name: None,
-                distributions=lambda: {},
+                distributions=dict,
                 run_cmd=spy_run,
             )
         self.assertFalse(record["runtime"]["docker_cli_present"])

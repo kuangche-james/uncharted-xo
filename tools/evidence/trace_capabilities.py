@@ -23,7 +23,7 @@ import tempfile
 import time
 import uuid
 from collections.abc import Callable, Mapping
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
 
@@ -328,7 +328,18 @@ def _validate_evidence_method(
         raise InvalidRecord(
             f"{path}.evidence_method: must be upstream_source or owner_attestation when declared"
         )
+    if assurance == "disputed" and method is None:
+        raise InvalidRecord(f"{path}.evidence_method: required when disputed")
     return method
+
+
+def _validate_status_assurance(status: str, assurance: str, path: str) -> None:
+    if assurance == "unknown" and status != "unknown":
+        raise InvalidRecord(f"{path}.status: must be unknown when assurance is unknown")
+    if assurance == "verified" and status == "unknown":
+        raise InvalidRecord(
+            f"{path}.status: cannot be unknown when assurance is verified"
+        )
 
 
 def _validate_native(native: object) -> None:
@@ -340,6 +351,7 @@ def _validate_native(native: object) -> None:
         data["assurance"], ASSURANCE_LEVELS, "observations.native.assurance"
     )
     _validate_evidence_method(assurance, data["evidence_method"], "observations.native")
+    _validate_status_assurance(status, assurance, "observations.native")
     if _require_bool(
         data["backend_independent"], "observations.native.backend_independent"
     ) is not True:
@@ -356,10 +368,6 @@ def _validate_native(native: object) -> None:
         type(upstream) is not str or _UPSTREAM_ISSUE_RE.fullmatch(upstream) is None
     ):
         raise InvalidRecord("observations.native.upstream_reference: invalid reference")
-    if assurance == "unknown" and status != "unknown":
-        raise InvalidRecord(
-            "observations.native.status: must be unknown when assurance is unknown"
-        )
     fields = _require_dict_keys(
         data["fields"], frozenset(NATIVE_FIELDS), "observations.native.fields"
     )
@@ -395,6 +403,7 @@ def _validate_instrumented(inst: object) -> None:
     _validate_evidence_method(
         assurance, data["evidence_method"], "observations.instrumented"
     )
+    _validate_status_assurance(status, assurance, "observations.instrumented")
     if _require_bool(
         data["backend_independent"], "observations.instrumented.backend_independent"
     ) is not True:
@@ -429,6 +438,7 @@ def _validate_synthetic(syn: object) -> None:
     _validate_evidence_method(
         assurance, data["evidence_method"], "observations.synthetic"
     )
+    _validate_status_assurance(status, assurance, "observations.synthetic")
     if _require_bool(
         data["backend_independent"], "observations.synthetic.backend_independent"
     ) is not True:
@@ -476,6 +486,7 @@ def _validate_fallback(fallback: object) -> None:
     _validate_evidence_method(
         assurance, level1["evidence_method"], "fallback.level_1_standard_evidence"
     )
+    _validate_status_assurance(status, assurance, "fallback.level_1_standard_evidence")
     review_ok = _require_bool(
         level1["review_attempts_import_ok"],
         "fallback.level_1_standard_evidence.review_attempts_import_ok",
@@ -538,7 +549,7 @@ _ALLOWED_SYNTHETIC_SPAN_ATTRS = frozenset(
 def _format_utc(moment: datetime) -> str:
     if moment.tzinfo is None or moment.utcoffset() is None:
         raise InvalidRecord("captured_at: expected timezone-aware UTC datetime")
-    utc = moment.astimezone(timezone.utc)
+    utc = moment.astimezone(UTC)
     if utc.microsecond:
         return utc.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
     return utc.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -648,6 +659,16 @@ def _import_sibling(module_name: str):
             sys.path.remove(evidence_dir)
 
 
+_SELF_TEST_ERRORS = (
+    ImportError,
+    OSError,
+    AttributeError,
+    TypeError,
+    ValueError,
+    KeyError,
+)
+
+
 def _self_test_level_1(git_revision_ok: bool) -> dict:
     review_ok = False
     capture_ok = False
@@ -656,12 +677,12 @@ def _self_test_level_1(git_revision_ok: bool) -> dict:
         review_ok = callable(getattr(review_mod, "read_jsonl", None)) and callable(
             getattr(review_mod, "write_jsonl", None)
         )
-    except Exception:
+    except _SELF_TEST_ERRORS:
         review_ok = False
     try:
         capture_mod = _import_sibling("first_capture")
         captured: list[list[dict]] = []
-        clock = datetime(2026, 12, 31, 0, 0, 0, tzinfo=timezone.utc)
+        clock = datetime(2026, 12, 31, 0, 0, 0, tzinfo=UTC)
         expires = clock + timedelta(days=1)
         batch = [
             {
@@ -682,7 +703,7 @@ def _self_test_level_1(git_revision_ok: bool) -> dict:
             and len(captured) == 1
             and len(captured[0]) == 1
         )
-    except Exception:
+    except _SELF_TEST_ERRORS:
         capture_ok = False
     both_ok = review_ok and capture_ok
     return {
@@ -754,13 +775,15 @@ def _self_test_instrumented() -> dict:
         )
         expected_sha = hashlib.sha256(encoded).hexdigest()
         with tempfile.TemporaryDirectory() as scratch:
-            tmp_path = Path(scratch, "probe.tmp")
-            final_path = Path(scratch, "probe.otlp.json")
+            scratch_dir = Path(scratch)
+            tmp_path = scratch_dir / "probe.tmp"
+            final_path = scratch_dir / "probe.otlp.json"
             with open(tmp_path, "wb") as handle:
                 handle.write(encoded)
                 handle.flush()
                 os.fsync(handle.fileno())
             os.replace(tmp_path, final_path)
+            _fsync_dir(scratch_dir)
             raw = final_path.read_bytes()
             atomic_ok = (
                 not tmp_path.exists()
@@ -774,7 +797,7 @@ def _self_test_instrumented() -> dict:
                 and span["spanId"] == span_id
                 and int(span["endTimeUnixNano"]) >= int(span["startTimeUnixNano"])
             )
-    except Exception:
+    except _SELF_TEST_ERRORS:
         roundtrip_ok = False
         atomic_ok = False
     mono_end = time.monotonic_ns()
@@ -864,7 +887,7 @@ def _self_test_synthetic() -> dict:
             {attr["key"] for attr in span["attributes"]} <= _ALLOWED_SYNTHETIC_SPAN_ATTRS
             for span in spans
         )
-    except Exception:
+    except _SELF_TEST_ERRORS:
         linkage_ok = False
         precision_ok = False
         allowlist_ok = False
@@ -902,7 +925,7 @@ def probe_environment(
     """
     _require_enum(platform, PLATFORMS, "platform")
     root = repo_root if repo_root is not None else Path(__file__).resolve().parents[2]
-    captured_at = _format_utc(now if now is not None else datetime.now(timezone.utc))
+    captured_at = _format_utc(now if now is not None else datetime.now(UTC))
     env = os.environ if environ is None else environ
     clean_env = _strip_git_env(env)
     lookup = shutil.which if which is None else which
@@ -1164,10 +1187,12 @@ def render_markdown(inventory: InventoryResult) -> str:
     lines = [
         "# M7 · Trace Capability Inventory",
         "",
-        "[Issue #270](https://github.com/kuangche-james/uncharted-xo/issues/270) · "
-        "[M7 spec #226](https://github.com/kuangche-james/uncharted-xo/issues/226) · "
-        "[Upstream research #206](https://github.com/kuangche-james/uncharted-xo/issues/206) · "
-        "[Validator & CLI](../../../tools/evidence/README.md#trace-capability-inventory)",
+        (
+            "[Issue #270](https://github.com/kuangche-james/uncharted-xo/issues/270) · "
+            "[M7 spec #226](https://github.com/kuangche-james/uncharted-xo/issues/226) · "
+            "[Upstream research #206](https://github.com/kuangche-james/uncharted-xo/issues/206) · "
+            "[Validator & CLI](../../../tools/evidence/README.md#trace-capability-inventory)"
+        ),
         "",
         coverage,
         "",
@@ -1262,7 +1287,7 @@ def render_markdown(inventory: InventoryResult) -> str:
                 f"- **Allowlisted Python packages:** {', '.join(pkgs_found) if pkgs_found else 'none'}",
                 f"- **Instrumented self-test:** `{inst['status']}` (`{inst['assurance']}`, monotonic `{_yes_no(inst['monotonic_clock_ok'])}`, OTLP JSON round-trip `{_yes_no(inst['local_otlp_json_roundtrip_ok'])}`, atomic write `{_yes_no(inst['atomic_write_ok'])}`, duration `{inst['probe_duration_ms']} ms`)",
                 f"- **Synthetic root+child self-test:** `{syn['status']}` (`{syn['assurance']}`, distinct `{_yes_no(syn['distinct_from_native_and_instrumented'])}`, linkage `{_yes_no(syn['root_and_child_linkage_ok'])}`, ns precision `{_yes_no(syn['timestamp_precision_ns_ok'])}`, allowlist only `{_yes_no(syn['allowlist_only_ok'])}`, duration `{syn['probe_duration_ms']} ms`)",
-                f"- **Native provider telemetry:** `{native['status']}` (assurance `{native['assurance']}`, evidence method `{native['evidence_method']}`, wall-clock inference `{str(native['duration_inferred_from_wall_clock']).lower()}`, upstream context: [{native['upstream_reference']}]({native['upstream_reference']}))",
+                f"- **Native provider telemetry:** `{native['status']}` (assurance `{native['assurance']}`, evidence method `{native['evidence_method'] or 'none'}`, wall-clock inference `{str(native['duration_inferred_from_wall_clock']).lower()}`, upstream context: [{native['upstream_reference']}]({native['upstream_reference']}))",
                 f"- **Recorded gaps:** {', '.join(f'`{g}`' for g in rec['gaps']) if rec['gaps'] else 'none'}",
                 "",
                 "| Native field | Available | Assurance |",
