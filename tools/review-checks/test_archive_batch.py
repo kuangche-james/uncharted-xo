@@ -206,7 +206,11 @@ class Batch(unittest.TestCase):
         self.assertIn("2030-01-02T14:00:00+00:00", batch.markdown(preview))
         with patch.object(repo, "end", return_value=MERGE) as end:
             closed = batch.collect(repo, self.folder, milestone=7, prs=[414, 441])
-            end.assert_called_once_with(7)
+        self.assertEqual(closed["triggers"], ["close"])
+        self.assertEqual(closed["earliest_trigger"], {
+            "reason": "close", "at": "2030-01-01T14:00:00+00:00",
+        })
+        end.assert_called_once_with(7)
         self.assertEqual([r["pr"] for r in closed["results"]], [414])
         self.assertIn("#441 outside the merged M7 window", str(closed["errors"]))
 
@@ -319,10 +323,10 @@ class Batch(unittest.TestCase):
     def test_failed_second_link_rolls_back_just_this_pair(self):
         real = batch.os.link
 
-        def fail(src, dst):
-            if dst.name == "pr-300.jsonl":
+        def fail(src, dst, **options):
+            if Path(dst).name == "pr-300.jsonl":
                 raise OSError()
-            real(src, dst)
+            real(src, dst, **options)
 
         with patch.object(batch.os, "link", fail):
             report = self.collect(self.one, self.two, write=True)
@@ -894,6 +898,52 @@ Please record these three findings in the review archive with verdict_by: "owner
                 self.assertEqual(list(folder.iterdir()), [])
         retry = batch.collect(repo, folder, milestone=7, write=True)
         self.assertEqual(retry["results"][0]["state"], "archived")
+
+    def test_directory_swap_during_parent_sync_does_not_write_into_m6(self):
+        repo = Repository(development(414, milestone={"number": 7}))
+        m6, m7 = self.folder / "m6", self.folder / "m7"
+        m6.mkdir()
+        sync = os.fsync
+
+        def swap_on_sync(fd):
+            if os.path.samefile(fd, self.folder):
+                m7.rename(self.folder / "moved")
+                m7.symlink_to(m6)
+            sync(fd)
+
+        with patch.object(os, "fsync", swap_on_sync):
+            report = batch.collect(repo, m7, milestone=7, write=True)
+        self.assertEqual(list(m6.iterdir()), [])
+        self.assertEqual(report["audit"], "INCOMPLETE")
+
+    def test_redirected_archive_cannot_pass_an_audit(self):
+        m6, m7 = self.folder / "m6", self.folder / "m7"
+        m6.mkdir()
+        for suffix in ("jsonl", "attempts.jsonl"):
+            (m6 / f"pr-414.{suffix}").touch()
+
+        class Redirected(Repository):
+            def pulls(self):
+                m7.symlink_to(m6)
+                return super().pulls()
+
+        repo = Redirected(development(414, milestone={"number": 7}))
+        report = batch.collect(repo, m7, milestone=7, auditing=True)
+        self.assertEqual(report["audit"], "INCOMPLETE")
+        self.assertEqual(report["pending_before"], 1)
+
+    def test_symlinked_files_cannot_postpone_a_trigger_outside_the_selection(self):
+        first = development(414, milestone={"number": 7})
+        later = development(439, milestone={"number": 7}, merged_at="2030-01-09T14:00:00Z")
+        repo = Repository(first, later)
+        target = self.folder / "other"
+        target.touch()
+        for suffix in ("jsonl", "attempts.jsonl"):
+            (self.folder / f"pr-414.{suffix}").symlink_to(target)
+        with patch.object(repo, "now", return_value=batch.instant("2030-01-10T14:00:00Z")):
+            report = batch.collect(repo, self.folder, milestone=7, prs=[439])
+        self.assertEqual(report["pending_before"], 2)
+        self.assertEqual(report["triggers"], ["7 days"])
 
     def test_new_m7_folder_cannot_redirect_publication_into_m6_during_discovery(self):
         m6 = self.folder / "m6"

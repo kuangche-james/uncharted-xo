@@ -171,9 +171,13 @@ def discover(github, report, now):
     return candidates, opened, max(batches, default=None), end if closed else None
 
 
+def complete_pair(paths):
+    return all(not path.is_symlink() and path.is_file() for path in paths)
+
+
 def read_pair(number, paths):
     attempts, findings = paths
-    if any(p.is_symlink() or not p.is_file() for p in paths):
+    if not complete_pair(paths):
         raise Gap("incomplete or unsafe archive pair", "missing evidence")
     text = findings.read_text()
     if text and not text.endswith("\n"):
@@ -195,24 +199,39 @@ def publish(folder, paths, texts):
         os.fsync(parent)
     finally:
         os.close(parent)
-    with tempfile.TemporaryDirectory(dir=folder, prefix=".archive-stage-") as stage:
-        for path, text in zip(paths, texts, strict=True):
-            save(Path(stage, path.name), text)
-        linked = []
-        fd = os.open(folder, os.O_RDONLY)
-        try:
-            for path in paths:
-                os.link(Path(stage, path.name), path)
-                linked.append(path)
-            os.fsync(fd)
-        except BaseException:
-            for path in linked:
-                if path.samefile(Path(stage, path.name)):
-                    path.unlink()
-            os.fsync(fd)
-            raise
-        finally:
-            os.close(fd)
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        # Keep both links and rollback in the directory we actually opened.
+        if folder.resolve() != folder.absolute() or not os.path.samefile(fd, folder):
+            raise Gap("unsafe archive directory")
+        # On Linux keep temporary writes anchored across directory renames, too.
+        pinned = Path(f"/proc/self/fd/{fd}")
+        staging_root = pinned if pinned.is_dir() else folder
+        with tempfile.TemporaryDirectory(dir=staging_root, prefix=".archive-stage-") as stage:
+            for path, text in zip(paths, texts, strict=True):
+                save(Path(stage, path.name), text)
+            link_pair(fd, folder, stage, paths)
+    finally:
+        os.close(fd)
+
+
+def link_pair(fd, folder, stage, paths):
+    """Never replace a destination, including one created by another collector."""
+    linked = []
+    try:
+        for path in paths:
+            os.link(Path(stage, path.name), path.name, dst_dir_fd=fd)
+            linked.append(path.name)
+        os.fsync(fd)
+        if folder.is_symlink() or not os.path.samefile(fd, folder):
+            raise Gap("archive directory changed during publication")
+    except BaseException:
+        for name in linked:
+            target = os.stat(name, dir_fd=fd, follow_symlinks=False)
+            if os.path.samestat(target, Path(stage, name).stat()):
+                os.unlink(name, dir_fd=fd)
+        os.fsync(fd)
+        raise
 
 
 def stopped_waiting(github, event):
@@ -457,9 +476,8 @@ def audit_sources(number, comments, published, saved):
     return published
 
 
-def process(github, folder, pull, result, *, write, auditing, now):
+def process(github, folder, paths, pull, result, *, write, auditing, now):
     n = pull["number"]
-    paths = [folder / f"pr-{n}.{s}" for s in ("attempts.jsonl", "jsonl")]
     existing = any(os.path.lexists(p) for p in paths)
     if existing:
         attempts, findings = read_pair(n, paths)
@@ -512,13 +530,17 @@ def collect(github, folder, *, milestone=6, write=False, auditing=False, prs=Non
     candidates, opened, last, closed = discover(github, report, now)
     pending = {}
     for n, pull in sorted(candidates.items(), key=lambda p: (p[1]["merged_at"], p[0])):
-        if not all((folder / f"pr-{n}.{s}").is_file() for s in ("attempts.jsonl", "jsonl")):
+        paths = [folder / f"pr-{n}.{s}" for s in ("attempts.jsonl", "jsonl")]
+        safe = folder.resolve() == folder.absolute()
+        if not safe or not complete_pair(paths):
             pending[n] = instant(pull["merged_at"])
         if prs and n not in prs:
             continue
         result = {"pr": n, "warnings": [], "problems": []}
         report["results"].append(result)
         try:
+            if not safe:
+                raise Gap("unsafe archive directory", "missing evidence")
             tag = pull["milestone"]
             if tag is None:
                 result["warnings"].append("no milestone, included by merge window")
@@ -529,7 +551,7 @@ def collect(github, folder, *, milestone=6, write=False, auditing=False, prs=Non
             if report.get("unknown_open") and write:
                 raise Gap("incomplete discovery, check for open archives")
             result["state"] = process(
-                github, folder, pull, result, write=write, auditing=auditing, now=now
+                github, folder, paths, pull, result, write=write, auditing=auditing, now=now
             )
         except Gap as error:
             result["state"] = error.state
