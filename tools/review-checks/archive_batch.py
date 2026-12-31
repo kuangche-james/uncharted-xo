@@ -185,13 +185,16 @@ def read_pair(number, paths):
 
 def publish(folder, paths, texts):
     """Stage both, then link without replacement. A crash between links leaves a visible gap."""
-    if not folder.exists():
-        folder.mkdir()
-        parent = os.open(folder.parent, os.O_RDONLY)
-        try:
-            os.fsync(parent)
-        finally:
-            os.close(parent)
+    # Discovery can take minutes. Recheck the destination before writing.
+    if folder.resolve() != folder.absolute():
+        raise Gap("unsafe archive directory")
+    folder.mkdir(exist_ok=True)
+    # An interrupted first writer may have created the folder without syncing it.
+    parent = os.open(folder.parent, os.O_RDONLY)
+    try:
+        os.fsync(parent)
+    finally:
+        os.close(parent)
     with tempfile.TemporaryDirectory(dir=folder, prefix=".archive-stage-") as stage:
         for path, text in zip(paths, texts, strict=True):
             save(Path(stage, path.name), text)
@@ -572,6 +575,8 @@ def markdown(report):
     due = f"{earliest['reason']} at {earliest['at']}" if earliest else "none"
     lines = [
         f"## Review Archive — M{report['milestone']}",
+        "",
+        f"Merge cutoff (inclusive) — {report['cutoff']}",
         "",
         "| Metric | Result |",
         "| --- | ---: |",

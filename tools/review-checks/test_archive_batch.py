@@ -2,6 +2,7 @@
 
 import io
 import json
+import os
 import tempfile
 import unittest
 from datetime import timedelta
@@ -106,6 +107,8 @@ class Repository:
     def pull_request(self, n):
         if n == 350:
             return {"merged_at": "2029-12-31T12:00:00Z"}
+        if n == 436 and n not in self.hubs:
+            return {"merged_at": "2030-01-01T13:59:59Z"}
         return self.hubs[n].pull_request(n)
 
     def pulls(self):
@@ -200,6 +203,7 @@ class Batch(unittest.TestCase):
         self.assertEqual([r["pr"] for r in preview["results"]], [414, 441])
         self.assertIn("no milestone", preview["results"][1]["warnings"][0])
         self.assertIn("Review Archive — M7", batch.markdown(preview))
+        self.assertIn("2030-01-02T14:00:00+00:00", batch.markdown(preview))
         with patch.object(repo, "end", return_value=MERGE) as end:
             closed = batch.collect(repo, self.folder, milestone=7, prs=[414, 441])
             end.assert_called_once_with(7)
@@ -873,6 +877,43 @@ Please record these three findings in the review archive with verdict_by: "owner
         report = self.collect(h, auditing=True)
         self.assertIn("source mismatch", str(report))
 
+    def test_first_batch_retries_a_failed_parent_sync_before_publishing(self):
+        folder = self.folder / "m7"
+        repo = Repository(development(414, milestone={"number": 7}))
+        sync = os.fsync
+
+        def fail_parent_sync(fd):
+            if os.path.samefile(fd, self.folder):
+                raise OSError("parent directory sync failed")
+            sync(fd)
+
+        with patch.object(os, "fsync", fail_parent_sync):
+            for _ in range(2):
+                report = batch.collect(repo, folder, milestone=7, write=True)
+                self.assertEqual(report["results"][0]["state"], "failed collection")
+                self.assertEqual(list(folder.iterdir()), [])
+        retry = batch.collect(repo, folder, milestone=7, write=True)
+        self.assertEqual(retry["results"][0]["state"], "archived")
+
+    def test_new_m7_folder_cannot_redirect_publication_into_m6_during_discovery(self):
+        m6 = self.folder / "m6"
+        m6.mkdir()
+        destination = self.folder / "m7"
+
+        class Redirected(Repository):
+            def pulls(self):
+                destination.symlink_to(m6)
+                return super().pulls()
+
+        repo = Redirected(development(414, milestone={"number": 7}))
+        with (
+            patch.object(batch, "REVIEWS", self.folder),
+            patch.object(batch.BatchGitHub, "from_env", return_value=repo),
+            patch("sys.stdout", new_callable=io.StringIO),
+        ):
+            self.assertEqual(batch.main(["--milestone", "7", "--missing-only"]), 1)
+        self.assertFalse(list(m6.iterdir()))
+
     def test_first_m7_batch_from_a_fresh_checkout(self):
         m7 = self.folder / "m7"
         m6 = self.folder / "m6"
@@ -880,8 +921,7 @@ Please record these three findings in the review archive with verdict_by: "owner
         prior = m6 / "pr-300.jsonl"
         prior.write_bytes(b"prior evidence")
         self.one.pull["milestone"] = {"number": 7}
-        boundary = development(436, merged_at="2030-01-01T13:59:59Z")
-        repo = Repository(boundary, self.one)
+        repo = Repository(self.one)
 
         def run(*args):
             with (

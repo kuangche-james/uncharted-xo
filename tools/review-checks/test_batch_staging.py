@@ -17,8 +17,6 @@ REVIEWS = Path("docs/reviews")
 def run_batch(root, milestone, **options):
     source = development(300, finding(), milestone={"number": milestone})
     repo = Repository(source)
-    if milestone == 7:
-        repo = Repository(development(436, merged_at="2030-01-01T13:59:59Z"), source)
     return collect(repo, root / REVIEWS / f"m{milestone}", milestone=milestone, **options)
 
 

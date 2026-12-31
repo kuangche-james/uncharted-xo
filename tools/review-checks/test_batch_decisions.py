@@ -71,8 +71,6 @@ class BatchDecisions(unittest.TestCase):
         self.hub.pull["milestone"] = {"number": milestone}
         folder = self.folder / f"m{milestone}"
         repo = Repository(self.hub)
-        if milestone == 7:
-            repo = Repository(development(436, merged_at="2030-01-01T13:59:59Z"), self.hub)
 
         def collect(**options):
             return batch.collect(repo, folder, milestone=milestone, **options)
