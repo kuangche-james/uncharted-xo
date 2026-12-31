@@ -180,6 +180,49 @@ class Check(Repository):
         self.refused("unavailable")
         self.assertIsNone(self.checked()["coverage_sha256"])
 
+    def change_one_line(self):
+        self.pull_request({SOURCE + "a.py": "a = 1\n"}, {SOURCE + "a.py": "a = 2\n"})
+
+    def test_conflicting_hits_are_unavailable_in_either_order(self):
+        self.change_one_line()
+        for first, second in ((0, 1), (1, 0), (1, 2)):
+            with self.subTest(first=first, second=second):
+                self.report.write_text(
+                    '<coverage><class filename="a.py">'
+                    f'<line number="1" hits="{first}"/><line number="1" hits="{second}"/>'
+                    '</class></coverage>'
+                )
+                self.refused("unavailable", "conflicting", "a.py", "1")
+
+    def test_invalid_hit_counts_cannot_cover_a_line(self):
+        self.change_one_line()
+        for hits in ("-1", "1_0", "NaN", "1.5", "", None):
+            with self.subTest(hits=hits):
+                attribute = "" if hits is None else f' hits="{hits}"'
+                self.report.write_text(
+                    f'<class filename="a.py"><line number="1"{attribute}/></class>'
+                )
+                self.refused("unavailable", "invalid hits", "a.py", "1")
+
+    def test_a_second_class_cannot_replace_coverage_for_the_same_file(self):
+        self.change_one_line()
+        missed = '<class filename="a.py"><line number="1" hits="0"/></class>'
+        covered = '<class filename="a.py"><line number="1" hits="1"/></class>'
+        for other in ('<class filename="a.py"/>', covered):
+            with self.subTest(other=other):
+                self.report.write_text(f"<coverage>{missed}{other}</coverage>")
+                self.refused("unavailable", "conflicting", "a.py")
+
+    def test_identical_entries_count_a_missed_line_once(self):
+        self.change_one_line()
+        line = '<line number="1" hits="0"/>'
+        entry = f'<class filename="a.py">{line}{line}</class>'
+        self.report.write_text(f"<coverage>{entry}{entry}</coverage>")
+        found = self.checked()
+        self.assertEqual(found["status"], "misses")
+        self.assertEqual(found["measurable"], 1)
+        self.assertEqual(found["missed"], {SOURCE + "a.py": [1]})
+
     def test_a_changed_file_that_the_report_lacks_is_named(self):
         self.small("a = 1\n", "a = 1\nb = 2\n")
         self.report.write_text(self.report.read_text().replace("a.py", "z.py"))

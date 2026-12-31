@@ -70,12 +70,23 @@ def base_of(head: str, tested: str) -> str:
 def read_hits(content: bytes) -> dict[str, dict[int, int]]:
     """How often each measured line of each file ran. One bad line spoils it: a gap reads as a miss."""
     try:
-        return {
-            SOURCE + entry.attrib["filename"]: {
-                int(line.attrib["number"]): int(line.attrib["hits"]) for line in entry.iter("line")
-            }
-            for entry in ET.fromstring(content).iter("class")
-        }
+        files = {}
+        for entry in ET.fromstring(content).iter("class"):
+            name = SOURCE + entry.attrib["filename"]
+            counts = {}
+            for line in entry.iter("line"):
+                number = int(line.attrib["number"])
+                raw = line.get("hits", "")
+                if not re.fullmatch("[0-9]+", raw):
+                    raise Unusable("unavailable", f"invalid hits for {name}:{number}")
+                hits = int(raw)
+                if number in counts and counts[number] != hits:
+                    raise Unusable("unavailable", f"conflicting hits for {name}:{number}")
+                counts[number] = hits
+            if name in files and files[name] != counts:
+                raise Unusable("unavailable", f"conflicting classes for {name}")
+            files[name] = counts
+        return files
     except (ET.ParseError, LookupError, ValueError) as error:
         raise Unusable("unavailable", f"unreadable report: {type(error).__name__}") from None
 

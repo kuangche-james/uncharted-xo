@@ -103,12 +103,30 @@ class Trial(unittest.TestCase):
 
     def assert_only_first_unverified(self):
         cases, _, summary = trial(self.root)
+        self.assertEqual(2, summary["intake"])
         self.assertEqual("unverified", cases[0]["disposition"])
         self.assertTrue(cases[0]["exclusions"])
         self.assertNotEqual(cases[0]["actual"], cases[0]["expected"])
         self.assertEqual(cases[1]["actual"], cases[1]["expected"])
         self.assertEqual(1, summary["eligible"])
         self.assertEqual(0.5, summary["evidence_completeness"]["rate"])
+        return cases[0]
+
+    def test_conflicting_hits_keep_the_enrollment_but_remove_eligibility(self):
+        path = self.root / COHORT
+        report = path.parent / "pr-386.xml.gz"
+        # The final zero and the digest both agree with the saved miss.
+        xml = gzip.decompress(report.read_bytes()).replace(
+            b'<line number="305"', b'<line number="305" hits="1"/><line number="305"'
+        )
+        report.write_bytes(gzip.compress(xml))
+        cohort = json.loads(path.read_bytes())
+        cohort["pull_requests"][0]["coverage"]["coverage_sha256"] = sha256(xml).hexdigest()
+        path.write_text(json.dumps(cohort))
+
+        case = self.assert_only_first_unverified()
+        self.assertEqual("unavailable", case["actual"]["status"])
+        self.assertIn("conflicting hits", case["exclusions"][0])
 
     def test_lost_baseline_only_excludes_its_own_case(self):
         path = (self.root / COHORT).parent.parent / "pr-386.attempts.jsonl"

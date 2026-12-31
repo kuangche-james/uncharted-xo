@@ -1,4 +1,5 @@
 """Offline adapter tests. The separately installed Promptfoo pilot stays outside CI."""
+import gzip
 import json
 import shutil
 import tempfile
@@ -41,6 +42,18 @@ class HistoryTest(unittest.TestCase):
         path.write_text(path.read_text().replace("7095dd7", "missing"))
         with self.assertRaisesRegex(ValueError, "7095dd7"):
             historical(self.root)
+
+    def test_invalid_coverage_only_excludes_its_own_historical_comparison(self):
+        path = self.root / "tools/evidence/examples/diff-cover/pr-307.xml.gz"
+        path.write_bytes(gzip.compress(b'<class filename="a.py"><line number="1" hits="-1"/></class>'))
+        cases, controls, _ = historical(self.root)
+        by_pr = {case["pr"]: case for case in cases if case["surface"] == "diff-cover"}
+        self.assertEqual(by_pr[156]["actual"], by_pr[156]["expected"])
+        self.assertEqual("unavailable", by_pr[307]["disposition"])
+        self.assertIn("invalid hits", by_pr[307]["exclusions"][0])
+        self.assertNotEqual(by_pr[307]["actual"], by_pr[307]["expected"])
+        for control in controls:
+            self.assertEqual(control["should_pass"], control["actual"] == control["expected"])
 
     def test_slot_and_finding_reconciliation(self):
         cases, _, summary = historical(self.root)
