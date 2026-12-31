@@ -724,5 +724,21 @@ class CliTests(unittest.TestCase):
         self.assertEqual(parsed["platform"], "codex_cloud")
 
 
+class CommittedInventoryTests(unittest.TestCase):
+    def test_committed_m7_trace_capabilities_match_rendered_markdown(self) -> None:
+        repo_root = Path(__file__).resolve().parents[2]
+        inv_dir = repo_root / "docs" / "evidence" / "m7" / "trace-capabilities"
+        md_path = repo_root / "docs" / "evidence" / "m7" / "trace-capabilities.md"
+
+        inventory = tc.load_inventory(inv_dir)
+
+        self.assertEqual(inventory.errors, [])
+        self.assertIn("antigravity_remote_agent", inventory.records)
+        self.assertEqual(
+            md_path.read_text(encoding="utf-8"),
+            tc.render_markdown(inventory),
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

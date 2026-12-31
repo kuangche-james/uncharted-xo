@@ -1,0 +1,164 @@
+{
+  "backend_required": false,
+  "captured_at": "2026-12-31T03:48:55.698983Z",
+  "fallback": {
+    "level_1_standard_evidence": {
+      "assurance": "verified",
+      "evidence_method": "runtime_probe",
+      "first_capture_import_ok": true,
+      "git_revision_ok": true,
+      "review_attempts_import_ok": true,
+      "status": "supported"
+    },
+    "strategy": "standard_evidence_and_repo_instrumentation"
+  },
+  "gaps": [
+    "native_provider_spans_unobserved",
+    "native_otlp_env_not_configured",
+    "opentelemetry_sdk_not_installed",
+    "otel_collector_not_installed",
+    "provider_cli_not_installed"
+  ],
+  "limitations": [
+    "no_live_collector_or_backend_tested",
+    "unobserved_native_fields_left_unknown",
+    "env_values_not_inspected_for_privacy",
+    "single_platform_runtime_probe_only"
+  ],
+  "observations": {
+    "instrumented": {
+      "assurance": "verified",
+      "atomic_write_ok": true,
+      "backend_independent": true,
+      "evidence_method": "runtime_probe",
+      "local_otlp_json_roundtrip_ok": true,
+      "monotonic_clock_ok": true,
+      "observation_kind": "instrumented",
+      "probe_duration_ms": 7.569,
+      "status": "supported"
+    },
+    "native": {
+      "assurance": "unknown",
+      "backend_independent": true,
+      "duration_inferred_from_wall_clock": false,
+      "evidence_method": null,
+      "fields": {
+        "cached_tokens": {
+          "assurance": "unknown",
+          "available": null
+        },
+        "input_tokens": {
+          "assurance": "unknown",
+          "available": null
+        },
+        "model": {
+          "assurance": "unknown",
+          "available": null
+        },
+        "model_spans": {
+          "assurance": "unknown",
+          "available": null
+        },
+        "native_otlp_export": {
+          "assurance": "unknown",
+          "available": null
+        },
+        "output_tokens": {
+          "assurance": "unknown",
+          "available": null
+        },
+        "parent_span_id": {
+          "assurance": "unknown",
+          "available": null
+        },
+        "provider_cost_usd": {
+          "assurance": "unknown",
+          "available": null
+        },
+        "provider_timings": {
+          "assurance": "unknown",
+          "available": null
+        },
+        "span_id": {
+          "assurance": "unknown",
+          "available": null
+        },
+        "tool_spans": {
+          "assurance": "unknown",
+          "available": null
+        },
+        "trace_id": {
+          "assurance": "unknown",
+          "available": null
+        }
+      },
+      "observation_kind": "native",
+      "status": "unknown",
+      "upstream_reference": "https://github.com/kuangche-james/uncharted-xo/issues/206"
+    },
+    "synthetic": {
+      "allowlist_only_ok": true,
+      "assurance": "verified",
+      "backend_independent": true,
+      "distinct_from_native_and_instrumented": true,
+      "evidence_method": "runtime_probe",
+      "observation_kind": "synthetic",
+      "probe_duration_ms": 0.128,
+      "root_and_child_linkage_ok": true,
+      "status": "supported",
+      "timestamp_precision_ns_ok": true
+    }
+  },
+  "platform": "antigravity_remote_agent",
+  "record_type": "trace_capability_inventory",
+  "runtime": {
+    "docker_cli_present": true,
+    "docker_compose_present": true,
+    "docker_daemon_reachable": true,
+    "machine": "x86_64",
+    "os": "Linux",
+    "python_version": "3.12.16"
+  },
+  "schema_version": 1,
+  "signals": {
+    "otel_env_present": {
+      "OTEL_EXPORTER_OTLP_ENDPOINT": false,
+      "OTEL_EXPORTER_OTLP_HEADERS": false,
+      "OTEL_EXPORTER_OTLP_PROTOCOL": false,
+      "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": false,
+      "OTEL_RESOURCE_ATTRIBUTES": false,
+      "OTEL_SDK_DISABLED": false,
+      "OTEL_SERVICE_NAME": false,
+      "OTEL_TRACES_EXPORTER": false
+    },
+    "platform_env_present": {
+      "ANTIGRAVITY_APP_DATA_DIR": true,
+      "CLAUDECODE": false,
+      "CLAUDE_CODE_REMOTE": false,
+      "CODEX_CLOUD": false,
+      "CODEX_SANDBOX": false,
+      "JULES_SESSION_ID": true
+    },
+    "python_packages": {
+      "google-antigravity": null,
+      "opentelemetry-api": "1.45.2",
+      "opentelemetry-exporter-otlp": null,
+      "opentelemetry-exporter-otlp-proto-http": null,
+      "opentelemetry-sdk": null
+    },
+    "tools_present": {
+      "agy": false,
+      "antigravity": false,
+      "claude": false,
+      "codex": false,
+      "docker": true,
+      "git": true,
+      "otelcol": false,
+      "otelcol-contrib": false,
+      "python3": true,
+      "uv": true
+    }
+  },
+  "tested_revision": "163191b096757f5098015cf46c63d25f443d6bc2",
+  "working_tree_clean": true
+}
