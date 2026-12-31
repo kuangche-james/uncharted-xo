@@ -196,10 +196,11 @@ class Check(Repository):
 
     def test_invalid_hit_counts_cannot_cover_a_line(self):
         self.change_one_line()
-        for hits in ("-1", "1_0", "NaN", "1.5", ""):
+        for hits in ("-1", "1_0", "NaN", "1.5", "", None):
             with self.subTest(hits=hits):
+                attribute = "" if hits is None else f' hits="{hits}"'
                 self.report.write_text(
-                    f'<class filename="a.py"><line number="1" hits="{hits}"/></class>'
+                    f'<class filename="a.py"><line number="1"{attribute}/></class>'
                 )
                 self.refused("unavailable", "invalid hits", "a.py", "1")
 

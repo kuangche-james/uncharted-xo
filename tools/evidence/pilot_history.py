@@ -7,7 +7,7 @@ from collections import Counter, defaultdict
 from hashlib import sha256
 from itertools import combinations, permutations
 
-from diff_cover_trial import read_hits
+from diff_cover_trial import Unusable, read_hits
 from review_attempts import read_jsonl
 
 SAMPLE = [307, 308, 313, 310, 314]  # #241 register, in merge order
@@ -180,12 +180,19 @@ def advisory(root):
         covered, total = re.search(rf"PR {pr}(?:, live)? \| (\d+) of (\d+)", text).groups()
         diff = (example / f"pr-{pr}.diff.gz").read_bytes()
         xml = gzip.decompress((example / f"pr-{pr}.xml.gz").read_bytes())
+        disposition, exclusions = "compare", []
+        try:
+            counts = recount(gzip.decompress(diff), xml)
+        except Unusable as error:
+            disposition, reason = error.args
+            exclusions.append(reason)
+            counts = [None, None]
         results.append(case(
             f"coverage-{pr}", "diff-cover",
             [base, tested, sha256(diff).hexdigest(), cov["coverage_sha256"], int(covered), int(total)],
-            [cov["base"], cov["tested"], digest, sha256(xml).hexdigest(),
-             *recount(gzip.decompress(diff), xml)],
+            [cov["base"], cov["tested"], digest, sha256(xml).hexdigest(), *counts],
             pr=pr, revision=tested, policy="advisory", evidence=source, stage="ci",
+            disposition=disposition, exclusions=exclusions,
         ))
     # The warning is an output. The path labels are independent of Groma.
     pull = next(p for p in map(json.loads, (root / "docs/evidence/m6/pulls.jsonl").read_text().splitlines())

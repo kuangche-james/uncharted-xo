@@ -103,12 +103,14 @@ class Trial(unittest.TestCase):
 
     def assert_only_first_unverified(self):
         cases, _, summary = trial(self.root)
+        self.assertEqual(2, summary["intake"])
         self.assertEqual("unverified", cases[0]["disposition"])
         self.assertTrue(cases[0]["exclusions"])
         self.assertNotEqual(cases[0]["actual"], cases[0]["expected"])
         self.assertEqual(cases[1]["actual"], cases[1]["expected"])
         self.assertEqual(1, summary["eligible"])
         self.assertEqual(0.5, summary["evidence_completeness"]["rate"])
+        return cases[0]
 
     def test_conflicting_hits_keep_the_enrollment_but_remove_eligibility(self):
         path = self.root / COHORT
@@ -122,13 +124,9 @@ class Trial(unittest.TestCase):
         cohort["pull_requests"][0]["coverage"]["coverage_sha256"] = sha256(xml).hexdigest()
         path.write_text(json.dumps(cohort))
 
-        cases, _, summary = trial(self.root)
-        self.assertEqual(2, summary["intake"])
-        self.assertEqual(1, summary["eligible"])
-        self.assertEqual("unverified", cases[0]["disposition"])
-        self.assertEqual("unavailable", cases[0]["actual"]["status"])
-        self.assertIn("conflicting hits", cases[0]["exclusions"][0])
-        self.assertEqual(cases[1]["actual"], cases[1]["expected"])
+        case = self.assert_only_first_unverified()
+        self.assertEqual("unavailable", case["actual"]["status"])
+        self.assertIn("conflicting hits", case["exclusions"][0])
 
     def test_lost_baseline_only_excludes_its_own_case(self):
         path = (self.root / COHORT).parent.parent / "pr-386.attempts.jsonl"
