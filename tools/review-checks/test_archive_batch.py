@@ -916,6 +916,24 @@ Please record these three findings in the review archive with verdict_by: "owner
         self.assertEqual(list(m6.iterdir()), [])
         self.assertEqual(report["audit"], "INCOMPLETE")
 
+    def test_swap_between_links_rolls_back_in_the_original_directory(self):
+        repo = Repository(development(414, milestone={"number": 7}))
+        m6, m7, moved = (self.folder / name for name in ("m6", "m7", "moved"))
+        m6.mkdir()
+        link = os.link
+
+        def swap_after_first_link(src, dst, **options):
+            link(src, dst, **options)
+            if not moved.exists():
+                m7.rename(moved)
+                m7.symlink_to(m6)
+
+        with patch.object(os, "link", swap_after_first_link):
+            report = batch.collect(repo, m7, milestone=7, write=True)
+        self.assertEqual(report["audit"], "INCOMPLETE")
+        self.assertFalse(list(m6.iterdir()))
+        self.assertFalse(list(moved.glob("pr-*.jsonl")))
+
     def test_redirected_archive_cannot_pass_an_audit(self):
         m6, m7 = self.folder / "m6", self.folder / "m7"
         m6.mkdir()
