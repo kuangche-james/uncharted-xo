@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import gzip
 import json
+import os
+import signal
 import subprocess
 import sys
 import time
 from collections import Counter
 from collections.abc import Iterator
-from contextlib import closing
+from contextlib import closing, suppress
 from dataclasses import replace
 from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -46,6 +48,8 @@ class TaipeiFeeds:
         self.status = 200
         self.slow = False
         self.slow_headers = False
+        self.pending: dict[str, Event] = {}
+        self.release = Event()
         self.sending = Event()
         self.disconnected = Event()
 
@@ -84,6 +88,10 @@ def feeds(monkeypatch: pytest.MonkeyPatch) -> Iterator[TaipeiFeeds]:
             else:
                 self.end_headers()
                 self.wfile.write(feeds.bodies[url])
+            if url in feeds.pending:
+                # Keep the response open until the test signals the Writer group.
+                feeds.pending[url].set()
+                feeds.release.wait()
             if url != YOUBIKE_URL or not feeds.slow:
                 return
             # Valid JSON with trailing whitespace. Even a complete-looking payload
@@ -109,7 +117,7 @@ def feeds(monkeypatch: pytest.MonkeyPatch) -> Iterator[TaipeiFeeds]:
 
 
 @pytest.fixture(params=[1, 20], ids=["fixture", "live-scale"])
-def trickle(
+def scaled_feeds(
     request: pytest.FixtureRequest, feeds: TaipeiFeeds, monkeypatch: pytest.MonkeyPatch
 ) -> TaipeiFeeds:
     monkeypatch.setattr(_feed, "FEED_DEADLINE_SECONDS", BUDGET)
@@ -122,8 +130,13 @@ def trickle(
         ]
     ).encode()
     feeds.bikes = 72 * request.param
-    feeds.slow = True
     return feeds
+
+
+@pytest.fixture
+def trickle(scaled_feeds: TaipeiFeeds) -> TaipeiFeeds:
+    scaled_feeds.slow = True
+    return scaled_feeds
 
 
 def test_live_source_fills_all_three_layers_from_the_taipei_urls(
@@ -381,12 +394,27 @@ def test_only_the_slow_layer_falls_back_and_it_recovers_next_capture(
             assert hud.snapshot_count == minute + 1
 
 
-def test_writer_stops_during_a_trickling_download(trickle: TaipeiFeeds, tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("group", "stalled"),
+    [(True, False), (True, True), (False, True)],
+    ids=["group-healthy", "group-trickle", "parent-trickle"],
+)
+def test_writer_stops_during_downloads(
+    scaled_feeds: TaipeiFeeds,
+    tmp_path: Path,
+    capfd: pytest.CaptureFixture[str],
+    group: bool,
+    stalled: bool,
+) -> None:
+    feeds = scaled_feeds
+    feeds.slow = stalled
+    if not stalled:
+        feeds.pending = {url: Event() for url in (YOUBIKE_URL, TCMSV_AVAILABLE_URL, AIRBOX_URL)}
     with subprocess.Popen(
         [
             sys.executable,
             __file__,
-            str(trickle.port),
+            str(feeds.port),
             "--serve",
             "--port",
             str(free_port()),
@@ -394,17 +422,35 @@ def test_writer_stops_during_a_trickling_download(trickle: TaipeiFeeds, tmp_path
             str(tmp_path),
         ],
         cwd=tmp_path,
+        start_new_session=True,
     ) as writer:
         try:
-            assert trickle.sending.wait(10), "the Writer never reached the Feed"
-            writer.terminate()
+            for url, pending in feeds.pending.items():
+                assert pending.wait(10), f"the Writer never reached {url}"
+            if stalled:
+                assert feeds.sending.wait(10), "the Writer never reached the Feed"
+            if group:
+                os.killpg(writer.pid, signal.SIGTERM)
+            else:
+                writer.terminate()
+            feeds.release.set()
             assert writer.wait(timeout=BUDGET + 2) == 0
-            assert trickle.disconnected.wait(1), "the download outlived the Writer"
         finally:
+            feeds.release.set()
             if writer.poll() is None:
-                writer.kill()
-    reader = PulseEngine.open(config=PulseConfig(data_dir=tmp_path), read_only=True)
-    assert reader.hud_readout().layer_origins["YouBike"] == "fixture"
+                with suppress(ProcessLookupError):
+                    os.killpg(writer.pid, signal.SIGKILL)
+    if stalled:
+        assert feeds.disconnected.wait(1), "the download outlived the Writer"
+        assert f"exceeded {BUDGET}s" in capfd.readouterr().err
+    with closing(PulseEngine.open(config=PulseConfig(data_dir=tmp_path), read_only=True)) as reader:
+        hud = reader.hud_readout()
+        assert hud.snapshot_count == 1
+        assert hud.layer_origins == {
+            "YouBike": "fixture" if stalled else "live",
+            "Parking": "live",
+            "AirBox": "live",
+        }
 
 
 if __name__ == "__main__":
