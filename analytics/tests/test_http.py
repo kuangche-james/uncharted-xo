@@ -9,8 +9,17 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from analytics.engine import PulseConfig, PulseEngine, dispatch_http, publish_pulse, serve_http
+from analytics.engine import (
+    MAX_BODY_BYTES,
+    PulseConfig,
+    PulseEngine,
+    dispatch_http,
+    publish_pulse,
+    serve_http,
+)
 from conftest import FIXTURES_DIR, T0, FlakySource
+
+NESTED_TOO_DEEPLY = b"[" * MAX_BODY_BYTES  # json.loads raises RecursionError, not ValueError
 
 
 @pytest.fixture
@@ -139,8 +148,9 @@ def test_post_filter_with_null_district_returns_to_all_of_taipei(engine: PulseEn
         filter_body(layer="Metro"),
         b"{not json",
         json.dumps(["大安區"]).encode("utf-8"),
+        NESTED_TOO_DEEPLY,
     ],
-    ids=["unknown-district", "unknown-layer", "invalid-json", "not-an-object"],
+    ids=["unknown-district", "unknown-layer", "invalid-json", "not-an-object", "nested-too-deeply"],
 )
 def test_post_filter_rejects_bad_input_without_touching_state(
     engine: PulseEngine, body: bytes
@@ -296,6 +306,7 @@ def test_an_older_commit_can_still_be_acknowledged(engine: PulseEngine) -> None:
         ack_body(None),
         b"{not json",
         json.dumps(["{id}"]).encode(),
+        NESTED_TOO_DEEPLY,
     ],
     ids=[
         "no-session-id",
@@ -309,6 +320,7 @@ def test_an_older_commit_can_still_be_acknowledged(engine: PulseEngine) -> None:
         "state-id-not-text",
         "invalid-json",
         "not-an-object",
+        "nested-too-deeply",
     ],
 )
 def test_a_malformed_acknowledgement_is_400_and_writes_nothing(
