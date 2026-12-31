@@ -10,7 +10,7 @@
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Claude Code Cloud | pending | — | — | unknown | unknown | unknown | unknown | unknown | pending live probe |
 | Codex Cloud | pending | — | — | unknown | unknown | unknown | unknown | unknown | pending live probe |
-| Antigravity Remote Agent | probed | `163191b` | `2026-12-31T03:48:55.698983Z` | supported (verified) | supported (verified) | supported (verified) | unknown (unknown) | daemon up, compose ok | 5 |
+| Antigravity Remote Agent | probed | `10ff362` | `2026-12-31T03:51:49.978186Z` | supported (verified) | supported (verified) | supported (verified) | unknown (unknown) | daemon up, compose ok | 5 |
 
 ## Observation Layer Separation
 
@@ -42,8 +42,8 @@
 ### Antigravity Remote Agent (`antigravity_remote_agent`)
 
 - **Record file:** [`docs/evidence/m7/trace-capabilities/antigravity_remote_agent.json`](trace-capabilities/antigravity_remote_agent.json)
-- **Tested revision:** `163191b` (`working_tree`: clean)
-- **Captured at:** `2026-12-31T03:48:55.698983Z`
+- **Tested revision:** `10ff362` (`working_tree`: clean)
+- **Captured at:** `2026-12-31T03:51:49.978186Z`
 - **Runtime:** `Linux` / `x86_64` / Python `3.12.16` / Docker: daemon up, compose ok
 - **Backend required:** `false`
 - **Fallback strategy:** `standard_evidence_and_repo_instrumentation` (Level 1: `supported`, assurance `verified`, method `runtime_probe`)
@@ -51,9 +51,9 @@
 - **Allowlisted platform env markers present (values never read):** `ANTIGRAVITY_APP_DATA_DIR`, `JULES_SESSION_ID`
 - **Allowlisted tools present:** `docker`, `git`, `python3`, `uv`
 - **Allowlisted Python packages:** `opentelemetry-api==1.45.2`
-- **Instrumented self-test:** `supported` (`verified`, monotonic `yes`, OTLP JSON round-trip `yes`, atomic write `yes`, duration `7.569 ms`)
-- **Synthetic root+child self-test:** `supported` (`verified`, distinct `yes`, linkage `yes`, ns precision `yes`, allowlist only `yes`, duration `0.128 ms`)
-- **Native provider telemetry:** `unknown` (assurance `unknown`, evidence method `None`, wall-clock inference `false`, upstream context: [https://github.com/kuangche-james/uncharted-xo/issues/206](https://github.com/kuangche-james/uncharted-xo/issues/206))
+- **Instrumented self-test:** `supported` (`verified`, monotonic `yes`, OTLP JSON round-trip `yes`, atomic write `yes`, duration `13.302 ms`)
+- **Synthetic root+child self-test:** `supported` (`verified`, distinct `yes`, linkage `yes`, ns precision `yes`, allowlist only `yes`, duration `0.104 ms`)
+- **Native provider telemetry:** `unknown` (assurance `unknown`, evidence method `none`, wall-clock inference `false`, upstream context: [https://github.com/kuangche-james/uncharted-xo/issues/206](https://github.com/kuangche-james/uncharted-xo/issues/206))
 - **Recorded gaps:** `native_provider_spans_unobserved`, `native_otlp_env_not_configured`, `opentelemetry_sdk_not_installed`, `otel_collector_not_installed`, `provider_cli_not_installed`
 
 | Native field | Available | Assurance |
