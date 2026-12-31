@@ -187,7 +187,8 @@ def _require_str(value: object) -> str:
 
 def read_lines(path: Path) -> Iterator[dict[str, object]]:
     """Each whole line of the Surface Log at `path`, oldest first; none if it is missing. A
-    torn last line (no newline yet) is skipped, as is any line that is not a JSON object."""
+    torn last line (no newline yet) is skipped, as is any line that can't be decoded (not
+    JSON, or nested too deeply) or is not a JSON object."""
     try:
         text = path.read_bytes()
     except FileNotFoundError:
@@ -195,8 +196,8 @@ def read_lines(path: Path) -> Iterator[dict[str, object]]:
     for raw in text[: text.rfind(b"\n") + 1].splitlines():
         try:
             line = json.loads(raw)
-        except ValueError:
-            LOG.warning("Surface Log: skipped a line that is not JSON: %r", raw[:80])
+        except (ValueError, RecursionError):  # not JSON, or nested too deeply to decode
+            LOG.warning("Surface Log: skipped a line that can't be decoded: %r", raw[:80])
             continue
         if not isinstance(line, dict):
             LOG.warning("Surface Log: skipped a line that is not a JSON object: %r", raw[:80])

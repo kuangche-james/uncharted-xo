@@ -227,7 +227,8 @@ class SurfaceState:
     @classmethod
     def default(cls, updated_at: datetime) -> SurfaceState: ...  # all of Taipei, YouBike, theme_version 0
 
-def utc_now() -> datetime: ...  # the default clock of PulseEngine and HttpxTaipeiSource
+def utc_now() -> datetime: ...  # the default clock of PulseEngine
+def seconds_since_boot() -> float: ...  # the default clock of HttpxTaipeiSource
 
 @dataclass(frozen=True, slots=True)
 class DistrictPulse:
@@ -558,7 +559,7 @@ if every view cell saw the same non-empty state_id:
 | **In-process** | `transforms.py` & `theme.py` | **No** | Pure **Modules** inside `PulseEngine`'s **Implementation**. |
 | **Local-substitutable** | `taipei_pulse.parquet`, `surface_state.json`, `surface_log.jsonl`, `colors.toml` | **No** | Parameterized via `PulseConfig` paths; `pytest` passes `tmp_path` so real `os.replace()` and `pl.scan_parquet()` run offline. |
 | **Remote but owned** | Loopback HTTP (`127.0.0.1:8787`) for **HUD**, `theme-set` hook & the Workbench's Acknowledgements | **Yes (Driving)** | `dispatch_http` (in-memory `pytest` **Adapter**) + `serve_http` (`ThreadingHTTPServer` **Adapter**). |
-| **True external** | 3 municipal HTTP sources (YouBike, TCMSV Parking live+meta, AirBox gzip) | **Yes (`LayerSource`)** | `HttpxTaipeiSource` (one `httpx.get` per live download + 1h `TCMSV_alldesc.json` cache, dropped when the engine `reject`s a live Parking payload) + `FixtureLayerSource` (offline `pytest` & runtime fallback). |
+| **True external** | 3 municipal HTTP sources (YouBike, TCMSV Parking live+meta, AirBox gzip) | **Yes (`LayerSource`)** | `HttpxTaipeiSource` (one `httpx.get` per live download + 1h `TCMSV_alldesc.json` cache, timed by a clock that can't be set and counts a suspend, and dropped when the engine `reject`s a live Parking payload) + `FixtureLayerSource` (offline `pytest` & runtime fallback). |
 
 ### PR Test Responsibilities
 - **PR 1 (`theme.py` + `transforms.py`):** Narrow mathematical and parser invariant tests against `analytics/fixtures/` (TWD97 accuracy, `-9` exclusion, Taipei WGS84 bounds, nearest-centroid **District**, zero-variance **Spatial Anomaly**, malformed `colors.toml`).
