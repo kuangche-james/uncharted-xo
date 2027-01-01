@@ -8,7 +8,7 @@ from datetime import datetime
 from assign import REVIEWERS
 from audit import VERDICTS
 from publisher import MAX_COMMENT, inert
-from receipts import _owner_account, unique_keys
+from receipts import _owner_account, known_author, unique_keys
 
 TITLE = "## Owner Decision (agent-posted)"
 REPO = "kuangche-james/uncharted-xo"
@@ -135,19 +135,6 @@ def _time(comment, pull):
     ):
         raise ValueError("edited or late decision evidence")
     return created
-
-
-def known_author(comment):
-    """Recognize GitHub author metadata before discarding unrelated evidence."""
-    user = comment.get("user")
-    return (
-        isinstance(user, dict)
-        and user.get("type") in ("User", "Bot", "Organization", "Mannequin")
-        and comment.get("author_association") in (
-            "OWNER", "COLLABORATOR", "CONTRIBUTOR", "FIRST_TIMER",
-            "FIRST_TIME_CONTRIBUTOR", "MANNEQUIN", "MEMBER", "NONE",
-        )
-    )
 
 
 def _proposals(comments):

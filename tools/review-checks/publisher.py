@@ -52,8 +52,9 @@ from client import GitHub
 from receipts import (
     MALFORMED,
     PRIORITIES,
-    from_owner,
+    issue_comments,
     levels_problem,
+    readable_comment,
     route_of,
     unedited_from_owner,
     unique_keys,
@@ -166,7 +167,7 @@ def _allowed(github, number: int) -> dict:
     words = fork_authorization(pull)
     if words and not any(
         comment["body"].strip() == words and unedited_from_owner(comment)
-        for comment in github.issue_comments(number)
+        for comment in issue_comments(github, number)
     ):
         raise Refused(f"This head is from a fork. The owner has to comment: {words}")
     return pull
@@ -187,7 +188,9 @@ def start(github, event: dict) -> dict:
     Return what the workflow needs next: nothing when the owner only stopped a review or
     added a reviewer.
     """
-    comment = event["comment"]
+    comment = event.get("comment")
+    if not readable_comment(comment):
+        raise Refused("The review command comment is unreadable.")
     route, command = next(
         ((name, m) for name, form in COMMANDS.items() if (m := form.match(comment["body"]))),
         (None, None),
@@ -197,7 +200,7 @@ def start(github, event: dict) -> dict:
     if (
         event["action"] != "created"
         or "pull_request" not in event["issue"]
-        or not from_owner(comment)
+        or not unedited_from_owner(comment)
         or not (command or stopping or adding)
     ):
         raise Refused("Only the owner's own new comment on a PR is a review command.")
@@ -668,12 +671,23 @@ def matching(texts: list[str], digest: str) -> dict | None:
     return None
 
 
+def _marker_fields(item):
+    return (
+        isinstance(item, dict)
+        and isinstance(item.get("body"), str)
+        and isinstance(item.get("user"), dict)
+    )
+
+
 def _comment_once(github, number: int, attempt: str, text: str) -> None:
     """Post the review, unless a run that died later already did."""
     marker = f"<!-- {MARK}{attempt} -->"
     if not any(
-        comment["body"].startswith(marker) and comment["user"]["login"] == "github-actions[bot]"
-        for comment in github.issue_comments(number)
+        comment["body"].startswith(marker)
+        and comment["user"].get("login") == "github-actions[bot]"
+        # The exact Actions login and marker suffice if GitHub omitted the type.
+        and comment["user"].get("type", "Bot") == "Bot"
+        for comment in issue_comments(github, number, partial=_marker_fields)
     ):
         github.create_comment(number, f"{marker}\n{text}")
 
