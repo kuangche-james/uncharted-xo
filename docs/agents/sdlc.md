@@ -1,13 +1,13 @@
 # SDLC: Issue to Merge
 
-How one unit of work moves from a GitHub issue to `main`. Agents do the work and run the step-4 self-review; the human owner invokes `tdd` in step 2 and merges (step 7).
+How one unit of work moves from a GitHub issue to `main`. The owner selects work, invokes `tdd` in step 2 and merges in step 7. Humans and agents use the same pickup procedure.
 
 ## Systems and their roles
 
 | System | Role | Blocks merge? |
 | --- | --- | --- |
 | **GitHub Issues** | Source of truth for code work. Specs and slices live here. | |
-| **Linear** (project `uncharted-xo`) | Planning mirror, plus Linear-only issues for non-code work. Rules: `docs/agents/issue-tracker.md` § Linear mirror. | |
+| **Linear** (project `uncharted-xo`) | Work selection, ownership, progress and handoffs. See [Linear and GitHub](issue-tracker.md#linear-and-github). | |
 | **GitHub ruleset** on `main` | Requires a pull request and a passing `analytics` check; blocks force-push and deletion. Nobody can bypass it. | Yes |
 | **Analytics CI** (`analytics` check) | Runs the `AGENTS.md` Setup, Lint and Test commands on every PR. | Yes |
 | **PR analysis** (`pr-analysis` job in Analytics CI, [#292](https://github.com/kuangche-james/uncharted-xo/issues/292)) | Shows the changed Python lines that no test ran (diff-cover) in the run's Summary. Details: `tools/pr-analysis/README.md`. | No |
@@ -37,9 +37,7 @@ These steps are for issue-driven repo work, which always has a GitHub issue. Lin
    - In a fresh or repaired cloud session, run `tools/cloud/check.sh` with the areas the issue touches, and repair what it reports (`tools/cloud/README.md`).
    - **Optional pre-push hook.** Check `tools/cloud/check.sh workflow`. In a trusted clone, run `git config core.hooksPath tools/git-hooks` once to opt in. This replaces the hooks directory across worktrees, so check existing hooks first. The hook runs no test suites.
    - Run the `AGENTS.md` Setup, Lint and Test commands on fresh `main`, each from the repo root; all green (or the docs-only check above).
-   - Re-read the live issue and its comments. Assign it in GitHub.
-   - File its Linear issue (`docs/agents/issue-tracker.md` § Linear mirror).
-   - Work on a branch from `main`.
+   - [Claim implementation work](issue-tracker.md#claim-implementation-work) on the owner-selected issue. Start a fresh branch from `main` for new work. Verify the Linear claim before editing, on resume and before each push or publication.
 2. **Build** (owner invokes `tdd`)
    - Red-green-refactor until every acceptance criterion in the issue has a passing test.
    - Follow `CODING_STANDARDS.md` for shell scripts, for tests that run Git, and for any code that saves a result, measures time or reads a batch of records, `docs/architecture/analytics-design.md` for names and signatures, the issue for scope, and `CONTEXT.md` for domain terms.
@@ -65,6 +63,7 @@ These steps are for issue-driven repo work, which always has a GitHub issue. Lin
    - Write the squash commit as you go. Give the PR a Conventional Commit title like `fix(analytics): bound slow feed downloads`. Leave the PR number to GitHub. Lead the Summary with what changed, why and remaining risk. Include `Closes #<issue>` and `Fixes BUI-<id>` when applicable so GitHub closes the issue and Linear tracks the PR.
    - Report verification results, pending checks and reasons for skips. Keep the description readable in plain `git log`. Remove template instructions, placeholders, unused checkboxes, private links and session chatter.
    - Keep `## AI Disclosure` and its field labels. Give exactly one `Primary author` and list `Contributors` or `none` per [Authorship](../../tools/review-checks/README.md#authorship). Include execution environment, agents and models, and actual human verification. The primary author never reviews. A contributor who reviews is flagged.
+   - Verify the linked open PR and [track progress in Linear](issue-tracker.md#track-progress).
    - Set the PR's milestone to its issue's. The review records take it from there, and a PR without one is recorded as unknown.
    - Within a few minutes a code PR has one waiting `Review:` check, from Antigravity for Claude Code's PRs and from Claude for Codex's. If it has a failing `Review assignment` instead, that check says what is missing: a corrected disclosure, or a reviewer that the owner names with `/add-reviewer`. By default a docs-only PR gets a skipped `Review assignment` and no agent review.
 6. **Respond to the agent reviews**
@@ -93,7 +92,7 @@ These steps are for issue-driven repo work, which always has a GitHub issue. Lin
    - **Final card**, even without findings. Recheck readiness against the live PR, summarize decisions and outstanding items, show the current two squash blocks, then ask separately whether the owner is ready to merge. Offer **Ready for me to merge**, **Request changes**, **Hold** and **Discuss**. Only the owner squash merges. Readiness grants no verdict or permission for the agent to merge.
 8. **After merge**
    - Map verified decisions to their exact eligible source IDs before renumbering. Preserve every other agent verdict and every actual resolution separately. Keep historical direct decisions under their original policy.
-   - Confirm the GitHub issue closed and its Linear issue reached Done. If Linear has not moved it within 10 minutes, move it by hand.
+   - Verify the PR merged into `main` and the GitHub issue closed. [Release the verified claim](issue-tracker.md#release-or-hand-off) and confirm Linear reached Done. If Linear has not moved it within 10 minutes of merge, move it by hand after verification.
    - **Pending archive** is normal. Leave evidence on GitHub for the [next batch](../reviews/README.md#archive-prs). The next owner-selected task can start immediately. No individual archive PR or extra session is due at merge.
    - Bring the working branch up to date with `main`.
    - Wait for the owner before starting the next issue.
