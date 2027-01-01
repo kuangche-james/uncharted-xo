@@ -130,8 +130,8 @@ class Repository:
     def pull_request_reviews(self, n):
         return self.hubs[n].pull_request_reviews(n)
 
-    def review_comments(self, n, review_id):
-        return self.hubs[n].review_comments(n, review_id)
+    def inline_comments(self, n):
+        return self.hubs[n].inline_comments(n)
 
     def pull_request_commits(self, n):
         return self.hubs[n].commits
@@ -592,6 +592,42 @@ class Batch(unittest.TestCase):
         h.reviews.append(finding_receipt("P3"))
         self.assert_archivable(h)
 
+    def test_unverifiable_codex_request_needs_reconciliation(self):
+        h = assigned()
+        attempt = begin(h, "@codex review")
+        h.clock += timedelta(minutes=5)
+        h.reviews.append(finding_receipt("P3"))
+        merge_clean_revision(h)
+        output = h.runs[0]["output"]
+        summary = output["summary"]
+        event = batch.record_of(h.runs[0])
+        for route in (None, "- Route: `session`\n" + summary, summary):
+            with self.subTest(route=route):
+                output["summary"] = route
+                if route == summary:
+                    output["text"] = json.dumps(dict(event, ended_at=None)) + "\n"
+                self.assertIn(attempt["attempt"], str(self.collect(h)["results"][0]["problems"]))
+
+    def test_bad_inline_comment_does_not_hide_the_review_or_attempt(self):
+        h = assigned()
+        attempt = begin(h, "@codex review")
+        h.clock += timedelta(minutes=5)
+        h.reviews.append(finding_receipt("P3"))
+        merge_clean_revision(h)
+        client = batch.BatchGitHub("example/repo", "token")
+        page = [
+            {}, None, {"pull_request_review_id": []}, {"pull_request_review_id": 2**80},
+            dict(h.reviews[0]["comments"][0], pull_request_review_id=81),
+        ]
+        with patch.object(client, "_pages", return_value=page), patch.object(
+            h, "inline_comments", client.inline_comments
+        ):
+            problems = str(self.collect(h, write=True)["results"][0]["problems"])
+        self.assertIn("pull_request_review/81", problems)
+        self.assertIn(attempt["attempt"], problems)
+        self.assertIn("unreadable inline comments at positions 1, 2, 3, 4", problems)
+        self.assertFalse(list(self.folder.iterdir()))
+
     def test_bad_review_records_do_not_hide_a_public_finding(self):
         h = assigned()
         begin(h, "@codex review")
@@ -602,12 +638,13 @@ class Batch(unittest.TestCase):
         reviews = [
             None, {}, finding_receipt("P1", user="invalid"),
             finding_receipt("P1", body=None), finding_receipt("P1", id=2**80),
-            finding_receipt("P1", id="invalid"), *h.reviews,
+            finding_receipt("P1", id="invalid"), finding_receipt("P1", user={"login": []}),
+            finding_receipt("P1", commit_id=[]), *h.reviews,
         ]
         with patch.object(h, "pull_request_reviews", return_value=reviews):
             problems = str(self.collect(h, write=True)["results"][0]["problems"])
         self.assertIn("pull_request_review/81", problems)
-        self.assertIn("unreadable reviews at positions 1, 2, 3, 4, 5, 6", problems)
+        self.assertIn("unreadable reviews at positions 1, 2, 3, 4, 5, 6, 7, 8", problems)
         self.assertNotIn("invalid", problems)
         self.assertFalse(list(self.folder.iterdir()))
 

@@ -94,11 +94,14 @@ class GitHub:
     def pull_request_reviews(self, number: int) -> list[dict]:
         return self._pages(f"/pulls/{number}/reviews")
 
+    def inline_comments(self, number: int) -> list[dict]:
+        return self._pages(f"/pulls/{number}/comments")
+
     def review_comments(self, number: int, review_id: int) -> list[dict]:
         """The inline comments of one review. Only the PR's own list gives their lines."""
         return [
             comment
-            for comment in self._pages(f"/pulls/{number}/comments")
+            for comment in self.inline_comments(number)
             if comment["pull_request_review_id"] == review_id
         ]
 

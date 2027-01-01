@@ -155,20 +155,35 @@ def _about(body: str, commit: str | None, head_sha: str) -> str | None:
     return None
 
 
-def public_findings(github, number, record, summary, problems):
-    """Look for a public Codex review even if the workflow never recorded a seal."""
-    route = ROUTE.search(summary)
-    if not route or not record["started_at"] or not record["ended_at"]:
-        return
-    selected = route[1].partition("accepted ")[2]
-    if route[1] != "codex_github" and not selected.startswith("pull_request_review/"):
-        return
-    head = record["head_sha"]
+def _inline_by_review(comments, problems):
+    by_review, bad = {}, []
+    for position, comment in enumerate(comments, 1):
+        review_id = comment.get("pull_request_review_id") if isinstance(comment, dict) else None
+        if type(review_id) is int and 0 < review_id < 2**63:
+            by_review.setdefault(review_id, []).append(comment)
+        else:
+            bad.append(str(position))
+    if bad:
+        problems.append("unreadable inline comments at positions " + ", ".join(bad))
+    return by_review
+
+
+def _public_reviews(reviews, head, problems):
+    """Verify the account and both revision markers before reading any findings."""
     bad = []
-    for position, item in enumerate(github.pull_request_reviews(number), 1):
+    for position, item in enumerate(reviews, 1):
         try:
             user = item["user"]
-            if user is None or user["login"] != CODEX or item["commit_id"] != head:
+            if user is None:  # deleted account
+                continue
+            login = user["login"]
+            if not isinstance(login, str) or not login.strip():
+                raise ValueError()
+            if login != CODEX or item["commit_id"] is None:
+                continue
+            if not re.fullmatch(r"[a-f0-9]{40}", item["commit_id"]):
+                raise ValueError()
+            if item["commit_id"] != head:
                 continue
             body, at, review_id = item["body"], item["submitted_at"], item["id"]
             if type(review_id) is not int or not 0 < review_id < 2**63 or not isinstance(body, str):
@@ -181,6 +196,27 @@ def public_findings(github, number, record, summary, problems):
         except (KeyError, TypeError, ValueError):
             bad.append(str(position))
             continue
+        yield review_id, at
+    if bad:
+        problems.append("unreadable reviews at positions " + ", ".join(bad))
+
+
+def public_findings(github, number, record, summary, problems):
+    """Look for a public Codex review even if the workflow never recorded a seal."""
+    routes = ROUTE.findall(summary)
+    route = routes[0] if len(routes) == 1 else ""
+    if route == "session" or route.startswith("accepted issue_comment/"):
+        return
+    if route != "codex_github" and not route.startswith("accepted pull_request_review/"):
+        problems.append(f"Unclear Codex route for attempt {record['attempt_id']}.")
+        return
+    if not record["started_at"] or not record["ended_at"]:
+        problems.append(f"Missing Codex request times for attempt {record['attempt_id']}.")
+        return
+    selected = route.partition(" ")[2]
+    by_review = None
+    reviews = github.pull_request_reviews(number)
+    for review_id, at in _public_reviews(reviews, record["head_sha"], problems):
         reference = f"pull_request_review/{review_id}"
         if at > record["ended_at"]:
             continue
@@ -189,10 +225,10 @@ def public_findings(github, number, record, summary, problems):
                 continue
         elif not record["started_at"] <= at <= deadline(record):
             continue
-        comments = github.review_comments(number, review_id)
+        if by_review is None:
+            by_review = _inline_by_review(github.inline_comments(number), problems)
+        comments = by_review.get(review_id, [])
         yield {"reference": reference, "findings": _codex_findings(comments, original=True)}
-    if bad:
-        problems.append("unreadable reviews at positions " + ", ".join(bad))
 
 
 def _unanswered(github, run: dict, receipts: list[dict], started: str) -> bool:

@@ -208,7 +208,7 @@ def archive(github, number: int) -> Files:
             if record["pull_request"] != number or record["head_sha"] != head_sha:
                 problems.append(f"Wrong PR or revision for attempt {attempt}.")
                 continue
-            summary = run["output"]["summary"] or ""
+            summary = run["output"].get("summary") or ""
             if events.setdefault(record["event_id"], record) != record:
                 problems.append(f"Conflicting event for attempt {attempt}.")
             elif record["status"] != "pending":
@@ -218,7 +218,7 @@ def archive(github, number: int) -> Files:
             if not sealed:
                 if completed:
                     problems.append(f"Missing seal for attempt {attempt}.")
-                elif record["reviewer"] == "codex":
+                elif record["reviewer"] == "codex" and record["status"] != "pending":
                     for result in public_findings(github, number, record, summary, problems):
                         interrupted.append((record, result, None))
                 continue
