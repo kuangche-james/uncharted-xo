@@ -512,6 +512,10 @@ class Batch(unittest.TestCase):
         self.assertIsNotNone(collect(h, 300, "codex", attempt))
         merge_clean_revision(h)
 
+        # The version 1 format permits an end partway through the receipt's second.
+        run = h.runs[0]
+        ended = dict(batch.record_of(run), ended_at="2030-01-01T12:05:00.250Z")
+        run["output"]["text"] = json.dumps(ended) + "\n"
         result = self.collect(h, write=True)["results"][0]
         self.assertIn("pull_request_review/81", str(result["problems"]))
         self.assertIn(attempt["attempt"], str(result["problems"]))

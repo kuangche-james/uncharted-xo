@@ -11,6 +11,7 @@ from datetime import datetime
 from itertools import pairwise
 
 from attempts import LIMIT, ROUTE, deadline, elapsed, record_of
+from review_attempts import UTC
 
 CODEX = "chatgpt-codex-connector[bot]"
 # Google Antigravity for GitHub, observed on PR #308. A display name can be copied.
@@ -190,9 +191,9 @@ def _public_reviews(reviews, head, problems):
                 raise ValueError()
             if MARKER not in body or _about(body, item["commit_id"], head):
                 continue
-            if len(at) != 20:
+            if not UTC.fullmatch(at):
                 raise ValueError()
-            datetime.strptime(at, "%Y-%m-%dT%H:%M:%SZ")
+            at = datetime.fromisoformat(at)
         except (KeyError, TypeError, ValueError):
             bad.append(str(position))
             continue
@@ -213,17 +214,19 @@ def public_findings(github, number, record, summary, problems):
     if not record["started_at"] or not record["ended_at"]:
         problems.append(f"Missing Codex request times for attempt {record['attempt_id']}.")
         return
+    started = datetime.fromisoformat(record["started_at"])
+    ended = datetime.fromisoformat(record["ended_at"])
     selected = route.partition(" ")[2]
     by_review = None
     reviews = github.pull_request_reviews(number)
     for review_id, at in _public_reviews(reviews, record["head_sha"], problems):
         reference = f"pull_request_review/{review_id}"
-        if at > record["ended_at"]:
+        if at > ended:
             continue
         if selected:
             if reference != selected:
                 continue
-        elif not record["started_at"] <= at <= deadline(record):
+        elif not started <= at <= started + LIMIT:
             continue
         if by_review is None:
             by_review = _inline_by_review(github.inline_comments(number), problems)
