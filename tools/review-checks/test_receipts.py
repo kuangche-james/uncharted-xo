@@ -1,8 +1,10 @@
 """Match each route's evidence to one owner-started attempt, on a fake GitHub (#239)."""
 
+import io
 import json
 import time
 import unittest
+from contextlib import redirect_stderr
 from datetime import UTC, datetime, timedelta
 from unittest import mock
 
@@ -90,6 +92,43 @@ class Codex(unittest.TestCase):
         hub = hub or assigned()
         submit(hub, "claude", result())
         return hub, start(hub, request(body="@codex review this PR"))
+
+    def test_unreadable_comments_do_not_mask_a_receipt_or_interrupt_release(self):
+        hub, attempt = self.ask()
+        hub.comments[:0] = [
+            {},
+            clean_receipt(number=True),
+            clean_receipt(author_association="bogus"),
+            clean_receipt(html_url=None),
+            clean_receipt(html_url="https://?/x"),
+            clean_receipt(html_url="https://[invalid/x"),
+            clean_receipt(at="2030-02-30T12:05:00Z"),
+            clean_receipt(user=dict(CODEX, type="User")),
+            clean_receipt(updated_at="2029-01-01T00:00:00Z"),
+            clean_receipt(html_url="https://example.invalid/c71\nextra text"),
+        ]
+        with redirect_stderr(io.StringIO()) as warnings:
+            self.assertIsNone(collect(hub, 300, "codex", attempt))
+            self.assertIn(
+                "unreadable issue comments at positions 1, 2, 3, 4, 5, 6, 7, 8, 9, 10", warnings.getvalue()
+            )
+            hub.comments.extend([clean_receipt(72, sha=PUSHED), clean_receipt(73)])
+            record = finish(hub, "codex", attempt)
+        self.assertEqual(record["execution_ref"], "issue_comment/73")
+        self.assertEqual(record["status"], "completed")
+        self.assertEqual(len(posted(hub)), 1)
+
+    def test_noncanonical_github_times_cannot_shift_a_receipt_over_the_deadline(self):
+        hub, attempt = self.ask()
+        hub.comments[:0] = [
+            clean_receipt(71, at="2030-01-01T12:00:00.100Z"),
+            clean_receipt(72, at="2030-01-01T12:15:00.100Z"),
+        ]
+        with redirect_stderr(io.StringIO()) as warnings:
+            self.assertIsNone(collect(hub, 300, "codex", attempt))
+            self.assertIn("unreadable issue comments at positions 1, 2", warnings.getvalue())
+            hub.comments.append(clean_receipt(73, at="2030-01-01T12:15:00Z"))
+            self.assertEqual(finish(hub, "codex", attempt)["execution_ref"], "issue_comment/73")
 
     def test_a_clean_receipt_completes_the_attempt(self):
         hub, attempt = self.ask()
@@ -238,6 +277,23 @@ class Session(unittest.TestCase):
     def ask(self, *named, author="claude", reviewer="antigravity"):
         hub = assigned(*named, author=author)
         return hub, start(hub, request(body=f"/start-review {reviewer}"))
+
+    def test_invalid_rows_cannot_supply_a_session_result_or_hide_the_owner(self):
+        hub, attempt = self.ask()
+        body = session_result(attempt, "P1")
+        hub.comments = [
+            {},
+            comment(body, user={}),
+            comment(body, performed_via_github_app={"id": float(ANTIGRAVITY["id"])}),
+            comment(body, created_at=[], updated_at=[]),
+            comment(session_result(attempt, sha=PUSHED), id=61),
+        ]
+        with redirect_stderr(io.StringIO()) as warnings:
+            self.assertIsNone(collect(hub, 300, "antigravity", attempt))
+            self.assertIn("unreadable issue comments at positions 1, 2, 3, 4", warnings.getvalue())
+            hub.comments.append(comment(session_result(attempt, "P2"), id=62))
+            record = finish(hub, "antigravity", attempt)
+        self.assertEqual((record["execution_ref"], record["minor_findings"]), ("issue_comment/62", 1))
 
     def test_antigravity_can_submit_once_through_its_app(self):
         hub, attempt = self.ask("codex")
@@ -424,6 +480,18 @@ class OneComment(unittest.TestCase):
         given = comment(text, **{"id": 70 + len(hub.comments), **changes})
         hub.comments.append(given)
         return start(hub, {**request(), "comment": given})
+
+    def test_only_the_original_integer_submission_id_can_answer(self):
+        hub = assigned(author="claude")
+        attempt = self.hand_in(hub, "P2", id=71)
+        original = hub.comments.pop()
+        hub.comments = [dict(original, id="71"), dict(original, id=72)]
+        with redirect_stderr(io.StringIO()) as warnings:
+            self.assertIsNone(collect(hub, 300, "antigravity", attempt))
+            self.assertIn("unreadable issue comments at positions 1", warnings.getvalue())
+            hub.comments.append(original)
+            record = finish(hub, "antigravity", attempt)
+        self.assertEqual(record["execution_ref"], "issue_comment/71")
 
     def test_it_opens_and_completes_the_review(self):
         hub = assigned(author="claude")
@@ -666,6 +734,17 @@ class SubscriptionCover(unittest.TestCase):
                 )
                 title = check(hub, "Antigravity")["output"]["title"]
                 self.assertEqual(title, "Paid use is not allowed")
+
+    def test_a_missing_link_cannot_hide_paid_use_or_supply_a_result(self):
+        hub = assigned(author="claude")
+        attempt = start(hub, request(body="/start-review antigravity"))
+        given = comment(session_result(attempt), id=61, html_url=None)
+        hub.comments.append(given)
+        self.assertIsNone(collect(hub, 300, "antigravity", attempt))
+        given["body"] = session_result(attempt, subscription_basis="not_included")
+        hub.comments.append(comment(session_result(attempt), id=62))
+        record = finish(hub, "antigravity", attempt)
+        self.assertEqual((record["status"], record["subscription_basis"]), ("failed", "not_included"))
 
     def test_a_later_result_cannot_hide_paid_use(self):
         hub = assigned(author="claude")
