@@ -99,6 +99,7 @@ class Replay(unittest.TestCase):
             def restore(data):
                 store.sent.append(data)
                 spans.append(dropped)
+                store.confirmed_missing = lambda trace: set()
             store.submit = restore
             result = resume(self.path, self.receipt, store)
             self.assertEqual(result["state"], "verified")
@@ -130,6 +131,7 @@ class Replay(unittest.TestCase):
             self.assertEqual(result["missing_count"], 1)
         self.assertEqual(len(self.store.sent), 2)
         spans.append(dropped)
+        self.store.confirmed_missing = lambda trace: set()
         complete = resume(self.path, self.receipt, self.store)
         self.assertEqual(complete["state"], "verified")
         self.assertEqual(len(complete["history"]), 10)
@@ -188,6 +190,7 @@ class Replay(unittest.TestCase):
         def restore(data):
             self.store.sent.append(data)
             spans.append(dropped)
+            self.store.confirmed_missing = lambda trace: set()
             self.store.read = offline
         self.store.submit = restore
         result = resume(self.path, self.receipt, self.store)
@@ -256,6 +259,7 @@ class Replay(unittest.TestCase):
         self.store.confirmed_missing = lambda trace: {self.store.child["spanId"], self.store.root["spanId"]}
         self.store.read = lambda trace: {"resourceSpans": []}
         def deliver(data):
+            self.store.confirmed_missing = lambda trace: set()
             self.store.sent.append(data)
             self.store.read = lambda trace: self.store.trace
         self.store.submit = deliver
@@ -343,6 +347,39 @@ class Replay(unittest.TestCase):
         result = resume(self.path, self.receipt, self.store)
         self.assertEqual(result["state"], "failed")
         self.assertNotIn("history", result)
+
+    def test_retry_credit_requires_consistent_current_loss_evidence(self):
+        for timeout in (False, True):
+            with self.subTest(timeout=timeout):
+                store = Destination(self.path)
+                spans = store.trace["resourceSpans"][0]["scopeSpans"][0]["spans"]
+                child = spans.pop()
+                store.confirmed_missing = lambda trace: {child["spanId"]}
+                replay(self.path, self.receipt, store)
+
+                def retry(data):
+                    store.sent.append(data)
+                    spans.append(child)
+                    store.confirmed_missing = lambda trace: {store.root["spanId"]}
+                    if timeout:
+                        raise TimeoutError
+
+                store.submit = retry
+                result = resume(self.path, self.receipt, store)
+                if timeout:
+                    result = resume(self.path, self.receipt, store)
+                self.assertEqual(result["state"], "partial")
+                self.assertNotIn("history", result)
+                self.assertEqual(len(store.sent), 2)
+
+    def test_bad_resource_does_not_hide_bad_span_in_a_readable_group(self):
+        from trace_replay import reconcile
+
+        payload = (self.path / "traces.otlp.jsonl").read_bytes()
+        group, = self.store.trace["resourceSpans"]
+        group["scopeSpans"][0]["spans"] = [None]
+        observed = {"resourceSpans": [group, None]}
+        self.assertEqual(reconcile(payload, observed)["record"], "resource 2, span 1")
 
     def test_rebuilds_one_ordered_history_from_two_independent_queries(self):
         result = replay(self.path, self.receipt, self.store)

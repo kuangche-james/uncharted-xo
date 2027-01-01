@@ -47,9 +47,10 @@ def _scope(resource):
 def _ordered(batch):
     # Sort lists, never index by ID and silently collapse repeated events.
     resource, = batch["resourceSpans"]
-    spans = _scope(resource)["spans"]
+    return _order_spans(_scope(resource)["spans"], [])
 
-    bad = []
+
+def _order_spans(spans, bad):
     for i, span in enumerate(spans, 1):
         if not (
             isinstance(span, dict)
@@ -105,20 +106,17 @@ def reconcile(payload, observed):
                     scopes.append(_scope(group))
                 except ValueError:
                     bad.append(f"resource {index}")
-            if bad:
-                raise ValueError(", ".join(bad))
-            first, second = scopes
-            if first is second or len(first["spans"]) != 1 or len(second["spans"]) != 1:
+            combined = [span for scope in scopes for span in scope["spans"]]
+            spans = _order_spans(combined, bad)
+            if any(len(scope["spans"]) != 1 for scope in scopes):
                 return {"state": "partial"}
-            combined = first.pop("spans") + second.pop("spans")
-            same_metadata = groups[0] == groups[1]
-            first["spans"] = combined
+            for scope in scopes:
+                scope["spans"] = spans
+            if groups[0] != groups[1]:
+                return {"state": "partial"}
             groups.pop()
         else:
-            same_metadata = True
-        spans = _ordered(actual)
-        if not same_metadata:
-            return {"state": "partial"}
+            spans = _ordered(actual)
     except RecursionError:
         return {"state": "unverifiable"}
     except ValueError as exc:
@@ -252,24 +250,29 @@ def resume(path, receipt, destination):
     if attempts[0]["state"] == "verified":
         return {"state": "unverifiable", "ledger": deepcopy(attempts)}
     result, observed = _observe(destination, identity, payload)
-    if result["state"] == "partial" or (result["state"] == "verified" and len(attempts) == 1):
+    if result["state"] == "partial":
+        attempts[-1]["state"] = "partial"
         try:
             missing = _loss_report(destination, identity)
         except (OSError, ValueError):
             return {"state": "unverifiable", "ledger": deepcopy(attempts)}
-        if identity["key"] != (destination.instance, destination.namespace, identity["bundle_id"]):
-            return {"state": "failed", "ledger": deepcopy(attempts)}
-        if missing and result["state"] == "verified":
-            return {"state": "partial", "ledger": deepcopy(attempts)}
-    attempts[-1]["state"] = result["state"]
-    if result["state"] == "partial":
         if not missing or not _matches_remaining(payload, identity, observed, missing):
             return result | {"ledger": deepcopy(attempts)}
         if len(attempts) >= 2:
             return result | {"ledger": deepcopy(attempts), "missing_count": len(missing)}
         result = _send_again(path, receipt, destination, batch, missing)
     if result["state"] == "verified":
-        result.update(span_count=receipt["span_count"], missing_count=0)
+        # The relay reports current loss, including after an uncertain retry.
+        try:
+            if _loss_report(destination, identity):
+                result = {"state": "partial"}
+            elif _batch(path, receipt, destination) != batch:
+                result = {"state": "failed"}
+            else:
+                result.update(span_count=receipt["span_count"], missing_count=0)
+        except (OSError, ValueError):
+            result = {"state": "unverifiable"}
+    attempts[-1]["state"] = result["state"]
     return result | {"ledger": deepcopy(attempts)}
 
 
