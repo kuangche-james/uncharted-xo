@@ -254,7 +254,7 @@ def interrupted(signum, frame):
     raise SystemExit(128 + signum)
 
 
-def run(binary):
+def run(binary, *, exercise=None):
     with binary.open("rb") as stream:
         require(
             hashlib.file_digest(stream, "sha256").hexdigest() == BINARY_SHA256,
@@ -311,12 +311,16 @@ def run(binary):
                 signal.signal(sig, interrupted)
             if pending:
                 raise SystemExit(128 + pending[0])
-            print("ready", flush=True)
-            trace, latency = round_trip(ingest, query, writer, reader)
-            # The browser driver also runs as a separate process.
-            os.environ.clear()
-            os.environ.update(PATH=os.defpath, TMPDIR=root, HOME=root)
-            inspect(query, reader, trace)
+            if exercise is None:
+                print("ready", flush=True)
+                trace, latency = round_trip(ingest, query, writer, reader)
+                # The browser driver also runs as a separate process.
+                os.environ.clear()
+                os.environ.update(PATH=os.defpath, TMPDIR=root, HOME=root)
+                inspect(query, reader, trace)
+                result = dict(readback_ms=latency, authenticated_browser=True)
+            else:
+                result = exercise(ingest, query, writer, reader)
             readings = usage(process.pid)
         finally:
             for sig in SIGNALS:
@@ -327,17 +331,10 @@ def run(binary):
     if pending:
         raise SystemExit(128 + pending[0])
     require(not folder.exists(), "temporary folder remains")
-    print(
-        json.dumps(
-            dict(
-                startup_ms=startup,
-                readback_ms=latency,
-                shutdown_ms=shutdown,
-                authenticated_browser=True,
-                **readings,
-            )
-        )
-    )
+    result.update(startup_ms=startup, shutdown_ms=shutdown, **readings)
+    if exercise is None:
+        print(json.dumps(result))
+    return result
 
 
 SIGNALS = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
