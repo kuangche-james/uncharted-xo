@@ -6,16 +6,16 @@ submissions of the same [synthetic bundle](disconnected-traces.md) to the
 
 ## Recorded results
 
-A clean Codex Cloud checkout of [eb74ee5](https://github.com/kuangche-james/uncharted-xo/commit/eb74ee5c2d594ded6da3cdcde64b0fb7edfc8ce8)
+A clean Codex Cloud checkout of [bdb9f88](https://github.com/kuangche-james/uncharted-xo/commit/bdb9f88481334a127393a4aed163f00aa1988a1e)
 on 1 January 2027 UTC returned exactly two linked spans after each submission.
 Each query reproduced the full history, including the original finding, reply,
 superseded verification and cancellation. Every event ID occurred once.
 
 | Scenario | Submissions | Events per read | Last event | Both passes (ms) |
 | --- | ---: | ---: | --- | ---: |
-| Completed | 2 | 10 | verified | 344.3 |
-| Outage | 2 | 8 | provider_unavailable | 419.1 |
-| Quota | 2 | 10 | quota_stop | 374.5 |
+| Completed | 2 | 10 | verified | 483.0 |
+| Outage | 2 | 8 | provider_unavailable | 406.4 |
+| Quota | 2 | 10 | quota_stop | 403.9 |
 
 The last two reviews remain unresolved even though their replay was verified.
 The runner checked shutdown and removed both temporary folders. Claude Code
