@@ -82,28 +82,27 @@ def names(reviewer, **changes):
 
 class NamedByTheOwner(unittest.TestCase):
     def test_bad_rows_cannot_add_a_reviewer_or_hide_later_owner_commands(self):
-        hub = github(body=disclosure("human"))
-        bad = names("antigravity")
-        hub.comments = [
-            names("claude", id=1),
-            {},
-            None,
-            dict(bad, body=[]),
-            dict(bad, user=None),
-            dict(bad, created_at=None, updated_at=None),
-            dict(bad, id=True),
-            dict(bad, id=float("nan")),
-            dict(bad, id=10**100),
-            {k: v for k, v in bad.items() if k != "performed_via_github_app"},
-            names("codex", id=11),
-        ]
-        with redirect_stderr(io.StringIO()) as warnings:
-            assign(hub, 300)
-        self.assertEqual(rows(hub), {"Review: Claude": WAITING, "Review: Codex": WAITING})
-        self.assertIn(
-            "unreadable issue comments at positions 2, 3, 4, 5, 6, 7, 8, 9, 10", warnings.getvalue()
-        )
-        self.assertNotIn("/add-reviewer", warnings.getvalue())
+        bad = names("antigravity", id=2)
+        for case, row in {
+            "empty": {},
+            "not an object": None,
+            "body": dict(bad, body=[]),
+            "author": dict(bad, user=None),
+            "time": dict(bad, created_at=None, updated_at=None),
+            "boolean ID": dict(bad, id=True),
+            "NaN ID": dict(bad, id=float("nan")),
+            "huge ID": dict(bad, id=10**100),
+            "missing app": {k: v for k, v in bad.items() if k != "performed_via_github_app"},
+        }.items():
+            with self.subTest(case):
+                hub = github(body=disclosure("human"))
+                hub.comments = [names("claude", id=1), row, names("codex", id=3)]
+                with redirect_stderr(io.StringIO()) as warnings:
+                    assign(hub, 300)
+                self.assertEqual(rows(hub), {"Review: Claude": WAITING, "Review: Codex": WAITING})
+                self.assertEqual(
+                    warnings.getvalue().splitlines(), ["::warning::unreadable issue comments at positions 2"]
+                )
 
     def test_a_pr_the_table_does_not_cover_waits_until_the_owner_names_a_reviewer(self):
         for case, body in {

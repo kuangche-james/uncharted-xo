@@ -11,7 +11,7 @@ Read when writing a script, a test that runs Git, or any code that saves a resul
 | [Every wait has a deadline](#every-wait-has-a-deadline) | Lint: no `curl` without `--max-time` or `timeout`, and no loop that sleeps between tries without reading the clock | Other network calls (`gcloud`, `git fetch`, `pacman`); that the loop really stops at its deadline and says what it saw last |
 | [A saved result survives a power cut](#a-saved-result-survives-a-power-cut) | Nothing yet ([#198](https://github.com/kuangche-james/uncharted-xo/issues/198)) | All of it |
 | [Elapsed time comes from a clock that can't be set](#elapsed-time-comes-from-a-clock-that-cant-be-set) | Nothing yet ([#199](https://github.com/kuangche-james/uncharted-xo/issues/199)) | All of it |
-| [A bad record costs only itself](#a-bad-record-costs-only-itself) | Nothing | All of it |
+| [A bad record costs only itself](#a-bad-record-costs-only-itself) | Feed and Surface Log tests in `analytics/tests/`, assignment and receipt tests in `tools/review-checks/` | Which records are independent, how much usable data is enough, and when a partial result would mislead |
 | [Credit requires matching revisions](#credit-requires-matching-revisions) | `test_revision_credit_for_late_completion_after_timeout` in [analytics](analytics/tests/test_review_report.py) and `test_revision_credit_for_mutation_protection` in [evidence](tools/evidence/test_diff_cover_trial.py) run locally and in CI | Which revision is authoritative for a new measure |
 | [Tests never touch the caller's Git setup](#tests-never-touch-the-callers-git-setup) | Fast checks: `tools/fast-checks/run.py` runs every suite with `GIT_DIR` and `GIT_INDEX_FILE` set to a throwaway repository, and fails one that changes it | Git's other variables; Git calls that only read; a test that clears the variables and then works in this repository; the Arch checks, which the fast checks leave out; the `git -c` settings |
 | [Count released reviews once](#count-released-reviews-once) | Offline publisher, batch CLI, audit and report tests in `tools/review-checks/` and `tools/evidence/` | Whether a new publication route proves release and ties each receipt to the right attempt |
@@ -63,6 +63,21 @@ Code that reads a batch (a Feed's payload, the rows of a JSONL file, a list of P
 Prove it with a test that puts one bad record among good ones and finds the good ones in the result. Cover each way a record can be bad: not an object, a missing field, a wrong type, and `NaN` or a huge number where a number is expected.
 
 M5 examples: one malformed record rejected the whole AirBox payload (308), a list in `sarea` made all of YouBike fall back (310), one failed GitHub call or hand-edited row stopped the whole audit (328).
+
+Run the same offline suites as Analytics CI and Review checks CI from the repository root after analytics setup.
+
+```bash
+(cd analytics && uv run pytest)
+python3 -B -m unittest discover -s tools/review-checks -v
+```
+
+The [#412](https://github.com/kuangche-james/uncharted-xo/issues/412) checks exercise three boundaries.
+
+- **Feeds.** The transform, AirBox and Parking tests check the surviving IDs and readings. Live YouBike and AirBox require a strict majority of usable records among eligible ones. Unusable bike counts and unusable reported PM2.5 readings count against that majority. Optional fields do not.
+- **Surface Log.** `test_surface_log.py` checks that `read_lines` warns and reads past an undecodable line without rewriting the file.
+- **Reviews.** `test_assign.py` and `test_receipts.py` check which owner commands and submissions survive and which comment positions the tool reports. A single invalid finding invalidates the entire submission because counting a subset could hide a defect.
+
+On `979cfa5` a 4,301-digit integer stopped Feed decoding (#401), a deeply nested line stopped the log reader (#410), and malformed comments hid commands or submissions (#404). The same cases passed with `bcdaa2c`, `0da6f90` and `e8a73d1`, respectively. A Feed that exceeds the decoder's nesting limit before it yields any rows remains tracked in [#443](https://github.com/kuangche-james/uncharted-xo/issues/443).
 
 ### Credit requires matching revisions
 
