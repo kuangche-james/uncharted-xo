@@ -91,9 +91,9 @@ def instant(value):
 
 def changed_paths(github, n):
     files = github.pull_request_files(n)
-    paths, complete, _ = file_paths(files, github.pull_request(n).get("changed_files"))
+    paths, complete, warning = file_paths(files, github.pull_request(n).get("changed_files"))
     if not complete:
-        raise ValueError()
+        raise Gap(warning or "incomplete file list", "missing evidence")
     return paths
 
 
@@ -112,7 +112,8 @@ def file_paths(files, expected):
             bad.append(str(position))
         paths.extend(usable)
     complete = bool(files) and not bad and type(expected) is int and len(files) == expected
-    return paths, complete, bad
+    warning = "changed files with unreadable rows: " + ", ".join(bad) if bad else None
+    return paths, complete, warning
 
 
 def dependabot(pull):
@@ -178,7 +179,8 @@ def discover(github, report, now):
         except BAD as error:
             if not isinstance(item, dict) or item.get("state") != "closed":
                 report["unknown_open"] = True
-            report["errors"].append(f"{label}: discovery failed ({type(error).__name__})")
+            reason = str(error) if isinstance(error, Gap) else f"discovery failed ({type(error).__name__})"
+            report["errors"].append(f"{label}: {reason}")
     return candidates, opened, max(batches, default=None), end if closed else None
 
 

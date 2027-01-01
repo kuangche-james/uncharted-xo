@@ -877,8 +877,8 @@ Please record these three findings in the review archive with verdict_by: "owner
         bad_count = development(312, path=path, changed_files=True)
         report = self.collect(self.one, broken, bad_count)
         self.assertEqual(report["excluded"], {})
-        self.assertIn("PR #311", str(report["errors"]))
-        self.assertIn("PR #312", str(report["errors"]))
+        self.assertIn("PR #311: changed files with unreadable rows: 2", report["errors"])
+        self.assertIn("PR #312: incomplete file list", report["errors"])
         self.assertEqual(report["results"][0]["state"], "ready")
 
     def test_failed_closed_pr_lookup_does_not_block_good_write(self):

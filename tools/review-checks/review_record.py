@@ -57,7 +57,7 @@ def _report(github, pull):
     number = pull["number"]
     files = github.pull_request_files(number)
     missing = []
-    paths, complete, bad = file_paths(files, pull.get("changed_files"))
+    paths, complete, warning = file_paths(files, pull.get("changed_files"))
     if archive_only(paths):
         if complete:
             return None
@@ -76,8 +76,8 @@ def _report(github, pull):
         fields.update(status="completed", conclusion="success")
     elif pull["merged"]:
         fields.update(status="completed", conclusion="failure")
-    if bad:
-        output["summary"] += "\n\nChanged files with unreadable rows: " + ", ".join(bad)
+    if warning:
+        output["summary"] += "\n\n" + warning.capitalize()
     output["summary"] += (
         "\n\nHold self-review findings until all assigned reviews are released "
         "or the owner confirms none will start."
