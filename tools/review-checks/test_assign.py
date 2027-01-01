@@ -1,6 +1,8 @@
 """Give assign() a pull request on a fake GitHub and read the requests it sends back."""
 
+import io
 import json
+from contextlib import redirect_stderr
 import unittest
 from datetime import timedelta
 
@@ -79,6 +81,29 @@ def names(reviewer, **changes):
 
 
 class NamedByTheOwner(unittest.TestCase):
+    def test_bad_rows_cannot_add_a_reviewer_or_hide_later_owner_commands(self):
+        hub = github(body=disclosure("human"))
+        bad = names("antigravity")
+        hub.comments = [
+            names("claude", id=1),
+            {},
+            None,
+            dict(bad, body=[]),
+            dict(bad, user=None),
+            dict(bad, created_at=None, updated_at=None),
+            dict(bad, id=True),
+            dict(bad, id=float("nan")),
+            dict(bad, id=10**100),
+            {k: v for k, v in bad.items() if k != "performed_via_github_app"},
+            names("codex", id=11),
+        ]
+        with redirect_stderr(io.StringIO()) as warnings:
+            assign(hub, 300)
+        self.assertEqual(rows(hub), {"Review: Claude": WAITING, "Review: Codex": WAITING})
+        self.assertIn("unreadable issue comments at positions 2, 3, 4, 5, 6, 7, 8, 9, 10",
+                      warnings.getvalue())
+        self.assertNotIn("/add-reviewer", warnings.getvalue())
+
     def test_a_pr_the_table_does_not_cover_waits_until_the_owner_names_a_reviewer(self):
         for case, body in {
             "a human wrote it": disclosure("human"),

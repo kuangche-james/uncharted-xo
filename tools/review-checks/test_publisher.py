@@ -112,6 +112,9 @@ class Start(unittest.TestCase):
             "a collaborator": {"author_association": "COLLABORATOR"},
             "an app posting as the owner": {"performed_via_github_app": {"id": 1}},
             "a bot": {"user": {"login": "x[bot]", "type": "Bot"}},
+            "an invalid comment ID": {"id": True},
+            "a missing owner identity": {"user": {"type": "User"}},
+            "a non-text command": {"body": []},
             "a quoted command": {"body": "> @claude review this PR"},
             "another command": {"body": "@claude help me"},
         }.items():
@@ -169,6 +172,14 @@ class Fork(unittest.TestCase):
         with self.assertRaises(Refused):
             start(hub, request())
         self.assertEqual(hub.writes, [])
+
+    def test_malformed_rows_neither_authorize_a_fork_nor_hide_permission(self):
+        hub = assigned(fork=True)
+        self.allow(hub, created_at=None, updated_at=None)
+        self.refuse(hub)
+        hub.comments.insert(0, {})
+        self.allow(hub)
+        self.assertEqual(start(hub, request())["head_sha"], HEAD)
 
     def test_a_fork_needs_the_owners_word_for_its_exact_head(self):
         self.refuse(assigned(fork=True))
