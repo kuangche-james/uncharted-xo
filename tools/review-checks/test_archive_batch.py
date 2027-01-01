@@ -13,7 +13,7 @@ import archive_batch as batch
 from publisher import collect, release, seal
 from test_archive import begin
 from test_audit import review
-from test_publisher import HEAD, PUSHED, assigned, comment, keep, result
+from test_publisher import HEAD, PUSHED, assigned, comment, keep, keep_start, request, result
 from test_push import push
 from test_receipts import finding_receipt, finish, session_result
 
@@ -566,15 +566,26 @@ class Batch(unittest.TestCase):
         finish_after_push(h)
         self.assert_archivable(h)
 
-    def test_accepting_unsealed_finding_releases_it_once_in_round_one(self):
+    def accept_unsealed(self):
         h = assigned()
         begin(h, "@codex review")
         h.reviews.append(finding_receipt("P3"))
+        h.reviews[0]["comments"][0].update(line=1, original_line=1)
         h.clock += timedelta(minutes=26)  # the unsealed check times out on retry
         retry = begin(h, "/accept-review codex pull_request_review/81")
         finish(h, "codex", retry)
         review(h, "claude")
-        self.check_published_round(h, HEAD, 1, reviewer="codex")
+        return h
+
+    def test_accepting_unsealed_finding_releases_it_once_in_round_one(self):
+        self.check_published_round(self.accept_unsealed(), HEAD, 1, reviewer="codex")
+
+    def test_invalid_line_cannot_match_a_released_retry(self):
+        h = self.accept_unsealed()
+        h.reviews[0]["comments"][0]["line"] = True
+        mark_merged(h)
+        problems = str(self.collect(h)["results"][0]["problems"])
+        self.assertIn("pull_request_review/81", problems)
 
     def test_unreadable_review_does_not_hide_a_valid_public_receipt(self):
         h = assigned()
@@ -587,6 +598,10 @@ class Batch(unittest.TestCase):
         for bad in (
             None,
             {},
+            finding_receipt("P3", number=82, commit_id=None),
+            finding_receipt("P3", number=82, user={"login": None}),
+            finding_receipt("P3", number=82, body=[]),
+            finding_receipt("P3", number=82, at="2030-1-1T12:05:00Z"),
             finding_receipt("P3", number="82"),
             finding_receipt("P3", number=2**100),
             finding_receipt("P3", number=float("nan")),
@@ -623,6 +638,41 @@ class Batch(unittest.TestCase):
         problems = str(self.collect(h)["results"][0]["problems"])
         self.assertIn("pull_request_review/81", problems)
         self.assertNotIn("pull_request_review/82", problems)
+
+    def test_later_push_moving_inline_comments_preserves_released_retry(self):
+        h = self.accept_unsealed()
+        push_second_commit(h)
+        review(h, "claude")
+        review(h, "codex")
+        h.reviews[0]["comments"][0]["line"] = 2
+        self.check_published_round(h, HEAD, 1, reviewer="codex")
+
+    def test_unanswered_request_leaves_retry_receipt_unattributed(self):
+        h = assigned()
+        first = begin(h, "@codex review")
+        h.clock += timedelta(minutes=16)
+        finish(h, "codex", first)
+        later = "2030-01-01T12:20:00Z"
+        retry = keep_start(h, request(body="@codex review", created_at=later, updated_at=later))
+        h.clock += timedelta(minutes=6)
+        h.reviews.append(finding_receipt("P3", at="2030-01-01T12:21:00Z"))
+        self.assertEqual(json.loads(collect(h, 300, "codex", retry))["error"], "ambiguous")
+        finish_after_push(h)
+        problems = str(self.collect(h)["results"][0]["problems"])
+        self.assertIn("pull_request_review/81", problems)
+        self.assertNotIn(retry["attempt"], problems)
+        self.assertNotIn(first["attempt"], problems)
+
+    def test_missing_start_does_not_hide_an_unsealed_review(self):
+        h = assigned()
+        begin(h, "@codex review")
+        h.artifacts.clear()
+        h.clock += timedelta(minutes=5)
+        h.reviews.append(finding_receipt("P3"))
+        finish_after_push(h)
+        problems = str(self.collect(h)["results"][0]["problems"])
+        self.assertIn("missing start artifact", problems)
+        self.assertIn("pull_request_review/81", problems)
 
     def test_native_finding_posted_before_supersession_needs_reconciliation(self):
         h = assigned()

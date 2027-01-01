@@ -159,16 +159,24 @@ def unsealed_findings(github, record, summary, problems):
     number, head = record["pull_request"], record["head_sha"]
     for position, review in enumerate(github.pull_request_reviews(number), 1):
         try:
-            if review["user"]["login"] != CODEX or MARKER not in review["body"]:
+            login = review["user"]["login"]
+            if not isinstance(login, str) or not login.strip():
+                raise ValueError
+            if login != CODEX:
+                continue
+            body, commit = review["body"], review["commit_id"]
+            if not isinstance(body, str) or not re.fullmatch(r"[0-9a-f]{40}", commit):
+                raise ValueError
+            if MARKER not in body or _about({"body": body, "commit": commit}, head):
                 continue
             identifier = review["id"]
             if type(identifier) is not int or not 0 < identifier < 2**63:
                 raise ValueError
             reference = f"pull_request_review/{identifier}"
-            if review["commit_id"] != head or _about({"body": review["body"], "commit": head}, head):
-                continue
             at = review["submitted_at"]
-            datetime.strptime(at, "%Y-%m-%dT%H:%M:%SZ")
+            if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", at):
+                raise ValueError
+            datetime.fromisoformat(at)
             if route == "accepted":
                 if reference != chosen:
                     continue
@@ -179,8 +187,18 @@ def unsealed_findings(github, record, summary, problems):
             continue
         comments = github.review_comments(number, identifier)
         try:
-            findings = _codex_findings(comments)
-        except (KeyError, TypeError, AttributeError):
+            if any(
+                type(line) is not int or line <= 0
+                for comment in comments
+                for line in (comment.get("line"), comment.get("original_line"))
+                if line is not None
+            ):
+                raise ValueError
+            # A push can move the current line. Compare the reviewed revision.
+            findings = _codex_findings([
+                dict(c, line=c.get("original_line") or c.get("line")) for c in comments
+            ])
+        except (KeyError, TypeError, ValueError, AttributeError):
             findings = None
         if not findings:
             # A partial review cannot be compared with a released retry.

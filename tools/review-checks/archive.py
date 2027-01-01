@@ -8,6 +8,7 @@ import json
 import os
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 from typing import NamedTuple
 
@@ -238,6 +239,12 @@ def archive(github, number: int) -> Files:
                 interrupted.append((submission, comment))
 
     starts = _matching_starts(github, need_starts, events)
+    # Codex does not attach an attempt ID. A reply during a retry can
+    # still answer an earlier request for that same revision.
+    requests = Counter(
+        record["head_sha"] for record, summary in need_starts
+        if ROUTE.findall(summary) == ["codex_github"]
+    )
     for record, summary in need_starts:
         matches = starts.get(record["attempt_id"], [])
         if len(matches) > 1:
@@ -245,17 +252,21 @@ def archive(github, number: int) -> Files:
         elif matches:
             [first] = matches
             events[first["event_id"]] = first
-            if not SEALED.search(summary):
-                for result in unsealed_findings(github, record, summary, problems):
-                    prior = {
-                        "reviewer": "codex",
-                        "head_sha": record["head_sha"],
-                        "attempt": record["attempt_id"],
-                        "result": result,
-                    }
-                    interrupted.append((prior, None))
         elif not stopped_waiting(record, summary, comments):
             problems.append(f"missing start artifact for {record['attempt_id']}")
+
+        if not SEALED.search(summary):
+            attempt = record["attempt_id"]
+            if requests[record["head_sha"]] > 1 and ROUTE.findall(summary) == ["codex_github"]:
+                attempt = None
+            for result in unsealed_findings(github, record, summary, problems):
+                prior = {
+                    "reviewer": "codex",
+                    "head_sha": record["head_sha"],
+                    "attempt": attempt,
+                    "result": result,
+                }
+                interrupted.append((prior, None))
 
     # Public receipts can precede the final check update. Account for clean
     # comments without assigning a round. A retry can release the same receipt.
@@ -268,7 +279,11 @@ def archive(github, number: int) -> Files:
         if not result["findings"]:
             clean_sources.add(reference or f"<!-- {MARK}{attempt} -->")
         elif not reference or not any(_same_receipt(prior, done) for done in submissions):
-            problems.append(f"Reconcile findings at {reference or comment} for incomplete attempt {attempt}.")
+            if attempt:
+                target = f"incomplete attempt {attempt}"
+            else:
+                target = f"multiple requests on {prior['head_sha']}"
+            problems.append(f"Reconcile findings at {reference or comment} for {target}.")
 
     rows, turns = [], {}
     for submission in sorted(submissions, key=lambda item: item["ended_at"]):
