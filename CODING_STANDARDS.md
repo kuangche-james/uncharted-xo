@@ -69,6 +69,7 @@ To reproduce #406 and #417 with local history, run the same tests against the ol
 
 ```bash
 (
+set +e  # Run both historical checks even when the first fails as expected.
 set -o pipefail
 old=$(mktemp -d) || exit 1
 trap 'rm -rf -- "$old"' EXIT

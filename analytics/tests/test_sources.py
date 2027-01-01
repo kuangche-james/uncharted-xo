@@ -13,7 +13,7 @@ from collections import Counter
 from collections.abc import Iterator
 from contextlib import closing, contextmanager, suppress
 from dataclasses import replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Event, Thread
@@ -189,10 +189,14 @@ def test_parking_lot_metadata_is_refetched_once_an_hour_has_elapsed(feeds: Taipe
     assert feeds.requests[TCMSV_AVAILABLE_URL] == 5
 
 
+@pytest.fixture(params=[-8, 8], ids=["back", "ahead"])
+def wall_after_jump(request: pytest.FixtureRequest) -> datetime:
+    return T0 + timedelta(hours=request.param)
+
+
 @pytest.mark.parametrize("copies", [1, 20], ids=["fixture", "live-scale"])
-@pytest.mark.parametrize("jump", [timedelta(hours=-8), timedelta(hours=8)], ids=["back", "ahead"])
 def test_parking_metadata_ages_through_suspend_and_wall_clock_changes(
-    feeds: TaipeiFeeds, monkeypatch: pytest.MonkeyPatch, copies: int, jump: timedelta
+    feeds: TaipeiFeeds, monkeypatch: pytest.MonkeyPatch, copies: int, wall_after_jump: datetime
 ) -> None:
     if copies > 1:
         metadata = json.loads(feeds.bodies[TCMSV_DESC_URL])
@@ -217,14 +221,13 @@ def test_parking_metadata_ages_through_suspend_and_wall_clock_changes(
 
     source.fetch_layer("Parking")
     for since_boot, fetches in ((3599.0, 1), (3600.0, 2)):
-        wall = T0 + jump + timedelta(seconds=since_boot)
+        wall = wall_after_jump + timedelta(seconds=since_boot)
         source.fetch_layer("Parking")
         assert feeds.requests[TCMSV_DESC_URL] == fetches, "Age metadata by elapsed time"
 
 
-@pytest.mark.parametrize("jump", [timedelta(hours=-8), timedelta(hours=8)], ids=["back", "ahead"])
 def test_setting_the_wall_clock_does_not_change_when_parking_lots_are_refetched(
-    feeds: TaipeiFeeds, tmp_path: Path, jump: timedelta
+    feeds: TaipeiFeeds, tmp_path: Path, wall_after_jump: datetime
 ) -> None:
     wall, elapsed = T0, 0.0
     engine = PulseEngine.open(
@@ -240,7 +243,7 @@ def test_setting_the_wall_clock_does_not_change_when_parking_lots_are_refetched(
     feeds.bodies[TCMSV_DESC_URL] = json.dumps(metadata, ensure_ascii=False).encode("utf-8")
 
     for elapsed, lots in ((3599.0, 47), (3600.0, 46)):
-        wall = T0 + jump + timedelta(seconds=elapsed)
+        wall = wall_after_jump + timedelta(seconds=elapsed)
         report = engine.capture_snapshot()
         assert report.captured_at == wall
         assert report.origins["Parking"] == "live"
