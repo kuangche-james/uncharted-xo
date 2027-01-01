@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from functools import cache
 from pathlib import Path
 
-from archive import _rows, archive, readable_comments, reviewed_commits, save, stopped_waiting
+from archive import _rows, archive, matches_start, readable_comments, reviewed_commits, save, stopped_waiting
 from assign import MARK, Unassigned, checks_of
 from attempts import REPOSITORY, ROUTE, attempt_name, record_of
 from audit import audit
@@ -262,14 +262,14 @@ def measure(github, number, attempts, findings, result):
     for event in events:
         if event["retry_of"] and event["retry_of"] not in attempt_ids:
             raise Gap(f"missing prior attempt {event['retry_of']}", "missing evidence")
-    for attempt, pending in sorted(ids):
-        if pending and (attempt, False) not in ids:
+    for attempt in sorted(attempt_ids):
+        start = ids.get((attempt, True))
+        outcome = ids.get((attempt, False))
+        if not outcome:
             result["problems"].append(f"no outcome for attempt {attempt}")
-        if (
-            not pending
-            and (attempt, True) not in ids
-            and not verified_waiting_stop(github, ids[attempt, False])
-        ):
+        elif start and not matches_start(start, outcome):
+            raise Gap(f"mismatched start for {attempt}", "missing evidence")
+        elif not start and not verified_waiting_stop(github, outcome):
             raise Gap(f"missing start artifact for {attempt}", "missing evidence")
     for event in events:
         if event["status"] == "completed":

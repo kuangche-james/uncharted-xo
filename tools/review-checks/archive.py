@@ -15,7 +15,7 @@ from assign import MARK, checks_of
 from attempts import ROUTE, SEALED, attempt_name, record_of
 from client import GitHub
 from publisher import COMMANDS, SEVERITY, STOP, STOPS, Refused, inert, matching, sealed_name
-from receipts import direct_owner, unedited_from_owner
+from receipts import direct_owner, from_owner
 from review_attempts import InvalidRecord, read_jsonl, write_jsonl
 
 REVIEWED = r"review-(?:attempt-)?{number}-([0-9a-f]{{40}})-.*"
@@ -41,20 +41,39 @@ def reviewed_commits(github, number: int) -> tuple[list[str], list[str]]:
     return commits, sorted({name[1] for name in names if name} - set(commits))
 
 
-def _started(github, record: dict, events: dict) -> dict | None:
-    """The first event of this attempt. Any workflow can upload, so it has to match."""
+def matches_start(first, record):
+    return (
+        first["status"] == "pending"
+        and first["classification"] == "sanitized_history"
+        and all(first[field] == record[field] for field in FIXED)
+    )
+
+
+def _starts(github, record: dict, events: dict):
+    """Any workflow can upload, so check each proposed start against its outcome."""
     for text in github.artifact_texts(attempt_name(record)):
         try:
             [first] = read_jsonl(text)
         except (InvalidRecord, ValueError):
             continue
-        if first["status"] != "pending" or first["classification"] != "sanitized_history":
-            continue
-        if first["event_id"] in events:
-            continue
-        if all(first[field] == record[field] for field in FIXED):
-            return first
-    return None
+        if first["event_id"] not in events and matches_start(first, record):
+            yield first
+
+
+def _matching_starts(github, outcomes, events):
+    # A check always owns its ID. Two different uploads claiming the same
+    # remaining ID cannot settle which one is genuine, even across attempts.
+    candidates = {}
+    for record, _ in outcomes:
+        for start in _starts(github, record, events):
+            key = start["event_id"]
+            if candidates.setdefault(key, start) != start:
+                candidates[key] = None
+    starts = {}
+    for candidate in candidates.values():
+        if candidate:
+            starts.setdefault(candidate["attempt_id"], candidate)
+    return starts
 
 
 def _readable_comment(c):
@@ -69,7 +88,10 @@ def _readable_comment(c):
     if login == "github-actions[bot]" and not isinstance(c.get("html_url"), str):
         return False
     if COMMANDS["session"].match(body) or STOP.match(body):
-        fields = (c["user"].get("type"), c.get("author_association"), c.get("created_at"), c.get("updated_at"))
+        fields = (
+            c["user"].get("type"), c.get("author_association"),
+            c.get("created_at"), c.get("updated_at"),
+        )
         return all(isinstance(value, str) and value for value in fields)
     return True
 
@@ -99,16 +121,16 @@ def stopped_waiting(event, summary, comments):
         (start := COMMANDS["session"].match(c["body"]))
         and c["created_at"] == event["started_at"]
         and start[1] == event["reviewer"]
-        and unedited_from_owner(c)
+        and from_owner(c)
         for c in comments
     ):
         return False
     return any(
         # Only quota also changes execution_ref from the workflow to the comment.
         proof["reference"] == f"issue_comment/{c['id']}"
+        and (stop := STOP.match(c["body"]))
         and event["started_at"] == c["created_at"]
         and direct_owner(c)
-        and (stop := STOP.match(c["body"]))
         and stop[1] == event["reviewer"]
         and STOPS.get(stop[2], "failed") == event["status"]
         and (stop[2] != "quota" or event["execution_ref"] == proof["reference"])
@@ -189,8 +211,7 @@ def archive(github, number: int) -> Files:
             summary = run["output"]["summary"] or ""
             if events.setdefault(record["event_id"], record) != record:
                 problems.append(f"Conflicting event for attempt {attempt}.")
-                continue
-            if record["status"] != "pending":
+            elif record["status"] != "pending":
                 need_starts.append((record, summary))
             completed = record["status"] == "completed"
             sealed = SEALED.search(summary)
@@ -216,9 +237,9 @@ def archive(github, number: int) -> Files:
             else:
                 interrupted.append((submission, comment))
 
-    # Reserve every check's event ID before accepting any uploaded start.
+    starts = _matching_starts(github, need_starts, events)
     for record, summary in need_starts:
-        first = _started(github, record, events)
+        first = starts.get(record["attempt_id"])
         if first:
             events[first["event_id"]] = first
         elif not stopped_waiting(record, summary, comments):

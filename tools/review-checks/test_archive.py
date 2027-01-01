@@ -45,6 +45,43 @@ def start_artifact(hub, outcome):
 
 
 class Archive(unittest.TestCase):
+    def test_conflicting_check_ids_still_keep_the_released_findings(self):
+        hub = reviewed()
+        claude = check(hub, "Claude")["output"]
+        outcome = record_of(check(hub, "Claude"))
+        other = record_of(check(hub, "Codex"))
+        claude["text"] = claude["text"].replace(outcome["event_id"], other["event_id"])
+        files = merged(hub)
+        self.assertIn("Conflicting event", str(files.problems))
+        self.assertEqual(len(files.findings.splitlines()), 2)
+
+    def test_a_shared_start_id_cannot_displace_an_unambiguous_start(self):
+        hub = reviewed()
+        codex = record_of(check(hub, "Codex"))
+        claude = record_of(check(hub, "Claude"))
+        artifact, pending = start_artifact(hub, codex)
+        _, other = start_artifact(hub, claude)
+        conflict = dict(pending, event_id=other["event_id"])
+        hub.artifacts.insert(0, {**artifact, "text": write_jsonl([conflict])})
+        files = merged(hub)
+        events = read_jsonl(files.attempts)
+        self.assertIn(pending, events)
+        self.assertNotIn(conflict, events)
+        self.assertIn(claude, events)
+        self.assertEqual(files.problems, [f"missing start artifact for {claude['attempt_id']}"])
+
+    def test_an_unverifiable_stop_does_not_hide_the_released_retry(self):
+        hub = assigned(author="codex")
+        stop = request(body="/stop-review claude quota")
+        start(hub, stop)
+        stopped = record_of(check(hub, "Claude"))
+        hub.comments.append({"id": 60, "body": "edited", "user": stop["comment"]["user"]})
+        submit(hub, "claude", result("P1"))
+        files = merged(hub)
+        self.assertEqual(files.problems, [f"missing start artifact for {stopped['attempt_id']}"])
+        self.assertIn(stopped, read_jsonl(files.attempts))
+        self.assertEqual(json.loads(files.findings)["severity_raw"], "P1")
+
     def test_unreadable_comments_cannot_hide_a_waiting_stop_or_its_retry(self):
         hub = assigned(author="codex")
         stop = request(body="/stop-review claude quota")
@@ -76,6 +113,8 @@ class Archive(unittest.TestCase):
         [pending] = read_jsonl(attempt["record"])
         self.assertCountEqual(read_jsonl(files.attempts), [pending, record_of(check(hub, "Claude"))])
         self.assertEqual(files.problems, [])
+        hub.artifacts.clear()
+        self.assertEqual(merged(hub).problems, [f"missing start artifact for {pending['attempt_id']}"])
 
     def test_a_retry_requires_a_start_for_the_same_attempt_and_predecessor(self):
         hub = reviewed()
