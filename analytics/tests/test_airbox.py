@@ -117,9 +117,16 @@ def without_device_id() -> dict[str, object]:
     ],
 )
 def test_a_record_that_names_no_sensor_costs_only_itself(malformed: object) -> None:
-    frame = parse_airbox(airbox_payload(malformed, sensor("ok", 25.03, 121.54)), T0)
+    first = sensor("a", 25.03, 121.54, pm25=7.0)
+    last = sensor("b", 25.03, 121.54, pm25=19.0)
 
-    assert frame["entity_id"].to_list() == ["ok"]
+    frame = parse_airbox(airbox_payload(first, malformed, last), T0, live=True)
+
+    assert frame.select("entity_id", "pm25").rows() == [("a", 7.0), ("b", 19.0)]
+    tied = airbox_payload(malformed, last)
+    assert parse_airbox(tied, T0)["entity_id"].to_list() == ["b"]
+    with pytest.raises(ValueError, match="1 of 2"):
+        parse_airbox(tied, T0, live=True)
 
 
 UNUSABLE_NUMBERS = [
@@ -154,15 +161,19 @@ def test_an_unusable_reading_is_null_and_keeps_the_sensors_other_readings(value:
 
 
 def test_an_oversized_integer_reading_is_unusable_in_a_live_airbox_feed() -> None:
-    good = [sensor(name, 25.03, 121.54) for name in ("a", "b")]
+    first, last = sensor("a", 25.03, 121.54), sensor("b", 25.03, 121.54, pm25=9.0)
     bad = {**sensor("bad", 25.03, 121.54), "s_d0": OVERSIZED}
 
-    frame = parse_airbox(oversize(airbox_payload(*good, bad)), T0, live=True)
+    frame = parse_airbox(oversize(airbox_payload(first, bad, last)), T0, live=True)
 
-    assert frame.select("entity_id", "pm25").rows() == [("a", 12.0), ("b", 12.0), ("bad", None)]
+    assert frame.select("entity_id", "pm25", "temp_c").rows() == [
+        ("a", 12.0, 21.5),
+        ("bad", None, 21.5),
+        ("b", 9.0, 21.5),
+    ]
     # It is a reading that can't be used, not a missing one, so it counts against the majority.
     with pytest.raises(ValueError, match="1 of 2"):
-        parse_airbox(oversize(airbox_payload(good[0], bad)), T0, live=True)
+        parse_airbox(oversize(airbox_payload(first, bad)), T0, live=True)
 
 
 def test_a_feed_whose_every_pm25_is_unusable_is_rejected() -> None:

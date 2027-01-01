@@ -425,6 +425,7 @@ def test_a_null_record_preserves_the_valid_station_and_its_time() -> None:
     "malformed",
     [
         "not an object",
+        {k: v for k, v in station("bad").items() if k != "sno"},
         station("bad") | {"sno": None},
         station("bad") | {"sno": ["500101001"]},
         station("bad") | {"sno": "\ud800"},
@@ -440,23 +441,26 @@ def test_a_null_record_preserves_the_valid_station_and_its_time() -> None:
 def test_a_malformed_bike_station_costs_only_itself(malformed: object) -> None:
     raw = json.dumps([station("a"), malformed, station("b")]).encode()
 
-    frame = parse_youbike(raw, T0)
+    frame = parse_youbike(raw, T0, live=True)
 
     assert frame["entity_id"].to_list() == ["a", "b"]
     assert frame["bike_fill"].to_list() == [0.5, 0.5]
     assert dict(frame.schema) == PULSE_SCHEMA
+    tied = json.dumps([station("a"), malformed]).encode()
+    assert parse_youbike(tied, T0)["entity_id"].to_list() == ["a"]
+    with pytest.raises(ValueError, match="1 of 2"):
+        parse_youbike(tied, T0, live=True)
 
 
 def test_a_live_youbike_feed_survives_an_oversized_integer_in_one_station() -> None:
-    good = [station("a"), station("b"), station("c")]
+    first, last = station("a", bikes=2), station("b", bikes=7)
     bad = station("bad") | {"Quantity": OVERSIZED}
 
-    frame = parse_youbike(oversize(youbike_payload(*good, bad)), T0, live=True)
+    frame = parse_youbike(oversize(youbike_payload(first, bad, last)), T0, live=True)
 
-    assert frame["entity_id"].to_list() == ["a", "b", "c"]
-    assert frame["bike_fill"].to_list() == [0.5, 0.5, 0.5]
+    assert frame.select("entity_id", "bike_fill").rows() == [("a", 0.2), ("b", 0.7)]
     with pytest.raises(ValueError, match="1 of 2"):  # the bad station still counts as eligible
-        parse_youbike(oversize(youbike_payload(good[0], bad)), T0, live=True)
+        parse_youbike(oversize(youbike_payload(first, bad)), T0, live=True)
 
 
 def test_an_oversized_integer_costs_only_its_station_under_the_lowest_process_limit() -> None:
