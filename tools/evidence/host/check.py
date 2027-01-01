@@ -109,21 +109,34 @@ def round_trip(ingest, query, writer, reader):
     (result,) = json.loads(body)["data"]
     require(result["traceID"] == trace, "wrong trace envelope")
     actual = result["spans"]
-    require(len(actual) == 2 and {s["spanID"] for s in actual} == {root, child}, "wrong spans")
-    for span in actual:
-        require(span["traceID"] == trace, "wrong trace")
-        source = spans[0] if span["spanID"] == root else spans[1]
-        require(span["operationName"] == source["name"], "wrong operation")
-        parents = [
-            (r["traceID"], r["spanID"]) for r in span["references"] if r["refType"] == "CHILD_OF"
-        ]
-        require(parents == ([(trace, root)] if "parentSpanId" in source else []), "wrong parent")
-        for field, us in [
-            ("startTimeUnixNano", span["startTime"]),
-            ("endTimeUnixNano", span["startTime"] + span["duration"]),
-        ]:
-            require(abs(int(source[field]) - 1000 * us) <= 1_000_000, "time drift exceeds 1 ms")
+    # A partial trace cannot prove linkage or rule out duplicates.
+    require(isinstance(actual, list) and len(actual) == 2, "expected exactly two spans")
+    expected = {s["spanId"]: s for s in spans}
+    for index, span in enumerate(actual, 1):
+        try:
+            source = expected.pop(span["spanID"], None)
+            require(source is not None, "unexpected or duplicate ID")
+            check_span(span, source)
+        except (TypeError, KeyError, RuntimeError) as exc:
+            raise RuntimeError(f"invalid query span {index}: {exc}") from None
     return trace, round(1000 * elapsed, 1)
+
+
+def check_span(span, source):
+    require(span["traceID"] == source["traceId"], "wrong trace")
+    require(span["operationName"] == source["name"], "wrong operation")
+    parents = [
+        (r["traceID"], r["spanID"]) for r in span["references"] if r["refType"] == "CHILD_OF"
+    ]
+    expected = [(source["traceId"], source["parentSpanId"])] if "parentSpanId" in source else []
+    require(parents == expected, "wrong parent")
+    for field in ("startTime", "duration"):
+        require(type(span[field]) is int and span[field] > 0, f"invalid {field}")
+    for field, us in [
+        ("startTimeUnixNano", span["startTime"]),
+        ("endTimeUnixNano", span["startTime"] + span["duration"]),
+    ]:
+        require(abs(int(source[field]) - 1000 * us) <= 1_000_000, "time drift exceeds 1 ms")
 
 
 def inspect(query, reader, trace):
@@ -227,6 +240,10 @@ def run(binary):
             "GOMAXPROCS": "2",
             "OTEL_TRACES_SAMPLER": "always_off",
         }
+        # Defer cancellation until the child has a cleanup handler.
+        pending = []
+        for sig in SIGNALS:
+            signal.signal(sig, lambda signum, frame: pending.append(signum))
         start = monotonic()
         process = subprocess.Popen(
             [
@@ -252,9 +269,15 @@ def run(binary):
         )
         try:
             startup = wait_for_ui(process, query, start)
+            for sig in SIGNALS:
+                signal.signal(sig, interrupted)
+            if pending:
+                raise SystemExit(128 + pending[0])
             print("ready", flush=True)
             trace, latency = round_trip(ingest, query, writer, reader)
-            os.environ["TMPDIR"] = root
+            # The browser driver also runs as a separate process.
+            os.environ.clear()
+            os.environ.update(PATH=os.defpath, TMPDIR=root, HOME=root)
             inspect(query, reader, trace)
             readings = usage(process.pid)
         finally:
