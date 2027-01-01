@@ -260,7 +260,7 @@ def _read_bundle(path):
 def verify(path, *, now_ns=None):
     """Verify an offline bundle and return a metadata-only receipt."""
     try:
-        files = _read_bundle(path)
+        files = _read_bundle(Path(path))
     except OSError:
         raise ValueError("cannot read bundle files") from None
     checksums = files.pop("checksums.sha256")
@@ -294,11 +294,10 @@ def verify(path, *, now_ns=None):
 
 
 def capture(path, *, platform, revision, scenario="completed"):
+    """Publish once into a new directory and return this capture's verified receipt."""
     files = _files(platform, revision, scenario, uuid.uuid4().hex, time.time_ns())
     files["checksums.sha256"] = _checksums(files)
     path = Path(path)
-    if os.path.lexists(path):
-        raise FileExistsError("output already exists")
     with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
         stage = Path(tmp)
         for name, data in files.items():
@@ -307,8 +306,22 @@ def capture(path, *, platform, revision, scenario="completed"):
                 stream.flush()
                 os.fsync(stream.fileno())
         _sync_directory(stage)
-        stage.rename(path)
+        # mkdir reserves even an empty destination without replacement. Link
+        # finalized files with checksums last. An interruption leaves a gap
+        # that verify rejects. Cleanup owns only the private staging directory.
+        path.mkdir(mode=0o700)
+        directory = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            for name in files:
+                os.link(stage / name, name, dst_dir_fd=directory)
+            os.fsync(directory)
+        finally:
+            os.close(directory)
         _sync_directory(path.parent)
+    receipt = verify(path)
+    if receipt["checksums_sha256"] != hashlib.sha256(files["checksums.sha256"]).hexdigest():
+        raise ValueError("bundle changed during capture")
+    return receipt
 
 
 def _sync_directory(path):
@@ -337,8 +350,11 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.command == "capture":
-            capture(args.output, platform=args.platform, revision=args.revision, scenario=args.scenario)
-        receipt = verify(args.output)
+            receipt = capture(
+                args.output, platform=args.platform, revision=args.revision, scenario=args.scenario,
+            )
+        else:
+            receipt = verify(args.output)
     except FileExistsError:
         sys.exit("Output exists. Choose a new directory.")
     except (ValueError, OSError):

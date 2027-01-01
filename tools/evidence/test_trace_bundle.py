@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import stat
 import subprocess
 import sys
 import tempfile
@@ -315,3 +316,70 @@ class DisconnectedReview(unittest.TestCase):
             with self.assertRaises(ValueError):
                 bundle.verify(self.path)
         self.assertEqual(len(os.listdir("/proc/self/fd")), before)
+
+    def test_a_concurrent_empty_destination_belongs_to_the_other_writer(self):
+        sync = os.fsync
+        created = []
+
+        def competing_writer(fd):
+            if not created:
+                self.path.mkdir()
+                created.append(self.path.stat().st_ino)
+            sync(fd)
+
+        with patch.object(os, "fsync", side_effect=competing_writer):
+            with self.assertRaises(FileExistsError):
+                bundle.capture(self.path, platform="codex_cloud", revision=REVISION)
+        self.assertEqual(self.path.stat().st_ino, created[0])
+        self.assertEqual(list(self.path.iterdir()), [])
+
+    def test_capture_will_not_report_a_different_valid_bundle(self):
+        other = self.path.parent / "other"
+        bundle.capture(other, platform="codex_cloud", revision="d" * 40)
+        sync = os.fsync
+
+        def swap_at_parent_sync(fd):
+            if os.path.samefile(fd, self.path.parent):
+                self.path.rename(self.path.parent / "moved")
+                other.rename(self.path)
+            sync(fd)
+
+        with patch.object(os, "fsync", side_effect=swap_at_parent_sync):
+            with self.assertRaises(ValueError):
+                bundle.capture(self.path, platform="codex_cloud", revision=REVISION)
+        self.assertEqual(bundle.verify(self.path)["tested_revision"], "d" * 40)
+
+    def test_directory_symlinks_are_rejected_with_or_without_a_trailing_slash(self):
+        bundle.capture(self.path, platform="codex_cloud", revision=REVISION)
+        link = self.path.parent / "link"
+        link.symlink_to(self.path, target_is_directory=True)
+        for suffix in ("", "/", "/."):
+            with self.subTest(suffix=suffix), self.assertRaises(ValueError):
+                bundle.verify(str(link) + suffix)
+
+    def test_directory_sync_failure_never_reports_success(self):
+        sync = os.fsync
+
+        def fail_sync(fd):
+            if stat.S_ISDIR(os.fstat(fd).st_mode):
+                which = "stage"
+                if os.path.samefile(fd, self.path.parent):
+                    which = "parent"
+                elif self.path.exists() and os.path.samefile(fd, self.path):
+                    which = "output"
+                if which == failing:
+                    raise OSError("sync failed")
+            sync(fd)
+
+        for failing in ("stage", "output", "parent"):
+            with self.subTest(directory=failing):
+                self.path = self.path.parent / failing
+                with patch.object(os, "fsync", side_effect=fail_sync):
+                    with self.assertRaisesRegex(OSError, "sync failed"):
+                        bundle.capture(self.path, platform="codex_cloud", revision=REVISION)
+                if failing == "stage":
+                    self.assertFalse(self.path.exists())
+                else:
+                    self.assertEqual(bundle.verify(self.path)["tested_revision"], REVISION)
+                    with self.assertRaises(FileExistsError):
+                        bundle.capture(self.path, platform="codex_cloud", revision=REVISION)
