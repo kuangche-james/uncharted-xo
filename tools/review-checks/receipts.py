@@ -251,7 +251,7 @@ def _inline_by_review(comments, problems):
     return by_review
 
 
-def _public_reviews(reviews, head, problems):
+def _public_reviews(reviews, head, started, ended, selected, problems):
     """Verify the account and both revision markers before reading any findings."""
     bad = []
     for position, item in enumerate(reviews, 1):
@@ -262,24 +262,32 @@ def _public_reviews(reviews, head, problems):
             login = user["login"]
             if not isinstance(login, str) or not login.strip():
                 raise ValueError()
-            if login != CODEX or item["commit_id"] is None:
+            if login != CODEX:
                 continue
-            if not re.fullmatch(r"[a-f0-9]{40}", item["commit_id"]):
-                raise ValueError()
-            if item["commit_id"] != head:
+            commit = item.get("commit_id")
+            if isinstance(commit, str) and re.fullmatch(r"[a-f0-9]{40}", commit) and commit != head:
                 continue
-            body, at, review_id = item["body"], item["submitted_at"], item["id"]
-            if type(review_id) is not int or not 0 < review_id < 2**63 or not isinstance(body, str):
-                raise ValueError()
-            if MARKER not in body or _about(body, item["commit_id"], head):
+            # Any reliable exclusion suffices, even if other fields are unreadable.
+            review_id = item.get("id")
+            valid_id = type(review_id) is int and 0 < review_id < 2**63
+            if selected and valid_id and selected != f"pull_request_review/{review_id}":
                 continue
+            body = item.get("body")
+            if isinstance(body, str) and (MARKER not in body or _about(body, None, head)):
+                continue
+            at = item["submitted_at"]
             if not UTC.fullmatch(at):
                 raise ValueError()
             at = datetime.fromisoformat(at)
+            if at > ended or (not selected and not started <= at <= started + LIMIT):
+                continue
+            # A matching body makes this a candidate, but cannot prove its revision.
+            if not valid_id or not isinstance(body, str) or commit != head:
+                raise ValueError()
         except (KeyError, TypeError, ValueError):
             bad.append(str(position))
             continue
-        yield review_id, at
+        yield review_id
     if bad:
         problems.append("unreadable reviews at positions " + ", ".join(bad))
 
@@ -306,15 +314,8 @@ def public_findings(github, number, record, summary, problems):
     ended = datetime.fromisoformat(record["ended_at"])
     by_review = None
     reviews = github.pull_request_reviews(number)
-    for review_id, at in _public_reviews(reviews, record["head_sha"], problems):
+    for review_id in _public_reviews(reviews, record["head_sha"], started, ended, selected, problems):
         reference = f"pull_request_review/{review_id}"
-        if at > ended:
-            continue
-        if selected:
-            if reference != selected:
-                continue
-        elif not started <= at <= started + LIMIT:
-            continue
         if by_review is None:
             by_review = _inline_by_review(github.inline_comments(number), problems)
         comments = by_review.get(review_id, [])
