@@ -88,10 +88,24 @@ def reconcile(payload, observed):
     originals = _ordered(expected)
     if not _readable(observed):
         return {"state": "unverifiable"}
-    if len(observed["resourceSpans"]) != 1:
+    if not 1 <= len(observed["resourceSpans"]) <= len(originals):
         return {"state": "partial"}
     try:
         actual = deepcopy(observed)
+        groups = actual["resourceSpans"]
+        if len(groups) == 2:
+            # Jaeger v3 can keep one resource group per POST. Only combine
+            # groups with identical metadata and one span apiece.
+            left, right = groups[0], deepcopy(groups[1])
+            for group in (left, right):
+                if len(_ordered({"resourceSpans": [group]})) != 1:
+                    return {"state": "partial"}
+            first = left["scopeSpans"][0].pop("spans")
+            second = right["scopeSpans"][0].pop("spans")
+            if left != right:
+                return {"state": "partial"}
+            left["scopeSpans"][0]["spans"] = first + second
+            groups.pop()
         spans = _ordered(actual)
     except RecursionError:
         return {"state": "unverifiable"}

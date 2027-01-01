@@ -217,6 +217,25 @@ class Replay(unittest.TestCase):
         self.assertNotIn("usage", repeated)
         self.assertEqual(len(self.store.sent), 2)
 
+    def test_jaeger_returns_separate_resource_groups_for_separate_posts(self):
+        from copy import deepcopy
+        from trace_replay import reconcile
+
+        payload = (self.path / "traces.otlp.jsonl").read_bytes()
+        observed = self.store.trace
+        root, = observed["resourceSpans"]
+        child = deepcopy(root)
+        observed["resourceSpans"].append(child)
+        root["scopeSpans"][0]["spans"].pop()
+        child["scopeSpans"][0]["spans"].pop(0)
+        self.assertEqual(reconcile(payload, observed)["state"], "verified")
+        child["scopeSpans"][0]["scope"]["name"] = "other"
+        self.assertEqual(reconcile(payload, observed)["state"], "partial")
+        child["scopeSpans"][0]["scope"]["name"] = "uncharted_xo.review"
+        child["resource"]["attributes"].pop(0)
+        self.assertEqual(reconcile(payload, observed)["state"], "partial")
+        self.assertEqual(reconcile(payload, {"resourceSpans": [root, root]})["state"], "partial")
+
     def test_rebuilds_one_ordered_history_from_two_independent_queries(self):
         result = replay(self.path, self.receipt, self.store)
         self.assertEqual(result["state"], "verified")
