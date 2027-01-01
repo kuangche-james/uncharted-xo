@@ -8,9 +8,11 @@ import hashlib
 import json
 import os
 import re
+import signal
 import sys
 import time
 from collections import Counter
+from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
 from typing import NamedTuple
@@ -573,9 +575,15 @@ def mark_sealed(github, number: int, reviewer: str, attempt: dict, sealed: str) 
 
 def collect(github, number: int, reviewer: str, attempt: dict) -> str | None:
     """The result that the PR holds for this attempt, or None while it may still come."""
+    _, text = _poll(github, number, reviewer, attempt)
+    return text
+
+
+def _poll(github, number: int, reviewer: str, attempt: dict) -> tuple[dict, str | None]:
+    """Keep the open check with its result so the last poll can settle a deadline."""
     run = _open_check(github, number, reviewer, attempt)
     found = find_result(github, number, run, _valid)
-    return None if found is None else json.dumps(found)
+    return run, None if found is None else json.dumps(found)
 
 
 def release(github, number: int, head_sha: str) -> list[dict] | None:
@@ -701,23 +709,49 @@ def inert(text: str) -> str:
     return kept.replace("@", "@\N{ZERO WIDTH SPACE}")
 
 
+@contextmanager
+def _limit_lookup(until: float):
+    """Interrupt even a paginated lookup on the Linux receipt runner."""
+
+    def expired(*_):
+        sys.exit("::error::GitHub did not finish the lookup before the deadline.")
+
+    previous = signal.signal(signal.SIGALRM, expired)
+    try:
+        remaining = until - time.monotonic()
+        if remaining <= 0:
+            expired()
+        signal.setitimer(signal.ITIMER_REAL, remaining)
+        yield
+        if time.monotonic() >= until:
+            expired()
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+
+
 def _wait(github, number: int, reviewer: str, attempt: dict) -> str:
     """Bound this job's polling even when the review has no start time."""
     give_up = time.monotonic() + (LIMIT + timedelta(minutes=2)).total_seconds()
-    pending = False
+    last_check = None
     while time.monotonic() < give_up:
         try:
-            if text := collect(github, number, reviewer, attempt):
+            with _limit_lookup(give_up):
+                last_check, text = _poll(github, number, reviewer, attempt)
+            if text:
                 return text
-            pending = True
         except OSError as error:  # GitHub didn't answer, which says nothing about the review
-            pending = False
+            last_check = None
             print(f"::warning::{error}")
         remaining = give_up - time.monotonic()
         if remaining > 0:
             time.sleep(min(POLL, remaining))
-    if pending:
-        return json.dumps({"error": "failed", "why": "GitHub did not list the result in time"})
+    if last_check:
+        record = record_of(last_check)
+        if record["started_at"] is None:
+            return json.dumps({"error": "failed", "why": "GitHub did not list the result in time"})
+        if elapsed(github, record) >= LIMIT:
+            return json.dumps({"error": "timed_out"})
     sys.exit("::error::GitHub gave no usable answer before the deadline.")
 
 

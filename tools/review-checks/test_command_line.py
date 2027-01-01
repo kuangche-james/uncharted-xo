@@ -6,6 +6,7 @@ import os
 import tempfile
 import unittest
 from contextlib import redirect_stdout
+from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -103,6 +104,34 @@ class LaggingChecks(PublishJob):
                 shown = check(self.hub, "Antigravity")
                 self.assertEqual(record_of(shown)["status"], "failed")
                 self.assertIn("GitHub did not list", shown["output"]["summary"])
+
+    def test_a_lookup_that_returns_after_the_job_deadline_cannot_supply_a_result(self):
+        self.hub = assigned(author="claude")
+        body = session_result({"attempt": "antigravity"})
+        job = self.start_job(body)
+
+        def listing(number):
+            self.waits.append(17 * 60 + 1)
+            return [comment(body)]
+
+        self.hub.issue_comments = listing
+        with self.assertRaisesRegex(SystemExit, "deadline"):
+            self.run_command(job, "wait", "result")
+        self.assertFalse((self.folder / "result").exists())
+
+    def test_a_started_review_can_reach_its_deadline_during_the_last_sleep(self):
+        self.hub = assigned(author="claude")
+        job = self.start_job("/start-review antigravity")
+        self.hub.clock -= timedelta(seconds=125)
+
+        def sleep(seconds):
+            self.waits.append(seconds)
+            self.hub.clock += timedelta(seconds=seconds)
+
+        publisher.time.sleep.side_effect = sleep
+        self.run_command(job, "wait", "result")
+        self.assertEqual(self.run_command(job, "seal", "result", "sealed"), {})
+        self.assertEqual(record_of(check(self.hub, "Antigravity"))["status"], "timed_out")
 
     def test_a_failed_listing_is_not_evidence_of_a_missing_submission(self):
         self.hub = assigned(author="claude")
