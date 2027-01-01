@@ -174,15 +174,20 @@ def test_a_short_append_leaves_no_part_of_a_line_behind(
 
 
 @pytest.mark.parametrize(
-    "nested",
-    [b"[" * 10_000 + b"]" * 10_000, b'{"a":' * 10_000 + b"1" + b"}" * 10_000],
-    ids=["array", "object"],
+    "bad_line",
+    [
+        pytest.param(b"[" * 10_000 + b"]" * 10_000, id="deep-array"),
+        pytest.param(b'{"a":' * 10_000 + b"1" + b"}" * 10_000, id="deep-object"),
+        pytest.param(b'{"kind":', id="invalid-json"),
+        pytest.param(b'{"kind":"\xff"}', id="invalid-utf8"),
+        pytest.param(b'["commit"]', id="not-an-object"),
+    ],
 )
-def test_a_line_nested_too_deeply_to_decode_costs_only_itself(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture, nested: bytes
+def test_an_unreadable_surface_log_line_costs_only_itself(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, bad_line: bytes
 ) -> None:
     path = tmp_path / "surface_log.jsonl"
-    text = b'{"kind": "first"}\n' + nested + b'\n{"kind": "last"}\n'
+    text = b'{"kind": "first"}\n' + bad_line + b'\n{"kind": "last"}\n'
     path.write_bytes(text)
 
     assert list(read_lines(path)) == [{"kind": "first"}, {"kind": "last"}]

@@ -282,18 +282,20 @@ class Session(unittest.TestCase):
         hub, attempt = self.ask()
         body = session_result(attempt, "P1")
         hub.comments = [
-            {},
-            comment(body, user={}),
-            comment(body, performed_via_github_app={"id": float(ANTIGRAVITY["id"])}),
-            comment(body, created_at=[], updated_at=[]),
             comment(session_result(attempt, sha=PUSHED), id=61),
+            {},
+            comment(body, id=63, user={}),
+            comment(body, id=64, performed_via_github_app={"id": float(ANTIGRAVITY["id"])}),
+            comment(body, id=65, created_at=[], updated_at=[]),
         ]
         with redirect_stderr(io.StringIO()) as warnings:
             self.assertIsNone(collect(hub, 300, "antigravity", attempt))
-            self.assertIn("unreadable issue comments at positions 1, 2, 3, 4", warnings.getvalue())
-            hub.comments.append(comment(session_result(attempt, "P2"), id=62))
+            self.assertIn("unreadable issue comments at positions 2, 3, 4, 5", warnings.getvalue())
+            hub.comments.append(comment(session_result(attempt, "P2"), id=66))
             record = finish(hub, "antigravity", attempt)
-        self.assertEqual((record["execution_ref"], record["minor_findings"]), ("issue_comment/62", 1))
+        self.assertEqual((record["execution_ref"], record["minor_findings"]), ("issue_comment/66", 1))
+        summary = check(hub, "Antigravity")["output"]["summary"]
+        self.assertIn("`issue_comment/61`: it is for another revision", summary)
 
     def test_antigravity_can_submit_once_through_its_app(self):
         hub, attempt = self.ask("codex")
@@ -534,6 +536,17 @@ class OneComment(unittest.TestCase):
                 self.assertIn(reason, check(hub, "Antigravity")["output"]["summary"])
                 corrected = finish(hub, "antigravity", self.hand_in(hub, "P2"))
                 self.assertEqual(corrected["status"], "completed")
+
+    def test_one_invalid_finding_invalidates_the_entire_submission(self):
+        # Counting the readable subset would understate what the reviewer reported.
+        hub = assigned(author="claude")
+        attempt = self.hand_in(hub, "P1", "P9", "P2")
+        record = finish(hub, "antigravity", attempt)
+
+        self.assertEqual(record["status"], "failed")
+        self.assertIsNone(record["major_findings"])
+        self.assertIsNone(record["minor_findings"])
+        self.assertIn("agreed form", check(hub, "Antigravity")["output"]["summary"])
 
     def test_a_result_that_cannot_count_ends_at_once_and_can_be_corrected(self):
         attempt = {"attempt": "antigravity"}
