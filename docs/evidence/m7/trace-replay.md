@@ -132,15 +132,15 @@ the same local host and synthetic inputs. Follow the procedure above, adding
 lifetime. Run the offline suite separately from the repository root with
 `python3 -B -m unittest discover -s tools/evidence -p test_trace_replay.py`.
 
-On Codex Cloud at [f1234c4](https://github.com/kuangche-james/uncharted-xo/commit/f1234c478b449e83f6e0a972d991b53e9c3c14a2),
-31 offline tests passed. Both modes exited zero on the pinned Jaeger host.
+On Codex Cloud at [5f04b05](https://github.com/kuangche-james/uncharted-xo/commit/5f04b05497ccbb0c2010ec1cc6b95c095e982a6c),
+33 offline tests passed. Both modes exited zero on the pinned Jaeger host.
 These are single interrupted runs. Each source contains two spans.
 
 | Scenario | Source events | Events read | Spans read | Missing | Replay ms |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Completed | 10 | 10 | 2 | 0 | 359.4 |
-| Outage | 8 | 8 | 2 | 0 | 397.5 |
-| Quota | 10 | 10 | 2 | 0 | 359.2 |
+| Completed | 10 | 10 | 2 | 0 | 372.1 |
+| Outage | 8 | 8 | 2 | 0 | 355.5 |
+| Quota | 10 | 10 | 2 | 0 | 356.1 |
 
 A controlled relay forwards the root, withholds the child and drops the
 acknowledgement. The caller sees a timeout. A separate reader must see
@@ -157,7 +157,9 @@ An ordinary Jaeger query cannot establish that guarantee. Recovery checks
 the remaining spans independently and revalidates the source before sending.
 Both the original request and a retry consume their slots before transmission.
 Later calls can check an uncertain retry without sending again. A verified
-trace cannot earn credit again on the same adapter.
+trace cannot earn credit again on the same adapter. If the deliberate
+second full POST is interrupted, the first copy could mask an in-flight
+duplicate. Recovery cannot verify that trial.
 
 The exercise interrupts forwarding inside one disposable session. It cannot
 recover a lost ledger after a process or host restart. No live provider,
