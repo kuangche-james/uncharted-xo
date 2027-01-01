@@ -288,11 +288,16 @@ class Session(unittest.TestCase):
             comment(body, id=64, performed_via_github_app={"id": float(ANTIGRAVITY["id"])}),
             comment(body, id=65, created_at=[], updated_at=[]),
         ]
+        expected = "::warning::unreadable issue comments at positions 2, 3, 4, 5"
         with redirect_stderr(io.StringIO()) as warnings:
             self.assertIsNone(collect(hub, 300, "antigravity", attempt))
-            self.assertIn("unreadable issue comments at positions 2, 3, 4, 5", warnings.getvalue())
-            hub.comments.append(comment(session_result(attempt, "P2"), id=66))
+        self.assertEqual(warnings.getvalue().splitlines(), [expected])
+
+        hub.comments.append(comment(session_result(attempt, "P2"), id=66))
+        with redirect_stderr(io.StringIO()) as warnings:
             record = finish(hub, "antigravity", attempt)
+        # Collection and release can each read the same comments.
+        self.assertEqual(set(warnings.getvalue().splitlines()), {expected})
         self.assertEqual((record["execution_ref"], record["minor_findings"]), ("issue_comment/66", 1))
         summary = check(hub, "Antigravity")["output"]["summary"]
         self.assertIn("`issue_comment/61`: it is for another revision", summary)

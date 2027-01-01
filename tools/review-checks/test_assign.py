@@ -100,8 +100,9 @@ class NamedByTheOwner(unittest.TestCase):
                 with redirect_stderr(io.StringIO()) as warnings:
                     assign(hub, 300)
                 self.assertEqual(rows(hub), {"Review: Claude": WAITING, "Review: Codex": WAITING})
-                self.assertIn("unreadable issue comments at positions 2", warnings.getvalue())
-                self.assertNotIn("/add-reviewer", warnings.getvalue())
+                self.assertEqual(
+                    warnings.getvalue().splitlines(), ["::warning::unreadable issue comments at positions 2"]
+                )
 
     def test_a_pr_the_table_does_not_cover_waits_until_the_owner_names_a_reviewer(self):
         for case, body in {
