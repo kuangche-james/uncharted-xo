@@ -1655,6 +1655,23 @@ Please record these three findings in the review archive with verdict_by: "owner
         self.assertEqual(result["warnings"], ["ignored unrelated review comment 70"])
         self.assertIn("issue_comment/70", str(result["problems"]))
 
+    def test_interrupted_seal_and_route_cannot_cover_different_hand_ins(self):
+        h = assigned(author="claude")
+        attempt = self.hand_in(h)
+        sealed = seal(h, 300, "antigravity", attempt, collect(h, 300, "antigravity", attempt))
+        keep(h, "antigravity", attempt, sealed)
+        push_second_commit(h)
+        finish(h, "antigravity", self.hand_in(h, sha=PUSHED))
+        mark_merged(h)
+        self.assertEqual(self.collect(h)["results"][0]["state"], "ready")
+
+        h.comments.append(comment(session_result({"attempt": "antigravity"}, "P1"), id=69))
+        output = h.runs[0]["output"]
+        output["summary"] = output["summary"].replace("issue_comment/70", "issue_comment/69")
+        report = self.collect(h, write=True)["results"][0]
+        self.assertIn("route disagrees with sealed result", str(report["problems"]))
+        self.assertFalse(list(self.folder.iterdir()))
+
     def test_refused_hand_in_then_correction_keeps_both_attempts(self):
         h = assigned(author="claude")
         missing_levels = json.dumps({"head_sha": HEAD, "findings": []})

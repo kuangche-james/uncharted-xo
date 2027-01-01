@@ -244,7 +244,16 @@ def archive(github, number: int) -> Files:
                 # Only released reviews advance the round, including clean ones.
                 submissions.append(submission)
             else:
-                interrupted.append((record, submission["result"], comment))
+                result = submission["result"]
+                if (
+                    record["reviewer"] == "antigravity"
+                    and record["started_at"] is None
+                    and ROUTE.findall(summary) != [f"submitted {result.get('reference')}"]
+                ):
+                    problems.append(
+                        f"Submission route disagrees with sealed result for attempt {attempt}."
+                    )
+                interrupted.append((record, result, comment))
 
     starts = _matching_starts(github, need_starts, events)
     for record, summary in need_starts:
