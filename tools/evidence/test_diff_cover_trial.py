@@ -526,7 +526,11 @@ class Report(unittest.TestCase):
                 self.assertEqual(self.row(f"PRs with {kind}, missing outcomes")[1], "0")
 
     def test_revision_credit_for_mutation_protection(self):
-        from diff_cover_trial import report
+        from unittest.mock import patch
+
+        # A dotted unittest invocation from the repo root omits the script directory.
+        with patch.object(sys, "path", [str(HERE), *sys.path]):
+            from diff_cover_trial import report
 
         mutation = self.gap["findings"][0]["mutations"][0]
         tested = self.gap["coverage"]["tested"]

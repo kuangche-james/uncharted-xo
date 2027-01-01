@@ -735,9 +735,12 @@ def test_revision_credit_for_late_completion_after_timeout(
     saved = json.loads((out / "report.json").read_text())
     assert next(m["attempts"] for m in saved["milestones"] if m["milestone"] == 5) == attempts
     markdown = (out / "report.md").read_text()
-    section = markdown.split("## Milestone Attempts & Rates\n")[1].split("\n## ")[0]
-    [m5] = [line for line in section.splitlines() if line.startswith("| M5 |")]
-    assert f" | {displayed} | 1/2 (0.5000) |" in m5
+    section = markdown.partition("## Milestone Attempts & Rates\n")[2].partition("\n## ")[0]
+    header, _, *rows = section.strip().splitlines()
+    [m5] = [line for line in rows if line.startswith("| M5 |")]
+    cells = dict(zip(header.split(" | "), m5.split(" | "), strict=True))
+    assert cells["Final-head rate"] == displayed
+    assert cells["Attempt rate"] == "1/2 (0.5000)"
 
 
 def test_cli_marks_unverified_merge_head_unknown(tmp_path: Path, capsys) -> None:

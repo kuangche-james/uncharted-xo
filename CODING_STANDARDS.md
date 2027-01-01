@@ -65,11 +65,9 @@ M5 examples: one malformed record rejected the whole AirBox payload (308), a lis
 
 ### Credit requires matching revisions
 
-The review report checks the recorded merge commit against the frozen PR's pinned merge and head. A late completion on an older head remains evidence of a review. Only the head at merge earns final-head credit. An unverified merge leaves the rate unknown.
+For a new measure, decide which revision the result describes and which source can establish that revision independently of the result's arrival time.
 
-The diff-cover trial checks the mutation's full revision against the added test's revision, falling back to the tested merge only when the test revision is absent. A mismatch is invalid. Protection remains unknown unless another run settles it.
-
-Both tests change only the revision and check the report and command-line output. Run them from the repository root after analytics setup. The same tests run in the analytics and review-checks CI suites.
+Run the paired checks from the repository root after analytics setup.
 
 ```sh
 (cd analytics && uv run pytest tests/test_review_report.py -k revision_credit)
