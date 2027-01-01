@@ -393,10 +393,11 @@ def run_poller(engine: PulseEngine, *, interval_seconds: float = 60.0, halt: Eve
 
 | Route | Underlying `PulseEngine` Call | Notes |
 | :--- | :--- | :--- |
+| All routes via `serve_http` | Checked before dispatch | Any `Transfer-Encoding` (including chunked, even with `Content-Length`) or an incomplete body (EOF before `Content-Length` bytes) gets `400` with a JSON `error`. A declared length over 16 KiB without `Transfer-Encoding` gets `413`. Neither changes the **Surface State** or **Surface Log**. With neither header or just `Content-Length: 0`, the body is empty |
 | `GET /kpi` | `engine.hud_readout()` | Returns serialized `HudReadout` JSON for **HUD**; its `state` carries `state_id`, which the HUD ignores |
-| `POST /filter` | `engine.set_state(district=..., layer=...)` | Validates **District** / **Layer** (`400` on invalid input); every call, even one that changes nothing, is a new **Surface Commit** whose `state_id` the response's `state` carries |
+| `POST /filter` | `engine.set_state(district=..., layer=...)` | Validates **District** / **Layer** (`400` on invalid input). Every successful call, even with an empty body, is a new **Surface Commit** whose `state_id` the response's `state` carries |
 | `GET /theme` | `engine.theme()` | Returns serialized **Theme Palette** tokens |
-| `POST /theme/reload` | `engine.set_state(reload_theme=True)` | Re-reads `colors.toml` and bumps `theme_version` in `surface_state.json`; a new **Surface Commit**, `state_id` in the response's `state` |
+| `POST /theme/reload` | `engine.set_state(reload_theme=True)` | Accepts an empty body from the `theme-set` hook. Re-reads `colors.toml` and bumps `theme_version` in `surface_state.json`. The response's `state` carries the new **Surface Commit**'s `state_id` |
 | `POST /ack` | `engine.acknowledge(state_id, session_id, applied_at)` | Body `{state_id, session_id, applied_at}`, all strings. `200 {"first": true}` for a first **Acknowledgement**, `200 {"first": false}` (writing nothing) for a repeat; `404` for an unknown `state_id`; `400` for a body that isn't a JSON object, a missing or non-string field, a `session_id` that is empty or over 64 characters, or an `applied_at` that isn't an ISO 8601 time with a UTC offset. `404` and `400` write nothing |
 | `GET /acks` | `engine.acknowledgements()` | `{"acks": [{state_id, session_id, applied_at, received_at}, ...]}`, every first **Acknowledgement**, reloaded from the **Surface Log** after a restart |
 
