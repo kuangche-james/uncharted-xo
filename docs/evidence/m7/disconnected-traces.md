@@ -8,21 +8,25 @@ for the separate platform probes.
 
 ## Recorded results
 
-The Codex Cloud run used a clean checkout of [fa9a6c9](https://github.com/kuangche-james/uncharted-xo/commit/fa9a6c9332a090b2399f8c2c5e50609f2853a528).
-A Python audit hook rejected socket operations during capture and API verification.
-The CLI rechecked each bundle in a new process. Its receipt matched the API result
-and GNU sha256sum checked all six files. The temporary bundles were removed.
+All three platforms ran the procedure below on clean Linux checkouts of
+[cedfef9](https://github.com/kuangche-james/uncharted-xo/commit/cedfef9a6fa07b70ac47b0a5d122e51740e83f9c).
+Each run passed 19 tests, verified all six file checksums per bundle and
+produced byte-identical receipts from `capture` and `check` for each scenario.
 
-| Environment | Scenario | Captured at (UTC) | Spans | Events | SHA-256 of checksums.sha256 |
-| --- | --- | --- | ---: | ---: | --- |
-| Codex Cloud | completed | 2027-01-01T09:26:37.624474788Z | 2 | 10 | `1744202288f844b9ff5e9fb79415f0c236e0b501cb6b248c2626205cf1fd4aee` |
-| Codex Cloud | outage | 2027-01-01T09:26:37.808958064Z | 2 | 8 | `3daa63a392afa0bc544f60f64d3edab640c6185efccdd6b97850f8512762cb47` |
-| Codex Cloud | quota | 2027-01-01T09:26:37.987582638Z | 2 | 10 | `1781ece5183c3d4c840c7f5d1902edb1cedb6ccc4ba3f2e422a6a563f86f4e27` |
+| Platform and sanitized receipts | Python | Completed | Outage | Quota |
+| --- | --- | --- | --- | --- |
+| [Codex Cloud](https://github.com/kuangche-james/uncharted-xo/pull/471#issuecomment-8278262378) | 3.12.14 | 10 events | 8 events | 10 events |
+| [Claude Code Cloud](https://github.com/kuangche-james/uncharted-xo/pull/471#issuecomment-8278306108) | 3.12.3 | 10 events | 8 events | 10 events |
+| [Antigravity Remote Agent](https://github.com/kuangche-james/uncharted-xo/pull/471#issuecomment-8278445643) | 3.12.16 | 10 events | 8 events | 10 events |
 
-Claude Code Cloud and Antigravity Remote Agent runs are pending. Tests exercise
-all three platform declarations. A declaration cannot attest where code ran.
-The revision and platform come from the caller. A checksum detects changes
-relative to a trusted receipt, but cannot establish provenance by itself.
+Each bundle contained two spans. The linked receipts include the capture
+times, tested revision and SHA-256 digest of each checksum file. The platform
+and revision come from the caller. A checksum detects changes relative to
+a trusted receipt but cannot establish provenance by itself.
+
+An earlier Codex Cloud run on [fa9a6c9](https://github.com/kuangche-james/uncharted-xo/commit/fa9a6c9332a090b2399f8c2c5e50609f2853a528)
+also blocked socket operations with a Python audit hook during capture and
+API verification. The CLI rechecked each bundle in a separate process.
 
 ## Repeat on each platform
 
