@@ -37,6 +37,21 @@ class Rebuild(unittest.TestCase):
         self.start = time.time_ns() - DAY
         self.source = rebuild.Retention(self.root, "codex_cloud", REVISION, self.start)
 
+    def test_invalid_capture_time_never_publishes_a_bundle(self):
+        from unittest.mock import patch
+        import trace_bundle
+
+        path = self.root / "bundle"
+        with patch("time.time_ns", return_value=self.start):
+            for stamp in (self.start - 30 * DAY, self.start + 1):
+                with self.subTest(stamp=stamp), self.assertRaises(ValueError):
+                    trace_bundle.capture(path, platform="codex_cloud", revision=REVISION,
+                                         captured_ns=stamp)
+                self.assertFalse(path.exists())
+            trace_bundle.capture(path, platform="codex_cloud", revision=REVISION,
+                                 captured_ns=self.start - 30 * DAY + 1)
+        self.assertTrue(path.is_dir())
+
     def test_expiry_removes_stopped_copies_at_original_capture_deadlines(self):
         diagnostic = self.source.capture(diagnostic=True)
         old = self.source.capture()
@@ -58,7 +73,7 @@ class Rebuild(unittest.TestCase):
         revoked = self.source.capture()
         keep = self.source.capture()
         erased = self.source.capture()
-        self.source.advance(self.start + DAY, revoked={revoked}, erased={erased})
+        self.source.advance(self.start + DAY, revoked=iter([revoked]), erased=iter([erased]))
         self.assertEqual(len(list(self.root.iterdir())), 1)
         self.source.advance(self.start + 2 * DAY)
         self.assertEqual(set(self.source.inventory()), {keep})
@@ -66,17 +81,19 @@ class Rebuild(unittest.TestCase):
     def test_failed_removal_blocks_recovery_and_clock_rollback(self):
         from unittest.mock import patch
 
-        trace = self.source.capture()
+        revoked = self.source.capture()
+        keep = self.source.capture()
+        erased = self.source.capture()
         with patch("shutil.rmtree", side_effect=OSError("private")):
             with self.assertRaises(OSError):
-                self.source.advance(self.start + DAY, erased={trace})
+                self.source.advance(self.start + DAY, revoked={revoked}, erased={erased})
         with self.assertRaises(ValueError):
             self.source.inventory()
         with self.assertRaises(ValueError):
             self.source.advance(self.start)
         self.source.advance(self.start + DAY)
-        self.assertEqual(self.source.inventory(), {})
-        self.assertFalse(list(self.root.iterdir()))
+        self.assertEqual(set(self.source.inventory()), {keep})
+        self.assertEqual(len(list(self.root.iterdir())), 1)
 
     def test_rebuild_compares_the_new_store_with_only_the_surviving_inventory(self):
         self.source.capture()
@@ -224,6 +241,17 @@ class Command(unittest.TestCase):
         host.assert_not_called()
 
 
+    def test_incomplete_read_reports_expected_and_observed_counts(self):
+        from unittest.mock import patch
+        from test_trace_replay import local_host
+
+        store = Store()
+        store.read_all = lambda: []
+        with patch("host.check.run", side_effect=local_host), patch("trace_rebuild.Jaeger", return_value=store):
+            self.assertEqual(self.invoke(), (1, {
+                "state": "partial", "observation": "expected 5 traces, read 0 resources",
+            }))
+
     def test_cli_distinguishes_bad_records_from_no_independent_proof(self):
         from unittest.mock import patch
         from test_trace_replay import local_host
@@ -238,7 +266,7 @@ class Command(unittest.TestCase):
 
         for unavailable, expected in (
             (False, {"state": "partial", "records": ["resource 1", "resource 3"]}),
-            (True, {"state": "unverifiable"}),
+            (True, {"state": "unverifiable", "observation": "inventory read timed out"}),
         ):
             with self.subTest(unavailable=unavailable), \
                  patch("host.check.run", side_effect=local_host), \
@@ -309,3 +337,21 @@ class Query(unittest.TestCase):
                 with self.assertRaises(rebuild.Gap) as gap:
                     rebuild.restore(source, store, previous="old")
                 self.assertEqual(gap.exception.result["state"], state)
+
+    def test_ambiguous_result_cannot_hide_an_excluded_resource(self):
+        from unittest.mock import patch
+
+        store = rebuild.Jaeger(4318, 16686, "writer", "reader")
+        replies = [(200, b'{"services":["missing-service-name"]}'),
+                   (200, b'{"result":{"resourceSpans":[{}],"resource_spans":[{}]}}')]
+        with patch("host.check.request", side_effect=replies), self.assertRaises(ValueError):
+            store.read_all()
+
+    def test_late_decoding_cannot_prove_an_empty_inventory(self):
+        from unittest.mock import patch
+
+        store = rebuild.Jaeger(4318, 16686, "writer", "reader")
+        with patch("trace_replay.monotonic", side_effect=[0, 1, 2, 6]), \
+             patch("host.check.request", return_value=(200, b'{"services":[]}')):
+            with self.assertRaises(TimeoutError):
+                store.read_all()

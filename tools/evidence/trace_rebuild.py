@@ -22,9 +22,11 @@ Jaeger = trace_replay.Jaeger
 class Gap(ValueError):
     """Only record positions, never payloads or upstream errors, may leave the trial."""
 
-    def __init__(self, state, records=()):
+    def __init__(self, state, records=(), *, observation=None):
         super().__init__(", ".join(records))
         self.result = {"state": state}
+        if observation:
+            self.result["observation"] = observation
         if records:
             self.result["records"] = records
 
@@ -60,11 +62,12 @@ class Retention:
     def advance(self, now_ns, *, revoked=(), erased=()):
         if type(now_ns) is not int or now_ns < self.now_ns:
             raise ValueError("invalid clock")
+        excluded = set(revoked).union(erased)
         self.now_ns = now_ns
         # Remember the whole exclusion set before attempting any deletion.
         self._pending.update(
             trace for trace, (_, _, deadline) in self._copies.items()
-            if now_ns >= deadline or trace in revoked or trace in erased
+            if now_ns >= deadline or trace in excluded
         )
         for trace in sorted(self._pending):
             folder, _, _ = self._copies[trace]
@@ -95,6 +98,7 @@ class Retention:
 def _compare(expected, observed):
     if not isinstance(observed, list):
         raise Gap("unverifiable")
+    count = len(expected)
     spans = events = 0
     bad = []
     for position, resource in enumerate(observed, 1):
@@ -110,13 +114,18 @@ def _compare(expected, observed):
         spans += len(resource["scopeSpans"][0]["spans"])
         events += len(result["history"])
     if bad or expected:
-        raise Gap("partial", bad)
+        observation = None
+        if count != len(observed):
+            observation = f"expected {count} traces, read {len(observed)} resources"
+        raise Gap("partial", bad, observation=observation)
     return {"traces": len(observed), "spans": spans, "events": events}
 
 
-def _read(query):
+def _read(query, stage):
     try:
         return query()
+    except TimeoutError:
+        raise Gap("unverifiable", observation=f"{stage} timed out") from None
     except trace_replay.UnexpectedService:
         raise Gap("partial") from None
     except (OSError, ValueError, HTTPException):
@@ -127,7 +136,7 @@ def restore(source, destination, *, previous):
     """Compare the entire new store with the verified, eligible inventory."""
     instance = destination.instance
     if (not isinstance(instance, str) or not instance.strip() or instance == previous
-            or destination.ledger or not _read(destination.empty)):
+            or destination.ledger or not _read(destination.empty, "empty store check")):
         raise ValueError("expected a fresh, empty destination")
     expected = source.inventory()
     key = instance, destination.namespace
@@ -143,7 +152,7 @@ def restore(source, destination, *, previous):
         destination.submit(payload)
     check_current()
     try:
-        observed = _read(destination.read_all)
+        observed = _read(destination.read_all, "inventory read")
         check_current()
         counts = _compare(expected, observed)
     except Gap as error:

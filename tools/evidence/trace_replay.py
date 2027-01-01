@@ -324,7 +324,10 @@ class Jaeger:
             raise TimeoutError
         if status != 200:
             raise ValueError("inventory unavailable")
-        return _reply(body)
+        reply = _reply(body)
+        if monotonic() > deadline:
+            raise TimeoutError
+        return reply
 
     def _services(self, deadline):
         reply = self._query("/api/v3/services", deadline)
@@ -348,7 +351,8 @@ class Jaeger:
             "&query.start_time_min=1970-01-01T00:00:00Z"
             "&query.start_time_max=2100-01-01T00:00:00Z&query.num_traces=9", deadline,
         )
-        if reply.keys() != {"result"} or not _readable(reply["result"]):
+        if (reply.keys() != {"result"} or not _readable(reply["result"])
+                or reply["result"].keys() != {"resourceSpans"}):
             raise ValueError("missing trace inventory")
         return reply["result"]["resourceSpans"]
 
