@@ -1,6 +1,6 @@
 # Coding standards
 
-Read when writing a script, a test that runs Git, or any code that saves a result, measures time or reads a batch of records (`docs/agents/sdlc.md` step 2), and when reviewing one (step 4: the Standards axis of `mattpocock-skills:code-review` reads this file). Each rule covers a kind of real bug that reviewers found again and again: the shell rules in M3 (`docs/retros/m3-reviewers.md` § Recurring classes), the next two in M4 (`docs/retros/m4.md`), and the last two in M5 (`docs/retros/m5.md`). Cite the rule by its heading.
+Read when writing a script, a test that runs Git, or any code that saves a result, measures time or reads a batch of records (`docs/agents/sdlc.md` step 2), and when reviewing one (step 4: the Standards axis of `mattpocock-skills:code-review` reads this file). Each rule covers a kind of real bug that reviewers found again and again: the shell rules in M3 (`docs/retros/m3-reviewers.md` § Recurring classes), the next two in M4 (`docs/retros/m4.md`), two in M5 (`docs/retros/m5.md`) and the review rule in M6 (`docs/retros/m6.md`). Cite the rule by its heading.
 
 `tools/shell/shell-lint` checks the parts a script can tell, in CI and locally, and its errors name the fix. What it can't tell is yours to judge:
 
@@ -13,6 +13,7 @@ Read when writing a script, a test that runs Git, or any code that saves a resul
 | [Elapsed time comes from a clock that can't be set](#elapsed-time-comes-from-a-clock-that-cant-be-set) | Nothing yet ([#199](https://github.com/kuangche-james/uncharted-xo/issues/199)) | All of it |
 | [A bad record costs only itself](#a-bad-record-costs-only-itself) | Nothing | All of it |
 | [Tests never touch the caller's Git setup](#tests-never-touch-the-callers-git-setup) | Fast checks: `tools/fast-checks/run.py` runs every suite with `GIT_DIR` and `GIT_INDEX_FILE` set to a throwaway repository, and fails one that changes it | Git's other variables; Git calls that only read; a test that clears the variables and then works in this repository; the Arch checks, which the fast checks leave out; the `git -c` settings |
+| [Count released reviews once](#count-released-reviews-once) | Offline publisher, batch CLI, audit and report tests in `tools/review-checks/` and `tools/evidence/` | Whether a new publication route proves release and ties each receipt to the right attempt |
 
 A line that is right as it stands ends in `# shell-lint: allowed, REASON`; without a reason it still fails.
 
@@ -67,3 +68,39 @@ M5 examples: one malformed record rejected the whole AirBox payload (308), a lis
 Git can set `GIT_DIR` and similar variables for its hooks, and they override the folder a command runs in, `git -C` included. A test that runs Git, or runs code that does, first clears every variable whose name starts with `GIT_`: `unset "${!GIT_@}"` in a bats `setup`, or in Python an `env` without them for every child process. It works only in a temporary repository, and passes its own `user.name`, `user.email` and `commit.gpgsign=false` with `git -c` when it commits.
 
 M5 examples: with `GIT_DIR` set, the tests committed their fixtures to the caller's repository (291, 316).
+
+### Count released reviews once
+
+Keep every attempt, including the original when a review is replaced or retried. Count a round on release, even for a clean review. A seal alone cannot advance the round in a finding's source ID. Check decisions against those IDs before renumbering. Flag public findings left unsealed for reconciliation. For tied timestamps, use the attempt sequence and put pending before terminal events. Keep ambiguous evidence visible.
+
+Run the offline suites from the repository root as in `review-checks-ci.yml`.
+
+```bash
+python3 -B -m unittest discover -s tools/evidence -v
+python3 -B -m unittest discover -s tools/review-checks -v
+```
+
+Run this comparison in Bash from the repository root with local history for #431. It copies tests into a temporary snapshot and adapts the fake milestone lookup and output path to the old M6 interface. CI needs only the current checkout.
+
+```bash
+(
+set -eo pipefail
+old=$(mktemp -d)
+git archive 979cfa5 tools docs | tar -x -C "$old"
+cp tools/evidence/test_{production_report,pilot,pilot_trial}.py "$old/tools/evidence/"
+cp tools/review-checks/test_publisher.py "$old/tools/review-checks/"
+sed -e 's/def end(self, milestone):/def end(self, milestone=6):/' \
+    -e 's/"REVIEWS", self.folder/"FOLDER", self.folder \/ "m6"/' \
+    tools/review-checks/test_archive_batch.py > "$old/tools/review-checks/test_archive_batch.py"
+set +e  # See both suites even when the historical cases fail.
+for tree in "$old" "$PWD"; do
+    echo "Testing $tree"
+    (cd "$tree/tools/review-checks" && python3 -B -m unittest test_archive_batch \
+        -k only_releases_advance -k one_comment_replacement -k push_before_sealing -k cli_reconciles)
+    (cd "$tree/tools/evidence" && python3 -B -m unittest test_production_report test_pilot test_pilot_trial \
+        -k tied_completion -k same_second)
+done
+)
+```
+
+All eight cases failed on `979cfa5`. The batch requested round 3 instead of 2 (#418), rejected the replaced submission (#419) and missed public review 81 in collection and CLI output (#438). The readers lost completions or timeouts when the pending row came last (#421). The second run should pass all eight tests on the corrected code.

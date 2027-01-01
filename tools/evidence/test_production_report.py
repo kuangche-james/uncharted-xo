@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from production_report import build_report, coverage, render_markdown, review_slot
-from review_attempts import read_jsonl
+from review_attempts import read_jsonl, write_jsonl
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -30,6 +30,27 @@ class ProductionReport(unittest.TestCase):
                     (events[2]["attempt_id"], "timed_out"),
                     (events[4]["attempt_id"], "completed"),
                 ],
+            )
+
+    def test_tied_completion_keeps_an_ambiguous_receipt_visible(self):
+        rows = read_jsonl((ROOT / "docs/reviews/m5/pr-307.attempts.jsonl").read_text())
+        start, done = [r for r in rows if r["reviewer"] == "claude"]
+        start["captured_at"] = done["captured_at"]
+        unmatched = dict(
+            done,
+            event_id="00000000-0000-4000-8000-0000000000e3",
+            attempt_id="00000000-0000-4000-8000-0000000000a3",
+            status="ambiguous",
+            attempt_number=None,
+            major_findings=None,
+        )
+        for order in ([start, done, unmatched], [unmatched, done, start]):
+            events = read_jsonl(write_jsonl(order))
+            slot = review_slot("claude", done["head_sha"], events)
+            self.assertEqual(slot["outcome"], "completed")
+            self.assertCountEqual(
+                [(a["id"], a["status"]) for a in slot["attempts"]],
+                [(done["attempt_id"], "completed"), (unmatched["attempt_id"], "ambiguous")],
             )
 
     def test_frozen_selection_uses_merge_order_including_intervening_fix(self):
