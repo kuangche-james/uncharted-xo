@@ -186,8 +186,12 @@ def unsealed_findings(github, record, summary, problems):
         return
     if chosen.startswith("issue_comment/"):
         return
-    started = datetime.fromisoformat(record["started_at"])
-    ended = datetime.fromisoformat(record["ended_at"])
+    if not chosen:
+        if record["ended_at"] is None:
+            problems.append(f"Missing end time for attempt {record['attempt_id']}.")
+            return
+        started = datetime.fromisoformat(record["started_at"])
+        ended = datetime.fromisoformat(record["ended_at"])
     number, head = record["pull_request"], record["head_sha"]
     for position, review in enumerate(github.pull_request_reviews(number), 1):
         try:

@@ -674,9 +674,9 @@ class Batch(unittest.TestCase):
         self.assertIn("missing start artifact", problems)
         self.assertIn("pull_request_review/81", problems)
 
-    def interrupted_request(self):
+    def interrupted_request(self, command="@codex review"):
         h = assigned()
-        attempt = begin(h, "@codex review")
+        attempt = begin(h, command)
         h.clock += timedelta(minutes=5)
         h.reviews.append(finding_receipt("P3"))
         finish_after_push(h)
@@ -717,6 +717,21 @@ class Batch(unittest.TestCase):
                 problems = str(self.collect(h)["results"][0]["problems"])
                 self.assertIn("comment at position 1", problems)
                 self.assertIn("pull_request_review/81", problems)
+
+    def test_missing_end_limits_only_requests_that_need_a_time_window(self):
+        for command in ("@codex review", "/accept-review codex pull_request_review/81"):
+            with self.subTest(command=command):
+                h, output, attempt = self.interrupted_request(command)
+                output["text"] = output["text"].replace(
+                    '"ended_at":"2030-01-01T12:05:05Z"', '"ended_at":null'
+                )
+                problems = str(self.collect(h)["results"][0]["problems"])
+                self.assertIn(attempt, problems)
+                if command.startswith("/accept-review"):
+                    self.assertIn("pull_request_review/81", problems)
+                else:
+                    self.assertIn("end time", problems)
+                    self.assertNotIn("pull_request_review/81", problems)
 
     def test_native_finding_posted_before_supersession_needs_reconciliation(self):
         h = assigned()
