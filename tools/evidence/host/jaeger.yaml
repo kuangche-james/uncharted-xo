@@ -1,0 +1,42 @@
+# Only the OTLP HTTP receiver and the read-only query service are needed.
+service:
+  extensions: [basicauth/write, basicauth/read, jaeger_storage, jaeger_query]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      exporters: [jaeger_storage_exporter]
+  telemetry:
+    metrics:
+      level: none
+extensions:
+  basicauth/write:
+    htpasswd:
+      file: writer
+  basicauth/read:
+    htpasswd:
+      file: reader
+  jaeger_storage:
+    backends:
+      demo:
+        memory:
+          max_traces: 10
+  jaeger_query:
+    enable_tracing: false
+    storage:
+      traces: demo
+    http:
+      endpoint: "127.0.0.1:${env:QUERY_PORT}"
+      auth: {authenticator: basicauth/read}
+    grpc:
+      endpoint: "127.0.0.1:${env:GRPC_PORT}"
+      auth: {authenticator: basicauth/read}
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: "127.0.0.1:${env:OTLP_PORT}"
+        auth: {authenticator: basicauth/write}
+        max_request_body_size: 65536
+exporters:
+  jaeger_storage_exporter:
+    trace_storage: demo

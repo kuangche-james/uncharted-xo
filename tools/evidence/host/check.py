@@ -1,0 +1,285 @@
+"""Start the pinned disposable Jaeger host for the opt-in acceptance check."""
+
+import argparse
+import base64
+import errno
+import hashlib
+import json
+import os
+import secrets
+import signal
+import socket
+import subprocess
+import tempfile
+from contextlib import ExitStack
+from http.client import HTTPConnection
+from pathlib import Path
+from time import monotonic, sleep, time_ns
+
+BINARY_SHA256 = "c6cea66870096a0af23cce386f35bff5540c21786d71ac6ced3060b754ce4423"
+CONFIG = Path(__file__).with_name("jaeger.yaml").resolve()
+
+
+def credential(folder, name):
+    # This opt-in host profile pins CPython 3.12 with system bcrypt support.
+    import crypt
+
+    password = secrets.token_urlsafe(32)
+    hashed = crypt.crypt(password, crypt.mksalt(crypt.METHOD_BLOWFISH, rounds=1024))
+    require(hashed and hashed.startswith("$2"), "bcrypt unavailable")
+    (folder / name).write_text(f"{name}:{hashed}\n")
+    return "Basic " + base64.b64encode(f"{name}:{password}".encode()).decode()
+
+
+def ports():
+    with ExitStack() as stack:
+        sockets = [stack.enter_context(socket.socket()) for _ in range(3)]
+        for sock in sockets:
+            sock.bind(("127.0.0.1", 0))
+        return [sock.getsockname()[1] for sock in sockets]
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def request(port, path, *, auth=None, data=None):
+    connection = HTTPConnection("127.0.0.1", port, timeout=2)
+    headers = {"Content-Type": "application/json"}
+    if auth:
+        headers["Authorization"] = auth
+    try:
+        connection.request("GET" if data is None else "POST", path, data, headers)
+        response = connection.getresponse()
+        return response.status, response.read(1_000_000)
+    finally:
+        connection.close()
+
+
+def round_trip(ingest, query, writer, reader):
+    trace = secrets.token_hex(16)
+    root, child = secrets.token_hex(8), secrets.token_hex(8)
+    start = time_ns() - 10_000_000
+    spans = [
+        {
+            "traceId": trace,
+            "spanId": root,
+            "name": "synthetic-review",
+            "startTimeUnixNano": str(start),
+            "endTimeUnixNano": str(start + 9_000_000),
+        },
+        {
+            "traceId": trace,
+            "spanId": child,
+            "parentSpanId": root,
+            "name": "synthetic-reply",
+            "startTimeUnixNano": str(start + 2_000_000),
+            "endTimeUnixNano": str(start + 5_000_000),
+        },
+    ]
+    batch = {
+        "resource": {
+            "attributes": [
+                {"key": "service.name", "value": {"stringValue": "xo-synthetic"}},
+                {"key": "uncharted_xo.observation_kind", "value": {"stringValue": "synthetic"}},
+            ]
+        },
+        "scopeSpans": [{"spans": spans}],
+    }
+    payload = json.dumps({"resourceSpans": [batch]}).encode()
+    route = f"/api/traces/{trace}"
+    for credentials in (None, reader):
+        status, _ = request(ingest, "/v1/traces", auth=credentials, data=payload)
+        require(status == 401, "unauthorized OTLP request was not denied")
+    before = monotonic()
+    status, body = request(ingest, "/v1/traces", auth=writer, data=payload)
+    require(status == 200 and not json.loads(body).get("partialSuccess"), "OTLP rejected")
+    for credentials in (None, writer):
+        status, _ = request(query, route, auth=credentials)
+        require(status == 401, "unauthorized query was not denied")
+    while True:
+        status, body = request(query, route, auth=reader)
+        if status == 200:
+            break
+        require(status == 404 and monotonic() - before < 5, f"trace unavailable ({status})")
+        sleep(0.05)
+    elapsed = monotonic() - before
+    require(elapsed <= 5, "readback exceeded five seconds")
+    (result,) = json.loads(body)["data"]
+    require(result["traceID"] == trace, "wrong trace envelope")
+    actual = result["spans"]
+    require(len(actual) == 2 and {s["spanID"] for s in actual} == {root, child}, "wrong spans")
+    for span in actual:
+        require(span["traceID"] == trace, "wrong trace")
+        source = spans[0] if span["spanID"] == root else spans[1]
+        require(span["operationName"] == source["name"], "wrong operation")
+        parents = [
+            (r["traceID"], r["spanID"]) for r in span["references"] if r["refType"] == "CHILD_OF"
+        ]
+        require(parents == ([(trace, root)] if "parentSpanId" in source else []), "wrong parent")
+        for field, us in [
+            ("startTimeUnixNano", span["startTime"]),
+            ("endTimeUnixNano", span["startTime"] + span["duration"]),
+        ]:
+            require(abs(int(source[field]) - 1000 * us) <= 1_000_000, "time drift exceeds 1 ms")
+    return trace, round(1000 * elapsed, 1)
+
+
+def inspect(query, reader, trace):
+    from playwright.sync_api import sync_playwright
+
+    base = f"http://127.0.0.1:{query}"
+    url = f"{base}/trace/{trace}"
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(
+            executable_path="/usr/bin/chromium",
+            timeout=12_000,
+            args=["--no-proxy-server"],
+            env={"HOME": os.environ["TMPDIR"], "TMPDIR": os.environ["TMPDIR"], "PATH": os.defpath},
+        )
+        try:
+            page = browser.new_page(service_workers="block")
+            denied = page.goto(url, timeout=8000)
+            require(denied and denied.status == 401, "anonymous browser was not denied")
+            page.close()
+            page = browser.new_page(service_workers="block")
+
+            # Jaeger returns 401 without a challenge. Attach the reader header
+            # preemptively only to this origin. Never forward it on redirects.
+            def private_request(route):
+                if not route.request.url.startswith(base + "/"):
+                    route.abort()
+                    return
+                response = route.fetch(
+                    headers={"Authorization": reader}, max_redirects=0, timeout=8000
+                )
+                route.fulfill(response=response)
+
+            page.route("**/*", private_request)
+            opened = page.goto(url, timeout=25000)
+            require(opened and opened.status == 200, "reader UI failed")
+            for name in ("synthetic-review", "synthetic-reply"):
+                page.get_by_text(name, exact=True).first.wait_for(timeout=12000)
+        finally:
+            browser.close()
+
+
+def usage(supervisor):
+    # GNU timeout has one child. Read the server counters before terminating it.
+    (pid,) = subprocess.check_output(
+        ["ps", "-o", "pid=", "--ppid", str(supervisor)], text=True, timeout=2
+    ).split()
+    proc = Path("/proc") / pid
+    status = (proc / "status").read_text().splitlines()
+    peak = next(int(row.split()[1]) for row in status if row.startswith("VmHWM:"))
+    counters = (proc / "stat").read_text().split(") ", 1)[1].split()
+    cpu = sum(map(int, counters[11:13])) / os.sysconf("SC_CLK_TCK")
+    io = (proc / "io").read_text().splitlines()
+    writes = next(int(row.split()[1]) for row in io if row.startswith("write_bytes:"))
+    return {"cpu_seconds": cpu, "peak_rss_kib": peak, "storage_write_bytes": writes}
+
+
+def wait_for_ui(process, query, start):
+    while process.poll() is None and monotonic() - start < 10:
+        try:
+            status, _ = request(query, "/")
+        except ConnectionRefusedError:
+            sleep(0.05)
+            continue
+        require(status == 401, "query UI not protected")
+        return round(1000 * (monotonic() - start))
+    raise RuntimeError(f"Jaeger not ready (exit {process.poll()})")
+
+
+def stop(process, listeners):
+    start = monotonic()
+    process.terminate()
+    process.wait(timeout=15)
+    require(process.returncode == 0, f"unclean shutdown ({process.returncode})")
+    for port in listeners:
+        with socket.socket() as sock:
+            sock.settimeout(1)
+            require(sock.connect_ex(("127.0.0.1", port)) == errno.ECONNREFUSED, "listener remains")
+    return round(1000 * (monotonic() - start))
+
+
+def interrupted(signum, frame):
+    raise SystemExit(128 + signum)
+
+
+def run(binary):
+    with binary.open("rb") as stream:
+        require(
+            hashlib.file_digest(stream, "sha256").hexdigest() == BINARY_SHA256,
+            "expected Jaeger 2.23.0 linux-amd64",
+        )
+    with tempfile.TemporaryDirectory(dir="/dev/shm", prefix="xo-host-") as root:
+        folder = Path(root)
+        writer = credential(folder, "writer")
+        reader = credential(folder, "reader")
+        ingest, query, grpc = ports()
+        env = {
+            "OTLP_PORT": str(ingest),
+            "QUERY_PORT": str(query),
+            "GRPC_PORT": str(grpc),
+            "GOMEMLIMIT": "128MiB",
+            "GOMAXPROCS": "2",
+            "OTEL_TRACES_SAMPLER": "always_off",
+        }
+        start = monotonic()
+        process = subprocess.Popen(
+            [
+                "timeout",
+                "--foreground",
+                "-k",
+                "12",
+                "60",
+                "prlimit",
+                "--as=2147483648",
+                "--core=0",
+                "--fsize=0",
+                "--cpu=30",
+                str(binary),
+                "--config",
+                str(CONFIG),
+            ],
+            cwd=folder,
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        try:
+            startup = wait_for_ui(process, query, start)
+            print("ready", flush=True)
+            trace, latency = round_trip(ingest, query, writer, reader)
+            os.environ["TMPDIR"] = root
+            inspect(query, reader, trace)
+            readings = usage(process.pid)
+        finally:
+            for sig in SIGNALS:
+                signal.signal(sig, signal.SIG_IGN)
+            shutdown = stop(process, (ingest, query, grpc))
+    require(not folder.exists(), "temporary folder remains")
+    print(
+        json.dumps(
+            dict(
+                startup_ms=startup,
+                readback_ms=latency,
+                shutdown_ms=shutdown,
+                authenticated_browser=True,
+                **readings,
+            )
+        )
+    )
+
+
+SIGNALS = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("jaeger", type=Path, help="verified Jaeger 2.23.0 linux-amd64 executable")
+    args = parser.parse_args()
+    for sig in SIGNALS:
+        signal.signal(sig, interrupted)
+    run(args.jaeger.resolve())
