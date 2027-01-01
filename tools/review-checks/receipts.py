@@ -10,6 +10,7 @@ import re
 import sys
 from datetime import datetime
 from itertools import pairwise
+from urllib.parse import urlsplit
 
 from attempts import LIMIT, REPOSITORY, ROUTE, deadline, elapsed, record_of
 from review_attempts import UTC
@@ -68,7 +69,7 @@ def _comment_metadata(item) -> bool:
     login = user.get("login")
     if not isinstance(login, str) or not login.strip():
         return False
-    if login == CODEX and user["type"] != "Bot":
+    if login in (CODEX, "github-actions[bot]") and user["type"] != "Bot":
         return False
     if item["author_association"] == "OWNER":
         # Missing app provenance cannot prove that the owner typed a command.
@@ -91,7 +92,13 @@ def _comment_metadata(item) -> bool:
 
 def _usable_link(item) -> bool:
     link = item.get("html_url")
-    return isinstance(link, str) and bool(re.fullmatch(r"https://[^/\s]+/\S+", link))
+    if not isinstance(link, str) or not re.fullmatch(r"https://\S+", link):
+        return False
+    try:
+        url = urlsplit(link)
+    except ValueError:
+        return False
+    return bool(re.fullmatch(r"[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+", url.netloc) and url.path.strip("/"))
 
 
 def readable_comment(item) -> bool:

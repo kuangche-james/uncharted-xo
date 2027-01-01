@@ -1,8 +1,10 @@
 """Drive the trusted publisher against a fake GitHub and read what it sends (#237)."""
 
+import io
 import json
 import re
 import unittest
+from contextlib import redirect_stderr
 
 from assign import assign
 from attempts import record_of, stamp
@@ -178,6 +180,8 @@ class Fork(unittest.TestCase):
 
     def test_malformed_rows_neither_authorize_a_fork_nor_hide_permission(self):
         hub = assigned(fork=True)
+        self.allow(hub, html_url="https://?/x")
+        self.refuse(hub)
         self.allow(hub, created_at=None, updated_at=None)
         self.refuse(hub)
         for login in ("someone-else", "github-actions[bot]", "github-actions[Bot]", "x[bot] "):
@@ -466,8 +470,10 @@ class Sealing(unittest.TestCase):
                     del marker["user"]["type"]
                 if kind == "Bot":
                     del marker["updated_at"]
-                release(hub, 300, HEAD)
+                with redirect_stderr(io.StringIO()) as warnings:
+                    release(hub, 300, HEAD)
                 self.assertEqual(len(posted(hub)), expected)
+                self.assertIn("unreadable issue comments at positions 1", warnings.getvalue())
 
     def dies_on_completion(self, hub):
         update = hub.update_check_run
