@@ -98,6 +98,8 @@ def _codex_findings(comments: list[dict], *, original=False) -> list[dict] | Non
         priority, title, body = match.groups()
         # GitHub can move the current line after a push.
         line, initial = comment.get("line"), comment.get("original_line")
+        if original and any(type(n) is not int or n <= 0 for n in (line, initial) if n is not None):
+            return None
         found.append(
             {
                 "priority": priority,
@@ -206,17 +208,22 @@ def public_findings(github, number, record, summary, problems):
     """Look for a public Codex review even if the workflow never recorded a seal."""
     routes = ROUTE.findall(summary)
     route = routes[0] if len(routes) == 1 else ""
-    if route == "session" or route.startswith("accepted issue_comment/"):
+    if route == "session":
         return
-    if route != "codex_github" and not route.startswith("accepted pull_request_review/"):
+    if route != "codex_github" and not re.fullmatch(
+        r"accepted (issue_comment|pull_request_review)/[1-9][0-9]{0,18}", route
+    ):
         problems.append(f"Unclear Codex route for attempt {record['attempt_id']}.")
         return
+    selected = route.partition(" ")[2]
+    if selected.startswith("issue_comment/"):
+        return
     if not record["started_at"] or not record["ended_at"]:
-        problems.append(f"Missing Codex request times for attempt {record['attempt_id']}.")
+        detail = f" (requested {selected})" if selected else ""
+        problems.append(f"Missing Codex request times for attempt {record['attempt_id']}{detail}.")
         return
     started = datetime.fromisoformat(record["started_at"])
     ended = datetime.fromisoformat(record["ended_at"])
-    selected = route.partition(" ")[2]
     by_review = None
     reviews = github.pull_request_reviews(number)
     for review_id, at in _public_reviews(reviews, record["head_sha"], problems):

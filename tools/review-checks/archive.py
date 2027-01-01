@@ -8,6 +8,7 @@ import json
 import os
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 from typing import NamedTuple
 
@@ -189,6 +190,7 @@ def archive(github, number: int) -> Files:
     need_starts = []
     interrupted, clean_sources = [], set()
     attempts = set()
+    requests, unsealed = Counter(), set()
     commits, replaced = reviewed_commits(github, number)
     for head_sha in [*commits, *replaced]:
         runs = checks_of(github, number, head_sha)
@@ -215,6 +217,10 @@ def archive(github, number: int) -> Files:
                 need_starts.append((record, summary))
             completed = record["status"] == "completed"
             sealed = SEALED.search(summary)
+            if record["reviewer"] == "codex" and ROUTE.findall(summary) == ["codex_github"]:
+                requests[head_sha] += 1
+                if not sealed:
+                    unsealed.add(attempt)
             if not sealed:
                 if completed:
                     problems.append(f"Missing seal for attempt {attempt}.")
@@ -261,7 +267,12 @@ def archive(github, number: int) -> Files:
         if result["findings"] == []:
             clean_sources.add(reference or f"<!-- {MARK}{attempt} -->")
         elif not reference or not any(_same_receipt(prior, result, done) for done in submissions):
-            problems.append(f"Reconcile findings at {reference or comment} for incomplete attempt {attempt}.")
+            # A native reply has no attempt ID. During a retry it could still
+            # be answering a previous request for this revision.
+            target = f"incomplete attempt {attempt}"
+            if attempt in unsealed and requests[prior["head_sha"]] > 1:
+                target = f"multiple requests on {prior['head_sha']}"
+            problems.append(f"Reconcile findings at {reference or comment} for {target}.")
 
     rows, turns = [], {}
     for submission in sorted(submissions, key=lambda item: item["ended_at"]):
