@@ -125,12 +125,12 @@ def verify_readback(result, spans):
 def check_span(span, source):
     require(span["traceID"] == source["traceId"], "wrong trace")
     require(span["operationName"] == source["name"], "wrong operation")
-    require(isinstance(span["references"], list), "invalid references")
-    parents = [
-        (r["traceID"], r["spanID"]) for r in span["references"] if r["refType"] == "CHILD_OF"
-    ]
-    expected = [(source["traceId"], source["parentSpanId"])] if "parentSpanId" in source else []
-    require(parents == expected, "wrong parent")
+    expected = []
+    if "parentSpanId" in source:
+        expected.append(
+            {"refType": "CHILD_OF", "traceID": source["traceId"], "spanID": source["parentSpanId"]}
+        )
+    require(span["references"] == expected, "invalid references")
     for field in ("startTime", "duration"):
         require(type(span[field]) is int and span[field] > 0, f"invalid {field}")
     for field, us in [
@@ -141,7 +141,7 @@ def check_span(span, source):
 
 
 def inspect(query, reader, trace):
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import Error, sync_playwright
 
     base = f"http://127.0.0.1:{query}"
     url = f"{base}/trace/{trace}"
@@ -161,20 +161,32 @@ def inspect(query, reader, trace):
 
             # Jaeger returns 401 without a challenge. Attach the reader header
             # preemptively only to this origin. Never forward it on redirects.
+            failed = False
+
             def private_request(route):
+                nonlocal failed
                 if not route.request.url.startswith(base + "/"):
                     route.abort()
                     return
-                response = route.fetch(
-                    headers={"Authorization": reader}, max_redirects=0, timeout=8000
-                )
-                route.fulfill(response=response)
+                try:
+                    response = route.fetch(
+                        headers={"Authorization": reader}, max_redirects=0, timeout=8000
+                    )
+                    route.fulfill(response=response)
+                    return
+                except Error:
+                    # A Playwright fetch exception can contain the Authorization header.
+                    failed = True
+                route.abort()
 
             page.route("**/*", private_request)
             opened = page.goto(url, timeout=25000)
             require(opened and opened.status == 200, "reader UI failed")
             for name in ("synthetic-review", "synthetic-reply"):
                 page.get_by_text(name, exact=True).first.wait_for(timeout=12000)
+            require(not failed, "reader request failed")
+        except Error:
+            raise RuntimeError("browser inspection failed") from None
         finally:
             browser.close()
 

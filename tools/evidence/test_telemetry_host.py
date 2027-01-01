@@ -6,7 +6,7 @@ from host.check import verify_readback
 
 
 class HostReadback(unittest.TestCase):
-    def test_root_needs_an_explicit_empty_list_of_links(self):
+    def test_only_the_child_has_a_reference_to_the_root(self):
         trace = "a" * 32
         root, child = "b" * 16, "c" * 16
         source = {
@@ -31,8 +31,12 @@ class HostReadback(unittest.TestCase):
             "spans": [dict(stored, spanID=child, operationName="reply", references=[link]), stored],
         }
         verify_readback(result, [source, reply])
-        for invalid in ("", {}):
+        for invalid in ("", {}, [{"refType": None}]):
             with self.subTest(invalid=invalid):
                 stored["references"] = invalid
                 with self.assertRaisesRegex(RuntimeError, "span 2: .*references"):
                     verify_readback(result, [source, reply])
+        stored["references"] = []
+        result["spans"][0]["references"].append({"refType": None})
+        with self.assertRaisesRegex(RuntimeError, "span 1: .*references"):
+            verify_readback(result, [source, reply])
