@@ -188,6 +188,11 @@ class DisconnectedReview(unittest.TestCase):
                 with self.assertRaises(ValueError) as error:
                     bundle.verify(self.path)
                 self.assertNotIn(marker, str(error.exception))
+                if name == "traces.otlp.jsonl":
+                    result = self.cli("check", self.path)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout, "")
+                    self.assertNotIn(marker, result.stderr)
                 target.write_bytes(saved)
 
     def test_capture_rejects_unapproved_inputs_before_creating_any_files(self):
@@ -262,15 +267,17 @@ class DisconnectedReview(unittest.TestCase):
         self.assertEqual(checked.stdout, result.stdout)
 
     def test_cli_does_not_echo_untrusted_inputs_or_publish_a_failed_receipt(self):
-        secret = "synthetic-secret-do-not-retain"
-        bad = self.cli("capture", "--platform", secret, "--revision", REVISION,
+        marker = "invalid-platform-do-not-echo"
+        bad = self.cli("capture", "--platform", marker, "--revision", REVISION,
                        "--output", self.path)
         bundle.capture(self.path, platform="codex_cloud", revision=REVISION)
-        (self.path / "events.jsonl").write_text(secret)
-        for result in (bad, self.cli("check", self.path), self.cli("check", self.path / secret)):
+        events = self.path / "events.jsonl"
+        with events.open("r+b") as stream:
+            stream.truncate(16)
+        for result in (bad, self.cli("check", self.path), self.cli("check", self.path / marker)):
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(result.stdout, "")
-            self.assertNotIn(secret, result.stderr)
+            self.assertNotIn(marker, result.stderr)
             self.assertNotIn("Traceback", result.stderr)
             self.assertTrue(result.stderr.strip())
 
