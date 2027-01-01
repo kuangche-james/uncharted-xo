@@ -44,8 +44,8 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
-def request(port, path, *, auth=None, data=None):
-    connection = HTTPConnection("127.0.0.1", port, timeout=2)
+def request(port, path, *, auth=None, data=None, timeout=2):
+    connection = HTTPConnection("127.0.0.1", port, timeout=timeout)
     headers = {"Content-Type": "application/json"}
     if auth:
         headers["Authorization"] = auth
@@ -98,16 +98,17 @@ def round_trip(ingest, query, writer, reader):
     for credentials in (None, writer):
         status, _ = request(query, route, auth=credentials)
         require(status == 401, "unauthorized query was not denied")
-    while True:
-        status, body = request(query, route, auth=reader)
-        if status == 200:
-            break
-        require(status == 404 and monotonic() - before < 5, f"trace unavailable ({status})")
-        sleep(0.05)
+    body = poll(query, route, 200, before + 5, auth=reader)
     elapsed = monotonic() - before
     require(elapsed <= 5, "readback exceeded five seconds")
     (result,) = json.loads(body)["data"]
-    require(result["traceID"] == trace, "wrong trace envelope")
+    verify_readback(result, spans)
+    return trace, round(1000 * elapsed, 1)
+
+
+def verify_readback(result, spans):
+    """Match a Jaeger query result to the synthetic OTLP pair in either order."""
+    require(result["traceID"] == spans[0]["traceId"], "wrong trace envelope")
     actual = result["spans"]
     # A partial trace cannot prove linkage or rule out duplicates.
     require(isinstance(actual, list) and len(actual) == 2, "expected exactly two spans")
@@ -119,12 +120,12 @@ def round_trip(ingest, query, writer, reader):
             check_span(span, source)
         except (TypeError, KeyError, RuntimeError) as exc:
             raise RuntimeError(f"invalid query span {index}: {exc}") from None
-    return trace, round(1000 * elapsed, 1)
 
 
 def check_span(span, source):
     require(span["traceID"] == source["traceId"], "wrong trace")
     require(span["operationName"] == source["name"], "wrong operation")
+    require(isinstance(span["references"], list), "invalid references")
     parents = [
         (r["traceID"], r["spanID"]) for r in span["references"] if r["refType"] == "CHILD_OF"
     ]
@@ -193,27 +194,47 @@ def usage(supervisor):
     return {"cpu_seconds": cpu, "peak_rss_kib": peak, "storage_write_bytes": writes}
 
 
-def wait_for_ui(process, query, start):
-    while process.poll() is None and monotonic() - start < 10:
+def poll(port, path, expected, deadline, *, auth=None):
+    last = "no response"
+    while (remaining := deadline - monotonic()) > 0:
         try:
-            status, _ = request(query, "/")
+            status, body = request(port, path, auth=auth, timeout=min(2, remaining))
         except ConnectionRefusedError:
-            sleep(0.05)
-            continue
-        require(status == 401, "query UI not protected")
-        return round(1000 * (monotonic() - start))
-    raise RuntimeError(f"Jaeger not ready (exit {process.poll()})")
+            last = "connection refused"
+        else:
+            last = f"HTTP {status}"
+            if status == expected and monotonic() <= deadline:
+                return body
+            if status != 404:
+                break
+        sleep(max(0, min(0.05, deadline - monotonic())))
+    raise RuntimeError(f"expected HTTP {expected}, last observation: {last}")
 
 
 def stop(process, listeners):
     start = monotonic()
     process.terminate()
-    process.wait(timeout=15)
+    try:
+        process.wait(timeout=15)
+    finally:
+        # The watchdog can die before its child. This run owns a separate session.
+        if process.returncode != 0:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            process.wait(timeout=2)
+        deadline = monotonic() + 2
+        for port in listeners:
+            while True:
+                with socket.socket() as sock:
+                    sock.settimeout(0.2)
+                    status = sock.connect_ex(("127.0.0.1", port))
+                if status == errno.ECONNREFUSED:
+                    break
+                require(monotonic() < deadline, f"listener still reachable (status {status})")
+                sleep(0.02)
     require(process.returncode == 0, f"unclean shutdown ({process.returncode})")
-    for port in listeners:
-        with socket.socket() as sock:
-            sock.settimeout(1)
-            require(sock.connect_ex(("127.0.0.1", port)) == errno.ECONNREFUSED, "listener remains")
     return round(1000 * (monotonic() - start))
 
 
@@ -242,8 +263,12 @@ def run(binary):
         }
         # Defer cancellation until the child has a cleanup handler.
         pending = []
+
+        def defer(signum, frame):
+            pending.append(signum)
+
         for sig in SIGNALS:
-            signal.signal(sig, lambda signum, frame: pending.append(signum))
+            signal.signal(sig, defer)
         start = monotonic()
         process = subprocess.Popen(
             [
@@ -268,7 +293,8 @@ def run(binary):
             start_new_session=True,
         )
         try:
-            startup = wait_for_ui(process, query, start)
+            poll(query, "/", 401, start + 10)
+            startup = round(1000 * (monotonic() - start))
             for sig in SIGNALS:
                 signal.signal(sig, interrupted)
             if pending:
@@ -282,8 +308,12 @@ def run(binary):
             readings = usage(process.pid)
         finally:
             for sig in SIGNALS:
-                signal.signal(sig, signal.SIG_IGN)
+                signal.signal(sig, defer)
             shutdown = stop(process, (ingest, query, grpc))
+    for sig in SIGNALS:
+        signal.signal(sig, interrupted)
+    if pending:
+        raise SystemExit(128 + pending[0])
     require(not folder.exists(), "temporary folder remains")
     print(
         json.dumps(
