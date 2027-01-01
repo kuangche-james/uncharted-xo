@@ -92,13 +92,12 @@ cp tools/review-checks/test_publisher.py "$old/tools/review-checks/"
 sed -e 's/def end(self, milestone):/def end(self, milestone=6):/' \
     -e 's/"REVIEWS", self.folder/"FOLDER", self.folder \/ "m6"/' \
     tools/review-checks/test_archive_batch.py > "$old/tools/review-checks/test_archive_batch.py"
-set +e  # See both suites even when the historical cases fail.
 for tree in "$old" "$PWD"; do
     echo "Testing $tree"
     (cd "$tree/tools/review-checks" && python3 -B -m unittest test_archive_batch \
-        -k only_releases_advance -k one_comment_replacement -k push_before_sealing -k cli_reconciles)
+        -k only_releases_advance -k one_comment_replacement -k push_before_sealing -k cli_reconciles) || [[ "$tree" == "$old" ]]
     (cd "$tree/tools/evidence" && python3 -B -m unittest test_production_report test_pilot test_pilot_trial \
-        -k tied_completion -k same_second)
+        -k tied_completion -k same_second) || [[ "$tree" == "$old" ]]
 done
 )
 ```

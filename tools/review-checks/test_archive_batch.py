@@ -180,6 +180,15 @@ class Batch(unittest.TestCase):
     def collect(self, *hubs, **options):
         return batch.collect(Repository(*hubs), self.folder, **options)
 
+    def run_cli(self, repo, *args):
+        with (
+            patch.object(batch, "REVIEWS", self.folder),
+            patch.object(batch.BatchGitHub, "from_env", return_value=repo),
+            patch("sys.stdout", new_callable=io.StringIO) as output,
+        ):
+            code = batch.main(list(args))
+        return code, output.getvalue()
+
     def assert_archivable(self, hub):
         preview = self.collect(hub)["results"][0]
         self.assertEqual(preview["state"], "ready", preview)
@@ -551,17 +560,11 @@ class Batch(unittest.TestCase):
         folder.mkdir()
         h.reviews.append(finding_receipt("P1", number=82, user={"login": "other"}))
 
-        def run(mode, expected):
-            with (
-                patch.object(batch, "REVIEWS", self.folder),
-                patch.object(batch.BatchGitHub, "from_env", return_value=Repository(h)),
-                patch("sys.stdout", new_callable=io.StringIO) as output,
-            ):
-                self.assertEqual(batch.main(["--milestone", "6", mode]), expected)
-            return output.getvalue()
+        repo = Repository(h)
 
         def assert_reconciliation(mode):
-            output = run(mode, 1)
+            code, output = self.run_cli(repo, "--milestone", "6", mode)
+            self.assertEqual(code, 1, output)
             self.assertIn("| Audit | INCOMPLETE |", output)
             self.assertIn("pull_request_review/81", output)
             self.assertIn(attempt["attempt"], output)
@@ -570,7 +573,9 @@ class Batch(unittest.TestCase):
         assert_reconciliation("--missing-only")
         receipt = h.reviews.pop(0)
         # Recreate an archive collected before the public finding was visible.
-        self.assertIn("| Archived | 1 |", run("--missing-only", 0))
+        code, output = self.run_cli(repo, "--milestone", "6", "--missing-only")
+        self.assertEqual(code, 0, output)
+        self.assertIn("| Archived | 1 |", output)
         [finding] = batch.rows((folder / "pr-300.jsonl").read_text())
         self.assertEqual((finding["reviewed_sha"], finding["round"]), (PUSHED[:7], 1))
         events = batch.rows((folder / "pr-300.attempts.jsonl").read_text())
@@ -1340,12 +1345,8 @@ Please record these three findings in the review archive with verdict_by: "owner
                 return super().pulls()
 
         repo = Redirected(development(414, milestone={"number": 7}))
-        with (
-            patch.object(batch, "REVIEWS", self.folder),
-            patch.object(batch.BatchGitHub, "from_env", return_value=repo),
-            patch("sys.stdout", new_callable=io.StringIO),
-        ):
-            self.assertEqual(batch.main(["--milestone", "7", "--missing-only"]), 1)
+        code, output = self.run_cli(repo, "--milestone", "7", "--missing-only")
+        self.assertEqual(code, 1, output)
         self.assertFalse(list(m6.iterdir()))
 
     def test_first_m7_batch_from_a_fresh_checkout(self):
@@ -1358,13 +1359,8 @@ Please record these three findings in the review archive with verdict_by: "owner
         repo = Repository(self.one)
 
         def run(*args):
-            with (
-                patch.object(batch, "REVIEWS", self.folder),
-                patch.object(batch.BatchGitHub, "from_env", return_value=repo),
-                patch("sys.stdout", new_callable=io.StringIO) as output,
-            ):
-                code = batch.main(["--milestone", "7", "--json", *args])
-            return code, json.loads(output.getvalue())
+            code, output = self.run_cli(repo, "--milestone", "7", "--json", *args)
+            return code, json.loads(output)
 
         self.assertEqual(run("--dry-run")[1]["results"][0]["state"], "ready")
         self.assertEqual(run("--audit")[0], 1)
@@ -1380,15 +1376,11 @@ Please record these three findings in the review archive with verdict_by: "owner
     def test_dry_run_json_and_no_automatic_archive(self):
         m6 = self.folder / "m6"
         m6.mkdir()
-        with (
-            patch.object(batch, "REVIEWS", self.folder),
-            patch.object(
-                batch.BatchGitHub, "from_env", return_value=Repository(self.one, self.two)
-            ),
-            patch("sys.stdout", new_callable=io.StringIO) as output,
-        ):
-            self.assertEqual(batch.main(["--milestone", "6", "--prs", "301", "--json"]), 0)
-            self.assertEqual([r["pr"] for r in json.loads(output.getvalue())["results"]], [301])
+        code, output = self.run_cli(
+            Repository(self.one, self.two), "--milestone", "6", "--prs", "301", "--json"
+        )
+        self.assertEqual(code, 0, output)
+        self.assertEqual([r["pr"] for r in json.loads(output)["results"]], [301])
         self.assertFalse(list(m6.iterdir()))
 
     def test_attempt_date_when_artifact_time_unknown(self):
