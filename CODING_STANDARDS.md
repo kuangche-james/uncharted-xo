@@ -72,7 +72,7 @@ python3 -B -m unittest discover -s tools/review-checks -v
 
 The [#412](https://github.com/kuangche-james/uncharted-xo/issues/412) checks exercise three boundaries.
 
-- **Feeds.** The transform, AirBox and Parking tests check the surviving IDs and readings. Live YouBike and AirBox need a strict majority. An unusable reported value still counts against it.
+- **Feeds.** The transform, AirBox and Parking tests check the surviving IDs and readings. Live YouBike and AirBox require a strict majority of usable records among eligible ones. Unusable bike counts and unusable reported PM2.5 readings count against that majority. Optional fields do not.
 - **Surface Log.** `test_surface_log.py` checks that `read_lines` warns and reads past an undecodable line without rewriting the file.
 - **Reviews.** `test_assign.py` and `test_receipts.py` check which owner commands and submissions survive and which comment positions the tool reports. A single invalid finding invalidates the entire submission because counting a subset could hide a defect.
 
