@@ -1030,8 +1030,8 @@ class CommittedInventoryTests(unittest.TestCase):
         inventory = tc.load_inventory(inv_dir)
 
         self.assertEqual(inventory.errors, [])
-        self.assertIn("antigravity_remote_agent", inventory.records)
-        self.assertIn("claude_code_cloud", inventory.records)
+        self.assertEqual(inventory.missing_platforms, ())
+        self.assertEqual(set(inventory.records), set(tc.PLATFORMS))
         self.assertEqual(
             md_path.read_text(encoding="utf-8"),
             tc.render_markdown(inventory),
