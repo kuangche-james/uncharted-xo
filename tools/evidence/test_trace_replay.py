@@ -43,6 +43,180 @@ class Replay(unittest.TestCase):
         self.receipt = capture(self.path, platform="codex_cloud", revision="b" * 40)
         self.store = Destination(self.path)
 
+    def test_lost_acknowledgement_recovers_one_history_without_resending(self):
+        import trace_replay
+
+        def lost_ack(data):
+            self.store.sent.append(data)
+            raise TimeoutError
+
+        self.store.submit = lost_ack
+        interrupted = replay(self.path, self.receipt, self.store)
+        self.assertNotIn("history", interrupted)
+        result = trace_replay.resume(self.path, self.receipt, self.store)
+        self.assertEqual(result["state"], "verified")
+        self.assertEqual(len(self.store.sent), 1)
+        self.assertEqual(len(result["history"]), self.receipt["event_count"])
+        self.assertEqual(result["usage"], {"tokens": None, "cost_usd": None})
+        self.assertEqual(result["span_count"], self.receipt["span_count"])
+
+    def test_resume_requires_the_same_destination_namespace_and_payload(self):
+        from trace_replay import resume
+
+        self.store.submit = lambda data: self.fail("unexpected submission")
+        self.assertEqual(resume(self.path, self.receipt, self.store)["state"], "failed")
+
+        def interrupted(data):
+            raise TimeoutError
+
+        self.store.submit = interrupted
+        replay(self.path, self.receipt, self.store)
+        self.store.read = lambda trace: self.fail("identity mismatch must stop before reading")
+        for field in ("instance", "namespace"):
+            original = getattr(self.store, field)
+            setattr(self.store, field, "other")
+            self.assertEqual(resume(self.path, self.receipt, self.store)["state"], "failed")
+            setattr(self.store, field, original)
+        for field in ("payload_sha256", "bundle_digest", "span_ids", "version"):
+            with self.subTest(field=field):
+                row = self.store.ledger[0]
+                original = row[field]
+                row[field] = "conflict"
+                self.assertEqual(resume(self.path, self.receipt, self.store)["state"], "failed")
+                row[field] = original
+        other = dict(self.receipt, checksums_sha256="0"*64)
+        self.assertEqual(resume(self.path, other, self.store)["state"], "failed")
+        (self.path / "checksums.sha256").unlink()
+        self.assertEqual(resume(self.path, self.receipt, self.store)["state"], "failed")
+
+    def test_resume_sends_only_the_confirmed_missing_span_then_reads_the_whole_trace(self):
+        from trace_replay import resume
+
+        for missing in (0, 1):
+            store = Destination(self.path)
+            spans = store.trace["resourceSpans"][0]["scopeSpans"][0]["spans"]
+            dropped = spans.pop(missing)
+            store.confirmed_missing = lambda trace: {dropped["spanId"]}
+            def interrupt(data):
+                store.sent.append(data)
+                raise TimeoutError
+            store.submit = interrupt
+            replay(self.path, self.receipt, store)
+            def restore(data):
+                store.sent.append(data)
+                spans.append(dropped)
+            store.submit = restore
+            result = resume(self.path, self.receipt, store)
+            self.assertEqual(result["state"], "verified")
+            self.assertEqual(len(store.sent), 2)
+            original, retry = map(json.loads, store.sent)
+            original["resourceSpans"][0]["scopeSpans"][0]["spans"].pop(1 - missing)
+            self.assertEqual(retry, original)
+            self.assertEqual(len(result["history"]), 10)
+            self.assertEqual(result["span_count"], 2)
+            self.assertEqual(result["ledger"][-1]["sent_ids"], [dropped["spanId"]])
+            self.assertEqual(result["ledger"][-1]["state"], "verified")
+
+    def test_an_interrupted_retry_cannot_reset_the_budget_or_earn_early_credit(self):
+        from trace_replay import resume
+
+        spans = self.store.trace["resourceSpans"][0]["scopeSpans"][0]["spans"]
+        dropped = spans.pop()
+        self.store.confirmed_missing = lambda trace: {dropped["spanId"]}
+
+        def no_ack(data):
+            self.store.sent.append(data)
+            raise TimeoutError
+        self.store.submit = no_ack
+        replay(self.path, self.receipt, self.store)
+        retry = resume(self.path, self.receipt, self.store)
+        self.assertNotIn("history", retry)
+        for _ in range(3):
+            result = resume(self.path, self.receipt, self.store)
+            self.assertEqual(result["state"], "partial")
+            self.assertNotIn("usage", result)
+            self.assertEqual(result["missing_count"], 1)
+        self.assertEqual(len(self.store.sent), 2)
+        spans.append(dropped)
+        complete = resume(self.path, self.receipt, self.store)
+        self.assertEqual(complete["state"], "verified")
+        self.assertEqual(len(complete["history"]), 10)
+        self.assertEqual([r["attempt"] for r in complete["ledger"]], [1, 2])
+        self.assertEqual(len(self.store.sent), 2)
+
+    def test_lag_unavailable_reader_or_conflicting_payload_cannot_authorize_a_retry(self):
+        from trace_replay import resume
+
+        def interrupted(data):
+            self.store.sent.append(data)
+            raise TimeoutError
+        self.store.submit = interrupted
+        replay(self.path, self.receipt, self.store)
+
+        def no_reader(trace):
+            raise TimeoutError("private")
+        self.store.read = no_reader
+        result = resume(self.path, self.receipt, self.store)
+        self.assertEqual(result["state"], "unverifiable")
+        self.assertNotIn("private", str(result))
+
+        self.store.read = lambda trace: self.store.trace
+        spans = self.store.trace["resourceSpans"][0]["scopeSpans"][0]["spans"]
+        dropped = spans.pop()
+        # A partial view alone may just be stale.
+        self.assertEqual(resume(self.path, self.receipt, self.store)["state"], "partial")
+        self.store.confirmed_missing = lambda trace: {dropped["spanId"]}
+        spans[0]["name"] = "changed"
+        self.assertEqual(resume(self.path, self.receipt, self.store)["state"], "partial")
+        spans.append(spans[0])
+        self.assertEqual(resume(self.path, self.receipt, self.store)["state"], "partial")
+        self.assertEqual(len(self.store.sent), 1)
+
+    def test_retry_rechecks_authorization_and_destination_after_readback(self):
+        from trace_replay import resume
+
+        for change in ("destination", "revoked"):
+            store = Destination(self.path)
+            dropped = store.trace["resourceSpans"][0]["scopeSpans"][0]["spans"].pop()
+            def confirm(trace):
+                if change == "destination":
+                    store.instance = "rebuilt"
+                else:
+                    (self.path / "manifest.json").unlink()
+                return {dropped["spanId"]}
+            store.confirmed_missing = confirm
+            replay(self.path, self.receipt, store)
+            self.assertEqual(resume(self.path, self.receipt, store)["state"], "failed")
+            self.assertEqual(len(store.sent), 1)
+
+    def test_retry_requires_final_readback_and_a_verified_trace_is_never_credited_twice(self):
+        from trace_replay import resume
+
+        spans = self.store.trace["resourceSpans"][0]["scopeSpans"][0]["spans"]
+        dropped = spans.pop()
+        self.store.confirmed_missing = lambda trace: {dropped["spanId"]}
+        replay(self.path, self.receipt, self.store)
+
+        def offline(trace):
+            raise TimeoutError
+        def restore(data):
+            self.store.sent.append(data)
+            spans.append(dropped)
+            self.store.read = offline
+        self.store.submit = restore
+        result = resume(self.path, self.receipt, self.store)
+        self.assertEqual(result["state"], "unverifiable")
+        self.assertNotIn("history", result)
+        self.store.read = lambda trace: self.store.trace
+        result = resume(self.path, self.receipt, self.store)
+        self.assertEqual(result["state"], "verified")
+        self.assertEqual(result["missing_count"], 0)
+        self.assertEqual(result["ledger"][-1]["state"], "verified")
+        repeated = resume(self.path, self.receipt, self.store)
+        self.assertNotIn("history", repeated)
+        self.assertNotIn("usage", repeated)
+        self.assertEqual(len(self.store.sent), 2)
+
     def test_rebuilds_one_ordered_history_from_two_independent_queries(self):
         result = replay(self.path, self.receipt, self.store)
         self.assertEqual(result["state"], "verified")
@@ -200,6 +374,45 @@ class HTTPAdapter(unittest.TestCase):
         self.response = self.enterContext(patch.object(HTTPConnection, "getresponse"))
         self.response.return_value.status = 200
         self.response.return_value.length = 0
+
+    def test_interrupted_demo_posts_root_then_child_once_per_trace(self):
+        import io
+        from unittest.mock import patch
+        from trace_replay import main
+
+        batches = {}
+        routes = []
+        def request(conn, method, path, data, headers):
+            routes.append((method, conn.port))
+            if method == "POST":
+                batch = json.loads(data)
+                span, = batch["resourceSpans"][0]["scopeSpans"][0]["spans"]
+                trace = span["traceId"]
+                if trace in batches:
+                    stored = batches[trace]["resourceSpans"][0]["scopeSpans"][0]["spans"]
+                    self.assertEqual(span["parentSpanId"], stored[0]["spanId"])
+                    stored.append(span)
+                else:
+                    self.assertNotIn("parentSpanId", span)
+                    batches[trace] = batch
+                reply = {}
+            else:
+                reply = {"result": batches[path.rsplit("/", 1)[1]]}
+            self.response.return_value.read.return_value = json.dumps(reply).encode()
+
+        self.send.side_effect = request
+        args = ["trace_replay", "--interrupt", "--jaeger", "private",
+                "--platform", "codex_cloud", "--revision", "a"*40]
+        def run(binary, *, exercise):
+            return exercise(4318, 16686, "writer", "reader")
+        with patch("sys.argv", args), patch("host.check.run", side_effect=run), \
+             patch("sys.stdout", new_callable=io.StringIO) as output:
+            self.assertEqual(main(), 0)
+        self.assertEqual(routes, [("POST", 4318), ("GET", 16686)] * 6)
+        receipts = json.loads(output.getvalue())["receipts"]
+        self.assertEqual([(r["spans_read"], r["events_read"], r["missing_count"])
+                          for r in receipts], [(2, 10, 0), (2, 8, 0), (2, 10, 0)])
+        self.assertNotIn("traceId", output.getvalue())
 
     def test_separate_loopback_routes_and_credentials(self):
         trace = "b" * 32
