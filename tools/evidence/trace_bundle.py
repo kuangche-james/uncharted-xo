@@ -299,9 +299,13 @@ def verified_batch(path, *, now_ns=None):
     }, files["traces.otlp.jsonl"]
 
 
-def capture(path, *, platform, revision, scenario="completed"):
+def capture(path, *, platform, revision, scenario="completed", captured_ns=None):
     """Publish once into a new directory and return this capture's verified receipt."""
-    files = _files(platform, revision, scenario, uuid.uuid4().hex, time.time_ns())
+    now = time.time_ns()
+    captured_ns = now if captured_ns is None else captured_ns
+    if type(captured_ns) is not int or not now - LIFETIME < captured_ns <= now:
+        raise ValueError("future or expired capture")
+    files = _files(platform, revision, scenario, uuid.uuid4().hex, captured_ns)
     files["checksums.sha256"] = _checksums(files)
     path = Path(path)
     with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
