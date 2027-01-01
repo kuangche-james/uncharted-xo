@@ -18,7 +18,7 @@ and Jaeger 2.23.0, with synthetic data only.
 | After a second demo whose runner was killed with SIGKILL | `partial` | 2 | 3 | `xo-demo` 180,347,288 bytes, `xo-host` 136, `xo-rebuild` 124,195 |
 | After the cleanup below | `verified` | 0 | 0 | none |
 
-The demo started and stopped two Jaeger hosts, in 8 ms and 3 ms. Linux reported 0 bytes of
+The demo ran two Jaeger hosts one after the other, which stopped in 8 ms and 3 ms. Linux reported 0 bytes of
 storage writes for both. The killed run left what a crash would leave: the `timeout`
 supervisor, Jaeger with its three open ports, the credentials, the synthetic bundles and the
 download. Stopping the supervisor stopped Jaeger too. The same check found all of it, so its
@@ -53,7 +53,8 @@ Check before the demo, after it and after the cleanup, the same each time:
 ### Limits
 
 - This covers one session. The earlier demos ran in other temporary sessions that can't be
-  inspected from here. Their own receipts report a clean shutdown: [host check](telemetry-host.md#result),
+  inspected from here. Their own records report a clean shutdown,
+  or an exit 0 that requires one: [host check](telemetry-host.md#result),
   [replay on three platforms](trace-replay.md#recorded-results), [interrupted delivery](trace-replay.md#recover-interrupted-delivery)
   and [rebuild](trace-replay.md#rebuild-after-expiry).
 - The run had no browser step, because this host has no `/usr/bin/chromium`. The
@@ -67,7 +68,8 @@ Check before the demo, after it and after the cleanup, the same each time:
 
 ### Owner decision
 
-OWNER-DECISION
+On 1 January 2027 the owner accepted that the demo stopped consuming resources, with the limits
+above and the unknown session costs left to #228.
 
 ## Repeat the check
 
@@ -102,8 +104,8 @@ exited, remove only this run's folders and run the check again until it reports 
 | Part | Where it lives | After teardown |
 | --- | --- | --- |
 | Jaeger, its receiver and query service | One process, three loopback ports | Checked |
-| Queue and stored traces | Memory of that process. The configuration has no persistent queue or volume. | Gone with the process. Nothing persists while the host is stopped, so no independent expiry applies. |
-| Credentials and synthetic bundles | Private folders in `/dev/shm` | Checked |
+| Queue and stored traces | Memory of that process. The configuration has no persistent queue or volume. | Gone with the process. Nothing persists while the host is stopped. If only the runner dies, `timeout` still stops Jaeger after 60 seconds, or 72 at most. |
+| Credentials and synthetic bundles | Private folders in `/dev/shm` | Checked. After a crash they stay until someone removes them or the session's machine goes away. |
 | Jaeger download and browser client | `/tmp/xo-demo.*` or `/tmp/xo-replay.*` | Checked |
 | uv's package cache, if the browser check ran | The user's cache folder | Not checked. It holds public packages and no trace data. |
 | Folders of an offline test that was killed | `/tmp/tmp*`, or a demo folder | Only demo folders are checked. Both hold synthetic test data. |

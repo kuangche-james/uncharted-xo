@@ -21,6 +21,7 @@ from host import check
 LISTEN = """
 import socket, sys
 sock = socket.create_server(("127.0.0.1", 0))
+peer = socket.create_connection(sock.getsockname())
 print("up", flush=True)
 sys.stdin.read()
 """
