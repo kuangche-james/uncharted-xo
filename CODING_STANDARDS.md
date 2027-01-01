@@ -12,6 +12,7 @@ Read when writing a script, a test that runs Git, or any code that saves a resul
 | [A saved result survives a power cut](#a-saved-result-survives-a-power-cut) | Nothing yet ([#198](https://github.com/kuangche-james/uncharted-xo/issues/198)) | All of it |
 | [Elapsed time comes from a clock that can't be set](#elapsed-time-comes-from-a-clock-that-cant-be-set) | Nothing yet ([#199](https://github.com/kuangche-james/uncharted-xo/issues/199)) | All of it |
 | [A bad record costs only itself](#a-bad-record-costs-only-itself) | Nothing | All of it |
+| [Credit requires matching revisions](#credit-requires-matching-revisions) | `test_revision_credit_for_late_completion_after_timeout` in [analytics](analytics/tests/test_review_report.py) and `test_revision_credit_for_mutation_protection` in [evidence](tools/evidence/test_diff_cover_trial.py) run locally and in CI | Which revision is authoritative for a new measure |
 | [Tests never touch the caller's Git setup](#tests-never-touch-the-callers-git-setup) | Fast checks: `tools/fast-checks/run.py` runs every suite with `GIT_DIR` and `GIT_INDEX_FILE` set to a throwaway repository, and fails one that changes it | Git's other variables; Git calls that only read; a test that clears the variables and then works in this repository; the Arch checks, which the fast checks leave out; the `git -c` settings |
 
 A line that is right as it stands ends in `# shell-lint: allowed, REASON`; without a reason it still fails.
@@ -61,6 +62,19 @@ Code that reads a batch (a Feed's payload, the rows of a JSONL file, a list of P
 Prove it with a test that puts one bad record among good ones and finds the good ones in the result. Cover each way a record can be bad: not an object, a missing field, a wrong type, and `NaN` or a huge number where a number is expected.
 
 M5 examples: one malformed record rejected the whole AirBox payload (308), a list in `sarea` made all of YouBike fall back (310), one failed GitHub call or hand-edited row stopped the whole audit (328).
+
+### Credit requires matching revisions
+
+The review report checks the recorded merge commit against the frozen PR's pinned merge and head. A late completion on an older head remains evidence of a review. Only the head at merge earns final-head credit. An unverified merge leaves the rate unknown.
+
+The diff-cover trial checks the mutation's full revision against the added test's revision, falling back to the tested merge only when the test revision is absent. A mismatch is invalid. Protection remains unknown unless another run settles it.
+
+Both tests change only the revision and check the report and command-line output. Run them from the repository root after analytics setup. The same tests run in the analytics and review-checks CI suites.
+
+```sh
+(cd analytics && uv run pytest tests/test_review_report.py -k revision_credit)
+python3 -B -m unittest discover -s tools/evidence -p test_diff_cover_trial.py -k revision_credit
+```
 
 ### Tests never touch the caller's Git setup
 

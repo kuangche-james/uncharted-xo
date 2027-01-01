@@ -689,33 +689,55 @@ def test_build_report_reduces_m5_attempts_and_marks_m1_to_m4_unavailable(tmp_pat
     assert att_revs["codex"]["made_stale_superseded"] == 1
 
 
-def test_late_completion_cannot_replace_the_merged_head(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "matches_merge, credited, assignments, rate, displayed",
+    [
+        pytest.param(True, 1, 2, 0.5, "1/2 (0.5000)", id="merged-head"),
+        pytest.param(False, 0, 1, 0.0, "0/1 (0.0000)", id="older-head"),
+    ],
+)
+def test_revision_credit_for_late_completion_after_timeout(
+    tmp_path: Path, matches_merge: bool, credited: int, assignments: int, rate: float, displayed: str
+) -> None:
     root = _copy_frozen(tmp_path)
-    # Isolate one reviewer's two real revisions of #310. Only the newer one merged.
+    # Isolate one reviewer's attempts on #310. Only the late attempt's revision varies.
     rel = "docs/reviews/m5/pr-310.attempts.jsonl"
     for path in (root / "docs/reviews/m5").glob("*.attempts.jsonl"):
         if path != root / rel:
             _refreeze_file(root, str(path.relative_to(root)), b"")
     rows = [json.loads(line) for line in (root / rel).read_text().splitlines()]
-    old, late, merged, timeout = [r for r in rows if r["reviewer"] == "codex"]
+    start, late, merged, timeout = [r for r in rows if r["reviewer"] == "codex"]
     timeout["status"] = "timed_out"
     late["captured_at"] = "2026-12-27T03:26:00Z"
-    events = [old, merged, timeout, late]
+    if matches_merge:
+        start["head_sha"] = late["head_sha"] = merged["head_sha"]
+    events = [start, merged, timeout, late]
     _refreeze_file(root, rel, "".join(json.dumps(r) + "\n" for r in events).encode())
 
     report = build_report(root)
     attempts = next(m["attempts"] for m in report["milestones"] if m["milestone"] == 5)
-    assert attempts["final_head_completion_rate"] == {"numerator": 0, "denominator": 1, "rate": 0.0}
     assert attempts["completed"] == attempts["timed_out"] == 1
-    assert attempts["completed_on_final_head"] == 0
-    [stale] = report["trace"]["m5_attempts_made_stale"]["items"]
-    assert stale["attempt_id"] == late["attempt_id"]
-    assert stale["final_head_sha"] == merged["head_sha"]
-    assert stale["stale_kind"] == "invalidated_after_completion"
+    assert attempts["completed_on_final_head"] == credited
+    assert attempts["final_head_completion_rate"] == {
+        "numerator": credited, "denominator": assignments, "rate": rate,
+    }
+    stale = report["trace"]["m5_attempts_made_stale"]["items"]
+    if matches_merge:
+        assert stale == []
+    else:
+        [item] = stale
+        assert item["attempt_id"] == late["attempt_id"]
+        assert item["final_head_sha"] == merged["head_sha"]
+        assert item["stale_kind"] == "invalidated_after_completion"
 
     out = tmp_path / "out"
     assert main([str(root), "--out-dir", str(out)]) == 0
-    assert " | 0/1 (0.0000) | 1/2 (0.5000) |" in (out / "report.md").read_text()
+    saved = json.loads((out / "report.json").read_text())
+    assert next(m["attempts"] for m in saved["milestones"] if m["milestone"] == 5) == attempts
+    markdown = (out / "report.md").read_text()
+    section = markdown.split("## Milestone Attempts & Rates\n")[1].split("\n## ")[0]
+    [m5] = [line for line in section.splitlines() if line.startswith("| M5 |")]
+    assert f" | {displayed} | 1/2 (0.5000) |" in m5
 
 
 def test_cli_marks_unverified_merge_head_unknown(tmp_path: Path, capsys) -> None:

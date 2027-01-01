@@ -525,13 +525,27 @@ class Report(unittest.TestCase):
                 self.assertEqual(self.row(f"PRs with {kind}, of known outcomes")[1], "1 of 2")
                 self.assertEqual(self.row(f"PRs with {kind}, missing outcomes")[1], "0")
 
-    def test_an_unrelated_revision_cannot_prove_protection_for_the_tested_merge(self):
-        self.gap["findings"][0]["mutations"][0]["revision"] = "f" * 40
-        self.assertEqual(self.row("PRs with newly verified protection, of assigned")[1], "0 of 2")
-        self.assertEqual(self.row("PRs with newly verified protection, of known outcomes")[1], "0 of 1")
-        self.assertEqual(self.row("PRs with newly verified protection, missing outcomes")[1], "1")
-        self.assertEqual(self.row("Mutations: new protection")[1], "0")
-        self.assertEqual(self.row("Mutations: invalid")[1], "1")
+    def test_revision_credit_for_mutation_protection(self):
+        from diff_cover_trial import report
+
+        mutation = self.gap["findings"][0]["mutations"][0]
+        tested = self.gap["coverage"]["tested"]
+        # Even a matching short SHA cannot establish which revision ran.
+        unrelated = tested[:7] + "f" * 33
+        for revision, assigned, known, missing, new, invalid in (
+            (tested, "1 of 2", "1 of 2", "0", "1", "0"),
+            (unrelated, "0 of 2", "0 of 1", "1", "0", "1"),
+        ):
+            with self.subTest(revision=revision):
+                mutation["revision"] = revision
+                output = self.printed()
+                self.assertEqual(report(str(self.path)), output)
+                label = "PRs with newly verified protection"
+                self.assertIn(f"| {label}, of assigned | 0 of 1 | {assigned} |", output)
+                self.assertIn(f"| {label}, of known outcomes | unknown | {known} |", output)
+                self.assertIn(f"| {label}, missing outcomes | 1 | {missing} |", output)
+                self.assertIn(f"| Mutations: new protection | 0 | {new} |", output)
+                self.assertIn(f"| Mutations: invalid | 0 | {invalid} |", output)
 
     def test_an_added_test_revision_takes_precedence_over_the_tested_merge(self):
         finding = self.gap["findings"][0]
