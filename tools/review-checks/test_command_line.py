@@ -4,15 +4,17 @@ import io
 import json
 import os
 import tempfile
+import threading
 import unittest
 from contextlib import redirect_stdout
+from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
 import publisher
-from attempts import SEALED
-from test_publisher import SECRET, assigned, check, posted, request, result
-from test_receipts import clean_receipt
+from attempts import SEALED, record_of
+from test_publisher import PUSHED, SECRET, assigned, check, comment, posted, request, result
+from test_receipts import clean_receipt, session_result
 
 
 class PublishJob(unittest.TestCase):
@@ -35,12 +37,15 @@ class PublishJob(unittest.TestCase):
             publisher._main(command, *(str(self.folder / name) for name in files))
         return dict(line.split("=", 1) for line in written.read_text().splitlines())
 
-    def review(self, body, submission=None, before_release=lambda: None):
+    def start_job(self, body):
         (self.folder / "event").write_text(json.dumps(request(body=body)))
         outputs = self.run_command({}, "start", "attempt")
         self.assertIn(outputs["attempt"], (self.folder / "attempt").read_text())
         names = ("reviewer", "attempt", "check_run", "head_sha")
-        job = {name.upper(): outputs[name] for name in names}
+        return {name.upper(): outputs[name] for name in names}
+
+    def review(self, body, submission=None, before_release=lambda: None):
+        job = self.start_job(body)
         if submission is None:
             self.run_command(job, "wait", "result")
         else:
@@ -80,6 +85,120 @@ class LaggingChecks(PublishJob):
             patch = mock.patch.object(publisher.time, name, side_effect=fake)
             patch.start()
             self.addCleanup(patch.stop)
+
+    def test_a_submission_that_never_appears_fails_without_timing_out_the_reviewer(self):
+        for size in (1, 20):
+            with self.subTest(comments=size):
+                self.waits.clear()
+                self.hub = assigned(author="claude")
+                job = self.start_job(session_result({"attempt": "antigravity"}))
+                others = [comment("unrelated", id=100 + i) for i in range(size)]
+
+                def listing(number):
+                    self.waits.append(1)  # Each listing takes one second of the job's budget.
+                    return others
+
+                self.hub.issue_comments = listing
+                self.run_command(job, "wait", "result")
+                self.assertEqual(sum(self.waits), 17 * 60)
+                self.assertEqual(self.run_command(job, "seal", "result", "sealed"), {})
+                shown = check(self.hub, "Antigravity")
+                self.assertEqual(record_of(shown)["status"], "failed")
+                self.assertIn("GitHub did not list", shown["output"]["summary"])
+
+    def test_a_lookup_that_returns_after_the_job_deadline_cannot_supply_a_result(self):
+        self.hub = assigned(author="claude")
+        body = session_result({"attempt": "antigravity"})
+        job = self.start_job(body)
+
+        def listing(number):
+            self.waits.append(17 * 60 + 1)
+            return [comment(body)]
+
+        self.hub.issue_comments = listing
+        with self.assertRaisesRegex(SystemExit, "deadline"):
+            self.run_command(job, "wait", "result")
+        self.assertFalse((self.folder / "result").exists())
+
+    def test_the_job_interrupts_a_blocked_lookup(self):
+        self.hub = assigned(author="claude")
+        body = session_result({"attempt": "antigravity"})
+        job = self.start_job(body)
+
+        def blocked(number):
+            threading.Event().wait(2)
+            self.fail("The listing returned without being interrupted")
+
+        self.hub.issue_comments = blocked
+        with mock.patch.object(publisher, "LOOKUP_BUDGET", 0.1):
+            with self.assertRaisesRegex(SystemExit, "deadline"):
+                self.run_command(job, "wait", "result")
+        self.assertFalse((self.folder / "result").exists())
+
+    def wait_to_deadline(self, job, last_comment=None):
+        # A backwards correction puts the 15-minute deadline at the end of the last sleep.
+        self.hub.clock -= timedelta(seconds=125)
+
+        def sleep(seconds):
+            self.waits.append(seconds)
+            self.hub.clock += timedelta(seconds=seconds)
+            if last_comment and sum(self.waits) >= 17 * 60:
+                self.hub.comments.append(last_comment)
+
+        publisher.time.sleep.side_effect = sleep
+        self.run_command(job, "wait", "result")
+
+    def test_a_timely_result_can_appear_during_the_last_sleep(self):
+        self.hub = assigned(author="claude")
+        job = self.start_job("/start-review antigravity")
+        at = "2030-01-01T12:14:59Z"
+        body = session_result({"attempt": "antigravity"}, "P1")
+        self.wait_to_deadline(job, comment(body, id=71, created_at=at, updated_at=at))
+        self.assertIn("artifact", self.run_command(job, "seal", "result", "sealed"))
+        sealed = json.loads((self.folder / "sealed").read_text())
+        self.assertEqual(sealed["result"]["reference"], "issue_comment/71")
+
+    @mock.patch.object(publisher, "MAX_RESULT", 100)
+    def test_the_size_limit_applies_even_if_a_receipt_appears_in_the_last_sleep(self):
+        for late in (False, True):
+            with self.subTest(late=late):
+                self.waits.clear()
+                self.hub = assigned()
+                job = self.start_job("@codex review this PR")
+                if late:
+                    self.wait_to_deadline(job, clean_receipt())
+                else:
+                    self.hub.comments.append(clean_receipt())
+                    self.run_command(job, "wait", "result")
+                self.assertEqual(self.run_command(job, "seal", "result", "sealed"), {})
+                self.assertEqual(record_of(check(self.hub, "Codex"))["status"], "failed")
+
+    def test_a_started_review_can_reach_its_deadline_during_the_last_sleep(self):
+        self.hub = assigned(author="claude")
+        job = self.start_job("/start-review antigravity")
+        self.wait_to_deadline(job)
+        self.assertEqual(self.run_command(job, "seal", "result", "sealed"), {})
+        self.assertEqual(record_of(check(self.hub, "Antigravity"))["status"], "timed_out")
+
+    def test_a_timeout_during_the_last_sleep_keeps_the_reason_for_exclusion(self):
+        job = self.start_job("@codex review this PR")
+        self.hub.comments.append(clean_receipt(sha=PUSHED))
+        self.wait_to_deadline(job)
+        self.assertEqual(self.run_command(job, "seal", "result", "sealed"), {})
+        shown = check(self.hub, "Codex")
+        self.assertEqual(record_of(shown)["status"], "timed_out")
+        self.assertIn("`issue_comment/71`: it is for another revision", shown["output"]["summary"])
+
+    def test_a_failed_listing_is_not_evidence_of_a_missing_submission(self):
+        self.hub = assigned(author="claude")
+        job = self.start_job(session_result({"attempt": "antigravity"}))
+        self.hub.issue_comments = mock.Mock(side_effect=OSError("offline"))
+        with self.assertRaisesRegex(SystemExit, "GitHub gave no usable answer"), redirect_stdout(
+            io.StringIO()
+        ):
+            self.run_command(job, "wait", "result")
+        self.assertEqual(sum(self.waits), 17 * 60)
+        self.assertFalse((self.folder / "result").exists())
 
     def hide_seal(self, reviewer, reads):
         """Leave the seal of this review out of the next `reads` check lists."""

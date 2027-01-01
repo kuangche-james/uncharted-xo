@@ -576,13 +576,26 @@ class OneComment(unittest.TestCase):
             check(hub, "Antigravity")["output"]["summary"], "`issue_comment/70`: .*agreed form"
         )
 
-    def test_a_comment_that_github_lists_late_is_waited_for(self):
+    def test_a_wall_clock_jump_does_not_expire_a_submission_github_lists_late(self):
         hub = assigned(author="claude")
-        attempt = self.hand_in(hub)
+        body = session_result({"attempt": "antigravity"}, ended_at="2030-01-01T12:00:00Z")
+        attempt = self.hand_in(hub, body=body)
         late = hub.comments.pop()
         self.assertIsNone(collect(hub, 300, "antigravity", attempt))
+        hub.clock += timedelta(minutes=16)
+        self.assertIsNone(collect(hub, 300, "antigravity", attempt))
         hub.comments.append(late)
-        self.assertEqual(finish(hub, "antigravity", attempt)["status"], "completed")
+        record = finish(hub, "antigravity", attempt)
+        self.assertEqual(record["status"], "completed")
+        self.assertIsNone(record["started_at"])
+        self.assertEqual(record["ended_at"], "2030-01-01T12:00:00Z")
+        self.assertEqual(record["execution_ref"], "issue_comment/70")
+
+    def test_a_separately_started_review_still_times_out_after_15_minutes(self):
+        hub = assigned(author="claude")
+        attempt = start(hub, request(body="/start-review antigravity"))
+        hub.clock += timedelta(minutes=15)
+        self.assertEqual(finish(hub, "antigravity", attempt)["status"], "timed_out")
 
     def test_a_quick_correction_replaces_the_result_that_is_not_sealed_yet(self):
         hub = assigned(author="claude")

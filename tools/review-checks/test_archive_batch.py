@@ -1584,13 +1584,12 @@ Please record these three findings in the review archive with verdict_by: "owner
         [old] = [e for e in events if e["status"] == "superseded"]
         self.assertEqual(old["head_sha"], HEAD)
 
-    def test_one_comment_timeout_before_github_lists_the_submission(self):
+    def test_a_historical_one_comment_timeout_survives_a_retry(self):
         h = assigned(author="claude")
         first = self.hand_in(h, "P1")
-        delayed = h.comments.pop()
         h.clock += timedelta(minutes=16)
-        finish(h, "antigravity", first)
-        h.comments.append(delayed)
+        # Before #406 the receipt job sent this when GitHub was slow to list the comment.
+        seal(h, 300, "antigravity", first, '{"error": "timed_out", "left_out": []}')
         events = self.release_retry(h)
         self.assertCountEqual(
             [e["status"] for e in events], ["pending", "timed_out", "pending", "completed"]

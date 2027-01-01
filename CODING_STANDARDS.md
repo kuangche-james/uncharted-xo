@@ -1,6 +1,6 @@
 # Coding standards
 
-Read when writing a script, a test that runs Git, or any code that saves a result, measures time or reads a batch of records (`docs/agents/sdlc.md` step 2), and when reviewing one (step 4: the Standards axis of `mattpocock-skills:code-review` reads this file). Each rule covers a kind of real bug that reviewers found again and again: the shell rules in M3 (`docs/retros/m3-reviewers.md` § Recurring classes), the next two in M4 (`docs/retros/m4.md`), two in M5 (`docs/retros/m5.md`) and the review rule in M6 (`docs/retros/m6.md`). Cite the rule by its heading.
+Read when writing a script, a test that runs Git, or any code that saves a result, measures time or reads a batch of records (`docs/agents/sdlc.md` step 2), and when reviewing one (step 4: the Standards axis of `mattpocock-skills:code-review` reads this file). The shell rules came from [M3](docs/retros/m3-reviewers.md), crash safety and elapsed time from [M4](docs/retros/m4.md), record isolation and Git test safety from [M5](docs/retros/m5.md), and review release counting and revision credit from [M6](docs/retros/m6.md). Cite the rule by its heading.
 
 `tools/shell/shell-lint` checks the parts a script can tell, in CI and locally, and its errors name the fix. What it can't tell is yours to judge:
 
@@ -12,6 +12,7 @@ Read when writing a script, a test that runs Git, or any code that saves a resul
 | [A saved result survives a power cut](#a-saved-result-survives-a-power-cut) | Nothing yet ([#198](https://github.com/kuangche-james/uncharted-xo/issues/198)) | All of it |
 | [Elapsed time comes from a clock that can't be set](#elapsed-time-comes-from-a-clock-that-cant-be-set) | Nothing yet ([#199](https://github.com/kuangche-james/uncharted-xo/issues/199)) | All of it |
 | [A bad record costs only itself](#a-bad-record-costs-only-itself) | Feed and Surface Log tests in `analytics/tests/`, assignment and receipt tests in `tools/review-checks/` | Which records are independent, how much usable data is enough, and when a partial result would mislead |
+| [Credit requires matching revisions](#credit-requires-matching-revisions) | `test_revision_credit_for_late_completion_after_timeout` in [analytics](analytics/tests/test_review_report.py) and `test_revision_credit_for_mutation_protection` in [evidence](tools/evidence/test_diff_cover_trial.py) run locally and in CI | Which revision is authoritative for a new measure |
 | [Tests never touch the caller's Git setup](#tests-never-touch-the-callers-git-setup) | Fast checks: `tools/fast-checks/run.py` runs every suite with `GIT_DIR` and `GIT_INDEX_FILE` set to a throwaway repository, and fails one that changes it | Git's other variables; Git calls that only read; a test that clears the variables and then works in this repository; the Arch checks, which the fast checks leave out; the `git -c` settings |
 | [Count released reviews once](#count-released-reviews-once) | Offline publisher, batch CLI, audit and report tests in `tools/review-checks/` and `tools/evidence/` | Whether a new publication route proves release and ties each receipt to the right attempt |
 
@@ -77,6 +78,17 @@ The [#412](https://github.com/kuangche-james/uncharted-xo/issues/412) checks exe
 - **Reviews.** `test_assign.py` and `test_receipts.py` check which owner commands and submissions survive and which comment positions the tool reports. A single invalid finding invalidates the entire submission because counting a subset could hide a defect.
 
 On `979cfa5` a 4,301-digit integer stopped Feed decoding (#401), a deeply nested line stopped the log reader (#410), and malformed comments hid commands or submissions (#404). The same cases passed with `bcdaa2c`, `0da6f90` and `e8a73d1`, respectively. A Feed that exceeds the decoder's nesting limit before it yields any rows remains tracked in [#443](https://github.com/kuangche-james/uncharted-xo/issues/443).
+
+### Credit requires matching revisions
+
+For a new measure, decide which revision the result describes and which source can establish that revision independently of the result's arrival time.
+
+Run the paired checks from the repository root after analytics setup.
+
+```sh
+(cd analytics && uv run pytest tests/test_review_report.py -k revision_credit)
+python3 -B -m unittest discover -s tools/evidence -p test_diff_cover_trial.py -k revision_credit
+```
 
 ### Tests never touch the caller's Git setup
 
