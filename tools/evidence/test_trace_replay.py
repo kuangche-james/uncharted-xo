@@ -76,7 +76,7 @@ class Replay(unittest.TestCase):
     def test_reconciliation_rejects_missing_duplicate_or_altered_evidence(self):
         from trace_replay import reconcile
         payload = (self.path / "traces.otlp.jsonl").read_bytes()
-        for change in ("parent", "duplicate", "missing", "extra", "malformed",
+        for change in ("parent", "duplicate", "missing", "extra",
                        "event", "trace", "span", "retry", "empty"):
             with self.subTest(change):
                 store = Destination(self.path)
@@ -86,7 +86,6 @@ class Replay(unittest.TestCase):
                     case "duplicate": spans[0] = spans[1]
                     case "missing": spans.pop()
                     case "extra": store.root["attributes"] = [{"key": "billing"}]
-                    case "malformed": spans[0] = None
                     case "event": store.child["events"].append(store.root["events"][0])
                     case "trace": store.child["traceId"] = "b" * 32
                     case "span": store.root["spanId"] = "a" * 16
@@ -96,6 +95,24 @@ class Replay(unittest.TestCase):
                         attr["value"]["stringValue"] = "different"
                     case "empty": store.trace["resourceSpans"] = []
                 self.assertEqual(reconcile(payload, store.trace), {"state": "partial"})
+
+    def test_unreadable_query_is_distinct_from_a_missing_span(self):
+        from trace_replay import reconcile
+        payload = (self.path / "traces.otlp.jsonl").read_bytes()
+        for reply in (None, {"error": "private"}, {"resourceSpans": "invalid"}):
+            self.assertEqual(reconcile(payload, reply), {"state": "unverifiable"})
+
+    def test_bad_records_report_only_their_position(self):
+        from trace_replay import reconcile
+        payload = (self.path / "traces.otlp.jsonl").read_bytes()
+        for event in ({}, None, {"timeUnixNano": float("nan")},
+                      {"timeUnixNano": "9" * 100, "attributes": []}):
+            self.store.child["events"][0] = event
+            self.assertEqual(reconcile(payload, self.store.trace),
+                             {"state": "partial", "record": "span 2 event 1"})
+        self.store.trace["resourceSpans"][0]["scopeSpans"][0]["spans"][0] = None
+        self.assertEqual(reconcile(payload, self.store.trace),
+                         {"state": "partial", "record": "span 1"})
 
     def test_each_endpoint_and_duration_must_agree_within_one_millisecond(self):
         from trace_replay import reconcile
@@ -179,7 +196,7 @@ class HTTPAdapter(unittest.TestCase):
             ("127.0.0.1", 16686, "GET", "/api/v3/traces/" + trace, None, "reader"),
         ])
 
-    def test_polls_only_missing_traces_and_rejects_ambiguous_or_late_responses(self):
+    def test_polls_only_missing_traces_and_rejects_ambiguous_responses(self):
         from unittest.mock import Mock
         trace = "a"*32
         self.response.side_effect = [
@@ -188,11 +205,21 @@ class HTTPAdapter(unittest.TestCase):
         self.assertEqual(self.server.read(trace), {"resourceSpans": []})
         self.response.side_effect = None
         for code, raw in [(401, b"no"), (200, b'{}'), (200, b'{"result":{},"result":{}}'),
-                          (200, b'{"result":{},"error":{}}'), (200, b'{"result":null}')]:
+                          (200, b'{"result":{},"error":{}}'), (200, b'{"result":null}'),
+                          (200, b'{"result":{"error":"private"}}'),
+                          (200, b'{"result":{"resourceSpans":"invalid"}}')]:
             with self.subTest(code=code, raw=raw), self.assertRaises(ValueError):
                 self.response.return_value.status = code
                 self.response.return_value.read.return_value = raw
                 self.server.read(trace)
+
+    def test_late_success_is_rejected(self):
+        from unittest.mock import patch
+        self.response.return_value.read.return_value = b'{"result":{"resourceSpans":[]}}'
+        with patch("trace_replay.monotonic", return_value=10), \
+             patch("host.check.monotonic", side_effect=[10, 15.01]), self.assertRaises(ValueError):
+            self.server.read("a" * 32)
+        self.send.assert_called_once()
 
     def test_bad_acknowledgements_never_trigger_a_query(self):
         for code, raw in [(403, b"{}"), (200, b'{"partialSuccess":{"rejectedSpans":"1"}}'),
@@ -205,6 +232,23 @@ class HTTPAdapter(unittest.TestCase):
 
 
 class Command(unittest.TestCase):
+    def test_host_timeout_is_sanitized_and_success_is_json(self):
+        import io
+        import subprocess
+        from unittest.mock import patch
+        from trace_replay import main
+        args = ["trace_replay", "--jaeger", "private", "--platform", "codex_cloud",
+                "--revision", "e" * 40]
+        for response, code, expected in (
+            (subprocess.TimeoutExpired("private", 2), 1, {"state": "failed"}),
+            ({"state": "verified", "receipts": []}, 0, {"state": "verified", "receipts": []}),
+        ):
+            with patch("sys.argv", args), patch("signal.signal"), \
+                 patch("host.check.run", side_effect=[response]), \
+                 patch("sys.stdout", new_callable=io.StringIO) as output:
+                self.assertEqual(main(), code)
+                self.assertEqual(json.loads(output.getvalue()), expected)
+
     def test_invalid_host_and_parameters_give_only_a_failed_receipt(self):
         import subprocess
         import sys

@@ -11,6 +11,7 @@ from copy import deepcopy
 from http.client import HTTPException
 from operator import itemgetter
 from pathlib import Path
+from subprocess import SubprocessError
 from time import monotonic
 
 if __package__:
@@ -21,19 +22,33 @@ else:
     from host import check
 
 
+def _readable(result):
+    return isinstance(result, dict) and isinstance(result.get("resourceSpans"), list)
+
+
 def _ordered(batch):
     # V1 has one scope and two spans. Sort lists, never index by ID in a way
     # that could silently collapse two occurrences of the same event.
-    resource, = batch["resourceSpans"]
-    attributes = resource["resource"]["attributes"]
-    attributes.sort(key=itemgetter("key"))
-    scope, = resource["scopeSpans"]
-    scope["spans"].sort(key=itemgetter("spanId"))
-    for span in scope["spans"]:
-        span["events"].sort(key=lambda event: int(event["timeUnixNano"]))
-        for event in span["events"]:
-            event["attributes"].sort(key=itemgetter("key"))
-    return scope["spans"]
+    location = "resource"
+    try:
+        resource, = batch["resourceSpans"]
+        resource["resource"]["attributes"].sort(key=itemgetter("key"))
+        scope, = resource["scopeSpans"]
+        spans = scope["spans"]
+        for i, span in enumerate(spans, 1):
+            location = f"span {i}"
+            if not isinstance(span["spanId"], str):
+                raise ValueError
+            for j, event in enumerate(span["events"], 1):
+                location = f"span {i} event {j}"
+                if not re.fullmatch("[1-9][0-9]{0,19}", event["timeUnixNano"]):
+                    raise ValueError
+                event["attributes"].sort(key=itemgetter("key"))
+            span["events"].sort(key=lambda event: int(event["timeUnixNano"]))
+        spans.sort(key=itemgetter("spanId"))
+        return spans
+    except (AttributeError, KeyError, IndexError, TypeError, ValueError):
+        raise ValueError(location) from None
 
 
 def _align_times(source, span):
@@ -51,14 +66,18 @@ def reconcile(payload, observed):
     """Compare a validated OTLP batch with independently queried OTLP JSON."""
     expected = json.loads(payload)
     originals = _ordered(expected)
-    if observed is None:
+    if not _readable(observed):
         return {"state": "unverifiable"}
+    if len(observed["resourceSpans"]) != 1:
+        return {"state": "partial"}
     try:
         actual = deepcopy(observed)
         spans = _ordered(actual)
-    except (AttributeError, KeyError, IndexError, TypeError, ValueError, RecursionError, OverflowError):
+    except RecursionError:
+        return {"state": "unverifiable"}
+    except ValueError as exc:
         # A partial history cannot prove that retries and their usage are unique.
-        return {"state": "partial"}
+        return {"state": "partial", "record": str(exc)}
     attributes = actual["resourceSpans"][0]["resource"]["attributes"]
     service = {"key": "service.name", "value": {"stringValue": "missing-service-name"}}
     if service in attributes:
@@ -155,7 +174,7 @@ class Jaeger:
         except (RuntimeError, HTTPException) as exc:
             raise ValueError("query unavailable") from exc
         reply = _reply(body)
-        if reply.keys() != {"result"} or not isinstance(reply["result"], dict):
+        if reply.keys() != {"result"} or not _readable(reply["result"]):
             raise ValueError("missing independent query result")
         return reply["result"]
 
@@ -189,7 +208,10 @@ def demonstrate(destination, platform, revision):
             start = monotonic()
             result = replay(path, receipt, destination)
             if result["state"] != "verified":
-                return {"state": result["state"], "scenario": scenario}
+                failure = {"state": result["state"], "scenario": scenario}
+                if "record" in result:
+                    failure["record"] = result["record"]
+                return failure
             receipts.append(dict(
                 receipt, submissions=len(result["ledger"]),
                 events_read=len(result["history"]), terminal=result["history"][-1]["event_type"],
@@ -219,7 +241,7 @@ def main():
         for sig in check.SIGNALS:
             signal.signal(sig, check.interrupted)
         result = check.run(args.jaeger.resolve(), exercise=exercise)
-    except (ValueError, RuntimeError, OSError):
+    except (ValueError, RuntimeError, OSError, SubprocessError, ImportError, StopIteration):
         result = {"state": "failed"}
     print(json.dumps(result, sort_keys=True))
     return 0 if result["state"] == "verified" else 1
