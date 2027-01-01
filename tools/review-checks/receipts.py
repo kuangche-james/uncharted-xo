@@ -402,7 +402,7 @@ def collect(github, number: int, run: dict, valid) -> dict | None:
         answer = problem
     elif paid:
         answer = {"error": "failed"}
-    elif elapsed(github, record) >= LIMIT:
+    elif record["started_at"] is not None and elapsed(github, record) >= LIMIT:
         answer = {"error": "timed_out"}
     else:
         return None

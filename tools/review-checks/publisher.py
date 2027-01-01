@@ -702,17 +702,23 @@ def inert(text: str) -> str:
 
 
 def _wait(github, number: int, reviewer: str, attempt: dict) -> str:
-    """Look for the result until it is there. collect() ends this at the attempt's deadline."""
+    """Bound this job's polling even when the review has no start time."""
     give_up = time.monotonic() + (LIMIT + timedelta(minutes=2)).total_seconds()
-    while True:
+    pending = False
+    while time.monotonic() < give_up:
         try:
             if text := collect(github, number, reviewer, attempt):
                 return text
+            pending = True
         except OSError as error:  # GitHub didn't answer, which says nothing about the review
+            pending = False
             print(f"::warning::{error}")
-        if time.monotonic() > give_up:
-            sys.exit("::error::GitHub gave no usable answer before the deadline.")
-        time.sleep(POLL)
+        remaining = give_up - time.monotonic()
+        if remaining > 0:
+            time.sleep(min(POLL, remaining))
+    if pending:
+        return json.dumps({"error": "failed", "why": "GitHub did not list the result in time"})
+    sys.exit("::error::GitHub gave no usable answer before the deadline.")
 
 
 def release_once_visible(github, number: int, head_sha: str, own: int) -> None:

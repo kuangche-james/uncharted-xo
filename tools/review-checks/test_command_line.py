@@ -10,9 +10,9 @@ from pathlib import Path
 from unittest import mock
 
 import publisher
-from attempts import SEALED
-from test_publisher import SECRET, assigned, check, posted, request, result
-from test_receipts import clean_receipt
+from attempts import SEALED, record_of
+from test_publisher import SECRET, assigned, check, comment, posted, request, result
+from test_receipts import clean_receipt, session_result
 
 
 class PublishJob(unittest.TestCase):
@@ -35,12 +35,15 @@ class PublishJob(unittest.TestCase):
             publisher._main(command, *(str(self.folder / name) for name in files))
         return dict(line.split("=", 1) for line in written.read_text().splitlines())
 
-    def review(self, body, submission=None, before_release=lambda: None):
+    def start_job(self, body):
         (self.folder / "event").write_text(json.dumps(request(body=body)))
         outputs = self.run_command({}, "start", "attempt")
         self.assertIn(outputs["attempt"], (self.folder / "attempt").read_text())
         names = ("reviewer", "attempt", "check_run", "head_sha")
-        job = {name.upper(): outputs[name] for name in names}
+        return {name.upper(): outputs[name] for name in names}
+
+    def review(self, body, submission=None, before_release=lambda: None):
+        job = self.start_job(body)
         if submission is None:
             self.run_command(job, "wait", "result")
         else:
@@ -80,6 +83,37 @@ class LaggingChecks(PublishJob):
             patch = mock.patch.object(publisher.time, name, side_effect=fake)
             patch.start()
             self.addCleanup(patch.stop)
+
+    def test_a_submission_that_never_appears_fails_without_timing_out_the_reviewer(self):
+        for size in (1, 20):
+            with self.subTest(comments=size):
+                self.waits.clear()
+                self.hub = assigned(author="claude")
+                job = self.start_job(session_result({"attempt": "antigravity"}))
+                others = [comment("unrelated", id=100 + i) for i in range(size)]
+
+                def listing(number):
+                    self.waits.append(1)  # Each listing takes one second of the job's budget.
+                    return others
+
+                self.hub.issue_comments = listing
+                self.run_command(job, "wait", "result")
+                self.assertEqual(sum(self.waits), 17 * 60)
+                self.assertEqual(self.run_command(job, "seal", "result", "sealed"), {})
+                shown = check(self.hub, "Antigravity")
+                self.assertEqual(record_of(shown)["status"], "failed")
+                self.assertIn("GitHub did not list", shown["output"]["summary"])
+
+    def test_a_failed_listing_is_not_evidence_of_a_missing_submission(self):
+        self.hub = assigned(author="claude")
+        job = self.start_job(session_result({"attempt": "antigravity"}))
+        self.hub.issue_comments = mock.Mock(side_effect=OSError("offline"))
+        with self.assertRaisesRegex(SystemExit, "GitHub gave no usable answer"), redirect_stdout(
+            io.StringIO()
+        ):
+            self.run_command(job, "wait", "result")
+        self.assertEqual(sum(self.waits), 17 * 60)
+        self.assertFalse((self.folder / "result").exists())
 
     def hide_seal(self, reviewer, reads):
         """Leave the seal of this review out of the next `reads` check lists."""

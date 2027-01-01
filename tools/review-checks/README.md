@@ -170,7 +170,9 @@ Each finding must have exactly priority (P0–P3), path, line (positive integer
 or null), title and body. Use [] only for a completed review with no findings.
 ````
 
-The comment opens the attempt and hands in its result, so the 15 minutes don't apply. Nobody saw the review begin, so its record has no `started_at`, and it can't be used for turnaround times. A result for another commit or in another form ends the attempt at once, with the reason in the check, and a corrected comment opens the next one. A second comment also replaces a result that isn't sealed yet.
+The comment opens the attempt and hands in its result, so the 15 minutes don't apply. Nobody saw the review begin, so its record has no `started_at`, and it can't be used for turnaround times.
+
+The receipt job polls for up to 17 minutes by its monotonic clock. If GitHub still omits the comment from its listings, the check reports a failed lookup. Only a separately started review can time out while the job waits. A result for another commit or in another form ends the attempt at once, with the reason in the check, and a corrected comment opens the next one. A second comment also replaces a result that isn't sealed yet.
 
 `/start-review antigravity` still works and records the time. Then the submission can name the attempt ID or just `antigravity`, within 15 minutes. Start before the review begins, or its duration means nothing. In such a session the Antigravity GitHub App can also post it ([#311](https://github.com/kuangche-james/uncharted-xo/issues/311)), though it never did in M5. The publisher checks the owner's account and GitHub's `performed_via_github_app.id` (`5080568`, observed on [PR #308](https://github.com/kuangche-james/uncharted-xo/pull/308#issuecomment-8110322782)), and records a provider receipt instead of an owner attestation. The app can't open an attempt.
 
