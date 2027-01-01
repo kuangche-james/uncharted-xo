@@ -132,15 +132,15 @@ the same local host and synthetic inputs. Follow the procedure above, adding
 lifetime. Run the offline suite separately from the repository root with
 `python3 -B -m unittest discover -s tools/evidence -p test_trace_replay.py`.
 
-On Codex Cloud at [5f04b05](https://github.com/kuangche-james/uncharted-xo/commit/5f04b05497ccbb0c2010ec1cc6b95c095e982a6c),
-33 offline tests passed. Both modes exited zero on the pinned Jaeger host.
+On Codex Cloud at [29a8274](https://github.com/kuangche-james/uncharted-xo/commit/29a82741f57f6eb1dca98f4eb2b9de7b5383eddd),
+38 offline tests passed. Both modes exited zero on the pinned Jaeger host.
 These are single interrupted runs. Each source contains two spans.
 
 | Scenario | Source events | Events read | Spans read | Missing | Replay ms |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Completed | 10 | 10 | 2 | 0 | 372.1 |
-| Outage | 8 | 8 | 2 | 0 | 355.5 |
-| Quota | 10 | 10 | 2 | 0 | 356.1 |
+| Completed | 10 | 10 | 2 | 0 | 452.2 |
+| Outage | 8 | 8 | 2 | 0 | 350.2 |
+| Quota | 10 | 10 | 2 | 0 | 341.3 |
 
 A controlled relay forwards the root, withholds the child and drops the
 acknowledgement. The caller sees a timeout. A separate reader must see
@@ -185,7 +185,10 @@ end and duration must each agree within 1 ms. Exact event timestamps, IDs,
 predecessors, attributes and counts reconstruct the history by PR, head,
 reviewer, assignment, attempt and finding. A partial history earns no credit.
 
-- **verified** means both queries matched. Only one history is returned.
+- **verified** means both full reads matched in the repeat trial. Recovery
+  needs one complete match after a lost acknowledgement, or a match for
+  the surviving spans followed by a complete match after retry. Conflicting
+  relay evidence prevents credit. Only one history is returned.
 - **partial** means a query exposed a discrepancy such as a missing span.
 - **failed** means a blocking input, submission or host error.
 - **unverifiable** means the reader supplied no independent proof.
