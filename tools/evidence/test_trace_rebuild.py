@@ -178,6 +178,25 @@ class Rebuild(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     rebuild.restore(self.source, store, previous="old")
 
+    def test_damaged_duplicate_does_not_discredit_the_valid_resource(self):
+        from copy import deepcopy
+
+        self.source.capture()
+
+        def read():
+            valid, = store.resources
+            damaged = deepcopy(valid)
+            damaged["scopeSpans"][0]["spans"][1].pop("parentSpanId")
+            return [damaged, valid] if position == 1 else [valid, damaged]
+
+        for position in (1, 2):
+            with self.subTest(position=position):
+                store = Store()
+                store.read_all = read
+                with self.assertRaises(rebuild.Gap) as caught:
+                    rebuild.restore(self.source, store, previous="old")
+                self.assertEqual(caught.exception.result["records"], [f"resource {position}"])
+
     def test_changed_bundle_blocks_the_whole_restore_before_any_upload(self):
         self.source.capture()
         self.source.capture()

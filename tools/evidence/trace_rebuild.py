@@ -107,7 +107,8 @@ def _compare(expected, observed):
     bad = []
     for position, resource in enumerate(observed, 1):
         try:
-            _, payload = expected.pop(_trace_id(resource))
+            trace = _trace_id(resource)
+            _, payload = expected[trace]
             result = trace_replay.reconcile(payload, {"resourceSpans": [resource]})
         except (KeyError, IndexError, TypeError, ValueError):
             bad.append(f"resource {position}")
@@ -115,6 +116,7 @@ def _compare(expected, observed):
         if result["state"] != "verified":
             bad.append(f"resource {position}")
             continue
+        del expected[trace]
         spans += len(resource["scopeSpans"][0]["spans"])
         events += len(result["history"])
     if bad or expected:
