@@ -1469,13 +1469,22 @@ Please record these three findings in the review archive with verdict_by: "owner
         h.comments.append(event["comment"])
         return keep_start(h, event)
 
+    def release_retry(self, h, sha=HEAD):
+        finish(h, "antigravity", self.hand_in(h, "P3", sha=sha))
+        self.check_published_round(h, sha, 1, reviewer="antigravity")
+        return batch.rows((self.folder / "pr-300.attempts.jsonl").read_text())
+
+    def replaced_hand_in(self):
+        h = assigned(author="claude")
+        self.hand_in(h, "P1")
+        finish(h, "antigravity", self.hand_in(h))
+        mark_merged(h)
+        return h
+
     def test_one_comment_replacement_keeps_both_attempts_but_only_one_round(self):
         h = assigned(author="claude")
         first = self.hand_in(h, "P1")
-        finish(h, "antigravity", self.hand_in(h, "P3"))
-        self.check_published_round(h, HEAD, 1, reviewer="antigravity")
-
-        events = batch.rows((self.folder / "pr-300.attempts.jsonl").read_text())
+        events = self.release_retry(h)
         self.assertCountEqual(
             [e["status"] for e in events], ["pending", "superseded", "pending", "completed"]
         )
@@ -1487,9 +1496,7 @@ Please record these three findings in the review archive with verdict_by: "owner
         h = assigned(author="claude")
         self.hand_in(h, "P1")
         push_second_commit(h)
-        finish(h, "antigravity", self.hand_in(h, "P3", sha=PUSHED))
-        self.check_published_round(h, PUSHED, 1, reviewer="antigravity")
-        events = batch.rows((self.folder / "pr-300.attempts.jsonl").read_text())
+        events = self.release_retry(h, PUSHED)
         [old] = [e for e in events if e["status"] == "superseded"]
         self.assertEqual(old["head_sha"], HEAD)
 
@@ -1500,9 +1507,7 @@ Please record these three findings in the review archive with verdict_by: "owner
         h.clock += timedelta(minutes=16)
         finish(h, "antigravity", first)
         h.comments.append(delayed)
-        finish(h, "antigravity", self.hand_in(h, "P3"))
-        self.check_published_round(h, HEAD, 1, reviewer="antigravity")
-        events = batch.rows((self.folder / "pr-300.attempts.jsonl").read_text())
+        events = self.release_retry(h)
         self.assertCountEqual(
             [e["status"] for e in events], ["pending", "timed_out", "pending", "completed"]
         )
@@ -1516,19 +1521,14 @@ Please record these three findings in the review archive with verdict_by: "owner
             stop = request(body=f"/stop-review antigravity {cause}", id=100 + len(h.comments))
             h.comments.append(stop["comment"])
             start(h, stop)
-        finish(h, "antigravity", self.hand_in(h, "P3"))
-        self.check_published_round(h, HEAD, 1, reviewer="antigravity")
-        events = batch.rows((self.folder / "pr-300.attempts.jsonl").read_text())
+        events = self.release_retry(h)
         self.assertCountEqual(
             [e["status"] for e in events if e["status"] != "pending"],
             ["quota_exhausted", "unavailable", "failed", "failed", "completed"],
         )
 
     def test_audit_rejects_an_ambiguous_or_unrelated_submission_route(self):
-        h = assigned(author="claude")
-        self.hand_in(h, "P1")
-        finish(h, "antigravity", self.hand_in(h))
-        mark_merged(h)
+        h = self.replaced_hand_in()
         self.assert_archivable(h)
         run = h.runs[0]
         original = run["output"]["summary"]
@@ -1547,10 +1547,7 @@ Please record these three findings in the review archive with verdict_by: "owner
             self.assertIn("unmatched submission in comment 70", str(report))
 
     def test_two_attempts_claiming_the_same_comment_need_reconciliation(self):
-        h = assigned(author="claude")
-        self.hand_in(h)
-        finish(h, "antigravity", self.hand_in(h))
-        mark_merged(h)
+        h = self.replaced_hand_in()
         # The first comment is gone, and both checks now claim the second.
         h.comments.pop(0)
         output = h.runs[0]["output"]
@@ -1561,13 +1558,68 @@ Please record these three findings in the review archive with verdict_by: "owner
         self.assertFalse(list(self.folder.iterdir()))
 
     def test_malformed_second_route_cannot_hide_behind_a_valid_one(self):
-        h = assigned(author="claude")
-        self.hand_in(h)
-        finish(h, "antigravity", self.hand_in(h))
-        mark_merged(h)
+        h = self.replaced_hand_in()
         h.runs[0]["output"]["summary"] += "\n- Route: `submitted issue_comment/not-an-id`"
         result = self.collect(h, write=True)["results"][0]
         self.assertIn("ambiguous submission route", str(result["problems"]))
+        self.assertFalse(list(self.folder.iterdir()))
+
+    def test_interrupted_hand_in_requires_verifiable_owner_and_edit_history(self):
+        h = self.replaced_hand_in()
+        for changes in (
+            {"created_at": None, "updated_at": None},
+            {"created_at": "invalid", "updated_at": "invalid"},
+            {"updated_at": MERGE},
+            {"performed_via_github_app": {"id": 5080568}},
+        ):
+            with self.subTest(changes=changes), patch.dict(h.comments[0], changes):
+                problems = str(self.collect(h)["results"][0]["problems"])
+                self.assertIn("unmatched submission in comment 70", problems)
+                self.assertFalse(list(self.folder.iterdir()))
+
+    def test_interrupted_route_needs_its_original_comment(self):
+        h = self.replaced_hand_in()
+        with patch.dict(h.comments[0], body="Retracted", updated_at=MERGE):
+            self.assertIn("issue_comment/70", str(self.collect(h)))
+        h.comments.pop(0)
+        self.assertIn("issue_comment/70", str(self.collect(h)))
+        output = h.runs[0]["output"]
+        output["summary"] = output["summary"].replace("issue_comment/70", f"issue_comment/{2**63}")
+        self.assertIn("ambiguous submission route", str(self.collect(h)))
+
+    def test_unreadable_hand_in_check_names_the_gap_and_keeps_other_prs(self):
+        h = self.replaced_hand_in()
+        run = h.runs[0]
+        checks = h.check_runs(HEAD)
+        del checks[0]["head_sha"]
+        with patch.object(h, "check_runs", return_value=checks):
+            results = self.collect(h, self.two, write=True)["results"]
+        by_pr = {r["pr"]: r for r in results}
+        self.assertIn(f"check {run['id']}", str(by_pr[300]["problems"]))
+        self.assertEqual(by_pr[301]["state"], "archived")
+
+    def test_quota_stop_reference_cannot_also_excuse_an_unmatched_submission(self):
+        from test_publisher import start
+
+        h = assigned(author="claude")
+        self.hand_in(h)
+        stop = request(body="/stop-review antigravity quota", id=99)
+        h.comments.append(stop["comment"])
+        start(h, stop)
+        finish(h, "antigravity", self.hand_in(h))
+        mark_merged(h)
+        self.assert_archivable(h)
+        stop["comment"].update(body=session_result({"attempt": "antigravity"}, "P1"), updated_at=MERGE)
+        report = self.collect(h, auditing=True)
+        self.assertEqual(report["audit"], "INCOMPLETE")
+        self.assertIn("unmatched submission in comment 99", str(report))
+
+    def test_completed_retry_cannot_claim_the_interrupted_route(self):
+        h = self.replaced_hand_in()
+        output = h.runs[1]["output"]
+        output["summary"] = output["summary"].replace("issue_comment/71", "issue_comment/70")
+        problems = str(self.collect(h, write=True)["results"][0]["problems"])
+        self.assertIn("ambiguous submission route", problems)
         self.assertFalse(list(self.folder.iterdir()))
 
     def test_refused_hand_in_then_correction_keeps_both_attempts(self):
