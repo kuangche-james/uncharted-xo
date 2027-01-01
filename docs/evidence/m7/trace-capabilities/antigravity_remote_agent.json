@@ -1,6 +1,6 @@
 {
   "backend_required": false,
-  "captured_at": "2027-01-01T04:49:52.202073Z",
+  "captured_at": "2027-01-01T04:57:45.189042Z",
   "fallback": {
     "level_1_standard_evidence": {
       "assurance": "verified",
@@ -34,7 +34,7 @@
       "local_otlp_json_roundtrip_ok": true,
       "monotonic_clock_ok": true,
       "observation_kind": "instrumented",
-      "probe_duration_ms": 12.106,
+      "probe_duration_ms": 12.918,
       "status": "supported"
     },
     "native": {
@@ -103,7 +103,7 @@
       "distinct_from_native_and_instrumented": true,
       "evidence_method": "runtime_probe",
       "observation_kind": "synthetic",
-      "probe_duration_ms": 0.177,
+      "probe_duration_ms": 0.214,
       "root_and_child_linkage_ok": true,
       "status": "supported",
       "timestamp_precision_ns_ok": true
@@ -159,6 +159,6 @@
       "uv": true
     }
   },
-  "tested_revision": "71d1b0752054d2f1f58e56a23fb89571510c4565",
+  "tested_revision": "c6e7e0e2f90402ab72233e4bef2052c0d057f744",
   "working_tree_clean": true
 }
