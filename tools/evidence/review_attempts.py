@@ -136,6 +136,16 @@ def _parse(value: str) -> datetime:
     return datetime.fromisoformat(value)
 
 
+def event_order(record: dict) -> tuple[datetime, int, bool, str]:
+    """At the same instant, keep retries in sequence and each start before its outcome."""
+    return (
+        _parse(record["captured_at"]),
+        record["attempt_number"] or 0,
+        record["status"] != "pending",
+        record["event_id"],
+    )
+
+
 def _deadline_holds(record: dict) -> bool:
     expires = record["expires_at"]
     if record["classification"] == "sanitized_history":

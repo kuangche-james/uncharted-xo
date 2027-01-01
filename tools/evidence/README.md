@@ -19,7 +19,9 @@ python3 -B -m unittest discover -s tools/evidence -v
 
 [Issue #235](https://github.com/kuangche-james/uncharted-xo/issues/235) makes one review attempt traceable from a GitHub revision to a record that later ingestion can replay. [Recorded results and tested revision](../../docs/evidence/m5/review-attempts.md)
 
-[review_attempts.py](review_attempts.py) has two functions. `write_jsonl(records)` returns text and `read_jsonl(text)` returns records. Both check everything below and raise `InvalidRecord` for the whole batch if one line is wrong. For a bad line, the message gives its number, and the field when it is one of the contract's own. It never repeats the rejected value or an unknown name.
+[review_attempts.py](review_attempts.py) preserves input order when converting between records and text with `write_jsonl(records)` and `read_jsonl(text)`. Both check everything below and raise `InvalidRecord` for the whole batch if one line is wrong. For a bad line, the message gives its number, and the field when it is one of the contract's own. It never repeats the rejected value or an unknown name.
+
+The archive, production report and pilot use `event_order` to sort by the instant in `captured_at`. At the same instant, unnumbered receipts come first, followed by attempts in number order with each `pending` start before its outcome. Only remaining ties use `event_id`. Each retry keeps its own `attempt_id`.
 
 [The version 1 example](examples/review-attempts.v1.jsonl) is fabricated. A Claude review times out with its findings and tokens unknown (`null`), then a retry completes with zero Majors (`0`). It is not a record of a real review.
 

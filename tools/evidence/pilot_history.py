@@ -8,7 +8,7 @@ from hashlib import sha256
 from itertools import combinations, permutations
 
 from diff_cover_trial import Unusable, read_hits
-from review_attempts import read_jsonl
+from review_attempts import event_order, read_jsonl
 
 SAMPLE = [307, 308, 313, 310, 314]  # #241 register, in merge order
 FIRST = {"claude": "antigravity", "codex": "claude"}  # retrospective ADR-0007
@@ -67,9 +67,9 @@ def historical(root):
         findings = [json.loads(line) for line in (root / (path + ".jsonl")).read_text().splitlines()]
         if not any(f["stage"] == "self-review" for f in findings):
             missing.append(pr)
-        # The manifest fixes event order. Pending + terminal is one attempt, never two.
+        # Pending and terminal are one attempt, even if the rows arrived out of order.
         events = read_jsonl((root / (path + ".attempts.jsonl")).read_text())
-        attempts = {e["attempt_id"]: e for e in events}
+        attempts = {e["attempt_id"]: e for e in sorted(events, key=event_order)}
         by_head = defaultdict(list)
         for event in attempts.values():
             statuses[event["status"]] += 1

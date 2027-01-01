@@ -12,6 +12,26 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class ProductionReport(unittest.TestCase):
+    def test_same_second_outcomes_and_retries_survive_either_file_order(self):
+        rows = read_jsonl((ROOT / "docs/reviews/m5/pr-307.attempts.jsonl").read_text())
+        events = [r for r in rows if r["reviewer"] == "antigravity"]
+        head = events[0]["head_sha"]
+        for event in events:
+            event["captured_at"] = events[0]["captured_at"]
+        for order in (events[:2], events[:2][::-1]):
+            self.assertEqual(review_slot("antigravity", head, order)["outcome"], "timed_out")
+        for order in (events, events[::-1]):
+            slot = review_slot("antigravity", head, order)
+            self.assertEqual(slot["outcome"], "completed")
+            self.assertEqual(
+                [(a["id"], a["status"]) for a in slot["attempts"]],
+                [
+                    (events[0]["attempt_id"], "timed_out"),
+                    (events[2]["attempt_id"], "timed_out"),
+                    (events[4]["attempt_id"], "completed"),
+                ],
+            )
+
     def test_frozen_selection_uses_merge_order_including_intervening_fix(self):
         report = build_report(ROOT)
         self.assertEqual([case["pr"] for case in report["cases"]], [307, 308, 313, 310, 314])

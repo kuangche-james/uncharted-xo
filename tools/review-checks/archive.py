@@ -17,7 +17,7 @@ from attempts import ROUTE, SEALED, attempt_name, record_of
 from client import GitHub
 from publisher import COMMANDS, SEVERITY, STOP, STOPS, Refused, inert, matching, sealed_name
 from receipts import direct_owner, from_owner, public_findings
-from review_attempts import InvalidRecord, read_jsonl, write_jsonl
+from review_attempts import InvalidRecord, event_order, read_jsonl, write_jsonl
 
 REVIEWED = r"review-(?:attempt-)?{number}-([0-9a-f]{{40}})-.*"
 FIXED = (
@@ -290,7 +290,7 @@ def archive(github, number: int) -> Files:
         link = submission["result"].get("link")
         link = link or links.get(f"<!-- {MARK}{submission['attempt']}")
         rows += _rows(number, submission, link, turns[reviewer])
-    ordered = sorted(events.values(), key=lambda event: (event["captured_at"], event["event_id"]))
+    ordered = sorted(events.values(), key=event_order)
     return Files(
         write_jsonl(ordered) if ordered else "",
         "".join(
