@@ -663,14 +663,23 @@ def matching(texts: list[str], digest: str) -> dict | None:
     return None
 
 
+def _marker_fields(item):
+    return (
+        isinstance(item, dict)
+        and isinstance(item.get("body"), str)
+        and isinstance(item.get("user"), dict)
+    )
+
+
 def _comment_once(github, number: int, attempt: str, text: str) -> None:
     """Post the review, unless a run that died later already did."""
     marker = f"<!-- {MARK}{attempt} -->"
     if not any(
         comment["body"].startswith(marker)
         and comment["user"].get("login") == "github-actions[bot]"
-        and comment["user"].get("type") == "Bot"
-        for comment in issue_comments(github, number, for_markers=True)
+        # The exact Actions login and marker suffice if GitHub omitted the type.
+        and comment["user"].get("type", "Bot") == "Bot"
+        for comment in issue_comments(github, number, partial=_marker_fields)
     ):
         github.create_comment(number, f"{marker}\n{text}")
 

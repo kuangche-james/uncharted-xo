@@ -180,8 +180,9 @@ class Fork(unittest.TestCase):
         hub = assigned(fork=True)
         self.allow(hub, created_at=None, updated_at=None)
         self.refuse(hub)
-        self.allow(hub, user={"login": "github-actions[bot]", "type": "User"})
-        self.refuse(hub)
+        for login in ("someone-else", "github-actions[bot]", "github-actions[Bot]", "x[bot] "):
+            self.allow(hub, user={"login": login, "type": "User"})
+            self.refuse(hub)
         hub.comments.insert(0, {})
         self.allow(hub)
         self.assertEqual(start(hub, request())["head_sha"], HEAD)
@@ -452,7 +453,7 @@ class Sealing(unittest.TestCase):
         self.assertEqual(check(hub, "Codex")["conclusion"], "neutral")
 
     def test_only_a_real_bot_marker_suppresses_a_post_after_interruption(self):
-        for kind, expected in (("Bot", 1), ("User", 2)):
+        for kind, expected in (("Bot", 1), (None, 1), ("User", 2)):
             with self.subTest(kind):
                 hub = assigned(author="codex")
                 real, hub.update_check_run = hub.update_check_run, self.dies_on_completion(hub)
@@ -461,6 +462,8 @@ class Sealing(unittest.TestCase):
                 hub.update_check_run = real
                 marker = hub.comments[-1]
                 marker["user"]["type"] = kind
+                if kind is None:
+                    del marker["user"]["type"]
                 if kind == "Bot":
                     del marker["updated_at"]
                 release(hub, 300, HEAD)

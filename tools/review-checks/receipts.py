@@ -11,7 +11,7 @@ import sys
 from datetime import datetime
 from itertools import pairwise
 
-from attempts import LIMIT, ROUTE, deadline, elapsed, record_of
+from attempts import LIMIT, REPOSITORY, ROUTE, deadline, elapsed, record_of
 from review_attempts import UTC
 
 CODEX = "chatgpt-codex-connector[bot]"
@@ -40,34 +40,48 @@ MAX_LEFT_OUT = 20
 LATE = "it came after the deadline"
 
 
+def known_author(comment):
+    """Recognize GitHub author metadata before discarding unrelated evidence."""
+    user = comment.get("user")
+    return (
+        isinstance(user, dict)
+        and user.get("type") in ("User", "Bot", "Organization", "Mannequin")
+        and comment.get("author_association") in (
+            "OWNER", "COLLABORATOR", "CONTRIBUTOR", "FIRST_TIMER",
+            "FIRST_TIME_CONTRIBUTOR", "MANNEQUIN", "MEMBER", "NONE",
+        )
+    )
+
+
 def _github_id(value) -> bool:
     return type(value) is int and 0 < value < 2**63
 
 
-def readable_comment(item) -> bool:
-    if not isinstance(item, dict) or not isinstance(item.get("user"), dict):
+def _comment_metadata(item) -> bool:
+    if not isinstance(item, dict) or not known_author(item):
         return False
     user = item["user"]
     if not _github_id(item.get("id")):
         return False
     if not isinstance(item.get("body"), str):
         return False
-    for value in (user.get("login"), user.get("type"), item.get("author_association")):
-        if not isinstance(value, str) or not value.strip():
+    login = user.get("login")
+    if not isinstance(login, str) or not login.strip():
+        return False
+    if login == CODEX and user["type"] != "Bot":
+        return False
+    if item["author_association"] == "OWNER":
+        # Missing app provenance cannot prove that the owner typed a command.
+        if login != REPOSITORY.split("/")[0] or "performed_via_github_app" not in item:
             return False
-    link = item.get("html_url")
-    if not isinstance(link, str) or not re.fullmatch(r"https://[^/\s]+/\S+", link):
-        return False
-    if user["login"].endswith("[bot]") and user["type"] != "Bot":
-        return False
-    # Missing app provenance cannot prove that the owner typed a command.
-    if item["author_association"] == "OWNER" and "performed_via_github_app" not in item:
-        return False
     app = item.get("performed_via_github_app")
     if app is not None and not (isinstance(app, dict) and _github_id(app.get("id"))):
         return False
     created, updated = item.get("created_at"), item.get("updated_at")
-    if not all(isinstance(at, str) and UTC.fullmatch(at) for at in (created, updated)):
+    # GitHub issue comments use whole UTC seconds. The merge and deadline
+    # checks compare that fixed-width representation in chronological order.
+    if not all(isinstance(at, str) and len(at) == 20 and UTC.fullmatch(at)
+               for at in (created, updated)):
         return False
     try:
         return datetime.fromisoformat(created) <= datetime.fromisoformat(updated)
@@ -75,19 +89,22 @@ def readable_comment(item) -> bool:
         return False
 
 
-def issue_comments(github, number: int, *, for_markers=False) -> list[dict]:
-    """Report original positions only. Comment contents are untrusted."""
+def _usable_link(item) -> bool:
+    link = item.get("html_url")
+    return isinstance(link, str) and bool(re.fullmatch(r"https://[^/\s]+/\S+", link))
+
+
+def readable_comment(item) -> bool:
+    return _comment_metadata(item) and _usable_link(item)
+
+
+def issue_comments(github, number: int, *, partial=None) -> list[dict]:
+    """Warn by position. Only recovery and cost checks can use a partial row."""
     readable, bad = [], []
     for position, item in enumerate(github.issue_comments(number), 1):
         if not readable_comment(item):
             bad.append(str(position))
-            # A missing date or link must not cause a duplicate post on retry.
-            # Only the publication scan may use a partial row.
-            if not (
-                for_markers and isinstance(item, dict)
-                and isinstance(item.get("body"), str)
-                and isinstance(item.get("user"), dict)
-            ):
+            if partial is None or not partial(item):
                 continue
         readable.append(item)
     if bad:
@@ -358,7 +375,8 @@ def _problem(github, number: int, started: str) -> dict | None:
 def _from_session(github, number: int, run: dict, record: dict, left_out: list) -> list[dict]:
     submitted = route_of(run).partition(" ")[2]  # the one comment that opened this attempt
     found = []
-    for item in issue_comments(github, number):
+    # An authenticated report of paid use still matters without a working link.
+    for item in issue_comments(github, number, partial=_comment_metadata):
         match = SUBMISSION.fullmatch(item["body"].strip())
         reference = f"issue_comment/{item['id']}"
         if submitted and reference != submitted:
@@ -398,7 +416,7 @@ def _from_session(github, number: int, run: dict, record: dict, left_out: list) 
                     # Kept for the comment that opened the attempt, which can report paid use.
                     "other_revision": other,
                     "reference": reference,
-                    "link": item["html_url"],
+                    "link": item["html_url"] if _usable_link(item) else None,
                     "given": given,
                     "via_antigravity": via_antigravity,
                 }
@@ -433,7 +451,7 @@ def collect(github, number: int, run: dict, valid) -> dict | None:
                 held.append(item)
         elif item.get("other_revision"):
             left_out.append((item["reference"], "it is for another revision"))
-        elif not valid(item["given"]):
+        elif (not by_codex and not item["link"]) or not valid(item["given"]):
             left_out.append((item["reference"], levels_problem(item["given"]) or MALFORMED))
         else:
             item["given"]["assessed"] = sorted(set(item["given"]["assessed"]))

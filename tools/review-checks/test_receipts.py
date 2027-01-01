@@ -98,6 +98,7 @@ class Codex(unittest.TestCase):
         hub.comments[:0] = [
             {},
             clean_receipt(number=True),
+            clean_receipt(author_association="bogus"),
             clean_receipt(html_url=None),
             clean_receipt(at="2030-02-30T12:05:00Z"),
             clean_receipt(user=dict(CODEX, type="User")),
@@ -107,13 +108,25 @@ class Codex(unittest.TestCase):
         with redirect_stderr(io.StringIO()) as warnings:
             self.assertIsNone(collect(hub, 300, "codex", attempt))
             self.assertIn(
-                "unreadable issue comments at positions 1, 2, 3, 4, 5, 6, 7", warnings.getvalue()
+                "unreadable issue comments at positions 1, 2, 3, 4, 5, 6, 7, 8", warnings.getvalue()
             )
             hub.comments.extend([clean_receipt(72, sha=PUSHED), clean_receipt(73)])
             record = finish(hub, "codex", attempt)
         self.assertEqual(record["execution_ref"], "issue_comment/73")
         self.assertEqual(record["status"], "completed")
         self.assertEqual(len(posted(hub)), 1)
+
+    def test_noncanonical_github_times_cannot_shift_a_receipt_over_the_deadline(self):
+        hub, attempt = self.ask()
+        hub.comments[:0] = [
+            clean_receipt(71, at="2030-01-01T12:00:00.100Z"),
+            clean_receipt(72, at="2030-01-01T12:15:00.100Z"),
+        ]
+        with redirect_stderr(io.StringIO()) as warnings:
+            self.assertIsNone(collect(hub, 300, "codex", attempt))
+            self.assertIn("unreadable issue comments at positions 1, 2", warnings.getvalue())
+            hub.comments.append(clean_receipt(73, at="2030-01-01T12:15:00Z"))
+            self.assertEqual(finish(hub, "codex", attempt)["execution_ref"], "issue_comment/73")
 
     def test_a_clean_receipt_completes_the_attempt(self):
         hub, attempt = self.ask()
@@ -719,6 +732,17 @@ class SubscriptionCover(unittest.TestCase):
                 )
                 title = check(hub, "Antigravity")["output"]["title"]
                 self.assertEqual(title, "Paid use is not allowed")
+
+    def test_a_missing_link_cannot_hide_paid_use_or_supply_a_result(self):
+        hub = assigned(author="claude")
+        attempt = start(hub, request(body="/start-review antigravity"))
+        given = comment(session_result(attempt), id=61, html_url=None)
+        hub.comments.append(given)
+        self.assertIsNone(collect(hub, 300, "antigravity", attempt))
+        given["body"] = session_result(attempt, subscription_basis="not_included")
+        hub.comments.append(comment(session_result(attempt), id=62))
+        record = finish(hub, "antigravity", attempt)
+        self.assertEqual((record["status"], record["subscription_basis"]), ("failed", "not_included"))
 
     def test_a_later_result_cannot_hide_paid_use(self):
         hub = assigned(author="claude")
