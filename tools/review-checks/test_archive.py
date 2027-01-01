@@ -45,6 +45,27 @@ def start_artifact(hub, outcome):
 
 
 class Archive(unittest.TestCase):
+    def test_same_second_failure_and_retry_are_archived_in_lifecycle_order(self):
+        hub = assigned(author="codex")
+        submit(hub, text="not JSON")
+        submit(hub)
+        # Force each outcome's ID to sort before its start on the fixed GitHub clock.
+        for run in hub.runs:
+            outcome = record_of(run)
+            artifact, pending = start_artifact(hub, outcome)
+            suffix = f'-0000-4000-8000-{outcome["attempt_number"]:012d}'
+            artifact["text"] = write_jsonl([dict(pending, event_id="ffffffff" + suffix)])
+            output = run["output"]
+            output["text"] = output["text"].replace(outcome["event_id"], "00000000" + suffix)
+
+        files = merged(hub)
+
+        self.assertEqual(files.problems, [])
+        self.assertEqual(
+            [(r["attempt_number"], r["status"]) for r in read_jsonl(files.attempts)],
+            [(1, "pending"), (1, "failed"), (2, "pending"), (2, "completed")],
+        )
+
     def test_distinct_starts_are_ambiguous_in_either_order_but_copies_agree(self):
         hub = assigned(author="codex")
         submit(hub, "claude", result("P1"))

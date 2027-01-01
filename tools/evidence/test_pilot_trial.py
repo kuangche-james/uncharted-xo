@@ -128,6 +128,21 @@ class Trial(unittest.TestCase):
         self.assertEqual("unavailable", case["actual"]["status"])
         self.assertIn("conflicting hits", case["exclusions"][0])
 
+    def test_same_second_baseline_requires_completion_in_either_file_order(self):
+        path = (self.root / COHORT).parent.parent / "pr-386.attempts.jsonl"
+        start, end = map(json.loads, path.read_text().splitlines())
+        end["captured_at"] = start["captured_at"]
+        for status in ("completed", "failed"):
+            end["status"] = status
+            for order in ((start, end), (end, start)):
+                path.write_text("".join(json.dumps(r) + "\n" for r in order))
+                if status == "failed":
+                    self.assert_only_first_unverified()
+                else:
+                    cases, _, summary = trial(self.root)
+                    self.assertEqual(cases[0]["actual"], cases[0]["expected"])
+                    self.assertEqual(summary["eligible"], 2)
+
     def test_lost_baseline_only_excludes_its_own_case(self):
         path = (self.root / COHORT).parent.parent / "pr-386.attempts.jsonl"
         path.write_text(path.read_text().splitlines()[0] + "\n")

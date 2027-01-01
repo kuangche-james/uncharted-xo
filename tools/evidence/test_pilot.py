@@ -55,6 +55,22 @@ class HistoryTest(unittest.TestCase):
         for control in controls:
             self.assertEqual(control["should_pass"], control["actual"] == control["expected"])
 
+    def test_same_second_history_keeps_the_timeouts_and_completed_retry(self):
+        path = self.root / "docs/reviews/m5/pr-307.attempts.jsonl"
+        rows = list(map(json.loads, path.read_text().splitlines()))
+        for row in rows:
+            row["captured_at"] = rows[0]["captured_at"]
+        for order in (rows, rows[::-1]):
+            path.write_text("".join(json.dumps(row) + "\n" for row in order))
+            _, _, summary = historical(self.root)
+            head = next(h for h in summary["heads"] if h["pr"] == 307)
+            self.assertEqual(head["completed"], ["antigravity", "claude"])
+            self.assertEqual(
+                [(number, status) for reviewer, number, status, _ in head["attempts"]
+                 if reviewer == "antigravity"],
+                [(1, "timed_out"), (2, "timed_out"), (3, "completed")],
+            )
+
     def test_slot_and_finding_reconciliation(self):
         cases, _, summary = historical(self.root)
         self.assertEqual(summary["sample"], [307, 308, 313, 310, 314])
