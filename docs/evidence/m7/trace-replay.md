@@ -124,6 +124,45 @@ that object and the test outcome. No receipt after interruption means no
 verified run. After a forced stop also check for leftover `xo-replay-*`
 folders in `/dev/shm` before reusing the host.
 
+## Recover interrupted delivery
+
+[Issue 274](https://github.com/kuangche-james/uncharted-xo/issues/274) uses
+the same local host and synthetic inputs. Follow the procedure above, adding
+`--interrupt` to the final Python command inside the temporary directory's
+lifetime. Run the offline suite separately from the repository root with
+`python3 -B -m unittest discover -s tools/evidence -p test_trace_replay.py`.
+
+On Codex Cloud at [f1234c4](https://github.com/kuangche-james/uncharted-xo/commit/f1234c478b449e83f6e0a972d991b53e9c3c14a2),
+31 offline tests passed. Both modes exited zero on the pinned Jaeger host.
+These are single interrupted runs. Each source contains two spans.
+
+| Scenario | Source events | Events read | Spans read | Missing | Replay ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Completed | 10 | 10 | 2 | 0 | 359.4 |
+| Outage | 8 | 8 | 2 | 0 | 397.5 |
+| Quota | 10 | 10 | 2 | 0 | 359.2 |
+
+A controlled relay forwards the root, withholds the child and drops the
+acknowledgement. The caller sees a timeout. A separate reader must see
+the exact root before the relay can send the child. After that single retry
+the reader must match the whole source, even if Jaeger returns a separate
+resource group for each POST. Resource and scope metadata must agree.
+Only a complete trace earns one history. Usage and cost stay unknown.
+
+Call `resume(path, receipt, destination)` with the original single-writer
+adapter and ledger. A complete read needs no POST. An absent or lagging
+read alone never authorizes one. The optional `confirmed_missing(trace)`
+must return a set of span IDs the relay knows did not reach the store.
+An ordinary Jaeger query cannot establish that guarantee. Recovery checks
+the remaining spans independently and revalidates the source before sending.
+Both the original request and a retry consume their slots before transmission.
+Later calls can check an uncertain retry without sending again. A verified
+trace cannot earn credit again on the same adapter.
+
+The exercise interrupts forwarding inside one disposable session. It cannot
+recover a lost ledger after a process or host restart. No live provider,
+external destination or durable store participates.
+
 ## What the check proves
 
 [replay](../../../tools/evidence/trace_replay.py) accepts the capture path,
@@ -132,8 +171,7 @@ before each POST, including expiry, and sends only the validated bytes.
 The disposable ledger binds both attempts to the destination instance,
 namespace, bundle ID and digest, trace and span IDs and canonical payload
 hash. Reusing a trace in a later call on the same adapter fails closed.
-The ledger lives only as long as the demonstration. Interruption and
-reconciliation before retry belong to [#274](https://github.com/kuangche-james/uncharted-xo/issues/274).
+The ledger lives only as long as the demonstration. Use the [recovery procedure](#recover-interrupted-delivery) for an interrupted trial.
 
 Jaeger 2.23.0 receives OTLP JSON at `POST /v1/traces`. A separate reader
 credential queries `GET /api/v3/traces/{traceID}` after each POST, with a
