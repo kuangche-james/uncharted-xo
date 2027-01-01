@@ -699,7 +699,7 @@ class Batch(unittest.TestCase):
         with patch.object(h, "pull_request_reviews", side_effect=OSError):
             self.assert_archivable(h)
 
-    def test_interrupted_finding_with_unverifiable_commit_blocks_collection(self):
+    def interrupted_finding(self):
         h = assigned()
         attempt = begin(h, "@codex review")
         h.clock += timedelta(minutes=5)
@@ -707,7 +707,10 @@ class Batch(unittest.TestCase):
         h.reviews.append(receipt)
         self.assertIsNotNone(collect(h, 300, "codex", attempt))
         merge_clean_revision(h)
+        return h, attempt, receipt
 
+    def test_interrupted_finding_with_unverifiable_commit_blocks_collection(self):
+        h, _, receipt = self.interrupted_finding()
         for metadata in ({"commit_id": None}, {}, {"commit_id": "invalid"}, {"commit_id": []}):
             with self.subTest(metadata=metadata), tempfile.TemporaryDirectory() as folder:
                 receipt.pop("commit_id", None)
@@ -718,13 +721,7 @@ class Batch(unittest.TestCase):
                 self.assertFalse(list(Path(folder).iterdir()))
 
     def test_audit_requires_a_verifiable_commit_for_an_interrupted_finding(self):
-        h = assigned()
-        attempt = begin(h, "@codex review")
-        h.clock += timedelta(minutes=5)
-        receipt = finding_receipt("P1")
-        h.reviews.append(receipt)
-        self.assertIsNotNone(collect(h, 300, "codex", attempt))
-        merge_clean_revision(h)
+        h, attempt, receipt = self.interrupted_finding()
 
         # Recreate the empty archive from before the review was visible.
         h.reviews.remove(receipt)
@@ -738,13 +735,14 @@ class Batch(unittest.TestCase):
         )
 
         h.reviews.append(receipt)
-        for commit in (HEAD, None, "invalid"):
-            with self.subTest(commit=commit):
-                receipt["commit_id"] = commit
+        for metadata in ({"commit_id": HEAD}, {"commit_id": None}, {}, {"commit_id": "invalid"}):
+            with self.subTest(metadata=metadata):
+                receipt.pop("commit_id", None)
+                receipt.update(metadata)
                 report = self.collect(h, auditing=True)
                 self.assertEqual(report["audit"], "INCOMPLETE")
                 problems = str(report["results"][0]["problems"])
-                if commit == HEAD:
+                if metadata.get("commit_id") == HEAD:
                     self.assertIn("pull_request_review/81", problems)
                 else:
                     self.assertIn("unreadable reviews at positions 1", problems)
@@ -756,6 +754,8 @@ class Batch(unittest.TestCase):
         begin(h, "@codex review")
         h.clock += timedelta(minutes=6)
         h.comments.append(clean_receipt())
+        unmarked = finding_receipt("P1", number=89, commit_id=None, body="An ordinary comment")
+        del unmarked["submitted_at"]
         h.reviews.extend([
             finding_receipt("P1", number=81, user={"login": "other"}),
             finding_receipt("P1", number=82, commit_id=PUSHED),
@@ -765,7 +765,7 @@ class Batch(unittest.TestCase):
             finding_receipt("P1", number=86, commit_id=None, at="2030-01-01T12:07:00Z"),
             finding_receipt("P1", number=87, body="An ordinary comment"),
             finding_receipt("P1", number=88, user=None),  # deleted unrelated account
-            finding_receipt("P1", number=89, commit_id=None, body="An ordinary comment"),
+            unmarked,
             finding_receipt("P1", number=90, commit_id=None, sha=PUSHED),
         ])
         merge_clean_revision(h)
@@ -777,6 +777,7 @@ class Batch(unittest.TestCase):
         earlier = "2030-01-01T11:58:00Z"
         h.reviews.extend([finding_receipt("P1", at=earlier), finding_receipt("P2", number=82, at=earlier)])
         h.reviews.append(finding_receipt("P1", number=83, at=earlier, commit_id=None))
+        del h.reviews[-1]["submitted_at"]
         attempt = begin(h, "/accept-review codex pull_request_review/82")
         merge_clean_revision(h)
 

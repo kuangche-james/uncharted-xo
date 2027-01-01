@@ -267,13 +267,17 @@ def _public_reviews(reviews, head, started, ended, selected, problems):
             commit = item.get("commit_id")
             if isinstance(commit, str) and re.fullmatch(r"[a-f0-9]{40}", commit) and commit != head:
                 continue
-            body, at, review_id = item["body"], item["submitted_at"], item["id"]
-            if type(review_id) is not int or not 0 < review_id < 2**63 or not isinstance(body, str):
+            review_id = item["id"]
+            if type(review_id) is not int or not 0 < review_id < 2**63:
                 raise ValueError()
             if selected and selected != f"pull_request_review/{review_id}":
                 continue
+            body = item["body"]
+            if not isinstance(body, str):
+                raise ValueError()
             if MARKER not in body or _about(body, None, head):
                 continue
+            at = item["submitted_at"]
             if not UTC.fullmatch(at):
                 raise ValueError()
             at = datetime.fromisoformat(at)
