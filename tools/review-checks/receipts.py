@@ -122,7 +122,12 @@ def _codex_receipts(github, number: int) -> list[dict]:
         }
         for item in github.issue_comments(number)
         if item["user"]["login"] == CODEX
-    ] + [
+    ] + _codex_reviews(github, number)
+    return sorted((r for r in receipts if MARKER in r["body"]), key=lambda receipt: receipt["at"])
+
+
+def _codex_reviews(github, number):
+    return [
         {
             "reference": f"pull_request_review/{item['id']}",
             "link": item["html_url"],
@@ -132,9 +137,8 @@ def _codex_receipts(github, number: int) -> list[dict]:
             "read": lambda item=item: _codex_findings(github.review_comments(number, item["id"])),
         }
         for item in github.pull_request_reviews(number)
-        if item["user"]["login"] == CODEX
+        if (item.get("user") or {}).get("login") == CODEX
     ]
-    return sorted((r for r in receipts if MARKER in r["body"]), key=lambda receipt: receipt["at"])
 
 
 def _about(receipt: dict, head_sha: str) -> str | None:
@@ -145,6 +149,27 @@ def _about(receipt: dict, head_sha: str) -> str | None:
     if not head_sha.startswith(revision[1]) or receipt["commit"] not in (None, head_sha):
         return "it is for another revision"
     return None
+
+
+def public_findings(github, number, record, summary):
+    """A public Codex review can outlive a request interrupted before sealing."""
+    route = ROUTE.search(summary)
+    if not route or not record["started_at"] or not record["ended_at"]:
+        return
+    selected = route[1].removeprefix("accepted ")
+    if route[1] != "codex_github" and not selected.startswith("pull_request_review/"):
+        return
+    for receipt in _codex_reviews(github, number):
+        if receipt["commit"] != record["head_sha"]:
+            continue
+        if MARKER not in receipt["body"] or _about(receipt, record["head_sha"]):
+            continue
+        if route[1] == "codex_github":
+            if not record["started_at"] <= receipt["at"] <= min(record["ended_at"], deadline(record)):
+                continue
+        elif receipt["reference"] != selected:
+            continue
+        yield {"reference": receipt["reference"], "findings": receipt["read"]()}
 
 
 def _unanswered(github, run: dict, receipts: list[dict], started: str) -> bool:

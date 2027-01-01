@@ -10,12 +10,12 @@ from pathlib import Path
 from unittest.mock import patch
 
 import archive_batch as batch
-from publisher import release, seal
+from publisher import collect, release, seal
 from test_archive import begin
 from test_audit import review
 from test_publisher import HEAD, PUSHED, assigned, comment, keep, result
 from test_push import push
-from test_receipts import finding_receipt, finish, session_result
+from test_receipts import clean_receipt, finding_receipt, finish, session_result
 
 MERGE = "2030-01-01T14:00:00Z"
 
@@ -119,6 +119,12 @@ class Repository:
 
     def issue_comments(self, n):
         return self.hubs[n].comments
+
+    def pull_request_reviews(self, n):
+        return self.hubs[n].pull_request_reviews(n)
+
+    def review_comments(self, n, review_id):
+        return self.hubs[n].review_comments(n, review_id)
 
     def pull_request_commits(self, n):
         return self.hubs[n].commits
@@ -490,6 +496,94 @@ class Batch(unittest.TestCase):
 
     def test_interrupted_clean_bot_comment_does_not_consume_a_round(self):
         self.check_published_round(self.interrupt_after_comment(), PUSHED, 1)
+
+    def test_push_before_sealing_cannot_hide_a_public_codex_finding(self):
+        h = assigned()
+        attempt = begin(h, "@codex review")
+        h.clock += timedelta(minutes=5)
+        h.reviews.append(finding_receipt("P3"))
+        self.assertIsNotNone(collect(h, 300, "codex", attempt))
+        push_second_commit(h)
+        review(h, "claude")
+        review(h, "codex")
+        mark_merged(h)
+
+        result = self.collect(h, write=True)["results"][0]
+        self.assertIn("pull_request_review/81", str(result["problems"]))
+        self.assertIn(attempt["attempt"], str(result["problems"]))
+        self.assertFalse(list(self.folder.iterdir()))
+
+    def test_audit_detects_a_public_finding_after_upload_before_check_update(self):
+        h = assigned()
+        attempt = begin(h, "@codex review")
+        h.clock += timedelta(minutes=5)
+        h.reviews.append(finding_receipt("P3"))
+        sealed = seal(h, 300, "codex", attempt, collect(h, 300, "codex", attempt))
+        h.artifacts.append({"name": sealed.artifact, "text": sealed.text})
+        push_second_commit(h)
+        review(h, "claude")
+        review(h, "codex")
+        mark_merged(h)
+
+        # Recreate the old archive, which saw the checks but missed the public review.
+        receipt = h.reviews.pop()
+        self.assertEqual(self.collect(h, write=True)["results"][0]["state"], "archived")
+        saved = {p: p.read_bytes() for p in self.folder.iterdir()}
+        h.reviews.append(receipt)
+        report = self.collect(h, auditing=True)
+        self.assertEqual(report["audit"], "INCOMPLETE")
+        self.assertIn("pull_request_review/81", str(report["results"][0]["problems"]))
+        self.assertEqual({p: p.read_bytes() for p in self.folder.iterdir()}, saved)
+
+    def test_retry_can_release_the_public_receipt_of_an_unsealed_attempt_once(self):
+        h = assigned()
+        attempt = begin(h, "@codex review")
+        h.clock += timedelta(minutes=5)
+        h.reviews.append(finding_receipt("P3"))
+        self.assertIsNotNone(collect(h, 300, "codex", attempt))
+        # A dead run times out when the owner explicitly accepts its receipt.
+        h.clock += timedelta(minutes=25)
+        retry = begin(h, "/accept-review codex pull_request_review/81")
+        finish(h, "codex", retry)
+        review(h, "claude")
+        self.check_published_round(h, HEAD, 1, reviewer="codex")
+
+    def test_unrelated_reviews_do_not_taint_an_interrupted_clean_attempt(self):
+        h = assigned()
+        begin(h, "@codex review")
+        h.clock += timedelta(minutes=6)
+        h.comments.append(clean_receipt())
+        h.reviews.extend([
+            finding_receipt("P1", number=81, user={"login": "other"}),
+            finding_receipt("P1", number=82, commit_id=PUSHED),
+            finding_receipt("P1", number=83, sha=PUSHED, commit_id=HEAD),
+            finding_receipt("P1", number=84, at="2030-01-01T11:59:59Z"),
+            finding_receipt("P1", number=85, at="2030-01-01T12:07:00Z"),
+            finding_receipt("P1", number=86, commit_id=None),
+            finding_receipt("P1", number=87, body="An ordinary comment"),
+            finding_receipt("P1", number=88, user=None),  # deleted unrelated account
+        ])
+        push_second_commit(h)
+        review(h, "claude")
+        review(h, "codex")
+        mark_merged(h)
+        self.assert_archivable(h)
+        self.assertEqual((self.folder / "pr-300.jsonl").read_text(), "")
+
+    def test_interrupted_owner_acceptance_checks_only_the_selected_receipt(self):
+        h = assigned()
+        earlier = "2030-01-01T11:58:00Z"
+        h.reviews.extend([finding_receipt("P1", at=earlier), finding_receipt("P2", number=82, at=earlier)])
+        attempt = begin(h, "/accept-review codex pull_request_review/82")
+        push_second_commit(h)
+        review(h, "claude")
+        review(h, "codex")
+        mark_merged(h)
+
+        problems = str(self.collect(h)["results"][0]["problems"])
+        self.assertIn("pull_request_review/82", problems)
+        self.assertIn(attempt["attempt"], problems)
+        self.assertNotIn("pull_request_review/81", problems)
 
     def test_native_finding_posted_before_supersession_needs_reconciliation(self):
         h = assigned()

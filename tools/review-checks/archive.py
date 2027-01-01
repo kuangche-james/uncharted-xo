@@ -15,7 +15,7 @@ from assign import MARK, checks_of
 from attempts import ROUTE, SEALED, attempt_name, record_of
 from client import GitHub
 from publisher import COMMANDS, SEVERITY, STOP, STOPS, Refused, inert, matching, sealed_name
-from receipts import direct_owner, from_owner
+from receipts import direct_owner, from_owner, public_findings
 from review_attempts import InvalidRecord, read_jsonl, write_jsonl
 
 REVIEWED = r"review-(?:attempt-)?{number}-([0-9a-f]{{40}})-.*"
@@ -218,6 +218,12 @@ def archive(github, number: int) -> Files:
             if not sealed:
                 if completed:
                     problems.append(f"Missing seal for attempt {attempt}.")
+                elif record["reviewer"] == "codex":
+                    for result in public_findings(github, number, record, summary):
+                        interrupted.append(({
+                            "reviewer": "codex", "head_sha": head_sha, "attempt": attempt,
+                            "result": result,
+                        }, None))
                 continue
             # Claude in Actions can publish only through the bot comment.
             comment = links.get(f"<!-- {MARK}{attempt}")
@@ -256,7 +262,7 @@ def archive(github, number: int) -> Files:
         if not (reference or comment):
             continue
         attempt = prior["attempt"]
-        if not result["findings"]:
+        if result["findings"] == []:
             clean_sources.add(reference or f"<!-- {MARK}{attempt} -->")
         elif not reference or not any(_same_receipt(prior, done) for done in submissions):
             problems.append(f"Reconcile findings at {reference or comment} for incomplete attempt {attempt}.")

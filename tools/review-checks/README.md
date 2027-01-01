@@ -234,6 +234,8 @@ GITHUB_REPOSITORY=kuangche-james/uncharted-xo GITHUB_TOKEN=... \
 
 It writes `pr-<n>.attempts.jsonl` with every attempt and its original IDs and times. Only released reviews contribute to `pr-<n>.jsonl` and advance the reviewer's round. A clean release advances the round without adding a finding. A seal that fails or is superseded before release stays in the attempt history only.
 
+A native Codex review can be public before the check records its seal, even if the workflow stops immediately after uploading the result. Collection and audit check the PR for matching reviews from Codex on that revision during the request, or the receipt the owner explicitly accepted. Reconcile any outstanding findings before trusting the archive. A retry that releases the same receipt with the same findings counts once. The interrupted attempt adds no round.
+
 The exporter accepts only a pending start for the same PR and attempt. Identical copies count once. If the start is missing or ambiguous, the exporter saves the check outcome and any released findings, then exits unsuccessfully and names the attempt. A verified owner stop while waiting needs no start.
 
 If a native review or bot comment already shows findings when release is interrupted, the command flags the source for reconciliation without assigning a round. A completed retry can account for the same receipt if the reviewer, revision and findings match. The command refuses to overwrite different contents and names attempts whose required results are missing. `docs/reviews/README.md` says how to complete the rows.
