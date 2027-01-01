@@ -6,21 +6,88 @@ submissions of the same [synthetic bundle](disconnected-traces.md) to the
 
 ## Recorded results
 
-A clean Codex Cloud checkout of [f00200a](https://github.com/kuangche-james/uncharted-xo/commit/f00200ac8d381593110975ad4a64e972a5d03376)
-on 1 January 2027 UTC returned exactly two linked spans after each submission.
-Each query reproduced the full history, including the original finding, reply,
-superseded verification and cancellation. Every event ID occurred once.
+All three platforms ran the [same revision](https://github.com/kuangche-james/uncharted-xo/commit/660799e0c6a3e2843e6df289d4e655d9dbf21232)
+(`660799e`) on 1 January 2027 UTC. Each passed 19 focused tests and submitted
+each of three bundles twice. All 18 independent queries returned exactly
+two linked spans. The completed, outage and quota histories contained 10,
+8 and 10 events respectively, with each event ID present once per read.
 
-| Scenario | Submissions | Events per read | Last event | Both passes (ms) |
-| --- | ---: | ---: | --- | ---: |
-| Completed | 2 | 10 | verified | 455.0 |
-| Outage | 2 | 8 | provider_unavailable | 500.2 |
-| Quota | 2 | 10 | quota_stop | 542.5 |
+The times below cover both submissions and readbacks for each scenario, in
+milliseconds. The links lead to the sanitized receipts.
 
-The last two reviews remain unresolved even though their replay was verified.
-The runner checked shutdown and removed both temporary folders. Claude Code
-Cloud and Antigravity Remote Agent runs are pending. Offline tests exercise
-all three declarations. Only actual runs count as platform evidence.
+| Platform | Python | Completed | Outage | Quota |
+| --- | --- | ---: | ---: | ---: |
+| [Codex Cloud](#codex-cloud-receipt) | 3.12.14 | 605.8 | 440.7 | 650.9 |
+| [Claude Code Cloud](https://github.com/kuangche-james/uncharted-xo/pull/491#issuecomment-8281315009) | 3.12.3 | 303.3 | 294.9 | 299.7 |
+| [Antigravity Remote Agent](https://github.com/kuangche-james/uncharted-xo/pull/491#issuecomment-8281392149) | 3.12.16 | 362.4 | 358.7 | 363.4 |
+
+Every history preserved the finding, reply, superseded verification and
+cancellation. The final events were `verified`, `provider_unavailable` and
+`quota_stop` respectively. The outage and quota reviews remain unresolved.
+
+All three runs reported clean shutdown and removal of temporary folders.
+Linux reported 4,096 bytes of storage writes for Jaeger on Claude Code Cloud
+and zero on the other hosts. The counter cannot identify the data written
+or establish whether anything persisted.
+
+### Codex Cloud receipt
+
+<details>
+<summary>Sanitized output from the same procedure</summary>
+
+```json
+{
+  "cpu_seconds": 1.66,
+  "peak_rss_kib": 59044,
+  "receipts": [
+    {
+      "captured_at": "2027-01-01T12:26:59.739422475Z",
+      "checksums_sha256": "85e09c14624027484961c46161ca314250cb773ebae3371185884217fe2cf5f5",
+      "event_count": 10,
+      "events_read": 10,
+      "platform": "codex_cloud",
+      "replay_ms": 605.8,
+      "scenario": "completed",
+      "span_count": 2,
+      "submissions": 2,
+      "terminal": "verified",
+      "tested_revision": "660799e0c6a3e2843e6df289d4e655d9dbf21232"
+    },
+    {
+      "captured_at": "2027-01-01T12:27:00.358373736Z",
+      "checksums_sha256": "5b1099ed0228396ee173be0863f742ef1bfc0fae0b44d885799b6bfce685d5a8",
+      "event_count": 8,
+      "events_read": 8,
+      "platform": "codex_cloud",
+      "replay_ms": 440.7,
+      "scenario": "outage",
+      "span_count": 2,
+      "submissions": 2,
+      "terminal": "provider_unavailable",
+      "tested_revision": "660799e0c6a3e2843e6df289d4e655d9dbf21232"
+    },
+    {
+      "captured_at": "2027-01-01T12:27:00.809443475Z",
+      "checksums_sha256": "c12bbb5d247e87ab587ce4c4ff2936c2e51df5e053ba35fde73a47835572009a",
+      "event_count": 10,
+      "events_read": 10,
+      "platform": "codex_cloud",
+      "replay_ms": 650.9,
+      "scenario": "quota",
+      "span_count": 2,
+      "submissions": 2,
+      "terminal": "quota_stop",
+      "tested_revision": "660799e0c6a3e2843e6df289d4e655d9dbf21232"
+    }
+  ],
+  "shutdown_ms": 17,
+  "startup_ms": 109,
+  "state": "verified",
+  "storage_write_bytes": 0
+}
+```
+
+</details>
 
 ## Repeat on each platform
 
