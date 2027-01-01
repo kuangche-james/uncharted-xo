@@ -2,14 +2,14 @@
 
 [Issue #270](https://github.com/kuangche-james/uncharted-xo/issues/270) · [M7 spec #226](https://github.com/kuangche-james/uncharted-xo/issues/226) · [Upstream research #206](https://github.com/kuangche-james/uncharted-xo/issues/206) · [Validator & CLI](../../../tools/evidence/README.md#trace-capability-inventory)
 
-**Coverage:** 2 of 3 cloud environments probed; pending: Codex Cloud.
+**Coverage:** 3 of 3 cloud environments probed.
 
 ## Platform Capability Matrix
 
 | Platform | Record | Tested revision | Captured at (UTC) | Level 1 fallback | Level 2 instrumented | Synthetic spans | Level 3 native | Docker / Compose | Gaps |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Claude Code Cloud | probed | `67cc5b9` | `2027-01-01T03:25:47.368230Z` | supported (verified) | supported (verified) | supported (verified) | unknown (unknown) | daemon down, compose ok | 5 |
-| Codex Cloud | pending | — | — | unknown | unknown | unknown | unknown | unknown | pending live probe |
+| Codex Cloud | probed | `66c46e2` | `2027-01-01T03:51:42.484102Z` | supported (verified) | supported (verified) | supported (verified) | unknown (unknown) | daemon up, compose ok | 4 |
 | Antigravity Remote Agent | probed | `b632058` | `2027-01-01T03:23:30.994677Z` | supported (verified) | supported (verified) | supported (verified) | unknown (unknown) | daemon up, compose ok | 5 |
 
 ## Observation Layer Separation
@@ -57,11 +57,35 @@
 
 ### Codex Cloud (`codex_cloud`)
 
-**Status:** Pending live probe in this cloud environment.
+- **Record file:** [`docs/evidence/m7/trace-capabilities/codex_cloud.json`](trace-capabilities/codex_cloud.json)
+- **Tested revision:** `66c46e2` (`working_tree`: clean)
+- **Captured at:** `2027-01-01T03:51:42.484102Z`
+- **Runtime:** `Linux` / `x86_64` / Python `3.12.14` / Docker: daemon up, compose ok
+- **Backend required:** `false`
+- **Fallback strategy:** `standard_evidence_and_repo_instrumentation` (Level 1: `supported`, assurance `verified`, method `runtime_probe`)
+- **Allowlisted OTEL env names present (values never read):** none
+- **Allowlisted platform env markers present (values never read):** none
+- **Allowlisted tools present:** `codex`, `docker`, `git`, `python3`, `uv`
+- **Allowlisted Python packages:** none
+- **Instrumented self-test:** `supported` (`verified`, monotonic `yes`, OTLP JSON round-trip `yes`, atomic write `yes`, duration `9.134 ms`)
+- **Synthetic root+child self-test:** `supported` (`verified`, distinct `yes`, linkage `yes`, ns precision `yes`, allowlist only `yes`, duration `0.099 ms`)
+- **Native provider telemetry:** `unknown` (assurance `unknown`, evidence method `none`, wall-clock inference `false`, upstream context: [https://github.com/kuangche-james/uncharted-xo/issues/206](https://github.com/kuangche-james/uncharted-xo/issues/206))
+- **Recorded gaps:** `native_provider_spans_unobserved`, `native_otlp_env_not_configured`, `opentelemetry_sdk_not_installed`, `otel_collector_not_installed`
 
-- Runtime fields: `unknown` (upstream source context in [#206](https://github.com/kuangche-james/uncharted-xo/issues/206) is non-runtime only).
-- Fallback until probed: Level 1 standard evidence contract (offline).
-- Probe command: `python3 -B tools/evidence/trace_capabilities.py probe --platform codex_cloud --output docs/evidence/m7/trace-capabilities/codex_cloud.json`
+| Native field | Available | Assurance |
+| --- | --- | --- |
+| `native_otlp_export` | unknown | `unknown` |
+| `trace_id` | unknown | `unknown` |
+| `span_id` | unknown | `unknown` |
+| `parent_span_id` | unknown | `unknown` |
+| `model` | unknown | `unknown` |
+| `input_tokens` | unknown | `unknown` |
+| `cached_tokens` | unknown | `unknown` |
+| `output_tokens` | unknown | `unknown` |
+| `provider_cost_usd` | unknown | `unknown` |
+| `model_spans` | unknown | `unknown` |
+| `tool_spans` | unknown | `unknown` |
+| `provider_timings` | unknown | `unknown` |
 
 ### Antigravity Remote Agent (`antigravity_remote_agent`)
 
