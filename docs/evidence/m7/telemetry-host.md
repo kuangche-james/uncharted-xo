@@ -6,19 +6,19 @@ The owner approved this existing Codex Cloud Linux workspace for a temporary Jae
 
 ## Result
 
-On 1 January 2027 UTC, the host check at `9d09eef3be1a5067630d4ef9513579133809f212` passed on Linux x86-64 with a four-CPU quota and 16 GiB memory limit. One local Jaeger 2.23.0 process provided the OTLP receiver, memory store and query service.
+On 1 January 2027 UTC, the host check at `10e9b2611b6b1c36acb5b62181dcbc6a2c4c4eec` passed on Linux x86-64 with a four-CPU quota and 16 GiB memory limit. One local Jaeger 2.23.0 process provided the OTLP receiver, memory store and query service.
 
 | Observation | Result |
 | --- | --- |
-| Launch to protected HTTP response | 161 ms |
-| OTLP submission through independent readback, including two denied queries | 340.6 ms |
+| Launch to protected HTTP response | 107 ms |
+| OTLP submission through independent readback, including two denied queries | 303.0 ms |
 | Stored trace | Exactly two expected spans with the original trace ID, span IDs, operations and child-to-root link. Both endpoints of each span were within 1 ms. |
 | Access | Both anonymous and wrong-role requests returned HTTP 401 on ingestion and query. A fresh Chromium context got 401 on the trace page. The reader saw both operations. |
-| Server counters just before shutdown | 6.83 CPU seconds, 63,852 KiB peak resident memory, 0 bytes of storage writes reported by Linux |
-| Stop and verify three closed listeners | 16 ms, exit 0. The private temporary directory was removed. |
+| Server counters just before shutdown | 6.36 CPU seconds, 64,688 KiB peak resident memory, 0 bytes of storage writes reported by Linux |
+| Stop and verify three closed listeners | 19 ms, exit 0. The private temporary directory was removed. |
 | Interrupted run | Sent SIGTERM to the runner at `ready`. It exited 143 after stopping Jaeger and checking the listeners. The temporary directory disappeared. |
 
-A separate interruption probe stopped just the supervisor. The runner failed the demonstration and the listener closed. An offline regression in [test_telemetry_host.py](../../../tools/evidence/test_telemetry_host.py) checks that malformed root references cannot pass as an empty list.
+A separate interruption probe stopped just the supervisor. The runner failed the demonstration and the listener closed. A controlled loopback test dropped a browser request after authentication. Inspection failed and the synthetic credential marker was absent from stdout and stderr. An offline regression in [test_telemetry_host.py](../../../tools/evidence/test_telemetry_host.py) checks that the root has no references and the child has exactly one parent.
 
 These are single-run measurements. CPU and memory cover Jaeger only. They exclude Chromium, the test driver and downloading the binary. No additional service was purchased. Provider resource charges are unknown. The checks exercise one destination with one fresh trace. Three-platform reconciliation, retries, expiry, rebuild and final teardown remain separate M7 work.
 
