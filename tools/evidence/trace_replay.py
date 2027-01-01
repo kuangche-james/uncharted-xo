@@ -29,26 +29,40 @@ def _readable(result):
 def _ordered(batch):
     # V1 has one scope and two spans. Sort lists, never index by ID in a way
     # that could silently collapse two occurrences of the same event.
-    location = "resource"
     try:
         resource, = batch["resourceSpans"]
         resource["resource"]["attributes"].sort(key=itemgetter("key"))
         scope, = resource["scopeSpans"]
         spans = scope["spans"]
-        for i, span in enumerate(spans, 1):
-            location = f"span {i}"
-            if not isinstance(span["spanId"], str):
-                raise ValueError
-            for j, event in enumerate(span["events"], 1):
-                location = f"span {i} event {j}"
-                if not re.fullmatch("[1-9][0-9]{0,19}", event["timeUnixNano"]):
+        if not isinstance(spans, list):
+            raise ValueError
+    except (AttributeError, KeyError, TypeError, ValueError):
+        raise ValueError("resource") from None
+
+    bad = []
+    for i, span in enumerate(spans, 1):
+        if not (isinstance(span, dict) and isinstance(span.get("spanId"), str)
+                and isinstance(span.get("events"), list)):
+            bad.append(f"span {i}")
+            continue
+        for j, event in enumerate(span["events"], 1):
+            try:
+                if not isinstance(event["name"], str) or not re.fullmatch(
+                    "[1-9][0-9]{0,19}", event["timeUnixNano"]
+                ):
                     raise ValueError
+                for attr in event["attributes"]:
+                    if not isinstance(attr["value"]["stringValue"], str):
+                        raise ValueError
                 event["attributes"].sort(key=itemgetter("key"))
-            span["events"].sort(key=lambda event: int(event["timeUnixNano"]))
-        spans.sort(key=itemgetter("spanId"))
-        return spans
-    except (AttributeError, KeyError, IndexError, TypeError, ValueError):
-        raise ValueError(location) from None
+            except (AttributeError, KeyError, TypeError, ValueError):
+                bad.append(f"span {i} event {j}")
+    if bad:
+        raise ValueError(", ".join(bad))
+    for span in spans:
+        span["events"].sort(key=lambda event: int(event["timeUnixNano"]))
+    spans.sort(key=itemgetter("spanId"))
+    return spans
 
 
 def _align_times(source, span):
@@ -134,11 +148,15 @@ def replay(path, receipt, destination):
         attempts.append(row)
         try:
             destination.submit(payload)
+        except TimeoutError:
+            return {"state": "failed", "ledger": attempts, "observation": "submission timed out"}
         except (OSError, ValueError):
             return {"state": "failed", "ledger": attempts}
         row["state"] = "unverifiable"
         try:
             observed = destination.read(trace)
+        except check.PollError as exc:
+            return {"state": "unverifiable", "ledger": attempts, "observation": str(exc)}
         except (OSError, ValueError):
             return {"state": "unverifiable", "ledger": attempts}
         result = reconcile(payload, observed)
@@ -171,7 +189,7 @@ class Jaeger:
         try:
             body = check.poll(self.query, "/api/v3/traces/" + trace, 200, monotonic() + 5,
                               auth=self.reader)
-        except (RuntimeError, HTTPException) as exc:
+        except HTTPException as exc:
             raise ValueError("query unavailable") from exc
         reply = _reply(body)
         if reply.keys() != {"result"} or not _readable(reply["result"]):
@@ -187,8 +205,6 @@ def _unique(pairs):
 
 
 def _reply(body):
-    if len(body) >= 1_000_000:
-        raise ValueError("possibly truncated response")
     try:
         reply = json.loads(body, object_pairs_hook=_unique)
     except (RecursionError, ValueError):
@@ -209,8 +225,9 @@ def demonstrate(destination, platform, revision):
             result = replay(path, receipt, destination)
             if result["state"] != "verified":
                 failure = {"state": result["state"], "scenario": scenario}
-                if "record" in result:
-                    failure["record"] = result["record"]
+                for key in ("record", "observation"):
+                    if key in result:
+                        failure[key] = result[key]
                 return failure
             receipts.append(dict(
                 receipt, submissions=len(result["ledger"]),

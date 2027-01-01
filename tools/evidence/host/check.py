@@ -12,7 +12,7 @@ import socket
 import subprocess
 import tempfile
 from contextlib import ExitStack
-from http.client import HTTPConnection
+from http.client import HTTPConnection, IncompleteRead
 from pathlib import Path
 from time import monotonic, sleep, time_ns
 
@@ -49,11 +49,23 @@ def request(port, path, *, auth=None, data=None, timeout=2):
     headers = {"Content-Type": "application/json"}
     if auth:
         headers["Authorization"] = auth
+    # A socket timeout alone restarts for each chunk. This single-threaded
+    # Linux runner also bounds the entire request, including slow bodies.
+    def expired(*_):
+        raise TimeoutError
+
+    previous = signal.signal(signal.SIGALRM, expired)
     try:
+        signal.setitimer(signal.ITIMER_REAL, timeout)
         connection.request("GET" if data is None else "POST", path, data, headers)
         response = connection.getresponse()
-        return response.status, response.read(1_000_000)
+        body = response.read(1_000_000)
+        if response.length or len(body) == 1_000_000:
+            raise IncompleteRead(b"")
+        return response.status, body
     finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
         connection.close()
 
 
@@ -206,11 +218,18 @@ def usage(supervisor):
     return {"cpu_seconds": cpu, "peak_rss_kib": peak, "storage_write_bytes": writes}
 
 
+class PollError(ValueError):
+    """A safe status or connection observation, never the response body."""
+
+
 def poll(port, path, expected, deadline, *, auth=None):
     last = "no response"
     while (remaining := deadline - monotonic()) > 0:
         try:
             status, body = request(port, path, auth=auth, timeout=min(2, remaining))
+        except TimeoutError:
+            last = "request timed out"
+            break
         except ConnectionRefusedError:
             last = "connection refused"
         else:
@@ -220,7 +239,7 @@ def poll(port, path, expected, deadline, *, auth=None):
             if status != 404:
                 break
         sleep(max(0, min(0.05, deadline - monotonic())))
-    raise RuntimeError(f"expected HTTP {expected}, last observation: {last}")
+    raise PollError(f"expected HTTP {expected}, last observation: {last}")
 
 
 def stop(process, listeners):

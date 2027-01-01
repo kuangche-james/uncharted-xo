@@ -110,6 +110,12 @@ class Replay(unittest.TestCase):
             self.store.child["events"][0] = event
             self.assertEqual(reconcile(payload, self.store.trace),
                              {"state": "partial", "record": "span 2 event 1"})
+        self.store = Destination(self.path)
+        del self.store.child["events"][0]["name"]
+        del self.store.child["events"][1]["attributes"][0]["value"]["stringValue"]
+        self.assertEqual(reconcile(payload, self.store.trace),
+                         {"state": "partial", "record": "span 2 event 1, span 2 event 2"})
+        self.store = Destination(self.path)
         self.store.trace["resourceSpans"][0]["scopeSpans"][0]["spans"][0] = None
         self.assertEqual(reconcile(payload, self.store.trace),
                          {"state": "partial", "record": "span 1"})
@@ -182,6 +188,7 @@ class HTTPAdapter(unittest.TestCase):
         self.send = self.enterContext(patch.object(HTTPConnection, "request", autospec=True))
         self.response = self.enterContext(patch.object(HTTPConnection, "getresponse"))
         self.response.return_value.status = 200
+        self.response.return_value.length = 0
 
     def test_separate_loopback_routes_and_credentials(self):
         trace = "b" * 32
@@ -200,7 +207,8 @@ class HTTPAdapter(unittest.TestCase):
         from unittest.mock import Mock
         trace = "a"*32
         self.response.side_effect = [
-            Mock(status=404), Mock(status=200, read=lambda _: b'{"result":{"resourceSpans":[]}}')
+            Mock(status=404, length=0, read=lambda _: b""),
+            Mock(status=200, length=0, read=lambda _: b'{"result":{"resourceSpans":[]}}')
         ]
         self.assertEqual(self.server.read(trace), {"resourceSpans": []})
         self.response.side_effect = None
@@ -221,6 +229,39 @@ class HTTPAdapter(unittest.TestCase):
             self.server.read("a" * 32)
         self.send.assert_called_once()
 
+    def test_valid_json_before_a_premature_disconnect_is_not_evidence(self):
+        from http.client import HTTPResponse
+        from io import BytesIO
+        from unittest.mock import Mock
+        for send, argument, body in (
+            (self.server.submit, b"batch", b'{}'),
+            (self.server.read, "a" * 32, b'{"result":{"resourceSpans":[]}}'),
+        ):
+            sock = Mock()
+            header = f"HTTP/1.1 200 OK\r\nContent-Length: {len(body) + 1}\r\n\r\n"
+            sock.makefile.return_value = BytesIO(header.encode() + body)
+            response = HTTPResponse(sock)
+            response.begin()
+            self.response.return_value = response
+            with self.subTest(send=send.__name__), self.assertRaises(ValueError):
+                send(argument)
+
+    def test_stalled_body_is_interrupted_and_reports_the_last_observation(self):
+        import signal
+        from unittest.mock import patch
+        def stalled(_):
+            handler = signal.getsignal(signal.SIGALRM)
+            self.assertTrue(callable(handler))
+            handler(signal.SIGALRM, None)
+        self.response.return_value.read.side_effect = stalled
+        previous = signal.getsignal(signal.SIGALRM)
+        with patch("signal.setitimer") as timer:
+            with self.assertRaisesRegex(ValueError, "last observation: request timed out"):
+                self.server.read("a" * 32)
+            self.assertEqual(timer.call_args_list[0].args, (signal.ITIMER_REAL, 2))
+            self.assertEqual(timer.call_args_list[-1].args, (signal.ITIMER_REAL, 0))
+        self.assertEqual(signal.getsignal(signal.SIGALRM), previous)
+
     def test_bad_acknowledgements_never_trigger_a_query(self):
         for code, raw in [(403, b"{}"), (200, b'{"partialSuccess":{"rejectedSpans":"1"}}'),
                           (200, b"[]"), (200, b'{"error":"bad"}'), (200, b'{"partialSuccess":null}'),
@@ -232,22 +273,35 @@ class HTTPAdapter(unittest.TestCase):
 
 
 class Command(unittest.TestCase):
-    def test_host_timeout_is_sanitized_and_success_is_json(self):
+    def test_host_timeout_and_three_scenario_output_are_sanitized(self):
         import io
         import subprocess
-        from unittest.mock import patch
+        from unittest.mock import Mock, patch
         from trace_replay import main
         args = ["trace_replay", "--jaeger", "private", "--platform", "codex_cloud",
                 "--revision", "e" * 40]
-        for response, code, expected in (
-            (subprocess.TimeoutExpired("private", 2), 1, {"state": "failed"}),
-            ({"state": "verified", "receipts": []}, 0, {"state": "verified", "receipts": []}),
-        ):
-            with patch("sys.argv", args), patch("signal.signal"), \
-                 patch("host.check.run", side_effect=[response]), \
+        def run(binary, *, exercise):
+            return exercise(4318, 16686, "writer", "reader")
+        store = Mock(instance="demo", namespace="demo", ledger=[])
+        store.read.side_effect = lambda trace: json.loads(store.submit.call_args.args[0])
+        with patch("sys.argv", args), patch("signal.signal"), patch("trace_replay.Jaeger", return_value=store):
+            with patch("host.check.run", side_effect=subprocess.TimeoutExpired("private", 2)), \
                  patch("sys.stdout", new_callable=io.StringIO) as output:
-                self.assertEqual(main(), code)
-                self.assertEqual(json.loads(output.getvalue()), expected)
+                self.assertEqual(main(), 1)
+                self.assertEqual(json.loads(output.getvalue()), {"state": "failed"})
+            with patch("host.check.run", side_effect=run), \
+                 patch("sys.stdout", new_callable=io.StringIO) as output:
+                self.assertEqual(main(), 0)
+                result = json.loads(output.getvalue())
+        self.assertEqual(result["state"], "verified")
+        self.assertEqual([(r["scenario"], r["submissions"], r["events_read"], r["terminal"])
+                          for r in result["receipts"]], [
+            ("completed", 2, 10, "verified"), ("outage", 2, 8, "provider_unavailable"),
+            ("quota", 2, 10, "quota_stop"),
+        ])
+        self.assertEqual(store.read.call_count, 6)
+        for forbidden in ("history", "traceId", "attributes", "ledger", "private"):
+            self.assertNotIn(forbidden, output.getvalue())
 
     def test_invalid_host_and_parameters_give_only_a_failed_receipt(self):
         import subprocess
