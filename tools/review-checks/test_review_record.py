@@ -271,6 +271,82 @@ class ReviewRecord(unittest.TestCase):
         refresh(hub, 300)
         self.assertEqual(len(hub.runs), 1)
 
+    def test_an_archive_path_and_a_missing_filename_cannot_exempt_a_merged_pr(self):
+        hub = development(300, path="docs/reviews/m7/pr-299.jsonl", changed_files=2, milestone=None)
+        hub.files.append({})
+        hub.comments.clear()
+        refresh(hub, 300)
+        [run] = hub.runs
+        self.assertEqual(run["conclusion"], "failure")
+        summary = run["output"]["summary"]
+        self.assertIn("complete file list", summary)
+        self.assertIn("milestone", summary)
+        self.assertIn("self-review record", summary)
+
+    def test_unusable_file_rows_keep_the_check_queued_until_corrected(self):
+        path = "docs/reviews/m7/pr-299.jsonl"
+        hub = development(300, path=path, state="open", merged=False, merged_at=None)
+        hub.files.extend(
+            [
+                None,
+                {"previous_filename": path},
+                {"filename": None},
+                {"filename": []},
+                {"filename": ""},
+                {"filename": "  "},
+                {"filename": float("nan")},
+                {"filename": 10**90},
+                {"filename": "docs/reviews/m7/diff-cover-trial/\0"},
+            ]
+        )
+        hub.pull["changed_files"] = len(hub.files)
+        refresh(hub, 300)
+        [run] = hub.runs
+        self.assertEqual(run["status"], "queued")
+        self.assertIn("complete file list", run["output"]["summary"])
+        self.assertIn("2, 3, 4, 5, 6, 7, 8, 9, 10", run["output"]["summary"])
+        hub.files = [{"filename": f"docs/reviews/m7/pr-{n}.jsonl"} for n in range(1, 11)]
+        refresh(hub, 300)
+        self.assertEqual(run["conclusion"], "cancelled")
+
+    def test_archive_exemption_requires_both_names_of_a_rename(self):
+        hub = development(300, path="docs/reviews/m7/pr-299.jsonl")
+        hub.comments.clear()
+        [row] = hub.files
+        row["status"] = "renamed"
+        refresh(hub, 300)
+        [run] = hub.runs
+        self.assertIn("complete file list", run["output"]["summary"])
+        row["previous_filename"] = "analytics/workbench.py"
+        refresh(hub, 300)
+        self.assertEqual(run["conclusion"], "failure")
+        self.assertNotIn("complete file list", run["output"]["summary"])
+        row["previous_filename"] = "docs/reviews/m6/pr-299.jsonl"
+        refresh(hub, 300)
+        self.assertEqual(run["conclusion"], "cancelled")
+
+    def test_unreadable_rows_cannot_hide_a_visible_code_change(self):
+        hub = development(300, changed_files=3)
+        hub.files = [
+            None,
+            {"filename": "analytics/workbench.py"},
+            {"filename": "private", "previous_filename": 3},
+        ]
+        refresh(hub, 300)
+        [run] = hub.runs
+        self.assertEqual(run["conclusion"], "success")
+        self.assertIn("unreadable rows: 1, 3", run["output"]["summary"])
+        self.assertNotIn("private", str(run["output"]))
+
+    def test_archive_exemption_requires_a_reliable_file_count(self):
+        for count in (True, 1.0, float("nan"), 10**90, 2):
+            with self.subTest(count=count):
+                hub = development(300, path="docs/reviews/m7/pr-299.jsonl", changed_files=count)
+                refresh(hub, 300)
+                [run] = hub.runs
+                self.assertEqual(run["conclusion"], "failure")
+                self.assertIn("complete file list", run["output"]["summary"])
+
     def test_a_visible_code_change_counts_even_if_github_caps_the_file_list(self):
         hub = development(300, path="analytics/workbench.py", changed_files=3001)
         hub.files += [{"filename": f"docs/{i}.md"} for i in range(2999)]

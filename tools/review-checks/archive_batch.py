@@ -91,17 +91,28 @@ def instant(value):
 
 def changed_paths(github, n):
     files = github.pull_request_files(n)
-    if (
-        not files
-        or len(files) != github.pull_request(n)["changed_files"]
-        or any(not f["filename"] for f in files)
-    ):
+    paths, complete, _ = file_paths(files, github.pull_request(n).get("changed_files"))
+    if not complete:
         raise ValueError()
-    return file_paths(files)
+    return paths
 
 
-def file_paths(files):
-    return [f[k] for f in files for k in ("filename", "previous_filename") if k in f]
+def file_paths(files, expected):
+    """Return usable paths, whether the list is complete, and unreadable row positions."""
+    paths, bad = [], []
+    for position, row in enumerate(files, 1):
+        if not isinstance(row, dict):
+            bad.append(str(position))
+            continue
+        names = [row.get("filename")]
+        if row.get("status") == "renamed" or "previous_filename" in row:
+            names.append(row.get("previous_filename"))
+        usable = [name for name in names if isinstance(name, str) and name.strip() and "\0" not in name]
+        if len(usable) != len(names):
+            bad.append(str(position))
+        paths.extend(usable)
+    complete = bool(files) and not bad and type(expected) is int and len(files) == expected
+    return paths, complete, bad
 
 
 def dependabot(pull):

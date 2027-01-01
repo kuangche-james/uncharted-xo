@@ -870,6 +870,17 @@ Please record these three findings in the review archive with verdict_by: "owner
                 self.assertIn("pull list row 1", str(report["errors"]))
                 self.assertEqual(report["audit"], "INCOMPLETE")
 
+    def test_uncertain_archive_exemptions_do_not_hide_other_prs(self):
+        path = "docs/reviews/m6/pr-299.jsonl"
+        broken = development(311, path=path, changed_files=2)
+        broken.files.append({"filename": path, "status": "renamed"})
+        bad_count = development(312, path=path, changed_files=True)
+        report = self.collect(self.one, broken, bad_count)
+        self.assertEqual(report["excluded"], {})
+        self.assertIn("PR #311", str(report["errors"]))
+        self.assertIn("PR #312", str(report["errors"]))
+        self.assertEqual(report["results"][0]["state"], "ready")
+
     def test_failed_closed_pr_lookup_does_not_block_good_write(self):
         broken = development(312, changed_files=9)
         report = self.collect(self.one, broken, write=True)
