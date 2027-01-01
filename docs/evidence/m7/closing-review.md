@@ -43,7 +43,7 @@ An agent reproduced all 13 findings offline at `c671aa2`. Five of them repeat a 
 
 Severities are the highest that a reviewer gave. Claude rated #506 P3, because only a synthetic demo uses that path.
 
-**#499 in detail.** The live review check accepts a native Codex review with `commit_id: null` when its text names the head. [#476](https://github.com/kuangche-james/uncharted-xo/issues/476) had asked never to do that. Its fix, [#492](https://github.com/kuangche-james/uncharted-xo/pull/492), changed the later collection and audit only. The live rule dates from `71a676a` in December, before M7. The finding itself is kept, and no live case is known.
+**#499 in detail.** The live review check accepts a native Codex review with `commit_id: null` when its text names the head. [#476](https://github.com/kuangche-james/uncharted-xo/issues/476) had asked never to do that. Its fix, [#492](https://github.com/kuangche-james/uncharted-xo/pull/492), changed the later collection and audit only. The live rule dates from `71a676a` in #304, before M7. The finding itself is kept, and no live case is known.
 
 ## Acceptance of #226
 
@@ -67,13 +67,22 @@ Not met from the spec's own test list: a Collector or host restart during delive
 python3 -B tools/review-checks/archive_batch.py --milestone 7 --audit --trigger close
 ```
 
-Of 34 eligible PRs, 30 pass. In the other four Antigravity never completed its review. It timed out on [#444](https://github.com/kuangche-james/uncharted-xo/pull/444), [#448](https://github.com/kuangche-james/uncharted-xo/pull/448) and [#453](https://github.com/kuangche-james/uncharted-xo/pull/453), and the owner stopped it on [#497](https://github.com/kuangche-james/uncharted-xo/pull/497) for quota. Codex completed each of these with no findings.
+The command needs the two exports in the [batch guide](../../../tools/review-checks/README.md#batch-archive), and it exits 1 because of the exceptions. Of 34 eligible PRs, 30 pass. In the other four Antigravity never completed its review. It timed out on [#444](https://github.com/kuangche-james/uncharted-xo/pull/444), [#448](https://github.com/kuangche-james/uncharted-xo/pull/448) and [#453](https://github.com/kuangche-james/uncharted-xo/pull/453), and the owner stopped it on [#497](https://github.com/kuangche-james/uncharted-xo/pull/497) for quota. Codex completed each of these with no findings.
 
-`audit.py` reports the same four gaps. A comparison of the self-review comments with the saved rows found no difference, and #446 states that there were none. The records hold 39 attempts and 329 findings, 59 of them Major, and no owner verdict.
+`audit.py` reports the same four gaps. A comparison of the self-review comments with the saved rows found no difference, and #446 states that there were none. The records hold 39 attempts and 329 findings, 59 of them Major. The owner gave one verdict, on `pr414-7`, and none on a Major.
 
 ## Evidence for the reviewer decision
 
-Three confirmed Majors passed Claude as the only reviewer, all in `tools/review-checks`. #476 came from [#457](https://github.com/kuangche-james/uncharted-xo/pull/457) and #477 from [#439](https://github.com/kuangche-james/uncharted-xo/pull/439). #492 left #499 in place. Antigravity found all three in the milestone reviews.
+Three confirmed Majors reached `main` in M7 past Claude as the only reviewer. A fourth is older, and two reviewers missed it first.
+
+| Major | Came in with | PR reviewers | Found by |
+| --- | --- | --- | --- |
+| #476 | [#457](https://github.com/kuangche-james/uncharted-xo/pull/457), review tools | Claude | Antigravity, halfway |
+| #477 | [#439](https://github.com/kuangche-james/uncharted-xo/pull/439), review tools | Claude | Antigravity, halfway |
+| #506 | [#494](https://github.com/kuangche-james/uncharted-xo/pull/494), trace replay | Claude | Code review as Major, Claude as P3, both at the close |
+| #499 | [#304](https://github.com/kuangche-james/uncharted-xo/pull/304), review tools | Codex and Antigravity. Claude then missed it on #492. | Antigravity, at the close |
+
+Completed PR reviews in M7:
 
 | Reviewer on PRs | Started | Completed | Findings | Real |
 | --- | ---: | ---: | ---: | ---: |
@@ -81,7 +90,7 @@ Three confirmed Majors passed Claude as the only reviewer, all in `tools/review-
 | Codex | 4 | 4 | 0 | 0 |
 | Antigravity | 4 | 0 | 0 | 0 |
 
-[ADR-0007](../../adr/0007-one-reviewer-per-code-pr.md) calls for two reviewers per code PR in this case. The closing agent recommended a second one only for the review tools and CI. The owner chose to keep one everywhere on 1 January 2027. The ADR's condition stays as written.
+[ADR-0007](../../adr/0007-one-reviewer-per-code-pr.md) calls for two reviewers per code PR in this case. The closing agent recommended a second one only for the review tools and CI. The owner chose to keep one everywhere on 1 January 2027. The question named #476, #477 and #499 as missed by Claude alone. It left out #506 and the two earlier reviewers of #499. The ADR's condition stays as written.
 
 ## Whole-repository audit
 

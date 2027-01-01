@@ -206,7 +206,7 @@ are caller declarations. The fixture has no native or live overlap data.
   delivery or filled its store, queue or memory. There is no measurement of throughput, queue
   use, drops or database growth ([#510](https://github.com/kuangche-james/uncharted-xo/issues/510)).
 - **The final code in every mode.** Each recorded run used the code that its own pull request
-  merged. Later M7 pull requests changed `trace_replay.py`. The rebuild ran again on the final
+  merged. Later M7 pull requests changed `trace_replay.py` and `host/check.py`. The rebuild ran again on the final
   code for the [teardown check](telemetry-teardown.md#result). The three-platform replay,
   `--interrupt` and the [browser check](telemetry-host.md#result) did not.
 - **Rejected input on a live host.** Malformed batches and synthetic secrets were rejected in
