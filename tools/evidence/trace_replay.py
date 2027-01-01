@@ -33,18 +33,21 @@ def _timestamp(value):
     return isinstance(value, str) and re.fullmatch("[1-9][0-9]{0,19}", value)
 
 
-def _ordered(batch):
-    # V1 has one scope and two spans. Sort lists, never index by ID in a way
-    # that could silently collapse two occurrences of the same event.
+def _scope(resource):
     try:
-        resource, = batch["resourceSpans"]
         resource["resource"]["attributes"].sort(key=itemgetter("key"))
         scope, = resource["scopeSpans"]
-        spans = scope["spans"]
-        if not isinstance(spans, list):
+        if not isinstance(scope["spans"], list):
             raise ValueError
+        return scope
     except (AttributeError, KeyError, TypeError, ValueError):
         raise ValueError("resource") from None
+
+
+def _ordered(batch):
+    # Sort lists, never index by ID and silently collapse repeated events.
+    resource, = batch["resourceSpans"]
+    spans = _scope(resource)["spans"]
 
     bad = []
     for i, span in enumerate(spans, 1):
@@ -97,14 +100,13 @@ def reconcile(payload, observed):
             # Jaeger v3 can keep one resource group per POST. Only combine
             # groups with identical metadata and one span apiece.
             left, right = groups
-            for group in (left, right):
-                if len(_ordered({"resourceSpans": [group]})) != 1:
-                    return {"state": "partial"}
-            first = left["scopeSpans"][0].pop("spans")
-            second = right["scopeSpans"][0].pop("spans", [])
+            first, second = _scope(left), _scope(right)
+            if first is second or len(first["spans"]) != 1 or len(second["spans"]) != 1:
+                return {"state": "partial"}
+            combined = first.pop("spans") + second.pop("spans")
             if left != right:
                 return {"state": "partial"}
-            left["scopeSpans"][0]["spans"] = first + second
+            first["spans"] = combined
             groups.pop()
         spans = _ordered(actual)
     except RecursionError:
@@ -174,12 +176,21 @@ def _send(destination, batch, ids):
     try:
         destination.submit(data)
     except TimeoutError:
-        return {"state": "failed", "observation": "submission timed out"}
+        return {"state": "failed", "timed_out": True, "observation": "submission timed out"}
     except (OSError, ValueError):
         return {"state": "failed"}
     result, _ = _observe(destination, identity, payload)
     row["state"] = result["state"]
     return result
+
+
+def _send_again(path, receipt, destination, batch, ids):
+    try:
+        if _batch(path, receipt, destination) == batch:
+            return _send(destination, batch, ids)
+    except ValueError:
+        pass
+    return {"state": "failed"}
 
 
 def replay(path, receipt, destination):
@@ -194,12 +205,7 @@ def replay(path, receipt, destination):
     ids = set(identity["span_ids"])
     result = _send(destination, batch, ids)
     if result["state"] == "verified":
-        try:
-            if _batch(path, receipt, destination) != batch:
-                raise ValueError("changed generation or destination")
-        except ValueError:
-            return {"state": "failed", "ledger": attempts}
-        result = _send(destination, batch, ids)
+        result = _send_again(path, receipt, destination, batch, ids)
     return result | {"ledger": attempts}
 
 
@@ -229,6 +235,10 @@ def resume(path, receipt, destination):
     payload, identity, attempts = batch
     if not attempts or attempts[-1]["state"] == "verified":
         return {"state": "failed"}
+    # In the deliberate double-submit trial the first copy can mask a
+    # second POST still in flight. That trial cannot be resumed safely.
+    if attempts[0]["state"] == "verified":
+        return {"state": "unverifiable", "ledger": attempts}
     result, observed = _observe(destination, identity, payload)
     attempts[-1]["state"] = result["state"]
     if result["state"] == "partial":
@@ -240,12 +250,7 @@ def resume(path, receipt, destination):
             return result | {"ledger": attempts}
         if len(attempts) >= 2:
             return result | {"ledger": attempts, "missing_count": len(missing)}
-        try:
-            if _batch(path, receipt, destination) != batch:
-                raise ValueError("changed generation or destination")
-        except ValueError:
-            return {"state": "failed", "ledger": attempts}
-        result = _send(destination, batch, missing)
+        result = _send_again(path, receipt, destination, batch, missing)
     if result["state"] == "verified":
         result.update(span_count=receipt["span_count"], missing_count=0)
     return result | {"ledger": attempts}
@@ -336,7 +341,7 @@ def demonstrate(destination, platform, revision, *, interrupt=False):
             receipt = trace_bundle.capture(path, platform=platform, revision=revision, scenario=scenario)
             start = monotonic()
             result = replay(path, receipt, destination)
-            if interrupt and result.get("observation") == "submission timed out":
+            if interrupt and result.get("timed_out"):
                 result = resume(path, receipt, destination)
             if result["state"] != "verified":
                 failure = {"state": result["state"], "scenario": scenario}

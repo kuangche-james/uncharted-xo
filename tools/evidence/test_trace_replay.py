@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 from trace_bundle import capture
-from trace_replay import replay
+from trace_replay import replay, resume
 
 
 class Destination:
@@ -44,8 +44,6 @@ class Replay(unittest.TestCase):
         self.store = Destination(self.path)
 
     def test_lost_acknowledgement_recovers_one_history_without_resending(self):
-        import trace_replay
-
         def lost_ack(data):
             self.store.sent.append(data)
             raise TimeoutError
@@ -53,7 +51,7 @@ class Replay(unittest.TestCase):
         self.store.submit = lost_ack
         interrupted = replay(self.path, self.receipt, self.store)
         self.assertNotIn("history", interrupted)
-        result = trace_replay.resume(self.path, self.receipt, self.store)
+        result = resume(self.path, self.receipt, self.store)
         self.assertEqual(result["state"], "verified")
         self.assertEqual(len(self.store.sent), 1)
         self.assertEqual(len(result["history"]), self.receipt["event_count"])
@@ -61,8 +59,6 @@ class Replay(unittest.TestCase):
         self.assertEqual(result["span_count"], self.receipt["span_count"])
 
     def test_resume_requires_the_same_destination_namespace_and_payload(self):
-        from trace_replay import resume
-
         self.store.submit = lambda data: self.fail("unexpected submission")
         self.assertEqual(resume(self.path, self.receipt, self.store)["state"], "failed")
 
@@ -90,8 +86,6 @@ class Replay(unittest.TestCase):
         self.assertEqual(resume(self.path, self.receipt, self.store)["state"], "failed")
 
     def test_resume_sends_only_the_confirmed_missing_span_then_reads_the_whole_trace(self):
-        from trace_replay import resume
-
         for missing in (0, 1):
             store = Destination(self.path)
             spans = store.trace["resourceSpans"][0]["scopeSpans"][0]["spans"]
@@ -118,8 +112,6 @@ class Replay(unittest.TestCase):
             self.assertEqual(result["ledger"][-1]["state"], "verified")
 
     def test_an_interrupted_retry_cannot_reset_the_budget_or_earn_early_credit(self):
-        from trace_replay import resume
-
         spans = self.store.trace["resourceSpans"][0]["scopeSpans"][0]["spans"]
         dropped = spans.pop()
         self.store.confirmed_missing = lambda trace: {dropped["spanId"]}
@@ -145,8 +137,6 @@ class Replay(unittest.TestCase):
         self.assertEqual(len(self.store.sent), 2)
 
     def test_lag_unavailable_reader_or_conflicting_payload_cannot_authorize_a_retry(self):
-        from trace_replay import resume
-
         def interrupted(data):
             self.store.sent.append(data)
             raise TimeoutError
@@ -173,8 +163,6 @@ class Replay(unittest.TestCase):
         self.assertEqual(len(self.store.sent), 1)
 
     def test_retry_rechecks_authorization_and_destination_after_readback(self):
-        from trace_replay import resume
-
         for change in ("destination", "revoked"):
             store = Destination(self.path)
             dropped = store.trace["resourceSpans"][0]["scopeSpans"][0]["spans"].pop()
@@ -190,8 +178,6 @@ class Replay(unittest.TestCase):
             self.assertEqual(len(store.sent), 1)
 
     def test_retry_requires_final_readback_and_a_verified_trace_is_never_credited_twice(self):
-        from trace_replay import resume
-
         spans = self.store.trace["resourceSpans"][0]["scopeSpans"][0]["spans"]
         dropped = spans.pop()
         self.store.confirmed_missing = lambda trace: {dropped["spanId"]}
@@ -237,8 +223,6 @@ class Replay(unittest.TestCase):
         self.assertEqual(reconcile(payload, {"resourceSpans": [root, root]})["state"], "partial")
 
     def test_a_rebuilt_store_cannot_supply_the_original_recovery_receipt(self):
-        from trace_replay import resume
-
         def interrupted(data):
             raise TimeoutError
         self.store.submit = interrupted
@@ -252,8 +236,6 @@ class Replay(unittest.TestCase):
         self.assertNotIn("history", result)
 
     def test_unknown_or_malformed_loss_evidence_does_not_authorize_delivery(self):
-        from trace_replay import resume
-
         dropped = self.store.trace["resourceSpans"][0]["scopeSpans"][0]["spans"].pop()
         replay(self.path, self.receipt, self.store)
         def timeout(trace):
@@ -266,8 +248,6 @@ class Replay(unittest.TestCase):
         self.assertEqual(len(self.store.sent), 1)
 
     def test_confirmed_total_loss_needs_an_explicit_empty_read_then_retries_both(self):
-        from trace_replay import resume
-
         def interrupted(data):
             self.store.sent.append(data)
             raise TimeoutError
@@ -283,6 +263,32 @@ class Replay(unittest.TestCase):
         self.assertEqual(result["state"], "verified")
         self.assertEqual(len(self.store.sent), 2)
         self.assertEqual(self.store.sent[0], self.store.sent[1])
+
+    def test_a_visible_first_copy_cannot_verify_a_second_full_post_in_flight(self):
+        def delayed_second(data):
+            self.store.sent.append(data)
+            if len(self.store.sent) == 2:
+                raise TimeoutError
+        self.store.submit = delayed_second
+        replay(self.path, self.receipt, self.store)
+        result = resume(self.path, self.receipt, self.store)
+        self.assertEqual(result["state"], "unverifiable")
+        self.assertNotIn("history", result)
+        self.assertEqual(len(self.store.sent), 2)
+
+    def test_split_groups_report_all_bad_spans_in_query_order(self):
+        from copy import deepcopy
+        from trace_replay import reconcile
+
+        payload = (self.path / "traces.otlp.jsonl").read_bytes()
+        first, = self.store.trace["resourceSpans"]
+        second = deepcopy(first)
+        self.store.trace["resourceSpans"].append(second)
+        second["scopeSpans"][0]["spans"] = [None]
+        first["scopeSpans"][0]["spans"].pop()
+        self.assertEqual(reconcile(payload, self.store.trace)["record"], "span 2")
+        first["scopeSpans"][0]["spans"] = [{}]
+        self.assertEqual(reconcile(payload, self.store.trace)["record"], "span 1, span 2")
 
     def test_rebuilds_one_ordered_history_from_two_independent_queries(self):
         result = replay(self.path, self.receipt, self.store)
@@ -431,6 +437,10 @@ class Replay(unittest.TestCase):
                 self.assertEqual(len(store.sent), 2)
 
 
+def local_host(binary, *, exercise):
+    return exercise(4318, 16686, "writer", "reader")
+
+
 class HTTPAdapter(unittest.TestCase):
     def setUp(self):
         from http.client import HTTPConnection
@@ -470,9 +480,8 @@ class HTTPAdapter(unittest.TestCase):
         self.send.side_effect = request
         args = ["trace_replay", "--interrupt", "--jaeger", "private",
                 "--platform", "codex_cloud", "--revision", "a"*40]
-        def run(binary, *, exercise):
-            return exercise(4318, 16686, "writer", "reader")
-        with patch("sys.argv", args), patch("host.check.run", side_effect=run), \
+        self.enterContext(patch("host.check.SIGNALS", ()))
+        with patch("sys.argv", args), patch("host.check.run", side_effect=local_host), \
              patch("sys.stdout", new_callable=io.StringIO) as output:
             self.assertEqual(main(), 0)
         self.assertEqual(routes, [("POST", 4318), ("GET", 16686)] * 6)
@@ -571,8 +580,6 @@ class Command(unittest.TestCase):
         from trace_replay import main
         args = ["trace_replay", "--jaeger", "private", "--platform", "codex_cloud",
                 "--revision", "e" * 40]
-        def run(binary, *, exercise):
-            return exercise(4318, 16686, "writer", "reader")
         store = Mock(instance="demo", namespace="demo", ledger=[])
         store.read.side_effect = lambda trace: json.loads(store.submit.call_args.args[0])
         with patch("sys.argv", args), patch("signal.signal"), patch("trace_replay.Jaeger", return_value=store):
@@ -580,7 +587,7 @@ class Command(unittest.TestCase):
                  patch("sys.stdout", new_callable=io.StringIO) as output:
                 self.assertEqual(main(), 1)
                 self.assertEqual(json.loads(output.getvalue()), {"state": "failed"})
-            with patch("host.check.run", side_effect=run), \
+            with patch("host.check.run", side_effect=local_host), \
                  patch("sys.stdout", new_callable=io.StringIO) as output:
                 self.assertEqual(main(), 0)
                 result = json.loads(output.getvalue())
