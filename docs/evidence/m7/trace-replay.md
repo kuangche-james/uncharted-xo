@@ -6,16 +6,16 @@ submissions of the same [synthetic bundle](disconnected-traces.md) to the
 
 ## Recorded results
 
-A clean Codex Cloud checkout of [bdb9f88](https://github.com/kuangche-james/uncharted-xo/commit/bdb9f88481334a127393a4aed163f00aa1988a1e)
+A clean Codex Cloud checkout of [caf3d3b](https://github.com/kuangche-james/uncharted-xo/commit/caf3d3b9477928ea0c028bc8f62a49e0a70b6906)
 on 1 January 2027 UTC returned exactly two linked spans after each submission.
 Each query reproduced the full history, including the original finding, reply,
 superseded verification and cancellation. Every event ID occurred once.
 
 | Scenario | Submissions | Events per read | Last event | Both passes (ms) |
 | --- | ---: | ---: | --- | ---: |
-| Completed | 2 | 10 | verified | 483.0 |
-| Outage | 2 | 8 | provider_unavailable | 406.4 |
-| Quota | 2 | 10 | quota_stop | 403.9 |
+| Completed | 2 | 10 | verified | 439.4 |
+| Outage | 2 | 8 | provider_unavailable | 470.9 |
+| Quota | 2 | 10 | quota_stop | 481.2 |
 
 The last two reviews remain unresolved even though their replay was verified.
 The runner checked shutdown and removed both temporary folders. Claude Code
@@ -70,7 +70,9 @@ reconciliation before retry belong to [#274](https://github.com/kuangche-james/u
 
 Jaeger 2.23.0 receives OTLP JSON at `POST /v1/traces`. A separate reader
 credential queries `GET /api/v3/traces/{traceID}` after each POST, with a
-five-second polling budget. The reader returns OTLP JSON. Comparison allows
+five-second polling budget. The Linux runner reserves the main thread and
+SIGALRM to limit each complete HTTP exchange to two seconds or the remaining
+polling time, whichever is shorter. The reader returns OTLP JSON. Comparison allows
 the default Jaeger service name, empty status and reordered lists. Start,
 end and duration must each agree within 1 ms. Exact event timestamps, IDs,
 predecessors, attributes and counts reconstruct the history by PR, head,
