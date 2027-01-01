@@ -55,6 +55,8 @@ class FakeGitHub:
                 "html_url": f"https://example.invalid/{900 + len(self.comments)}",
                 "body": body,
                 "author_association": "NONE",
+                "created_at": self.clock.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "updated_at": self.clock.strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "user": {"login": "github-actions[bot]", "type": "Bot"},
             }
         )

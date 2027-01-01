@@ -11,7 +11,7 @@ from typing import NamedTuple
 from attempts import supersede
 from client import GitHub
 from docs_only import docs_only
-from receipts import unedited_from_owner
+from receipts import issue_comments, unedited_from_owner
 
 REVIEWERS = ("codex", "claude", "antigravity")
 AUTHORS = (*REVIEWERS, "human")
@@ -157,7 +157,7 @@ def _named_by_owner(github, pull: dict) -> set[str]:
     merged = pull.get("merged_at") or "9999"
     return {
         named[1]
-        for comment in github.issue_comments(pull["number"])
+        for comment in issue_comments(github, pull["number"])
         if (named := ADD.match(comment["body"]))
         and unedited_from_owner(comment)
         and comment["created_at"] <= merged

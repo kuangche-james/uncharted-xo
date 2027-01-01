@@ -7,10 +7,12 @@ that doesn't count is left out with a reason. README.md has the rules.
 
 import json
 import re
+import sys
 from datetime import datetime
 from itertools import pairwise
+from urllib.parse import urlsplit
 
-from attempts import LIMIT, ROUTE, deadline, elapsed, record_of
+from attempts import LIMIT, REPOSITORY, ROUTE, deadline, elapsed, record_of
 from review_attempts import UTC
 
 CODEX = "chatgpt-codex-connector[bot]"
@@ -37,6 +39,84 @@ PRIORITIES = ("P0", "P1", "P2", "P3")
 MALFORMED = "it is not in the agreed form"
 MAX_LEFT_OUT = 20
 LATE = "it came after the deadline"
+
+
+def known_author(comment):
+    """Recognize GitHub author metadata before discarding unrelated evidence."""
+    user = comment.get("user")
+    return (
+        isinstance(user, dict)
+        and user.get("type") in ("User", "Bot", "Organization", "Mannequin")
+        and comment.get("author_association") in (
+            "OWNER", "COLLABORATOR", "CONTRIBUTOR", "FIRST_TIMER",
+            "FIRST_TIME_CONTRIBUTOR", "MANNEQUIN", "MEMBER", "NONE",
+        )
+    )
+
+
+def _github_id(value) -> bool:
+    return type(value) is int and 0 < value < 2**63
+
+
+def _comment_metadata(item) -> bool:
+    if not isinstance(item, dict) or not known_author(item):
+        return False
+    user = item["user"]
+    if not _github_id(item.get("id")):
+        return False
+    if not isinstance(item.get("body"), str):
+        return False
+    login = user.get("login")
+    if not isinstance(login, str) or not login.strip():
+        return False
+    if login in (CODEX, "github-actions[bot]") and user["type"] != "Bot":
+        return False
+    if item["author_association"] == "OWNER":
+        # Missing app provenance cannot prove that the owner typed a command.
+        if login != REPOSITORY.split("/")[0] or "performed_via_github_app" not in item:
+            return False
+    app = item.get("performed_via_github_app")
+    if app is not None and not (isinstance(app, dict) and _github_id(app.get("id"))):
+        return False
+    created, updated = item.get("created_at"), item.get("updated_at")
+    # GitHub issue comments use whole UTC seconds. The merge and deadline
+    # checks compare that fixed-width representation in chronological order.
+    if not all(isinstance(at, str) and len(at) == 20 and UTC.fullmatch(at)
+               for at in (created, updated)):
+        return False
+    try:
+        return datetime.fromisoformat(created) <= datetime.fromisoformat(updated)
+    except ValueError:
+        return False
+
+
+def _usable_link(item) -> bool:
+    link = item.get("html_url")
+    if not isinstance(link, str) or not re.fullmatch(r"https://\S+", link):
+        return False
+    try:
+        url = urlsplit(link)
+    except ValueError:
+        return False
+    return bool(re.fullmatch(r"[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+", url.netloc) and url.path.strip("/"))
+
+
+def readable_comment(item) -> bool:
+    return _comment_metadata(item) and _usable_link(item)
+
+
+def issue_comments(github, number: int, *, partial=None) -> list[dict]:
+    """Warn by position. Only recovery and cost checks can use a partial row."""
+    readable, bad = [], []
+    for position, item in enumerate(github.issue_comments(number), 1):
+        if not readable_comment(item):
+            bad.append(str(position))
+            if partial is None or not partial(item):
+                continue
+        readable.append(item)
+    if bad:
+        print("::warning::unreadable issue comments at positions " + ", ".join(bad), file=sys.stderr)
+    return readable
 
 
 def _owner_account(comment: dict) -> bool:
@@ -131,7 +211,7 @@ def _codex_receipts(github, number: int) -> list[dict]:
             "commit": None,
             "read": lambda item=item: [] if CLEAN in item["body"] else None,
         }
-        for item in github.issue_comments(number)
+        for item in issue_comments(github, number)
         if item["user"]["login"] == CODEX
     ] + [
         {
@@ -291,7 +371,7 @@ def _from_codex(github, number: int, run: dict, record: dict, left_out: list) ->
 
 
 def _problem(github, number: int, started: str) -> dict | None:
-    for item in github.issue_comments(number):
+    for item in issue_comments(github, number):
         if item["user"]["login"] == CODEX and item["created_at"] >= started:
             for error, words in PROBLEMS.items():
                 if words.search(item["body"]):
@@ -302,7 +382,8 @@ def _problem(github, number: int, started: str) -> dict | None:
 def _from_session(github, number: int, run: dict, record: dict, left_out: list) -> list[dict]:
     submitted = route_of(run).partition(" ")[2]  # the one comment that opened this attempt
     found = []
-    for item in github.issue_comments(number):
+    # An authenticated report of paid use still matters without a working link.
+    for item in issue_comments(github, number, partial=_comment_metadata):
         match = SUBMISSION.fullmatch(item["body"].strip())
         reference = f"issue_comment/{item['id']}"
         if submitted and reference != submitted:
@@ -342,7 +423,7 @@ def _from_session(github, number: int, run: dict, record: dict, left_out: list) 
                     # Kept for the comment that opened the attempt, which can report paid use.
                     "other_revision": other,
                     "reference": reference,
-                    "link": item["html_url"],
+                    "link": item["html_url"] if _usable_link(item) else None,
                     "given": given,
                     "via_antigravity": via_antigravity,
                 }
@@ -377,7 +458,7 @@ def collect(github, number: int, run: dict, valid) -> dict | None:
                 held.append(item)
         elif item.get("other_revision"):
             left_out.append((item["reference"], "it is for another revision"))
-        elif not valid(item["given"]):
+        elif (not by_codex and not item["link"]) or not valid(item["given"]):
             left_out.append((item["reference"], levels_problem(item["given"]) or MALFORMED))
         else:
             item["given"]["assessed"] = sorted(set(item["given"]["assessed"]))

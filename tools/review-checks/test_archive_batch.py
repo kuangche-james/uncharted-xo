@@ -53,6 +53,20 @@ def record(title, *rows, **changes):
     return comment(f"{title}\n\n```jsonl\n{lines}\n```", **changes)
 
 
+def disposition(key, verdict="nit"):
+    return record(
+        "## Review dispositions",
+        {
+            "id": key,
+            "verdict": verdict,
+            "resolution": "answered",
+            "fixed_in": None,
+            "same_as": None,
+            "introduced": "this-pr",
+        },
+    )
+
+
 def development(number, *rows, path="docs/change.md", **changes):
     h = assigned(author="codex")
     h.runs.clear()
@@ -71,14 +85,14 @@ def development(number, *rows, path="docs/change.md", **changes):
     return h
 
 
-def push_second_commit(h):
-    push(h)
-    h.commits.append(dict(h.commits[0], sha=PUSHED))
-    h.pull["commits"] = 2
+def push_commit(h, sha=PUSHED):
+    push(h, sha)
+    h.commits.append(dict(h.commits[0], sha=sha))
+    h.pull["commits"] = len(h.commits)
 
 
 def merge_clean_revision(h):
-    push_second_commit(h)
+    push_commit(h)
     review(h, "claude")
     review(h, "codex")
     mark_merged(h)
@@ -165,6 +179,16 @@ class Batch(unittest.TestCase):
 
     def collect(self, *hubs, **options):
         return batch.collect(Repository(*hubs), self.folder, **options)
+
+    def run_cli(self, repo, *args):
+        with (
+            patch.dict(os.environ, GITHUB_REPOSITORY=batch.REPOSITORY),
+            patch.object(batch, "REVIEWS", self.folder),
+            patch.object(batch.BatchGitHub, "from_env", return_value=repo),
+            patch("sys.stdout", new_callable=io.StringIO) as output,
+        ):
+            code = batch.main(list(args))
+        return code, output.getvalue()
 
     def assert_archivable(self, hub):
         preview = self.collect(hub)["results"][0]
@@ -467,7 +491,7 @@ class Batch(unittest.TestCase):
     def test_push_before_release_keeps_the_attempt_without_a_disposition(self):
         h = assigned()
         review(h, "claude", "P1")
-        push_second_commit(h)
+        push_commit(h)
         review(h, "claude")
         review(h, "codex")
         mark_merged(h)
@@ -487,7 +511,7 @@ class Batch(unittest.TestCase):
         with patch.object(h, "update_check_run", side_effect=ConnectionError):
             with self.assertRaises(ConnectionError):
                 release(h, 300, HEAD)
-        push_second_commit(h)
+        push_commit(h)
         review(h, "claude", "P3")
         return h
 
@@ -521,6 +545,47 @@ class Batch(unittest.TestCase):
         self.assertIn("pull_request_review/81", str(result["problems"]))
         self.assertIn(attempt["attempt"], str(result["problems"]))
         self.assertFalse(list(self.folder.iterdir()))
+
+    def test_cli_reconciles_unsealed_receipt_even_with_an_existing_archive(self):
+        h = assigned()
+        attempt = begin(h, "@codex review")
+        h.clock += timedelta(minutes=5)
+        h.reviews.append(finding_receipt("P3"))
+        self.assertIsNotNone(collect(h, 300, "codex", attempt))
+        push_commit(h)
+        review(h, "claude")
+        review(h, "codex", "P3")
+        mark_merged(h)
+        h.comments.append(disposition("codex:ccccccc:1:1"))
+        folder = self.folder / "m6"
+        folder.mkdir()
+        h.reviews.append(finding_receipt("P1", number=82, user={"login": "other"}))
+
+        repo = Repository(h)
+
+        def assert_reconciliation(mode):
+            code, output = self.run_cli(repo, "--milestone", "6", mode)
+            self.assertEqual(code, 1, output)
+            self.assertIn("| Audit | INCOMPLETE |", output)
+            self.assertIn("pull_request_review/81", output)
+            self.assertIn(attempt["attempt"], output)
+            self.assertNotIn("pull_request_review/82", output)
+
+        assert_reconciliation("--missing-only")
+        receipt = h.reviews.pop(0)
+        # Recreate an archive collected before the public finding was visible.
+        code, output = self.run_cli(repo, "--milestone", "6", "--missing-only")
+        self.assertEqual(code, 0, output)
+        self.assertIn("| Archived | 1 |", output)
+        [finding] = batch.rows((folder / "pr-300.jsonl").read_text())
+        self.assertEqual((finding["reviewed_sha"], finding["round"]), (PUSHED[:7], 1))
+        events = batch.rows((folder / "pr-300.attempts.jsonl").read_text())
+        self.assertCountEqual(
+            [e["status"] for e in events if e["attempt_id"] == attempt["attempt"]],
+            ["pending", "superseded"],
+        )
+        h.reviews.append(receipt)
+        assert_reconciliation("--audit")
 
     def test_audit_detects_a_public_finding_after_upload_before_check_update(self):
         h = assigned()
@@ -558,7 +623,7 @@ class Batch(unittest.TestCase):
     def test_retry_can_release_the_public_receipt_of_an_unsealed_attempt_once(self):
         h = self.accepted_retry()
         # GitHub moves the current line after a push. The reviewed line stays at 7.
-        push_second_commit(h)
+        push_commit(h)
         h.reviews[0]["comments"][0]["line"] = 8
         review(h, "claude")
         review(h, "codex")
@@ -750,7 +815,7 @@ class Batch(unittest.TestCase):
         attempt = begin(h, "@codex review")
         h.reviews.append(finding_receipt("P1"))
         finish(h, "codex", attempt)
-        push_second_commit(h)
+        push_commit(h)
         review(h, "claude")
         review(h, "codex")
         mark_merged(h)
@@ -813,7 +878,7 @@ class Batch(unittest.TestCase):
         finish(h, "claude", attempt)
         if released:
             review(h, "codex")
-        push_second_commit(h)
+        push_commit(h)
         review(h, "claude", "P3")
         review(h, "codex")
         self.check_published_round(h, PUSHED, expected)
@@ -823,15 +888,7 @@ class Batch(unittest.TestCase):
 
         key = f"{reviewer}:{head[:7]}:{expected}:1"
         self.assertIn(key, str(self.collect(h)["results"][0]["problems"]))
-        disposition = {
-            "id": key,
-            "verdict": "nit",
-            "resolution": "answered",
-            "fixed_in": None,
-            "same_as": None,
-            "introduced": "this-pr",
-        }
-        h.comments.append(record("## Review dispositions", disposition))
+        h.comments.append(disposition(key))
         self.assert_archivable(h)
         [row] = batch.rows((self.folder / "pr-300.jsonl").read_text())
         self.assertEqual((row["reviewed_sha"], row["round"]), (head[:7], expected))
@@ -842,13 +899,51 @@ class Batch(unittest.TestCase):
     def test_released_clean_review_counts_as_a_round(self):
         self.check_round_after_clean_seal(released=True, expected=2)
 
+    @patch("batch_findings.DECISION_CHANGE", "2030-01-02T00:00:00Z")
+    def test_only_releases_advance_the_owner_decision_round(self):
+        h = assigned()
+        review(h, "claude")
+        review(h, "codex")
+        push_commit(h)
+        review(h, "claude")  # Sealed, still waiting for Codex.
+        final = "d" * 40
+        push_commit(h, final)
+        review(h, "claude", "P1")
+        review(h, "codex")
+        mark_merged(h)
+
+        key = "claude:ddddddd:2:1"
+        self.assertIn(key, str(self.collect(h)["results"][0]["problems"]))
+        h.comments += [
+            disposition(key, "real code bug"),
+            record("## Owner Decision", {"ids": [key], "verdict": "speculative"}),
+        ]
+        self.assert_archivable(h)
+        [row] = batch.rows((self.folder / "pr-300.jsonl").read_text())
+        self.assertEqual(
+            (row["reviewed_sha"], row["round"], row["verdict"], row["verdict_by"]),
+            (final[:7], 2, "speculative", "owner"),
+        )
+        events = batch.rows((self.folder / "pr-300.attempts.jsonl").read_text())
+        self.assertCountEqual(
+            [(e["head_sha"], e["status"]) for e in events if e["reviewer"] == "claude"],
+            [(HEAD, "pending"), (HEAD, "completed"), (PUSHED, "pending"),
+             (PUSHED, "superseded"), (final, "pending"), (final, "completed")],
+        )
+        h.comments[-1] = record(
+            "## Owner Decision", {"ids": ["claude:ddddddd:3:1"], "verdict": "speculative"}
+        )
+        audit = self.collect(h, auditing=True)
+        self.assertEqual(audit["audit"], "INCOMPLETE")
+        self.assertIn(key, str(audit["results"][0]["problems"]))
+
     def test_edited_clean_submission_cannot_hide_a_later_finding(self):
         h = assigned()
         attempt = begin(h, "/start-review claude")
         receipt = comment(session_result(attempt), id=61)
         h.comments.append(receipt)
         finish(h, "claude", attempt)
-        push_second_commit(h)
+        push_commit(h)
         receipt.update(body=session_result(attempt, "P1"), updated_at="2030-01-01T12:05:00Z")
         review(h, "claude")
         review(h, "codex")
@@ -865,7 +960,7 @@ class Batch(unittest.TestCase):
         h.clock += timedelta(minutes=16)
         seal(h, 300, "claude", late, None)
         review(h, "claude", "P1")
-        push_second_commit(h)
+        push_commit(h)
         h.pull.update(merged_at=MERGE, milestone={"number": 6}, user={"login": "dev"})
         review(h, "claude")
         h.pull.update(merged=True, state="closed")
@@ -1251,12 +1346,8 @@ Please record these three findings in the review archive with verdict_by: "owner
                 return super().pulls()
 
         repo = Redirected(development(414, milestone={"number": 7}))
-        with (
-            patch.object(batch, "REVIEWS", self.folder),
-            patch.object(batch.BatchGitHub, "from_env", return_value=repo),
-            patch("sys.stdout", new_callable=io.StringIO),
-        ):
-            self.assertEqual(batch.main(["--milestone", "7", "--missing-only"]), 1)
+        code, output = self.run_cli(repo, "--milestone", "7", "--missing-only")
+        self.assertEqual(code, 1, output)
         self.assertFalse(list(m6.iterdir()))
 
     def test_first_m7_batch_from_a_fresh_checkout(self):
@@ -1269,13 +1360,8 @@ Please record these three findings in the review archive with verdict_by: "owner
         repo = Repository(self.one)
 
         def run(*args):
-            with (
-                patch.object(batch, "REVIEWS", self.folder),
-                patch.object(batch.BatchGitHub, "from_env", return_value=repo),
-                patch("sys.stdout", new_callable=io.StringIO) as output,
-            ):
-                code = batch.main(["--milestone", "7", "--json", *args])
-            return code, json.loads(output.getvalue())
+            code, output = self.run_cli(repo, "--milestone", "7", "--json", *args)
+            return code, json.loads(output)
 
         self.assertEqual(run("--dry-run")[1]["results"][0]["state"], "ready")
         self.assertEqual(run("--audit")[0], 1)
@@ -1291,15 +1377,11 @@ Please record these three findings in the review archive with verdict_by: "owner
     def test_dry_run_json_and_no_automatic_archive(self):
         m6 = self.folder / "m6"
         m6.mkdir()
-        with (
-            patch.object(batch, "REVIEWS", self.folder),
-            patch.object(
-                batch.BatchGitHub, "from_env", return_value=Repository(self.one, self.two)
-            ),
-            patch("sys.stdout", new_callable=io.StringIO) as output,
-        ):
-            self.assertEqual(batch.main(["--milestone", "6", "--prs", "301", "--json"]), 0)
-            self.assertEqual([r["pr"] for r in json.loads(output.getvalue())["results"]], [301])
+        code, output = self.run_cli(
+            Repository(self.one, self.two), "--milestone", "6", "--prs", "301", "--json"
+        )
+        self.assertEqual(code, 0, output)
+        self.assertEqual([r["pr"] for r in json.loads(output)["results"]], [301])
         self.assertFalse(list(m6.iterdir()))
 
     def test_attempt_date_when_artifact_time_unknown(self):
@@ -1490,12 +1572,14 @@ Please record these three findings in the review archive with verdict_by: "owner
         )
         [old] = [e for e in events if e["status"] == "superseded"]
         self.assertEqual(old["attempt_id"], first["attempt"])
+        [retry] = [e for e in events if e["status"] == "completed"]
+        self.assertEqual(retry["retry_of"], first["attempt"])
         self.assertIsNone(old["major_findings"])
 
     def test_push_before_one_comment_seal_preserves_the_old_attempt(self):
         h = assigned(author="claude")
         self.hand_in(h, "P1")
-        push_second_commit(h)
+        push_commit(h)
         events = self.release_retry(h, PUSHED)
         [old] = [e for e in events if e["status"] == "superseded"]
         self.assertEqual(old["head_sha"], HEAD)
@@ -1660,7 +1744,7 @@ Please record these three findings in the review archive with verdict_by: "owner
         attempt = self.hand_in(h)
         sealed = seal(h, 300, "antigravity", attempt, collect(h, 300, "antigravity", attempt))
         keep(h, "antigravity", attempt, sealed)
-        push_second_commit(h)
+        push_commit(h)
         finish(h, "antigravity", self.hand_in(h, sha=PUSHED))
         mark_merged(h)
         self.assertEqual(self.collect(h)["results"][0]["state"], "ready")
