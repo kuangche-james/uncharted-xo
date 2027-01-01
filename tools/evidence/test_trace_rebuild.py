@@ -361,6 +361,23 @@ class Query(unittest.TestCase):
         with patch("host.check.request", side_effect=responses):
             self.assertEqual(store.read_all(), [{}])
 
+    def test_late_wakeup_preserves_the_last_completed_search(self):
+        from unittest.mock import patch
+
+        store = rebuild.Jaeger(4318, 16686, "writer", "reader")
+        store.ledger.append({"state": "unverifiable"})
+        now = 0
+
+        def oversleep(seconds):
+            nonlocal now
+            now = 5.01
+
+        with patch("trace_replay.monotonic", lambda: now), \
+             patch("trace_replay.sleep", oversleep), \
+             patch("host.check.request", return_value=(200, b'{"services":[]}')) as request:
+            self.assertEqual(store.read_all(), [])
+            request.assert_called_once()
+
     def test_search_cannot_claim_a_late_result(self):
         from unittest.mock import patch
 

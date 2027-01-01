@@ -366,6 +366,8 @@ class Jaeger:
             if remaining <= 0.05:
                 return resources
             sleep(0.05)
+            if monotonic() >= deadline:
+                return resources
 
     def read(self, trace):
         if not re.fullmatch("[0-9a-f]{32}", trace):
