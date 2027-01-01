@@ -22,7 +22,7 @@ from enum import Enum, auto
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Condition, Event, Lock, Thread
-from typing import Literal, NamedTuple, Protocol
+from typing import Any, Literal, NamedTuple, Protocol
 
 import polars as pl
 
@@ -820,9 +820,7 @@ def dispatch_http(engine: PulseEngine, method: str, path: str, body: bytes = b""
         return HttpResponse(200, _jsonable(asdict(engine.hud_readout())))
     if (method, path) == ("POST", "/filter"):
         try:
-            request = json.loads(body or b"{}")
-            if not isinstance(request, dict):
-                raise TypeError("body must be a JSON object")
+            request = _json_object(body)
             update = engine.set_state(
                 district=request.get("district", UNSET), layer=request.get("layer", UNSET)
             )
@@ -846,11 +844,20 @@ def dispatch_http(engine: PulseEngine, method: str, path: str, body: bytes = b""
     return HttpResponse(404, {"error": f"no route for {method} {path}"})
 
 
-def _parse_ack(body: bytes) -> tuple[str, str, datetime]:
-    """(state_id, session_id, applied_at) from a POST /ack body."""
-    request = json.loads(body or b"{}")
+def _json_object(body: bytes) -> dict[str, Any]:
+    """The JSON object in a POST body; no body means an empty one."""
+    try:
+        request = json.loads(body or b"{}")
+    except RecursionError as error:  # neither ValueError nor TypeError
+        raise ValueError("body is nested too deeply") from error
     if not isinstance(request, dict):
         raise TypeError("body must be a JSON object")
+    return request
+
+
+def _parse_ack(body: bytes) -> tuple[str, str, datetime]:
+    """(state_id, session_id, applied_at) from a POST /ack body."""
+    request = _json_object(body)
     fields = [request.get(name) for name in ("state_id", "session_id", "applied_at")]
     if not all(isinstance(field, str) for field in fields):
         raise TypeError("state_id, session_id and applied_at must each be a string")
