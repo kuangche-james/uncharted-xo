@@ -290,6 +290,60 @@ class Replay(unittest.TestCase):
         first["scopeSpans"][0]["spans"] = [{}]
         self.assertEqual(reconcile(payload, self.store.trace)["record"], "span 1, span 2")
 
+    def test_a_returned_ledger_is_a_snapshot_and_cannot_reopen_a_verified_trace(self):
+        def timeout(data):
+            raise TimeoutError
+
+        self.store.submit = timeout
+        first = replay(self.path, self.receipt, self.store)
+        original = first["ledger"][0]["state"]
+        recovered = resume(self.path, self.receipt, self.store)
+        self.assertEqual(recovered["state"], "verified")
+        self.assertEqual(first["ledger"][0]["state"], original)
+        recovered["ledger"][0]["state"] = original
+        self.assertNotIn("history", resume(self.path, self.receipt, self.store))
+
+    def test_a_full_read_conflicting_with_proven_nondelivery_earns_no_credit(self):
+        def timeout(data):
+            self.store.sent.append(data)
+            raise TimeoutError
+
+        self.store.submit = timeout
+        self.store.confirmed_missing = lambda trace: {self.store.child["spanId"]}
+        replay(self.path, self.receipt, self.store)
+        result = resume(self.path, self.receipt, self.store)
+        self.assertEqual(result["state"], "partial")
+        self.assertNotIn("history", result)
+        self.assertEqual(len(self.store.sent), 1)
+
+    def test_split_groups_report_bad_records_even_when_metadata_conflicts(self):
+        from copy import deepcopy
+        from trace_replay import reconcile
+
+        payload = (self.path / "traces.otlp.jsonl").read_bytes()
+        first, = self.store.trace["resourceSpans"]
+        second = deepcopy(first)
+        first["scopeSpans"][0]["spans"] = [None]
+        second["scopeSpans"][0]["spans"] = [{}]
+        second["scopeSpans"][0]["scope"]["name"] = "different"
+        result = reconcile(payload, {"resourceSpans": [first, second]})
+        self.assertEqual(result["record"], "span 1, span 2")
+        malformed = reconcile(payload, {"resourceSpans": [None, {}]})
+        self.assertEqual(malformed["record"], "resource 1, resource 2")
+
+    def test_destination_change_while_checking_loss_cancels_credit(self):
+        def timeout(data):
+            raise TimeoutError
+        def moved(trace):
+            self.store.namespace = "other"
+            return set()
+        self.store.submit = timeout
+        self.store.confirmed_missing = moved
+        replay(self.path, self.receipt, self.store)
+        result = resume(self.path, self.receipt, self.store)
+        self.assertEqual(result["state"], "failed")
+        self.assertNotIn("history", result)
+
     def test_rebuilds_one_ordered_history_from_two_independent_queries(self):
         result = replay(self.path, self.receipt, self.store)
         self.assertEqual(result["state"], "verified")
@@ -489,6 +543,27 @@ class HTTPAdapter(unittest.TestCase):
         self.assertEqual([(r["spans_read"], r["events_read"], r["missing_count"])
                           for r in receipts], [(2, 10, 0), (2, 8, 0), (2, 10, 0)])
         self.assertNotIn("traceId", output.getvalue())
+
+    def test_two_pending_traces_keep_their_own_withheld_children(self):
+        from trace_replay import InterruptedJaeger
+
+        relay = InterruptedJaeger(4318, 16686, "writer", "reader")
+        with tempfile.TemporaryDirectory() as root:
+            pending = []
+            for name in ("a", "b"):
+                path = Path(root) / name
+                receipt = capture(path, platform="codex_cloud", revision="b" * 40)
+                self.response.return_value.read.return_value = b"{}"
+                replay(path, receipt, relay)
+                batch = json.loads(self.send.call_args.args[3])
+                pending.append((path, receipt, batch))
+            for path, receipt, root_only in pending:
+                full = json.loads((path / "traces.otlp.jsonl").read_bytes())
+                self.response.return_value.read.side_effect = [
+                    json.dumps({"result": root_only}).encode(), b"{}",
+                    json.dumps({"result": full}).encode(),
+                ]
+                self.assertEqual(resume(path, receipt, relay)["state"], "verified")
 
     def test_separate_loopback_routes_and_credentials(self):
         trace = "b" * 32

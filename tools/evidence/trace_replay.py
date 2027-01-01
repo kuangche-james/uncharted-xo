@@ -97,18 +97,28 @@ def reconcile(payload, observed):
         actual = deepcopy(observed)
         groups = actual["resourceSpans"]
         if len(groups) == 2:
-            # Jaeger v3 can keep one resource group per POST. Only combine
-            # groups with identical metadata and one span apiece.
-            left, right = groups
-            first, second = _scope(left), _scope(right)
+            # Jaeger v3 can keep one resource group per POST. Keep positions
+            # across both groups even when we must reject the metadata.
+            scopes, bad = [], []
+            for index, group in enumerate(groups, 1):
+                try:
+                    scopes.append(_scope(group))
+                except ValueError:
+                    bad.append(f"resource {index}")
+            if bad:
+                raise ValueError(", ".join(bad))
+            first, second = scopes
             if first is second or len(first["spans"]) != 1 or len(second["spans"]) != 1:
                 return {"state": "partial"}
             combined = first.pop("spans") + second.pop("spans")
-            if left != right:
-                return {"state": "partial"}
+            same_metadata = groups[0] == groups[1]
             first["spans"] = combined
             groups.pop()
+        else:
+            same_metadata = True
         spans = _ordered(actual)
+        if not same_metadata:
+            return {"state": "partial"}
     except RecursionError:
         return {"state": "unverifiable"}
     except ValueError as exc:
@@ -206,10 +216,10 @@ def replay(path, receipt, destination):
     result = _send(destination, batch, ids)
     if result["state"] == "verified":
         result = _send_again(path, receipt, destination, batch, ids)
-    return result | {"ledger": attempts}
+    return result | {"ledger": deepcopy(attempts)}
 
 
-def _confirmed_loss(destination, identity, payload, observed):
+def _loss_report(destination, identity):
     # A query can lag. Require both proof of non-delivery from the relay
     # and an exact independent match for the complement of those IDs.
     confirm = getattr(destination, "confirmed_missing", None)
@@ -218,12 +228,14 @@ def _confirmed_loss(destination, identity, payload, observed):
     missing = confirm(identity["bundle_id"])
     if not isinstance(missing, (set, frozenset)) or not missing.issubset(identity["span_ids"]):
         raise ValueError("invalid loss report")
+    return missing
+
+
+def _matches_remaining(payload, identity, observed, missing):
     present = set(identity["span_ids"]) - missing
     if not present:
-        return missing if observed == {"resourceSpans": []} else set()
-    if missing and reconcile(_select(payload, present), observed)["state"] == "verified":
-        return missing
-    return set()
+        return observed == {"resourceSpans": []}
+    return reconcile(_select(payload, present), observed)["state"] == "verified"
 
 
 def resume(path, receipt, destination):
@@ -238,22 +250,27 @@ def resume(path, receipt, destination):
     # In the deliberate double-submit trial the first copy can mask a
     # second POST still in flight. That trial cannot be resumed safely.
     if attempts[0]["state"] == "verified":
-        return {"state": "unverifiable", "ledger": attempts}
+        return {"state": "unverifiable", "ledger": deepcopy(attempts)}
     result, observed = _observe(destination, identity, payload)
+    if result["state"] == "partial" or (result["state"] == "verified" and len(attempts) == 1):
+        try:
+            missing = _loss_report(destination, identity)
+        except (OSError, ValueError):
+            return {"state": "unverifiable", "ledger": deepcopy(attempts)}
+        if identity["key"] != (destination.instance, destination.namespace, identity["bundle_id"]):
+            return {"state": "failed", "ledger": deepcopy(attempts)}
+        if missing and result["state"] == "verified":
+            return {"state": "partial", "ledger": deepcopy(attempts)}
     attempts[-1]["state"] = result["state"]
     if result["state"] == "partial":
-        try:
-            missing = _confirmed_loss(destination, identity, payload, observed)
-        except (OSError, ValueError):
-            return {"state": "unverifiable", "ledger": attempts}
-        if not missing:
-            return result | {"ledger": attempts}
+        if not missing or not _matches_remaining(payload, identity, observed, missing):
+            return result | {"ledger": deepcopy(attempts)}
         if len(attempts) >= 2:
-            return result | {"ledger": attempts, "missing_count": len(missing)}
+            return result | {"ledger": deepcopy(attempts), "missing_count": len(missing)}
         result = _send_again(path, receipt, destination, batch, missing)
     if result["state"] == "verified":
         result.update(span_count=receipt["span_count"], missing_count=0)
-    return result | {"ledger": attempts}
+    return result | {"ledger": deepcopy(attempts)}
 
 
 def _select(payload, ids):
@@ -297,21 +314,25 @@ class Jaeger:
 class InterruptedJaeger(Jaeger):
     """Controlled relay. Stop after forwarding the root and lose its acknowledgement."""
 
+    def __init__(self, ingest, query, writer, reader):
+        super().__init__(ingest, query, writer, reader)
+        self.dropped = {}
+
     def submit(self, data):
         spans = _ordered(json.loads(data))
         if len(spans) == 1:
-            self.dropped = None
+            self.dropped.pop(spans[0]["traceId"], None)
             return super().submit(data)
         root, = [span for span in spans if "parentSpanId" not in span]
         child, = [span for span in spans if "parentSpanId" in span]
-        self.dropped = (child["traceId"], child["spanId"])
+        self.dropped[child["traceId"]] = child["spanId"]
         super().submit(_select(data, {root["spanId"]}))
         raise TimeoutError
 
     def confirmed_missing(self, trace):
         # The relay can prove the child never left. A missing root could still arrive.
-        if self.dropped and self.dropped[0] == trace:
-            return {self.dropped[1]}
+        if trace in self.dropped:
+            return {self.dropped[trace]}
         return set()
 
 
@@ -343,6 +364,8 @@ def demonstrate(destination, platform, revision, *, interrupt=False):
             result = replay(path, receipt, destination)
             if interrupt and result.get("timed_out"):
                 result = resume(path, receipt, destination)
+                if result["state"] == "verified" and len(result["ledger"]) != 2:
+                    return {"state": "failed", "scenario": scenario}
             if result["state"] != "verified":
                 failure = {"state": result["state"], "scenario": scenario}
                 for key in ("record", "observation"):
