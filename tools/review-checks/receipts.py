@@ -7,6 +7,7 @@ that doesn't count is left out with a reason. README.md has the rules.
 
 import json
 import re
+from datetime import datetime
 from itertools import pairwise
 
 from attempts import LIMIT, ROUTE, deadline, elapsed, record_of
@@ -145,6 +146,47 @@ def _about(receipt: dict, head_sha: str) -> str | None:
     if not head_sha.startswith(revision[1]) or receipt["commit"] not in (None, head_sha):
         return "it is for another revision"
     return None
+
+
+def unsealed_findings(github, record, summary, problems):
+    """Only native reviews carry inline findings. An unsealed upload proves nothing."""
+    routes = ROUTE.findall(summary)
+    if len(routes) != 1 or record["reviewer"] != "codex" or not record["started_at"]:
+        return
+    route, _, chosen = routes[0].partition(" ")
+    if route not in ("codex_github", "accepted"):
+        return
+    number, head = record["pull_request"], record["head_sha"]
+    for position, review in enumerate(github.pull_request_reviews(number), 1):
+        try:
+            if review["user"]["login"] != CODEX or MARKER not in review["body"]:
+                continue
+            identifier = review["id"]
+            if type(identifier) is not int or not 0 < identifier < 2**63:
+                raise ValueError
+            reference = f"pull_request_review/{identifier}"
+            if review["commit_id"] != head or _about({"body": review["body"], "commit": head}, head):
+                continue
+            at = review["submitted_at"]
+            datetime.strptime(at, "%Y-%m-%dT%H:%M:%SZ")
+            if route == "accepted":
+                if reference != chosen:
+                    continue
+            elif not record["started_at"] <= at <= min(deadline(record), record["ended_at"]):
+                continue
+        except (KeyError, TypeError, ValueError):
+            problems.append(f"Unreadable review at position {position} on PR {number}.")
+            continue
+        comments = github.review_comments(number, identifier)
+        try:
+            findings = _codex_findings(comments)
+        except (KeyError, TypeError, AttributeError):
+            findings = None
+        if not findings:
+            # A partial review cannot be compared with a released retry.
+            problems.append(f"Reconcile unreadable findings at {reference}.")
+            continue
+        yield {"reference": reference, "findings": findings}
 
 
 def _unanswered(github, run: dict, receipts: list[dict], started: str) -> bool:

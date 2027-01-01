@@ -238,7 +238,7 @@ It writes `pr-<n>.attempts.jsonl` with every attempt and its original IDs and ti
 
 The exporter accepts only a pending start for the same PR and attempt. Identical copies count once. If the start is missing or ambiguous, the exporter saves the check outcome and any released findings, then exits unsuccessfully and names the attempt. A verified owner stop while waiting needs no start.
 
-If a native review or bot comment already shows findings when release is interrupted, the command flags the source for reconciliation without assigning a round. A completed retry can account for the same receipt if the reviewer, revision and findings match. The command refuses to overwrite different contents and names attempts whose required results are missing. `docs/reviews/README.md` says how to complete the rows.
+If a native review or bot comment already shows findings when release is interrupted, the command flags the source for reconciliation without assigning a round. For an unsealed Codex request, the archive checks the public review on the same PR against the full commit ID, the revision in the receipt and the request window (through the earlier of the attempt's end and its deadline). An interrupted `/accept-review` selects only the named receipt. An upload alone cannot establish a finding. A completed retry can account for the same receipt if the reviewer, revision and findings match. The command refuses to overwrite different contents and names attempts whose required results are missing. `docs/reviews/README.md` says how to complete the rows.
 
 ## Audit
 

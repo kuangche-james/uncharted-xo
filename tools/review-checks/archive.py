@@ -15,7 +15,7 @@ from assign import MARK, checks_of
 from attempts import ROUTE, SEALED, attempt_name, record_of
 from client import GitHub
 from publisher import COMMANDS, SEVERITY, STOP, STOPS, Refused, inert, matching, sealed_name
-from receipts import direct_owner, from_owner
+from receipts import direct_owner, from_owner, unsealed_findings
 from review_attempts import InvalidRecord, read_jsonl, write_jsonl
 
 REVIEWED = r"review-(?:attempt-)?{number}-([0-9a-f]{{40}})-.*"
@@ -245,6 +245,15 @@ def archive(github, number: int) -> Files:
         elif matches:
             [first] = matches
             events[first["event_id"]] = first
+            if not SEALED.search(summary):
+                for result in unsealed_findings(github, record, summary, problems):
+                    prior = {
+                        "reviewer": "codex",
+                        "head_sha": record["head_sha"],
+                        "attempt": record["attempt_id"],
+                        "result": result,
+                    }
+                    interrupted.append((prior, None))
         elif not stopped_waiting(record, summary, comments):
             problems.append(f"missing start artifact for {record['attempt_id']}")
 
