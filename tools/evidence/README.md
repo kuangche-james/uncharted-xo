@@ -10,6 +10,8 @@ Seven offline parts, all Python 3.12 and the standard library:
 - [Trace capability inventory](#trace-capability-inventory) (#270): offline capability probe, validator and Markdown renderer across the three cloud environments.
 - [Disconnected review traces](../../docs/evidence/m7/disconnected-traces.md) (#271) covers synthetic OTLP capture, local verification and per-platform results.
 
+[Trace replay](../../docs/evidence/m7/trace-replay.md) (#273) adds an opt-in Jaeger readback check.
+
 Run the tests of all seven from the repository root:
 
 ```sh
