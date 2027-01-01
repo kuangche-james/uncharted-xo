@@ -10,7 +10,7 @@ Read when writing a script, a test that runs Git, or any code that saves a resul
 | [A cancelled run puts back what it changed](#a-cancelled-run-puts-back-what-it-changed) | Helper: `cleanup_on_exit` in `tools/shell/cleanup.sh`, tested with INT, TERM, HUP and a closed output pipe. Lint: no signal traps of a script's own | Whether a script changes shared state, and whether its cleanup undoes all of it; one HUP test per script that uses the helper |
 | [Every wait has a deadline](#every-wait-has-a-deadline) | Lint: no `curl` without `--max-time` or `timeout`, and no loop that sleeps between tries without reading the clock | Other network calls (`gcloud`, `git fetch`, `pacman`); that the loop really stops at its deadline and says what it saw last |
 | [A saved result survives a power cut](#a-saved-result-survives-a-power-cut) | Nothing yet ([#198](https://github.com/kuangche-james/uncharted-xo/issues/198)) | All of it |
-| [Elapsed time comes from a clock that can't be set](#elapsed-time-comes-from-a-clock-that-cant-be-set) | Nothing yet ([#199](https://github.com/kuangche-james/uncharted-xo/issues/199)) | All of it |
+| [Elapsed time comes from a clock that can't be set](#elapsed-time-comes-from-a-clock-that-cant-be-set) | Offline clock-jump tests for the review receipt wait and Parking metadata cache (#430) | Other waits and caches, whether suspend counts, and which deadlines span jobs. Shell checks remain in [#199](https://github.com/kuangche-james/uncharted-xo/issues/199). |
 | [A bad record costs only itself](#a-bad-record-costs-only-itself) | Nothing | All of it |
 | [Credit requires matching revisions](#credit-requires-matching-revisions) | `test_revision_credit_for_late_completion_after_timeout` in [analytics](analytics/tests/test_review_report.py) and `test_revision_credit_for_mutation_protection` in [evidence](tools/evidence/test_diff_cover_trial.py) run locally and in CI | Which revision is authoritative for a new measure |
 | [Tests never touch the caller's Git setup](#tests-never-touch-the-callers-git-setup) | Fast checks: `tools/fast-checks/run.py` runs every suite with `GIT_DIR` and `GIT_INDEX_FILE` set to a throwaway repository, and fails one that changes it | Git's other variables; Git calls that only read; a test that clears the variables and then works in this repository; the Arch checks, which the fast checks leave out; the `git -c` settings |
@@ -55,6 +55,29 @@ The VM corrects its wall clock shortly after boot, so the clock can jump either 
 Until #199 lands, `shell-lint` knows only the wall clock: a waiting loop that reads `/proc/uptime` needs `# shell-lint: allowed, REASON` at the end of its first line, as in `m4-bench`, and the error message's `SECONDS` example breaks this rule. #199 also covers the older scripts that still use `date` or `SECONDS`, and those that run on macOS too, which has no `/proc/uptime`: until then, leave them as they are, and use `SECONDS` in a new script that must run on macOS.
 
 M4 examples, all in `m4-bench` (172): a clock set back during a sample gave negative CPU use, and an acknowledgement from an earlier boot was taken for this boot's first.
+
+For Python, keep event timestamps and deadlines shared across jobs on civil time. The receipt job has its own 17-minute polling budget. Parking metadata ages for one hour including suspend. Both clocks can return seconds, so checking names or types alone cannot establish which time a caller measures.
+
+Run the offline cases from the repository root after analytics setup. The review-checks and analytics CI suites discover them automatically. The tests simulate clock changes with a fake GitHub and loopback Feeds. They do not suspend a VM or measure live network latency.
+
+```sh
+python3 -B -m unittest discover -s tools/review-checks -p test_command_line.py -k submission_that_never_appears
+(cd analytics && uv run --offline --no-sync pytest tests/test_sources.py -k parking_metadata_ages_through)
+```
+
+To reproduce #406 and #417 with local history, run the same tests against the old code in Bash. Expect both commands to fail assertions. On `979cfa5`, a 16-minute forward jump ends the wait after one simulated second. An eight-hour backward jump leaves the cache stale at 3,600 seconds, and a forward jump refreshes it early.
+
+```bash
+(
+set -o pipefail
+old=$(mktemp -d) || exit 1
+trap 'rm -rf -- "$old"' EXIT
+git archive 979cfa5 analytics/src tools/review-checks tools/evidence | tar -x -C "$old" || exit 1
+cp tools/review-checks/test_command_line.py "$old/tools/review-checks/" || exit 1
+python3 -B -m unittest discover -s "$old/tools/review-checks" -p test_command_line.py -k submission_that_never_appears
+(cd analytics && PYTHONPATH="$old/analytics/src" uv run --offline --no-sync pytest tests/test_sources.py -k parking_metadata_ages_through)
+)
+```
 
 ### A bad record costs only itself
 

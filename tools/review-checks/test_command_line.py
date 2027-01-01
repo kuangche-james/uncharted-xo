@@ -7,7 +7,8 @@ import tempfile
 import threading
 import unittest
 from contextlib import redirect_stdout
-from datetime import timedelta
+from datetime import datetime, timedelta
+from itertools import product
 from pathlib import Path
 from unittest import mock
 
@@ -87,23 +88,27 @@ class LaggingChecks(PublishJob):
             self.addCleanup(patch.stop)
 
     def test_a_submission_that_never_appears_fails_without_timing_out_the_reviewer(self):
-        for size in (1, 20):
-            with self.subTest(comments=size):
+        for size, jump in product((1, 20), (16, -16, 0)):
+            with self.subTest(comments=size, wall_minutes=jump):
                 self.waits.clear()
                 self.hub = assigned(author="claude")
                 job = self.start_job(session_result({"attempt": "antigravity"}))
+                self.hub.clock += timedelta(minutes=jump)  # No polling time has passed.
                 others = [comment("unrelated", id=100 + i) for i in range(size)]
 
                 def listing(number):
+                    self.assertLess(sum(self.waits), 17 * 60, "Polled after the lookup deadline")
                     self.waits.append(1)  # Each listing takes one second of the job's budget.
                     return others
 
                 self.hub.issue_comments = listing
                 self.run_command(job, "wait", "result")
-                self.assertEqual(sum(self.waits), 17 * 60)
+                self.assertEqual(sum(self.waits), 17 * 60, "Use elapsed time for the lookup")
                 self.assertEqual(self.run_command(job, "seal", "result", "sealed"), {})
                 shown = check(self.hub, "Antigravity")
-                self.assertEqual(record_of(shown)["status"], "failed")
+                record = record_of(shown)
+                self.assertEqual(record["status"], "failed")
+                self.assertEqual(datetime.fromisoformat(record["captured_at"]), self.hub.clock)
                 self.assertIn("GitHub did not list", shown["output"]["summary"])
 
     def test_a_lookup_that_returns_after_the_job_deadline_cannot_supply_a_result(self):
