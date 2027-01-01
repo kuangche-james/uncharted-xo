@@ -1,6 +1,6 @@
 # Coding standards
 
-Read when writing a script, a test that runs Git, or any code that saves a result, measures time or reads a batch of records (`docs/agents/sdlc.md` step 2), and when reviewing one (step 4: the Standards axis of `mattpocock-skills:code-review` reads this file). Each rule covers a kind of real bug that reviewers found again and again: the shell rules in M3 (`docs/retros/m3-reviewers.md` § Recurring classes), the next two in M4 (`docs/retros/m4.md`), two in M5 (`docs/retros/m5.md`) and the review rule in M6 (`docs/retros/m6.md`). Cite the rule by its heading.
+Read when writing a script, a test that runs Git, or any code that saves a result, measures time or reads a batch of records (`docs/agents/sdlc.md` step 2), and when reviewing one (step 4: the Standards axis of `mattpocock-skills:code-review` reads this file). The shell rules came from [M3](docs/retros/m3-reviewers.md), crash safety and elapsed time from [M4](docs/retros/m4.md), record isolation and Git test safety from [M5](docs/retros/m5.md), and review release counting and revision credit from [M6](docs/retros/m6.md). Cite the rule by its heading.
 
 `tools/shell/shell-lint` checks the parts a script can tell, in CI and locally, and its errors name the fix. What it can't tell is yours to judge:
 
@@ -12,6 +12,7 @@ Read when writing a script, a test that runs Git, or any code that saves a resul
 | [A saved result survives a power cut](#a-saved-result-survives-a-power-cut) | Nothing yet ([#198](https://github.com/kuangche-james/uncharted-xo/issues/198)) | All of it |
 | [Elapsed time comes from a clock that can't be set](#elapsed-time-comes-from-a-clock-that-cant-be-set) | Nothing yet ([#199](https://github.com/kuangche-james/uncharted-xo/issues/199)) | All of it |
 | [A bad record costs only itself](#a-bad-record-costs-only-itself) | Nothing | All of it |
+| [Credit requires matching revisions](#credit-requires-matching-revisions) | `test_revision_credit_for_late_completion_after_timeout` in [analytics](analytics/tests/test_review_report.py) and `test_revision_credit_for_mutation_protection` in [evidence](tools/evidence/test_diff_cover_trial.py) run locally and in CI | Which revision is authoritative for a new measure |
 | [Tests never touch the caller's Git setup](#tests-never-touch-the-callers-git-setup) | Fast checks: `tools/fast-checks/run.py` runs every suite with `GIT_DIR` and `GIT_INDEX_FILE` set to a throwaway repository, and fails one that changes it | Git's other variables; Git calls that only read; a test that clears the variables and then works in this repository; the Arch checks, which the fast checks leave out; the `git -c` settings |
 | [Count released reviews once](#count-released-reviews-once) | Offline publisher, batch CLI, audit and report tests in `tools/review-checks/` and `tools/evidence/` | Whether a new publication route proves release and ties each receipt to the right attempt |
 
@@ -62,6 +63,17 @@ Code that reads a batch (a Feed's payload, the rows of a JSONL file, a list of P
 Prove it with a test that puts one bad record among good ones and finds the good ones in the result. Cover each way a record can be bad: not an object, a missing field, a wrong type, and `NaN` or a huge number where a number is expected.
 
 M5 examples: one malformed record rejected the whole AirBox payload (308), a list in `sarea` made all of YouBike fall back (310), one failed GitHub call or hand-edited row stopped the whole audit (328).
+
+### Credit requires matching revisions
+
+For a new measure, decide which revision the result describes and which source can establish that revision independently of the result's arrival time.
+
+Run the paired checks from the repository root after analytics setup.
+
+```sh
+(cd analytics && uv run pytest tests/test_review_report.py -k revision_credit)
+python3 -B -m unittest discover -s tools/evidence -p test_diff_cover_trial.py -k revision_credit
+```
 
 ### Tests never touch the caller's Git setup
 
