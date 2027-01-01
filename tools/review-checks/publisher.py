@@ -8,9 +8,11 @@ import hashlib
 import json
 import os
 import re
+import signal
 import sys
 import time
 from collections import Counter
+from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
 from typing import NamedTuple
@@ -87,6 +89,7 @@ STOPS = {"quota": "quota_exhausted", "outage": "unavailable", "error": "failed"}
 GRACE = timedelta(minutes=10)
 # Seconds between two looks at the PR.
 POLL = 30
+LOOKUP_BUDGET = (LIMIT + timedelta(minutes=2)).total_seconds()
 # GitHub's check list can miss a seal that was just written (#319). How many seconds to keep
 # looking for it, and to wait between two looks.
 SEAL_LIMIT, SEAL_POLL = 60, 5
@@ -509,7 +512,12 @@ def seal(github, number: int, reviewer: str, attempt: dict, text: str | None) ->
         return None
     on_the_pr = route_of(run) != "claude_action"
     result = _result(text, trusted=on_the_pr)
-    if reviewer == "antigravity" and "reference" in result:
+    if on_the_pr and result.get("error") == "timed_out" and result.get("recheck"):
+        # The review deadline fell in the final sleep. Look for timely receipts before
+        # recording a timeout, using the same rules as the receipt job.
+        if current := find_result(github, number, run, _valid):
+            result = _result(json.dumps(current), trusted=True)
+    elif reviewer == "antigravity" and "reference" in result:
         # The owner and app can both submit between jobs. Recheck either source
         # before sealing. A repeat may change the exclusion notes, never the result.
         current = find_result(github, number, run, _valid) or {}
@@ -576,9 +584,15 @@ def mark_sealed(github, number: int, reviewer: str, attempt: dict, sealed: str) 
 
 def collect(github, number: int, reviewer: str, attempt: dict) -> str | None:
     """The result that the PR holds for this attempt, or None while it may still come."""
+    _, text = _poll(github, number, reviewer, attempt)
+    return text
+
+
+def _poll(github, number: int, reviewer: str, attempt: dict) -> tuple[dict, str | None]:
+    """Keep the open check with its result so the last poll can settle a deadline."""
     run = _open_check(github, number, reviewer, attempt)
     found = find_result(github, number, run, _valid)
-    return None if found is None else json.dumps(found)
+    return run, None if found is None else json.dumps(found)
 
 
 def release(github, number: int, head_sha: str) -> list[dict] | None:
@@ -715,18 +729,50 @@ def inert(text: str) -> str:
     return kept.replace("@", "@\N{ZERO WIDTH SPACE}")
 
 
+@contextmanager
+def _limit_lookup(until: float):
+    """Interrupt even a paginated lookup on the Linux receipt runner."""
+
+    def expired(*_):
+        sys.exit("::error::GitHub did not finish the lookup before the deadline.")
+
+    previous = signal.signal(signal.SIGALRM, expired)
+    try:
+        remaining = until - time.monotonic()
+        if remaining <= 0:
+            expired()
+        signal.setitimer(signal.ITIMER_REAL, remaining)
+        yield
+        if time.monotonic() >= until:
+            expired()
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+
+
 def _wait(github, number: int, reviewer: str, attempt: dict) -> str:
-    """Look for the result until it is there. collect() ends this at the attempt's deadline."""
-    give_up = time.monotonic() + (LIMIT + timedelta(minutes=2)).total_seconds()
-    while True:
+    """Bound this job's polling even when the review has no start time."""
+    give_up = time.monotonic() + LOOKUP_BUDGET
+    last_check = None
+    while time.monotonic() < give_up:
         try:
-            if text := collect(github, number, reviewer, attempt):
+            with _limit_lookup(give_up):
+                last_check, text = _poll(github, number, reviewer, attempt)
+            if text:
                 return text
         except OSError as error:  # GitHub didn't answer, which says nothing about the review
+            last_check = None
             print(f"::warning::{error}")
-        if time.monotonic() > give_up:
-            sys.exit("::error::GitHub gave no usable answer before the deadline.")
-        time.sleep(POLL)
+        remaining = give_up - time.monotonic()
+        if remaining > 0:
+            time.sleep(min(POLL, remaining))
+    if last_check:
+        record = record_of(last_check)
+        if record["started_at"] is None:
+            return json.dumps({"error": "failed", "why": "GitHub did not list the result in time"})
+        if elapsed(github, record) >= LIMIT:
+            return json.dumps({"error": "timed_out", "recheck": True})
+    sys.exit("::error::GitHub gave no usable answer before the deadline.")
 
 
 def release_once_visible(github, number: int, head_sha: str, own: int) -> None:
