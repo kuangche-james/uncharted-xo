@@ -86,6 +86,7 @@ Run this comparison in Bash from the repository root with local history for #431
 (
 set -eo pipefail
 old=$(mktemp -d)
+trap 'rm -rf -- "$old"' EXIT
 git archive 979cfa5 tools docs | tar -x -C "$old"
 cp tools/evidence/test_{production_report,pilot,pilot_trial}.py "$old/tools/evidence/"
 cp tools/review-checks/test_publisher.py "$old/tools/review-checks/"

@@ -182,6 +182,7 @@ class Batch(unittest.TestCase):
 
     def run_cli(self, repo, *args):
         with (
+            patch.dict(os.environ, GITHUB_REPOSITORY=batch.REPOSITORY),
             patch.object(batch, "REVIEWS", self.folder),
             patch.object(batch.BatchGitHub, "from_env", return_value=repo),
             patch("sys.stdout", new_callable=io.StringIO) as output,
