@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from enum import Enum
 from pathlib import Path
 from unittest.mock import patch
 
@@ -14,6 +15,13 @@ import trace_bundle as bundle
 
 
 REVISION = "c" * 40
+
+
+def attributes(record):
+    return {
+        a["key"].removeprefix("uncharted_xo."): a["value"]["stringValue"]
+        for a in record["attributes"]
+    }
 
 
 def digests(path, names):
@@ -75,14 +83,15 @@ class DisconnectedReview(unittest.TestCase):
                 for field in ("model", "input_tokens", "output_tokens", "cost_usd", "model_duration_ns"):
                     self.assertIsNone(coverage[field])
                 payload = json.loads((path / "traces.otlp.jsonl").read_bytes())
-                attrs = payload["resourceSpans"][0]["resource"]["attributes"]
-                values = {a["key"]: a["value"]["stringValue"] for a in attrs}
-                self.assertEqual(values["uncharted_xo.observation_kind"], "synthetic")
-                self.assertEqual(values["uncharted_xo.platform"], platform)
+                values = attributes(payload["resourceSpans"][0]["resource"])
+                self.assertEqual(values["observation_kind"], "synthetic")
+                self.assertEqual(values["platform"], platform)
 
     def test_reconstruct_finding_history_from_otlp_alone(self):
         bundle.capture(self.path, platform="codex_cloud", revision=REVISION)
-        rows = [json.loads(line) for line in (self.path / "events.jsonl").read_bytes().splitlines()]
+        resource = self.read("traces.otlp.jsonl")["resourceSpans"][0]
+        spans = resource["scopeSpans"][0]["spans"]
+        rows = [attributes(event) for span in spans for event in span["events"]]
         names = [
             "finding", "reply", "verification_requested", "push", "stale", "cancelled",
             "verification_requested", "provider_unavailable", "retry", "verified",
@@ -105,22 +114,15 @@ class DisconnectedReview(unittest.TestCase):
         self.assertEqual(done["attempt_id"], retry["attempt_id"])
         self.assertEqual(done["request_id"], new["event_id"])
         self.assertEqual(done["outcome"], "completed")
-        resource = self.read("traces.otlp.jsonl")["resourceSpans"][0]
-        seen = []
-        for span in resource["scopeSpans"][0]["spans"]:
-            for event in span["events"]:
-                attrs = {a["key"]: a["value"]["stringValue"] for a in event["attributes"]}
-                row = rows[len(seen)]
-                self.assertEqual(event["name"], row["event_type"])
-                self.assertEqual(event["timeUnixNano"], row["time_ns"])
-                self.assertLessEqual(int(span["startTimeUnixNano"]), int(row["time_ns"]))
-                self.assertLessEqual(int(row["time_ns"]), int(span["endTimeUnixNano"]))
-                self.assertEqual((span["traceId"], span["spanId"]), (row["trace_id"], row["span_id"]))
-                for key in ("repository", "pr", "head_sha", "reviewer", "assignment_id",
-                            "attempt_id", "policy_version", "finding_id", "event_id"):
-                    self.assertEqual(attrs["uncharted_xo." + key], str(row[key]))
-                seen.append(event["name"])
-        self.assertEqual(seen, names)
+        self.assertEqual(done["tests"], "passed")
+        for row in rows:
+            self.assertEqual(row["repository"], "kuangche-james/uncharted-xo")
+            self.assertEqual(row["pr"], "300")
+            self.assertRegex(row["head_sha"], "^[a-f0-9]{40}$")
+            self.assertEqual(row["reviewer"], "codex")
+            self.assertEqual(row["policy_version"], "synthetic-v1")
+        self.assertEqual(stop["assignment_id"], old["assignment_id"])
+        self.assertNotEqual(new["assignment_id"], old["assignment_id"])
 
     def test_outage_and_quota_stop_leave_the_new_request_unresolved(self):
         for scenario, reason in (("outage", "provider_outage"), ("quota", "quota_exhausted")):
@@ -188,9 +190,13 @@ class DisconnectedReview(unittest.TestCase):
                 target.write_bytes(saved)
 
     def test_capture_rejects_unapproved_inputs_before_creating_any_files(self):
+        class Scenario(str, Enum):
+            OK = "completed"
+
         valid = dict(platform="codex_cloud", revision=REVISION)
         for changes in ({"platform": "private"}, {"revision": "0" * 40},
-                        {"revision": "secret"}, {"scenario": "unapproved"}):
+                        {"revision": "secret"}, {"scenario": "unapproved"},
+                        {"scenario": Scenario.OK}):
             with self.subTest(changes=changes):
                 with self.assertRaises(ValueError):
                     bundle.capture(self.path, **(valid | changes))
@@ -267,23 +273,45 @@ class DisconnectedReview(unittest.TestCase):
             self.assertNotIn("Traceback", result.stderr)
             self.assertTrue(result.stderr.strip())
 
-    def test_otlp_without_the_sidecars_still_identifies_synthetic_work_and_outcome(self):
+    def test_otlp_matches_manifest_identity_and_every_event_field(self):
         bundle.capture(self.path, platform="codex_cloud", revision=REVISION)
         resource = self.read("traces.otlp.jsonl")["resourceSpans"][0]
-        attrs = {a["key"]: a["value"]["stringValue"] for a in resource["resource"]["attributes"]}
+        attrs = attributes(resource["resource"])
         manifest = self.read("manifest.json")
-        self.assertEqual(attrs["uncharted_xo.issue"], "271")
-        self.assertEqual(attrs["uncharted_xo.execution_id"], self.read("identity.json")["execution_id"])
-        self.assertEqual(attrs["uncharted_xo.tested_revision"], REVISION)
-        self.assertEqual(attrs["uncharted_xo.scenario"], "completed")
-        start, end = resource["scopeSpans"][0]["spans"]
-        self.assertEqual(int(start["endTimeUnixNano"]) - int(start["startTimeUnixNano"]), 20_000_001)
-        self.assertEqual(int(end["endTimeUnixNano"]), int(manifest["captured_ns"]) - 1)
-        events = [event for span in (start, end) for event in span["events"]]
+        self.assertEqual(attrs["issue"], "271")
+        self.assertEqual(attrs["execution_id"], self.read("identity.json")["execution_id"])
+        self.assertEqual(attrs["tested_revision"], REVISION)
+        self.assertEqual(attrs["scenario"], "completed")
+        root, child = resource["scopeSpans"][0]["spans"]
+        self.assertEqual(int(root["endTimeUnixNano"]) - int(root["startTimeUnixNano"]), 20_000_001)
+        self.assertEqual(int(child["endTimeUnixNano"]), int(manifest["captured_ns"]) - 1)
+        events = [(span, event) for span in (root, child) for event in span["events"]]
         rows = list(map(json.loads, (self.path / "events.jsonl").read_bytes().splitlines()))
-        for event, row in zip(events, rows, strict=True):
-            attrs = {a["key"]: a["value"]["stringValue"] for a in event["attributes"]}
-            for key, value in row.items():
-                if value is not None:
-                    self.assertEqual(attrs["uncharted_xo." + key], str(value))
-        self.assertEqual(rows[-1]["tests"], "passed")
+        for (span, event), row in zip(events, rows, strict=True):
+            self.assertEqual(event["name"], row["event_type"])
+            self.assertEqual(event["timeUnixNano"], row["time_ns"])
+            self.assertLessEqual(int(span["startTimeUnixNano"]), int(row["time_ns"]))
+            self.assertLessEqual(int(row["time_ns"]), int(span["endTimeUnixNano"]))
+            self.assertEqual((span["traceId"], span["spanId"]), (row["trace_id"], row["span_id"]))
+            self.assertEqual(
+                attributes(event), {k: str(v) for k, v in row.items() if v is not None}
+            )
+
+    def test_documented_api_imports_from_the_repository_root(self):
+        result = subprocess.run(
+            [sys.executable, "-B", "-c", "from tools.evidence.trace_bundle import capture, verify"],
+            cwd=Path(bundle.__file__).resolve().parents[2], capture_output=True, timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    @unittest.skipUnless(Path("/proc/self/fd").is_dir(), "Linux descriptor accounting")
+    def test_repeated_directory_rejection_does_not_exhaust_readers(self):
+        bundle.capture(self.path, platform="codex_cloud", revision=REVISION)
+        path = self.path / "identity.json"
+        path.unlink()
+        path.mkdir()
+        before = len(os.listdir("/proc/self/fd"))
+        for _ in range(8):
+            with self.assertRaises(ValueError):
+                bundle.verify(self.path)
+        self.assertEqual(len(os.listdir("/proc/self/fd")), before)

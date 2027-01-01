@@ -13,7 +13,10 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
-from trace_capabilities import PLATFORMS
+if __package__:
+    from .trace_capabilities import PLATFORMS
+else:
+    from trace_capabilities import PLATFORMS
 
 
 SCENARIOS = ("completed", "outage", "quota")
@@ -138,8 +141,9 @@ def _history(spans, reviewer, scenario):
 
 def _files(platform, revision, scenario, trace_id, captured_ns):
     if not (
-        platform in PLATFORMS and scenario in SCENARIOS
-        and isinstance(revision, str) and re.fullmatch("[0-9a-f]{40}", revision)
+        type(platform) is str and platform in PLATFORMS
+        and type(scenario) is str and scenario in SCENARIOS
+        and type(revision) is str and re.fullmatch("[0-9a-f]{40}", revision)
         and revision != "0" * 40
         and isinstance(trace_id, str)
         and re.fullmatch("[0-9a-f]{12}4[0-9a-f]{3}[89ab][0-9a-f]{15}", trace_id)
@@ -236,13 +240,16 @@ def _read_bundle(path):
                     raise ValueError("unexpected file")
                 flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
                 fd = os.open(entry.name, flags, dir_fd=directory)
-                with os.fdopen(fd, "rb") as stream:
+                try:
                     if not stat.S_ISREG(os.fstat(fd).st_mode):
                         raise ValueError("expected regular file")
-                    data = stream.read(limit + 1)
-                    if len(data) > limit:
-                        raise ValueError("bundle file exceeds size limit")
-                    files[entry.name] = data
+                    with os.fdopen(fd, "rb", closefd=False) as stream:
+                        data = stream.read(limit + 1)
+                finally:
+                    os.close(fd)
+                if len(data) > limit:
+                    raise ValueError("bundle file exceeds size limit")
+                files[entry.name] = data
     finally:
         os.close(directory)
     if files.keys() != names:
