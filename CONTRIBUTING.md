@@ -8,7 +8,7 @@ you'd like to tackle, describe your approach in a comment. If there's no issue
 yet, open one. Wait for a maintainer to respond or assign it to you before
 submitting changes.
 
-In your pull request, link the issue or discussion and use the
+In your pull request, link the issue you’re addressing and use the
 [pull request template](.github/PULL_REQUEST_TEMPLATE.md) to describe what
 you changed and how you verified it.
 
