@@ -8,16 +8,16 @@ for the separate platform probes.
 
 ## Recorded results
 
-The Codex Cloud run used a clean checkout of [cf23e32](https://github.com/kuangche-james/uncharted-xo/commit/cf23e32cb8e2c45f0833164a5d64e9233b27c361).
+The Codex Cloud run used a clean checkout of [fa9a6c9](https://github.com/kuangche-james/uncharted-xo/commit/fa9a6c9332a090b2399f8c2c5e50609f2853a528).
 A Python audit hook rejected socket operations during capture and API verification.
 The CLI rechecked each bundle in a new process. Its receipt matched the API result
 and GNU sha256sum checked all six files. The temporary bundles were removed.
 
 | Environment | Scenario | Captured at (UTC) | Spans | Events | SHA-256 of checksums.sha256 |
 | --- | --- | --- | ---: | ---: | --- |
-| Codex Cloud | completed | 2027-01-01T09:23:52.821453759Z | 2 | 10 | `7d0a1b120ea3850ec2ec8de3f488b9852d6996a9e45b83a495a2020f2ccf33db` |
-| Codex Cloud | outage | 2027-01-01T09:23:52.994764176Z | 2 | 8 | `3493091532f3a3609508fa558b7c50b98b5cf502124627d3a49e79e364e8f1c0` |
-| Codex Cloud | quota | 2027-01-01T09:23:53.217392629Z | 2 | 10 | `b42815cf167ffad70120fa626681e37ffa66f19afb79f811ffe8113798579362` |
+| Codex Cloud | completed | 2027-01-01T09:26:37.624474788Z | 2 | 10 | `1744202288f844b9ff5e9fb79415f0c236e0b501cb6b248c2626205cf1fd4aee` |
+| Codex Cloud | outage | 2027-01-01T09:26:37.808958064Z | 2 | 8 | `3daa63a392afa0bc544f60f64d3edab640c6185efccdd6b97850f8512762cb47` |
+| Codex Cloud | quota | 2027-01-01T09:26:37.987582638Z | 2 | 10 | `1781ece5183c3d4c840c7f5d1902edb1cedb6ccc4ba3f2e422a6a563f86f4e27` |
 
 Claude Code Cloud and Antigravity Remote Agent runs are pending. Tests exercise
 all three platform declarations. A declaration cannot attest where code ran.
@@ -56,8 +56,10 @@ done
 Keep each receipt with the environment and tested revision. Each new capture
 has a fresh ID and timestamp. Recheck the same bundle to compare digests.
 Exit zero means the local fixture passed validation. A failure prints no receipt.
-Use a new output directory under an existing trusted parent. After interruption
-or a failed sync, check any published directory before use and discard incomplete
+Use a new output directory under an existing trusted parent on a local filesystem
+supporting hard links and directory sync. Publication reserves the directory,
+then links the synced files with checksums last. After interruption or a failed
+sync, check the output before use. Discard incomplete bundles and leftover
 staging data. Keep raw files outside Git. Do not retain or submit bundles without
 the owner's storage decision. The local check rejects future captures and expires
 each bundle 30 days from capture. It does not schedule deletion.
@@ -67,7 +69,7 @@ each bundle 30 days from capture. It does not schedule deletion.
 [trace_bundle.py](../../../tools/evidence/trace_bundle.py) exposes
 `capture(path, *, platform, revision, scenario="completed")` and `verify(path)`.
 From the repository root, use `from tools.evidence.trace_bundle import capture, verify`.
-The verifier returns the same receipt as `check`. The
+Both functions return the same receipt as `check`. The
 [offline bundle contract](https://github.com/kuangche-james/uncharted-xo/issues/214#issuecomment-8034821980)
 uses seven files.
 
