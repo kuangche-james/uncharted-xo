@@ -132,15 +132,15 @@ the same local host and synthetic inputs. Follow the procedure above, adding
 lifetime. Run the offline suite separately from the repository root with
 `python3 -B -m unittest discover -s tools/evidence -p test_trace_replay.py`.
 
-On Codex Cloud at [29a8274](https://github.com/kuangche-james/uncharted-xo/commit/29a82741f57f6eb1dca98f4eb2b9de7b5383eddd),
-38 offline tests passed. Both modes exited zero on the pinned Jaeger host.
+On Codex Cloud at [f9377fb](https://github.com/kuangche-james/uncharted-xo/commit/f9377fb1670b3e9ef45cdbd6d416bb752f84eaee),
+40 offline tests passed. Both modes exited zero on the pinned Jaeger host.
 These are single interrupted runs. Each source contains two spans.
 
 | Scenario | Source events | Events read | Spans read | Missing | Replay ms |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Completed | 10 | 10 | 2 | 0 | 452.2 |
-| Outage | 8 | 8 | 2 | 0 | 350.2 |
-| Quota | 10 | 10 | 2 | 0 | 341.3 |
+| Completed | 10 | 10 | 2 | 0 | 434.8 |
+| Outage | 8 | 8 | 2 | 0 | 424.8 |
+| Quota | 10 | 10 | 2 | 0 | 449.4 |
 
 A controlled relay forwards the root, withholds the child and drops the
 acknowledgement. The caller sees a timeout. A separate reader must see
@@ -152,7 +152,9 @@ Only a complete trace earns one history. Usage and cost stay unknown.
 Call `resume(path, receipt, destination)` with the original single-writer
 adapter and ledger. A complete read needs no POST. An absent or lagging
 read alone never authorizes one. The optional `confirmed_missing(trace)`
-must return a set of span IDs the relay knows did not reach the store.
+must report the current set of span IDs the relay knows did not reach
+the store. Remove an ID from that set before forwarding it. Recovery
+checks the report again before awarding credit.
 An ordinary Jaeger query cannot establish that guarantee. Recovery checks
 the remaining spans independently and revalidates the source before sending.
 Both the original request and a retry consume their slots before transmission.
