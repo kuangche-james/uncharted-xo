@@ -687,6 +687,60 @@ def test_build_report_reduces_m5_attempts_and_marks_m1_to_m4_unavailable(tmp_pat
     assert att_revs["codex"]["made_stale_superseded"] == 1
 
 
+def test_late_completion_cannot_replace_the_merged_head(tmp_path: Path) -> None:
+    root = _copy_frozen(tmp_path)
+    # Isolate one reviewer's two real revisions of #310. Only the newer one merged.
+    rel = "docs/reviews/m5/pr-310.attempts.jsonl"
+    for path in (root / "docs/reviews/m5").glob("*.attempts.jsonl"):
+        if path != root / rel:
+            _refreeze_file(root, str(path.relative_to(root)), b"")
+    rows = [json.loads(line) for line in (root / rel).read_text().splitlines()]
+    old, late, merged, timeout = [r for r in rows if r["reviewer"] == "codex"]
+    timeout["status"] = "timed_out"
+    late["captured_at"] = "2026-12-27T03:26:00Z"
+    events = [old, merged, timeout, late]
+    _refreeze_file(root, rel, "".join(json.dumps(r) + "\n" for r in events).encode())
+
+    report = build_report(root)
+    attempts = next(m["attempts"] for m in report["milestones"] if m["milestone"] == 5)
+    assert attempts["final_head_completion_rate"] == {"numerator": 0, "denominator": 1, "rate": 0.0}
+    assert attempts["completed"] == attempts["timed_out"] == 1
+    assert attempts["completed_on_final_head"] == 0
+    [stale] = report["trace"]["m5_attempts_made_stale"]["items"]
+    assert stale["attempt_id"] == late["attempt_id"]
+    assert stale["final_head_sha"] == merged["head_sha"]
+    assert stale["stale_kind"] == "invalidated_after_completion"
+
+    out = tmp_path / "out"
+    assert main([str(root), "--out-dir", str(out)]) == 0
+    assert " | 0/1 (0.0000) | 1/2 (0.5000) |" in (out / "report.md").read_text()
+
+
+def test_cli_marks_unverified_merge_head_unknown(tmp_path: Path, capsys) -> None:
+    root = _copy_frozen(tmp_path)
+    pulls = [json.loads(line) for line in (root / PULLS_REL).read_text().splitlines()]
+    # A known PR number with a different merge cannot reuse the pinned head.
+    next(p for p in pulls if p["pull_request"] == 310)["merge_commit"] = "a" * 40
+    _refreeze_file(root, PULLS_REL, "".join(json.dumps(p) + "\n" for p in pulls).encode())
+
+    out = tmp_path / "out"
+    assert main([str(root), "--out-dir", str(out)]) == 0
+    report = json.loads((out / "report.json").read_text())
+    attempts = next(m["attempts"] for m in report["milestones"] if m["milestone"] == 5)
+    assert attempts["completed"] == 28
+    assert attempts["final_head_completion_rate"] == {
+        "numerator": None, "denominator": None, "rate": None,
+    }
+    assert attempts["made_stale_invalidated_after_completion"] is None
+    assert attempts["stale_rate"]["rate"] is None
+    later = next(c for c in report["cohorts"] if c["cohort_id"] == "m5_later_eligible")
+    assert later["attempts"]["final_head_completion_rate"]["rate"] == 1.0
+    warning = "unknown merge head for PR 310"
+    assert warning in capsys.readouterr().err
+    assert warning in (out / "report.md").read_text()
+    assert main([str(root), "--out-dir", str(out), "--check"]) == 0
+
+
 def test_build_report_distinguishes_retry_empty_attempt_file_and_missing_attempt_file(
     tmp_path: Path,
 ) -> None:
