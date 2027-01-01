@@ -204,13 +204,13 @@ are caller declarations. The fixture has no native or live overlap data.
 
 [Issue 275](https://github.com/kuangche-james/uncharted-xo/issues/275) tests
 whether a fresh destination can bring back excluded data. On 1 January 2027,
-Codex Cloud ran [64e6a5f](https://github.com/kuangche-james/uncharted-xo/commit/64e6a5fa6512eb2ce8d681859ecfd670c15bd79b)
+Codex Cloud ran [2582d06](https://github.com/kuangche-james/uncharted-xo/commit/2582d062ea0c49b0d6675eb926b09c4d99c8b6ec)
 with Jaeger 2.23.0. Both authenticated queries matched the verified inventory.
 
 | Store | Traces | Spans | Events | Start / stop (ms) | CPU (s) | Peak RSS (KiB) | Storage writes (bytes) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Original | 5 | 10 | 50 | 105 / 16 | 0.86 | 59,544 | 0 |
-| Rebuilt | 1 | 2 | 10 | 53 / 16 | 0.45 | 58,824 | 0 |
+| Original | 5 | 10 | 50 | 105 / 8 | 0.86 | 58,944 | 0 |
+| Rebuilt | 1 | 2 | 10 | 61 / 18 | 0.49 | 57,228 | 0 |
 
 The first host stopped and its in-memory store disappeared before the
 fixture clock advanced. The runner checked the source inventory one
