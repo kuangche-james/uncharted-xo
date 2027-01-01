@@ -97,18 +97,20 @@ def test_a_capture_and_a_filter_land_through_the_one_writer(writer: Writer) -> N
     assert (saved["district"], saved["layer"]) == ("大安區", "AirBox")
 
 
-def raw_post(port: int, path: str, headers: tuple[str, ...], body: bytes = b"") -> tuple[int, dict]:
-    """Send exactly these headers and bytes, then signal EOF without losing the response."""
+def raw_post(
+    port: int, path: str, headers: tuple[str, ...], body: bytes = b"", *, eof: bool = False
+) -> tuple[int, dict]:
+    """Send exactly these headers and bytes. A short body needs EOF to end the read."""
     head = "\r\n".join((f"POST {path} HTTP/1.1", "Host: 127.0.0.1", *headers, "", ""))
     with socket.create_connection(("127.0.0.1", port), timeout=5) as client:
         client.sendall(head.encode("ascii") + body)
-        client.shutdown(socket.SHUT_WR)
+        if eof:
+            client.shutdown(socket.SHUT_WR)
         with HTTPResponse(client) as response:
             response.begin()
             return response.status, json.load(response)
 
 
-@pytest.mark.parametrize("path", ["/filter", "/theme/reload", "/ack"])
 @pytest.mark.parametrize(
     ("headers", "body", "error"),
     [
@@ -128,20 +130,21 @@ def raw_post(port: int, path: str, headers: tuple[str, ...], body: bytes = b"") 
     ids=["missing", "valid-json", "chunked", "both-headers"],
 )
 def test_rejected_body_changes_neither_state_nor_log(
-    writer: Writer, path: str, headers: tuple[str, ...], body: bytes, error: str
+    writer: Writer, headers: tuple[str, ...], body: bytes, error: str
 ) -> None:
     before = writer.first_snapshot()["state"]
     state = writer.data / "surface_state.json"
     log = writer.data / "surface_log.jsonl"
     saved, logged = state.read_bytes(), log.read_bytes()
 
-    status, reply = raw_post(writer.port, path, headers, body)
+    for path in ("/filter", "/theme/reload", "/ack"):
+        status, reply = raw_post(writer.port, path, headers, body, eof=True)
 
-    assert status == 400
-    assert error in reply["error"]
-    assert request(writer.port, "GET", "/kpi")["state"] == before
-    assert state.read_bytes() == saved
-    assert log.read_bytes() == logged
+        assert status == 400, path
+        assert error in reply["error"], path
+        assert request(writer.port, "GET", "/kpi")["state"] == before, path
+        assert state.read_bytes() == saved, path
+        assert log.read_bytes() == logged, path
 
 
 @pytest.mark.parametrize(("path", "theme_bump"), [("/filter", 0), ("/theme/reload", 1)])
