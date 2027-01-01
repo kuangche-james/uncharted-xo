@@ -96,7 +96,7 @@ Codex, Claude (`.github/workflows/claude.yml`) and Antigravity (`tools/review-ch
 
 ### Issue tracker
 
-Use GitHub Issues via `gh api` (REST) for engineering work. Before editing, on resume and before publishing, [verify your Linear claim](docs/agents/issue-tracker.md#claim-implementation-work). Follow the same guide for handoffs and release.
+Use GitHub Issues via `gh api` (REST) for engineering work. For implementation, before editing, on resume and before publishing, [verify your Linear claim](docs/agents/issue-tracker.md#claim-implementation-work). Follow the same guide for handoffs and release.
 
 ### Triage labels
 
