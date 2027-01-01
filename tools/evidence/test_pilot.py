@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 from pilot_history import historical
+from review_attempts import write_jsonl
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -61,7 +62,7 @@ class HistoryTest(unittest.TestCase):
         for row in rows:
             row["captured_at"] = rows[0]["captured_at"]
         for order in (rows, rows[::-1]):
-            path.write_text("".join(json.dumps(row) + "\n" for row in order))
+            path.write_text(write_jsonl(order))
             _, _, summary = historical(self.root)
             head = next(h for h in summary["heads"] if h["pr"] == 307)
             self.assertEqual(head["completed"], ["antigravity", "claude"])

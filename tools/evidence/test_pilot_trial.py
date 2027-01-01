@@ -9,6 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from pilot_trial import COHORT, EXAMPLE, INTAKE, trial
+from review_attempts import write_jsonl
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -134,8 +135,8 @@ class Trial(unittest.TestCase):
         end["captured_at"] = start["captured_at"]
         for status in ("completed", "failed"):
             end["status"] = status
-            for order in ((start, end), (end, start)):
-                path.write_text("".join(json.dumps(r) + "\n" for r in order))
+            for order in ([start, end], [end, start]):
+                path.write_text(write_jsonl(order))
                 if status == "failed":
                     self.assert_only_first_unverified()
                 else:
