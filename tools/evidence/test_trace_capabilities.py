@@ -7,8 +7,10 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest import mock
 
 import trace_capabilities as tc
 
@@ -272,13 +274,82 @@ class ValidateRecordTests(unittest.TestCase):
         with self.assertRaisesRegex(tc.InvalidRecord, "synthetic.status"):
             tc.validate_record(unknown_supported)
 
+        declared_parent_verified_field = _valid_record()
+        declared_parent_verified_field["observations"]["native"]["status"] = "unknown"
+        declared_parent_verified_field["observations"]["native"]["assurance"] = "declared"
+        declared_parent_verified_field["observations"]["native"]["evidence_method"] = (
+            "upstream_source"
+        )
+        declared_parent_verified_field["observations"]["native"]["fields"]["trace_id"] = {
+            "available": True,
+            "assurance": "verified",
+        }
+        with self.assertRaisesRegex(tc.InvalidRecord, "native.fields.trace_id"):
+            tc.validate_record(declared_parent_verified_field)
+
+        disputed_parent_verified_field = _valid_record()
+        disputed_parent_verified_field["observations"]["native"]["status"] = "unknown"
+        disputed_parent_verified_field["observations"]["native"]["assurance"] = "disputed"
+        disputed_parent_verified_field["observations"]["native"]["evidence_method"] = (
+            "upstream_source"
+        )
+        disputed_parent_verified_field["observations"]["native"]["fields"]["trace_id"] = {
+            "available": True,
+            "assurance": "verified",
+        }
+        with self.assertRaisesRegex(tc.InvalidRecord, "native.fields.trace_id"):
+            tc.validate_record(disputed_parent_verified_field)
+
+        unsupported_parent_available_field = _valid_record()
+        unsupported_parent_available_field["observations"]["native"]["status"] = (
+            "unsupported"
+        )
+        unsupported_parent_available_field["observations"]["native"]["assurance"] = (
+            "verified"
+        )
+        unsupported_parent_available_field["observations"]["native"]["evidence_method"] = (
+            "runtime_probe"
+        )
+        unsupported_parent_available_field["observations"]["native"]["fields"][
+            "trace_id"
+        ] = {
+            "available": True,
+            "assurance": "verified",
+        }
+        with self.assertRaisesRegex(tc.InvalidRecord, "native.fields.trace_id"):
+            tc.validate_record(unsupported_parent_available_field)
+
+        runtime_verified_field = _valid_record()
+        runtime_verified_field["observations"]["native"]["status"] = "supported"
+        runtime_verified_field["observations"]["native"]["assurance"] = "verified"
+        runtime_verified_field["observations"]["native"]["evidence_method"] = (
+            "runtime_probe"
+        )
+        runtime_verified_field["observations"]["native"]["fields"]["trace_id"] = {
+            "available": True,
+            "assurance": "verified",
+        }
+        tc.validate_record(runtime_verified_field)
+
     def test_enforces_instrumented_synthetic_and_fallback_invariants(self) -> None:
-        for bad_dur in (True, -1.0, float("nan"), float("inf"), float("-inf"), 2**53):
+        for bad_dur in (
+            True,
+            -1.0,
+            float("nan"),
+            float("inf"),
+            float("-inf"),
+            2**53,
+            10**400,
+        ):
             with self.subTest(bad_dur=bad_dur):
                 rec = _valid_record()
                 rec["observations"]["instrumented"]["probe_duration_ms"] = bad_dur
                 with self.assertRaisesRegex(tc.InvalidRecord, "probe_duration_ms"):
                     tc.validate_record(rec)
+                syn_rec = _valid_record()
+                syn_rec["observations"]["synthetic"]["probe_duration_ms"] = bad_dur
+                with self.assertRaisesRegex(tc.InvalidRecord, "probe_duration_ms"):
+                    tc.validate_record(syn_rec)
 
         bad_inst = _valid_record()
         bad_inst["observations"]["instrumented"]["atomic_write_ok"] = False
@@ -303,6 +374,34 @@ class ValidateRecordTests(unittest.TestCase):
         bad_strategy = _valid_record()
         bad_strategy["fallback"]["strategy"] = "SECRET_STRATEGY"
         self.assert_rejected_without_leak(bad_strategy, "SECRET_STRATEGY")
+
+        strategy_cases = (
+            ("supported", "supported", "standard_evidence_and_repo_instrumentation"),
+            ("supported", "unsupported", "standard_evidence_only"),
+            ("unsupported", "supported", "repo_instrumentation_only"),
+            ("unsupported", "unsupported", "none_available"),
+        )
+        all_strategies = tuple(expected for _, _, expected in strategy_cases)
+        for level1_status, inst_status, expected in strategy_cases:
+            with self.subTest(level1=level1_status, inst=inst_status):
+                rec = _valid_record()
+                rec["fallback"]["level_1_standard_evidence"]["status"] = level1_status
+                if level1_status != "supported":
+                    rec["fallback"]["level_1_standard_evidence"][
+                        "review_attempts_import_ok"
+                    ] = False
+                rec["observations"]["instrumented"]["status"] = inst_status
+                if inst_status != "supported":
+                    rec["observations"]["instrumented"]["atomic_write_ok"] = False
+                rec["fallback"]["strategy"] = expected
+                tc.validate_record(rec)
+                for wrong in all_strategies:
+                    if wrong == expected:
+                        continue
+                    bad = copy.deepcopy(rec)
+                    bad["fallback"]["strategy"] = wrong
+                    with self.assertRaisesRegex(tc.InvalidRecord, "fallback.strategy"):
+                        tc.validate_record(bad)
 
     def test_rejects_duplicate_or_free_text_gaps_and_limitations(self) -> None:
         for field in ("gaps", "limitations"):
@@ -533,6 +632,127 @@ class ProbeEnvironmentTests(unittest.TestCase):
         self.assertFalse(any(cmd[0] == "docker" for cmd in calls))
         self.assertIn("docker_cli_not_installed", record["gaps"])
 
+    def test_env_values_are_not_read_empty_markers_count_and_child_env_is_minimal(self) -> None:
+        class _NameOnlyEnviron(Mapping[str, str]):
+            def __init__(self, data: dict[str, str]) -> None:
+                self._data = data
+
+            def __getitem__(self, key: str) -> str:
+                if key != "PATH":
+                    raise AssertionError(f"unexpected env value read: {key}")
+                return self._data[key]
+
+            def __iter__(self) -> Iterator[str]:
+                return iter(self._data)
+
+            def __len__(self) -> int:
+                return len(self._data)
+
+            def __contains__(self, key: object) -> bool:
+                return key in self._data
+
+        env = _NameOnlyEnviron(
+            {
+                "PATH": os.environ.get("PATH", ""),
+                "CODEX_CLOUD": "",
+                "OTEL_EXPORTER_OTLP_HEADERS": "Bearer SECRET_OTEL_HEADER_VALUE",
+                "SECRET_UNRELATED_VAR": "SECRET_UNRELATED_VALUE",
+                "GIT_DIR": "/tmp/SECRET_GIT_DIR",
+            }
+        )
+        seen_envs: list[dict[str, str]] = []
+
+        def spy_run(cmd, **kwargs):
+            child_env = kwargs["env"]
+            seen_envs.append(dict(child_env))
+            return subprocess.CompletedProcess(cmd, 0, stdout="ok\n", stderr="")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            record = tc.probe_environment(
+                "codex_cloud",
+                repo_root=Path(tmp),
+                now=datetime(2026, 12, 31, 3, 0, 0, tzinfo=UTC),
+                environ=env,
+                which=lambda name: f"/bin/{name}" if name in ("git", "docker") else None,
+                distributions=dict,
+                run_cmd=spy_run,
+            )
+
+        tc.validate_record(record)
+        self.assertTrue(record["signals"]["platform_env_present"]["CODEX_CLOUD"])
+        self.assertTrue(
+            record["signals"]["otel_env_present"]["OTEL_EXPORTER_OTLP_HEADERS"]
+        )
+        self.assertTrue(seen_envs)
+        for child_env in seen_envs:
+            self.assertEqual(set(child_env.keys()), {"LC_ALL", "PATH"})
+            self.assertEqual(child_env["LC_ALL"], "C")
+            self.assertNotIn("SECRET_OTEL_HEADER_VALUE", json.dumps(child_env))
+            self.assertNotIn("SECRET_UNRELATED_VALUE", json.dumps(child_env))
+            self.assertNotIn("SECRET_GIT_DIR", json.dumps(child_env))
+        serialized = json.dumps(record, sort_keys=True)
+        for marker in (
+            "SECRET_OTEL_HEADER_VALUE",
+            "SECRET_UNRELATED_VAR",
+            "SECRET_UNRELATED_VALUE",
+            "SECRET_GIT_DIR",
+        ):
+            self.assertNotIn(marker, serialized)
+
+    def test_fallback_strategy_reflects_both_level_1_and_instrumentation(self) -> None:
+        combos = (
+            (True, True, "standard_evidence_and_repo_instrumentation"),
+            (True, False, "standard_evidence_only"),
+            (False, True, "repo_instrumentation_only"),
+            (False, False, "none_available"),
+        )
+        real_import_sibling = tc._import_sibling
+        real_fsync_dir = tc._fsync_dir
+        for level1_ok, inst_ok, expected in combos:
+            with self.subTest(level1_ok=level1_ok, inst_ok=inst_ok):
+                def fake_import(name: str, _ok: bool = level1_ok):
+                    if not _ok:
+                        raise ImportError("forced missing module")
+                    return real_import_sibling(name)
+
+                def fake_fsync(directory: Path, _ok: bool = inst_ok):
+                    if not _ok:
+                        raise OSError("forced fsync failure")
+                    real_fsync_dir(directory)
+
+                with (
+                    tempfile.TemporaryDirectory() as tmp,
+                    mock.patch.object(tc, "_import_sibling", side_effect=fake_import),
+                    mock.patch.object(tc, "_fsync_dir", side_effect=fake_fsync),
+                ):
+                    record = tc.probe_environment(
+                        "antigravity_remote_agent",
+                        repo_root=Path(tmp),
+                        now=datetime(2026, 12, 31, 3, 0, 0, tzinfo=UTC),
+                        environ={},
+                        which=lambda _name: None,
+                        distributions=dict,
+                    )
+
+                tc.validate_record(record)
+                self.assertEqual(record["fallback"]["strategy"], expected)
+                self.assertEqual(
+                    record["fallback"]["level_1_standard_evidence"]["status"],
+                    "supported" if level1_ok else "unsupported",
+                )
+                self.assertEqual(
+                    record["observations"]["instrumented"]["status"],
+                    "supported" if inst_ok else "unsupported",
+                )
+                self.assertEqual(
+                    "level_1_standard_evidence_unavailable" in record["gaps"],
+                    not level1_ok,
+                )
+                self.assertEqual(
+                    "repo_instrumentation_self_test_failed" in record["gaps"],
+                    not inst_ok,
+                )
+
 
 class InventoryAndRenderTests(unittest.TestCase):
     def test_write_record_validates_before_touching_disk_and_roundtrips(self) -> None:
@@ -640,6 +860,36 @@ class InventoryAndRenderTests(unittest.TestCase):
         self.assertIn("3 of 3 cloud environments probed", md_complete)
         self.assertNotIn("Pending live probe", md_complete)
 
+    def test_load_inventory_isolates_oversized_integer_duration(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            inv = Path(tmp, "inv")
+            inv.mkdir()
+            tc.write_record(
+                inv / "antigravity_remote_agent.json",
+                _valid_record("antigravity_remote_agent"),
+            )
+            tc.write_record(
+                inv / "claude_code_cloud.json",
+                _valid_record("claude_code_cloud"),
+            )
+            bad = _valid_record("codex_cloud")
+            bad["observations"]["synthetic"]["probe_duration_ms"] = 10**400
+            (inv / "codex_cloud.json").write_text(
+                json.dumps(bad, indent=2, sort_keys=True) + "\n",
+                encoding="utf-8",
+            )
+
+            result = tc.load_inventory(inv)
+
+        self.assertEqual(
+            sorted(result.records),
+            ["antigravity_remote_agent", "claude_code_cloud"],
+        )
+        self.assertEqual(len(result.errors), 1)
+        self.assertEqual(result.errors[0].filename, "codex_cloud.json")
+        self.assertIn("probe_duration_ms", result.errors[0].reason)
+        self.assertEqual(result.missing_platforms, ("codex_cloud",))
+
 
 class CliTests(unittest.TestCase):
     SCRIPT = Path(__file__).with_name("trace_capabilities.py")
@@ -739,6 +989,37 @@ class CliTests(unittest.TestCase):
         tc.validate_record(parsed)
         self.assertEqual(parsed["platform"], "codex_cloud")
 
+    def test_check_rejects_verified_native_field_without_runtime_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            inv = Path(tmp, "inv")
+            inv.mkdir()
+            tc.write_record(
+                inv / "antigravity_remote_agent.json",
+                _valid_record("antigravity_remote_agent"),
+            )
+            tc.write_record(
+                inv / "claude_code_cloud.json",
+                _valid_record("claude_code_cloud"),
+            )
+            bad = _valid_record("codex_cloud")
+            bad["observations"]["native"]["status"] = "unknown"
+            bad["observations"]["native"]["assurance"] = "declared"
+            bad["observations"]["native"]["evidence_method"] = "upstream_source"
+            bad["observations"]["native"]["fields"]["trace_id"] = {
+                "available": True,
+                "assurance": "verified",
+            }
+            (inv / "codex_cloud.json").write_text(
+                json.dumps(bad, indent=2, sort_keys=True) + "\n",
+                encoding="utf-8",
+            )
+
+            strict = self._run_cli("check", str(inv))
+
+        self.assertEqual(strict.returncode, 1)
+        self.assertIn("codex_cloud.json", strict.stderr)
+        self.assertIn("native.fields.trace_id", strict.stderr)
+
 
 class CommittedInventoryTests(unittest.TestCase):
     def test_committed_m7_trace_capabilities_match_rendered_markdown(self) -> None:
@@ -750,6 +1031,7 @@ class CommittedInventoryTests(unittest.TestCase):
 
         self.assertEqual(inventory.errors, [])
         self.assertIn("antigravity_remote_agent", inventory.records)
+        self.assertIn("claude_code_cloud", inventory.records)
         self.assertEqual(
             md_path.read_text(encoding="utf-8"),
             tc.render_markdown(inventory),

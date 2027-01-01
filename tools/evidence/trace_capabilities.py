@@ -41,6 +41,8 @@ EVIDENCE_METHODS = ("runtime_probe", "upstream_source", "owner_attestation")
 FALLBACK_STRATEGIES = (
     "standard_evidence_and_repo_instrumentation",
     "standard_evidence_only",
+    "repo_instrumentation_only",
+    "none_available",
 )
 ALLOWED_OTEL_ENV_VARS = (
     "OTEL_EXPORTER_OTLP_ENDPOINT",
@@ -251,11 +253,15 @@ def _require_time(value: object, path: str) -> str:
 
 
 def _require_duration_ms(value: object, path: str) -> int | float:
-    if type(value) not in (int, float):
-        raise InvalidRecord(f"{path}: expected finite non-negative number")
-    if not math.isfinite(value) or value < 0 or value >= 2**53:
-        raise InvalidRecord(f"{path}: expected finite non-negative number")
-    return value
+    if type(value) is int:
+        if value < 0 or value >= 2**53:
+            raise InvalidRecord(f"{path}: expected finite non-negative number")
+        return value
+    if type(value) is float:
+        if not math.isfinite(value) or value < 0 or value >= 2**53:
+            raise InvalidRecord(f"{path}: expected finite non-negative number")
+        return value
+    raise InvalidRecord(f"{path}: expected finite non-negative number")
 
 
 def _require_code_list(value: object, path: str) -> None:
@@ -350,7 +356,9 @@ def _validate_native(native: object) -> None:
     assurance = _require_enum(
         data["assurance"], ASSURANCE_LEVELS, "observations.native.assurance"
     )
-    _validate_evidence_method(assurance, data["evidence_method"], "observations.native")
+    method = _validate_evidence_method(
+        assurance, data["evidence_method"], "observations.native"
+    )
     _validate_status_assurance(status, assurance, "observations.native")
     if _require_bool(
         data["backend_independent"], "observations.native.backend_independent"
@@ -382,9 +390,15 @@ def _validate_native(native: object) -> None:
             raise InvalidRecord(f"{path}: null availability requires unknown or disputed")
         if field_assurance == "unknown" and available is not None:
             raise InvalidRecord(f"{path}: unknown assurance requires null availability")
-        if assurance == "unknown" and field_assurance == "verified":
+        if field_assurance == "verified" and not (
+            assurance == "verified" and method == "runtime_probe"
+        ):
             raise InvalidRecord(
-                f"{path}: cannot claim verified while native assurance is unknown"
+                f"{path}: verified field requires runtime_probe native evidence"
+            )
+        if status == "unsupported" and field_assurance == "verified" and available is True:
+            raise InvalidRecord(
+                f"{path}: cannot mark field available when native status is unsupported"
             )
 
 
@@ -467,9 +481,23 @@ def _validate_synthetic(syn: object) -> None:
         )
 
 
-def _validate_fallback(fallback: object) -> None:
+def _expected_fallback_strategy(
+    level1_status: str, instrumented_status: str
+) -> str:
+    level1_ok = level1_status == "supported"
+    inst_ok = instrumented_status == "supported"
+    if level1_ok and inst_ok:
+        return "standard_evidence_and_repo_instrumentation"
+    if level1_ok:
+        return "standard_evidence_only"
+    if inst_ok:
+        return "repo_instrumentation_only"
+    return "none_available"
+
+
+def _validate_fallback(fallback: object, instrumented_status: str) -> None:
     data = _require_dict_keys(fallback, _FALLBACK_KEYS, "fallback")
-    _require_enum(data["strategy"], FALLBACK_STRATEGIES, "fallback.strategy")
+    strategy = _require_enum(data["strategy"], FALLBACK_STRATEGIES, "fallback.strategy")
     level1 = _require_dict_keys(
         data["level_1_standard_evidence"],
         _LEVEL_1_KEYS,
@@ -503,6 +531,11 @@ def _validate_fallback(fallback: object) -> None:
         raise InvalidRecord(
             "fallback.level_1_standard_evidence: verified supported status requires imports ok"
         )
+    expected = _expected_fallback_strategy(status, instrumented_status)
+    if strategy != expected:
+        raise InvalidRecord(
+            "fallback.strategy: does not match level_1_standard_evidence and instrumented status"
+        )
 
 
 def validate_record(record: object) -> dict:
@@ -528,7 +561,7 @@ def validate_record(record: object) -> dict:
     _validate_native(observations["native"])
     _validate_instrumented(observations["instrumented"])
     _validate_synthetic(observations["synthetic"])
-    _validate_fallback(data["fallback"])
+    _validate_fallback(data["fallback"], observations["instrumented"]["status"])
     _require_code_list(data["gaps"], "gaps")
     _require_code_list(data["limitations"], "limitations")
     return copy.deepcopy(data)
@@ -555,8 +588,11 @@ def _format_utc(moment: datetime) -> str:
     return utc.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _strip_git_env(environ: Mapping[str, str]) -> dict[str, str]:
-    return {key: value for key, value in environ.items() if not key.startswith("GIT_")}
+def _minimal_child_env(environ: Mapping[str, str]) -> dict[str, str]:
+    return {
+        "LC_ALL": "C",
+        "PATH": environ.get("PATH", os.defpath),
+    }
 
 
 def _default_distributions() -> Mapping[str, str]:
@@ -927,22 +963,23 @@ def probe_environment(
     root = repo_root if repo_root is not None else Path(__file__).resolve().parents[2]
     captured_at = _format_utc(now if now is not None else datetime.now(UTC))
     env = os.environ if environ is None else environ
-    clean_env = _strip_git_env(env)
+    child_env = _minimal_child_env(env)
     lookup = shutil.which if which is None else which
     dist_lookup = _default_distributions if distributions is None else distributions
     runner = subprocess.run if run_cmd is None else run_cmd
 
-    otel_env = {name: bool(env.get(name)) for name in ALLOWED_OTEL_ENV_VARS}
-    platform_env = {name: bool(env.get(name)) for name in ALLOWED_PLATFORM_ENV_MARKERS}
+    env_names = frozenset(env.keys())
+    otel_env = {name: (name in env_names) for name in ALLOWED_OTEL_ENV_VARS}
+    platform_env = {name: (name in env_names) for name in ALLOWED_PLATFORM_ENV_MARKERS}
     tools_present = {name: lookup(name) is not None for name in ALLOWED_TOOLS}
     found_pkgs = dist_lookup()
     python_packages = {
         name: found_pkgs.get(name) for name in ALLOWED_PYTHON_PACKAGES
     }
 
-    tested_revision, working_tree_clean = _probe_git(root, runner, clean_env)
+    tested_revision, working_tree_clean = _probe_git(root, runner, child_env)
     docker_cli = tools_present["docker"]
-    docker_daemon, docker_compose = _probe_docker(docker_cli, runner, clean_env)
+    docker_daemon, docker_compose = _probe_docker(docker_cli, runner, child_env)
 
     level1 = _self_test_level_1(tested_revision is not None)
     instrumented = _self_test_instrumented()
@@ -975,11 +1012,7 @@ def probe_environment(
     if synthetic["status"] != "supported":
         gaps.append("synthetic_span_self_test_failed")
 
-    strategy = (
-        "standard_evidence_and_repo_instrumentation"
-        if instrumented["status"] == "supported"
-        else "standard_evidence_only"
-    )
+    strategy = _expected_fallback_strategy(level1["status"], instrumented["status"])
     record = {
         "schema_version": SCHEMA_VERSION,
         "record_type": RECORD_TYPE,
@@ -1102,7 +1135,7 @@ def _load_one_record(file_path: Path) -> dict:
         raise
     except RecursionError as exc:
         raise InvalidRecord("JSON nesting too deep") from exc
-    except (ValueError, TypeError) as exc:
+    except (ValueError, TypeError, OverflowError) as exc:
         raise InvalidRecord("malformed JSON") from exc
     validated = validate_record(parsed)
     if file_path.stem != validated["platform"]:
