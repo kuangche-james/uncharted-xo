@@ -135,7 +135,7 @@ python3 -B -m unittest discover -s tools/evidence -v
 
 - `no_live_collector_or_backend_tested`: No live OpenTelemetry Collector or backend was tested; this inventory covers local capability probing only.
 - `unobserved_native_fields_left_unknown`: All native provider telemetry fields without direct runtime proof remain explicitly unknown.
-- `env_values_not_inspected_for_privacy`: Non-`PATH` environment variable values were never read or stored; only presence booleans for allowlisted variable names are recorded (`PATH` is read solely to invoke `git` and `docker`).
+- `env_values_not_inspected_for_privacy`: Non-`PATH` environment variable values were never read or stored; only presence booleans for allowlisted variable names are recorded (`PATH` is read solely for executable lookup and child `git`/`docker` probes).
 - `single_platform_runtime_probe_only`: Each JSON record reflects a single point-in-time run in its own cloud environment; repeat runs, drift, outage, and quota behavior were not measured.
 - **Interpreter scope:** Python version and package presence reflect the interpreter running the probe, not necessarily `analytics/.venv`.
 - **Docker readiness:** `docker info` and `docker compose version` do not prove container execution, image pulls, networking, CPU/memory, or disk capacity (left to [#272](https://github.com/kuangche-james/uncharted-xo/issues/272)).

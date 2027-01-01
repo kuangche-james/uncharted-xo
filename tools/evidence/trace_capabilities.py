@@ -383,9 +383,9 @@ def _validate_native(native: object) -> None:
         type(upstream) is not str or _UPSTREAM_ISSUE_RE.fullmatch(upstream) is None
     ):
         raise InvalidRecord("observations.native.upstream_reference: invalid reference")
-    if assurance == "declared" and method == "upstream_source" and upstream is None:
+    if method == "upstream_source" and upstream is None:
         raise InvalidRecord(
-            "observations.native.upstream_reference: required for upstream_source declared evidence"
+            "observations.native.upstream_reference: required for upstream_source evidence"
         )
     fields = _require_dict_keys(
         data["fields"], frozenset(NATIVE_FIELDS), "observations.native.fields"
@@ -416,11 +416,11 @@ def _validate_native(native: object) -> None:
             raise InvalidRecord(
                 f"{path}: cannot mark field available when native status is unsupported"
             )
-        if available is True:
+        if field_assurance == "verified" and available is True:
             any_available = True
     if status == "supported" and assurance == "verified" and not any_available:
         raise InvalidRecord(
-            "observations.native: verified supported status requires at least one available field"
+            "observations.native: verified supported status requires at least one verified available field"
         )
 
 
@@ -1193,25 +1193,26 @@ def load_inventory(directory: Path) -> InventoryResult:
     folder = Path(directory)
     records: dict[str, dict] = {}
     errors: list[InventoryError] = []
-    if folder.is_dir():
+    try:
+        with os.scandir(folder) as entries:
+            names = sorted(
+                entry.name
+                for entry in entries
+                if entry.name.endswith(".json") and not entry.name.startswith(".")
+            )
+    except FileNotFoundError:
+        names = []
+    except OSError:
+        errors.append(InventoryError(".", "inventory directory unreadable"))
+        names = []
+    for name in names:
+        file_path = folder / name
         try:
-            with os.scandir(folder) as entries:
-                names = sorted(
-                    entry.name
-                    for entry in entries
-                    if entry.name.endswith(".json") and not entry.name.startswith(".")
-                )
-        except OSError:
-            errors.append(InventoryError(".", "inventory directory unreadable"))
-            names = []
-        for name in names:
-            file_path = folder / name
-            try:
-                record = _load_one_record(file_path)
-            except InvalidRecord as exc:
-                errors.append(InventoryError(name, str(exc)))
-                continue
-            records[record["platform"]] = record
+            record = _load_one_record(file_path)
+        except InvalidRecord as exc:
+            errors.append(InventoryError(name, str(exc)))
+            continue
+        records[record["platform"]] = record
     missing = tuple(platform for platform in PLATFORMS if platform not in records)
     return InventoryResult(records=records, errors=errors, missing_platforms=missing)
 
@@ -1227,8 +1228,8 @@ _LIMITATION_TEXT = {
     ),
     "env_values_not_inspected_for_privacy": (
         "Non-`PATH` environment variable values were never read or stored; only presence "
-        "booleans for allowlisted variable names are recorded (`PATH` is read solely to "
-        "invoke `git` and `docker`)."
+        "booleans for allowlisted variable names are recorded (`PATH` is read solely for "
+        "executable lookup and child `git`/`docker` probes)."
     ),
     "single_platform_runtime_probe_only": (
         "Each JSON record reflects a single point-in-time run in its own cloud "
@@ -1454,6 +1455,7 @@ def render_markdown(inventory: InventoryResult) -> str:
             "- **Standard-field bundle scope:** Per-platform inventory of full #226 bundle metadata (`identity`, `role`, `issue`, `PR`, `GitHub references`, `tests`, `review outcomes`) and disk-exported OTLP bundles is deferred to [#271](https://github.com/kuangche-james/uncharted-xo/issues/271); CI and unit-test verification links live on [#270](https://github.com/kuangche-james/uncharted-xo/issues/270) and the corresponding PR.",
         ]
     )
+    # Known PR #447 probe revisions predating 71d1b07 (kept static so rendering needs no Git).
     pre_hardening_revs = {
         "b63205862125fea268c32d91f28ee086c27370a6",
         "67cc5b976e418e9cb1bfb82c93c7784040bc176f",
@@ -1522,10 +1524,16 @@ def main(argv: list[str] | None = None) -> int:
             sys.stdout.write(json.dumps(record, indent=2, sort_keys=True) + "\n")
         return 0
 
-    # Refuse missing directories before scanning so render avoids TOCTOU and never overwrites a good report.
-    if args.command == "render" and not args.directory.is_dir():
-        sys.stderr.write("inventory directory not found\n")
-        return 1
+    # Refuse missing or unreadable directories before scanning so render avoids TOCTOU and never overwrites a good report.
+    if args.command == "render":
+        try:
+            is_dir = args.directory.is_dir()
+        except OSError:
+            sys.stderr.write("inventory directory unreadable\n")
+            return 1
+        if not is_dir:
+            sys.stderr.write("inventory directory not found\n")
+            return 1
 
     inventory = load_inventory(args.directory)
     if args.command == "check":

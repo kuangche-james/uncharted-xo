@@ -362,7 +362,9 @@ class ValidateRecordTests(unittest.TestCase):
         supported_no_available["observations"]["native"]["evidence_method"] = (
             "runtime_probe"
         )
-        with self.assertRaisesRegex(tc.InvalidRecord, "at least one available field"):
+        with self.assertRaisesRegex(
+            tc.InvalidRecord, "at least one verified available field"
+        ):
             tc.validate_record(supported_no_available)
 
         declared_no_upstream_ref = _valid_record()
@@ -374,6 +376,31 @@ class ValidateRecordTests(unittest.TestCase):
         declared_no_upstream_ref["observations"]["native"]["upstream_reference"] = None
         with self.assertRaisesRegex(tc.InvalidRecord, "upstream_reference"):
             tc.validate_record(declared_no_upstream_ref)
+
+        supported_only_declared = _valid_record()
+        supported_only_declared["observations"]["native"]["status"] = "supported"
+        supported_only_declared["observations"]["native"]["assurance"] = "verified"
+        supported_only_declared["observations"]["native"]["evidence_method"] = (
+            "runtime_probe"
+        )
+        supported_only_declared["observations"]["native"]["fields"]["trace_id"] = {
+            "available": True,
+            "assurance": "declared",
+        }
+        with self.assertRaisesRegex(
+            tc.InvalidRecord, "at least one verified available field"
+        ):
+            tc.validate_record(supported_only_declared)
+
+        disputed_no_upstream_ref = _valid_record()
+        disputed_no_upstream_ref["observations"]["native"]["status"] = "unknown"
+        disputed_no_upstream_ref["observations"]["native"]["assurance"] = "disputed"
+        disputed_no_upstream_ref["observations"]["native"]["evidence_method"] = (
+            "upstream_source"
+        )
+        disputed_no_upstream_ref["observations"]["native"]["upstream_reference"] = None
+        with self.assertRaisesRegex(tc.InvalidRecord, "upstream_reference"):
+            tc.validate_record(disputed_no_upstream_ref)
 
     def test_enforces_instrumented_synthetic_and_fallback_invariants(self) -> None:
         for bad_dur in (
@@ -1240,6 +1267,7 @@ class InventoryAndRenderTests(unittest.TestCase):
                 locked.chmod(0o000)
                 try:
                     locked_result = tc.load_inventory(locked)
+                    locked_child_result = tc.load_inventory(locked / "inv")
                 finally:
                     locked.chmod(0o700)
                 self.assertEqual(locked_result.records, {})
@@ -1247,6 +1275,20 @@ class InventoryAndRenderTests(unittest.TestCase):
                     locked_result.errors,
                     [tc.InventoryError(".", "inventory directory unreadable")],
                 )
+                self.assertEqual(locked_child_result.records, {})
+                self.assertEqual(
+                    locked_child_result.errors,
+                    [tc.InventoryError(".", "inventory directory unreadable")],
+                )
+
+            plain_file = Path(tmp, "not_a_dir.txt")
+            plain_file.write_text("x\n", encoding="utf-8")
+            file_result = tc.load_inventory(plain_file)
+            self.assertEqual(file_result.records, {})
+            self.assertEqual(
+                file_result.errors,
+                [tc.InventoryError(".", "inventory directory unreadable")],
+            )
 
     def test_write_record_cleans_temp_on_replace_failure(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1421,10 +1463,15 @@ class CliTests(unittest.TestCase):
                     locked_render = self._run_cli(
                         "render", str(locked), "--output", str(md_path)
                     )
+                    locked_child_render = self._run_cli(
+                        "render", str(locked / "inv"), "--output", str(md_path)
+                    )
                 finally:
                     locked.chmod(0o700)
                 self.assertEqual(locked_render.returncode, 1)
                 self.assertIn("unreadable", locked_render.stderr)
+                self.assertEqual(locked_child_render.returncode, 1)
+                self.assertIn("unreadable", locked_child_render.stderr)
                 self.assertEqual(md_path.read_text(encoding="utf-8"), prev_md)
 
             after = {p: p.read_bytes() for p in caller_git.rglob("*") if p.is_file()}
