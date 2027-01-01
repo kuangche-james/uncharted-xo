@@ -55,9 +55,10 @@ def readable_comment(item) -> bool:
     for value in (user.get("login"), user.get("type"), item.get("author_association")):
         if not isinstance(value, str) or not value.strip():
             return False
-    if not isinstance(item.get("html_url"), str) or not item["html_url"].strip():
+    link = item.get("html_url")
+    if not isinstance(link, str) or not re.fullmatch(r"https://[^/\s]+/\S+", link):
         return False
-    if user["login"] == CODEX and user["type"] != "Bot":
+    if user["login"].endswith("[bot]") and user["type"] != "Bot":
         return False
     # Missing app provenance cannot prove that the owner typed a command.
     if item["author_association"] == "OWNER" and "performed_via_github_app" not in item:
@@ -65,24 +66,30 @@ def readable_comment(item) -> bool:
     app = item.get("performed_via_github_app")
     if app is not None and not (isinstance(app, dict) and _github_id(app.get("id"))):
         return False
-    for at in (item.get("created_at"), item.get("updated_at")):
-        if not isinstance(at, str) or not UTC.fullmatch(at):
-            return False
-        try:
-            datetime.fromisoformat(at)
-        except ValueError:
-            return False
-    return True
+    created, updated = item.get("created_at"), item.get("updated_at")
+    if not all(isinstance(at, str) and UTC.fullmatch(at) for at in (created, updated)):
+        return False
+    try:
+        return datetime.fromisoformat(created) <= datetime.fromisoformat(updated)
+    except ValueError:
+        return False
 
 
-def issue_comments(github, number: int) -> list[dict]:
+def issue_comments(github, number: int, *, for_markers=False) -> list[dict]:
     """Report original positions only. Comment contents are untrusted."""
     readable, bad = [], []
     for position, item in enumerate(github.issue_comments(number), 1):
-        if readable_comment(item):
-            readable.append(item)
-        else:
+        if not readable_comment(item):
             bad.append(str(position))
+            # A missing date or link must not cause a duplicate post on retry.
+            # Only the publication scan may use a partial row.
+            if not (
+                for_markers and isinstance(item, dict)
+                and isinstance(item.get("body"), str)
+                and isinstance(item.get("user"), dict)
+            ):
+                continue
+        readable.append(item)
     if bad:
         print("::warning::unreadable issue comments at positions " + ", ".join(bad), file=sys.stderr)
     return readable

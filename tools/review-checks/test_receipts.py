@@ -101,11 +101,14 @@ class Codex(unittest.TestCase):
             clean_receipt(html_url=None),
             clean_receipt(at="2030-02-30T12:05:00Z"),
             clean_receipt(user=dict(CODEX, type="User")),
+            clean_receipt(updated_at="2029-01-01T00:00:00Z"),
+            clean_receipt(html_url="https://example.invalid/c71\nextra text"),
         ]
         with redirect_stderr(io.StringIO()) as warnings:
             self.assertIsNone(collect(hub, 300, "codex", attempt))
-            self.assertIn("unreadable issue comments at positions 1, 2, 3, 4, 5",
-                          warnings.getvalue())
+            self.assertIn(
+                "unreadable issue comments at positions 1, 2, 3, 4, 5, 6, 7", warnings.getvalue()
+            )
             hub.comments.extend([clean_receipt(72, sha=PUSHED), clean_receipt(73)])
             record = finish(hub, "codex", attempt)
         self.assertEqual(record["execution_ref"], "issue_comment/73")

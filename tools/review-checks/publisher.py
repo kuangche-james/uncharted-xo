@@ -50,7 +50,6 @@ from client import GitHub
 from receipts import (
     MALFORMED,
     PRIORITIES,
-    from_owner,
     issue_comments,
     levels_problem,
     readable_comment,
@@ -199,7 +198,7 @@ def start(github, event: dict) -> dict:
     if (
         event["action"] != "created"
         or "pull_request" not in event["issue"]
-        or not from_owner(comment)
+        or not unedited_from_owner(comment)
         or not (command or stopping or adding)
     ):
         raise Refused("Only the owner's own new comment on a PR is a review command.")
@@ -668,8 +667,10 @@ def _comment_once(github, number: int, attempt: str, text: str) -> None:
     """Post the review, unless a run that died later already did."""
     marker = f"<!-- {MARK}{attempt} -->"
     if not any(
-        comment["body"].startswith(marker) and comment["user"]["login"] == "github-actions[bot]"
-        for comment in issue_comments(github, number)
+        comment["body"].startswith(marker)
+        and comment["user"].get("login") == "github-actions[bot]"
+        and comment["user"].get("type") == "Bot"
+        for comment in issue_comments(github, number, for_markers=True)
     ):
         github.create_comment(number, f"{marker}\n{text}")
 

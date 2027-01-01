@@ -63,6 +63,8 @@ def comment(body="@claude review this PR", **changes):
 
 
 def request(**changes):
+    if "created_at" in changes:
+        changes.setdefault("updated_at", changes["created_at"])
     return {
         "action": "created",
         "issue": {"number": 300, "pull_request": {}},
@@ -114,6 +116,7 @@ class Start(unittest.TestCase):
             "a bot": {"user": {"login": "x[bot]", "type": "Bot"}},
             "an invalid comment ID": {"id": True},
             "a missing owner identity": {"user": {"type": "User"}},
+            "a changed command": {"updated_at": "2030-01-01T12:00:01Z"},
             "a non-text command": {"body": []},
             "a quoted command": {"body": "> @claude review this PR"},
             "another command": {"body": "@claude help me"},
@@ -176,6 +179,8 @@ class Fork(unittest.TestCase):
     def test_malformed_rows_neither_authorize_a_fork_nor_hide_permission(self):
         hub = assigned(fork=True)
         self.allow(hub, created_at=None, updated_at=None)
+        self.refuse(hub)
+        self.allow(hub, user={"login": "github-actions[bot]", "type": "User"})
         self.refuse(hub)
         hub.comments.insert(0, {})
         self.allow(hub)
@@ -445,6 +450,21 @@ class Sealing(unittest.TestCase):
         self.assertEqual(len(posted(hub)), 2)
         self.assertEqual(check(hub, "Claude")["conclusion"], "neutral")
         self.assertEqual(check(hub, "Codex")["conclusion"], "neutral")
+
+    def test_only_a_real_bot_marker_suppresses_a_post_after_interruption(self):
+        for kind, expected in (("Bot", 1), ("User", 2)):
+            with self.subTest(kind):
+                hub = assigned(author="codex")
+                real, hub.update_check_run = hub.update_check_run, self.dies_on_completion(hub)
+                with self.assertRaises(ConnectionError):
+                    submit(hub)
+                hub.update_check_run = real
+                marker = hub.comments[-1]
+                marker["user"]["type"] = kind
+                if kind == "Bot":
+                    del marker["updated_at"]
+                release(hub, 300, HEAD)
+                self.assertEqual(len(posted(hub)), expected)
 
     def dies_on_completion(self, hub):
         update = hub.update_check_run

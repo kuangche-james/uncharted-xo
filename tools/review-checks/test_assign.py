@@ -2,8 +2,8 @@
 
 import io
 import json
-from contextlib import redirect_stderr
 import unittest
+from contextlib import redirect_stderr
 from datetime import timedelta
 
 from assign import assign
@@ -100,8 +100,9 @@ class NamedByTheOwner(unittest.TestCase):
         with redirect_stderr(io.StringIO()) as warnings:
             assign(hub, 300)
         self.assertEqual(rows(hub), {"Review: Claude": WAITING, "Review: Codex": WAITING})
-        self.assertIn("unreadable issue comments at positions 2, 3, 4, 5, 6, 7, 8, 9, 10",
-                      warnings.getvalue())
+        self.assertIn(
+            "unreadable issue comments at positions 2, 3, 4, 5, 6, 7, 8, 9, 10", warnings.getvalue()
+        )
         self.assertNotIn("/add-reviewer", warnings.getvalue())
 
     def test_a_pr_the_table_does_not_cover_waits_until_the_owner_names_a_reviewer(self):
