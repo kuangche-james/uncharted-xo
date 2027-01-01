@@ -12,7 +12,7 @@ import socket
 import subprocess
 import tempfile
 from contextlib import ExitStack
-from http.client import HTTPConnection
+from http.client import HTTPConnection, IncompleteRead
 from pathlib import Path
 from time import monotonic, sleep, time_ns
 
@@ -49,11 +49,23 @@ def request(port, path, *, auth=None, data=None, timeout=2):
     headers = {"Content-Type": "application/json"}
     if auth:
         headers["Authorization"] = auth
+    # A socket timeout alone restarts for each chunk. This single-threaded
+    # Linux runner also bounds the entire request, including slow bodies.
+    def expired(*_):
+        raise TimeoutError
+
+    previous = signal.signal(signal.SIGALRM, expired)
     try:
+        signal.setitimer(signal.ITIMER_REAL, timeout)
         connection.request("GET" if data is None else "POST", path, data, headers)
         response = connection.getresponse()
-        return response.status, response.read(1_000_000)
+        body = response.read(1_000_000)
+        if response.length or len(body) == 1_000_000:
+            raise IncompleteRead(b"")
+        return response.status, body
     finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
         connection.close()
 
 
@@ -206,11 +218,18 @@ def usage(supervisor):
     return {"cpu_seconds": cpu, "peak_rss_kib": peak, "storage_write_bytes": writes}
 
 
+class PollError(ValueError):
+    """A safe status or connection observation, never the response body."""
+
+
 def poll(port, path, expected, deadline, *, auth=None):
     last = "no response"
     while (remaining := deadline - monotonic()) > 0:
         try:
             status, body = request(port, path, auth=auth, timeout=min(2, remaining))
+        except TimeoutError:
+            last = "request timed out"
+            break
         except ConnectionRefusedError:
             last = "connection refused"
         else:
@@ -220,7 +239,7 @@ def poll(port, path, expected, deadline, *, auth=None):
             if status != 404:
                 break
         sleep(max(0, min(0.05, deadline - monotonic())))
-    raise RuntimeError(f"expected HTTP {expected}, last observation: {last}")
+    raise PollError(f"expected HTTP {expected}, last observation: {last}")
 
 
 def stop(process, listeners):
@@ -254,7 +273,7 @@ def interrupted(signum, frame):
     raise SystemExit(128 + signum)
 
 
-def run(binary):
+def run(binary, *, exercise=None):
     with binary.open("rb") as stream:
         require(
             hashlib.file_digest(stream, "sha256").hexdigest() == BINARY_SHA256,
@@ -311,12 +330,16 @@ def run(binary):
                 signal.signal(sig, interrupted)
             if pending:
                 raise SystemExit(128 + pending[0])
-            print("ready", flush=True)
-            trace, latency = round_trip(ingest, query, writer, reader)
-            # The browser driver also runs as a separate process.
-            os.environ.clear()
-            os.environ.update(PATH=os.defpath, TMPDIR=root, HOME=root)
-            inspect(query, reader, trace)
+            if exercise is None:
+                print("ready", flush=True)
+                trace, latency = round_trip(ingest, query, writer, reader)
+                # The browser driver also runs as a separate process.
+                os.environ.clear()
+                os.environ.update(PATH=os.defpath, TMPDIR=root, HOME=root)
+                inspect(query, reader, trace)
+                result = dict(readback_ms=latency, authenticated_browser=True)
+            else:
+                result = exercise(ingest, query, writer, reader)
             readings = usage(process.pid)
         finally:
             for sig in SIGNALS:
@@ -327,17 +350,10 @@ def run(binary):
     if pending:
         raise SystemExit(128 + pending[0])
     require(not folder.exists(), "temporary folder remains")
-    print(
-        json.dumps(
-            dict(
-                startup_ms=startup,
-                readback_ms=latency,
-                shutdown_ms=shutdown,
-                authenticated_browser=True,
-                **readings,
-            )
-        )
-    )
+    result.update(startup_ms=startup, shutdown_ms=shutdown, **readings)
+    if exercise is None:
+        print(json.dumps(result))
+    return result
 
 
 SIGNALS = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)

@@ -1,0 +1,156 @@
+# Replay disconnected review traces
+
+[Issue 273](https://github.com/kuangche-james/uncharted-xo/issues/273) checks what survives two
+submissions of the same [synthetic bundle](disconnected-traces.md) to the
+[temporary host](telemetry-host.md). A successful upload alone proves no readback.
+
+## Recorded results
+
+All three platforms ran the [same revision](https://github.com/kuangche-james/uncharted-xo/commit/660799e0c6a3e2843e6df289d4e655d9dbf21232)
+(`660799e`) on 1 January 2027 UTC. Each passed 19 focused tests and submitted
+each of three bundles twice. All 18 independent queries returned exactly
+two linked spans. The completed, outage and quota histories contained 10,
+8 and 10 events respectively, with each event ID present once per read.
+
+The times below cover both submissions and readbacks for each scenario, in
+milliseconds. The links lead to the sanitized receipts.
+
+| Platform | Python | Completed | Outage | Quota |
+| --- | --- | ---: | ---: | ---: |
+| [Codex Cloud](#codex-cloud-receipt) | 3.12.14 | 605.8 | 440.7 | 650.9 |
+| [Claude Code Cloud](https://github.com/kuangche-james/uncharted-xo/pull/491#issuecomment-8281315009) | 3.12.3 | 303.3 | 294.9 | 299.7 |
+| [Antigravity Remote Agent](https://github.com/kuangche-james/uncharted-xo/pull/491#issuecomment-8281392149) | 3.12.16 | 362.4 | 358.7 | 363.4 |
+
+Every history preserved the finding, reply, superseded verification and
+cancellation. The final events were `verified`, `provider_unavailable` and
+`quota_stop` respectively. The outage and quota reviews remain unresolved.
+
+All three runs reported clean shutdown and removal of temporary folders.
+Linux reported 4,096 bytes of storage writes for Jaeger on Claude Code Cloud
+and zero on the other hosts. The counter cannot identify the data written
+or establish whether anything persisted.
+
+### Codex Cloud receipt
+
+<details>
+<summary>Sanitized output from the same procedure</summary>
+
+```json
+{
+  "cpu_seconds": 1.66,
+  "peak_rss_kib": 59044,
+  "receipts": [
+    {
+      "captured_at": "2027-01-01T12:26:59.739422475Z",
+      "checksums_sha256": "85e09c14624027484961c46161ca314250cb773ebae3371185884217fe2cf5f5",
+      "event_count": 10,
+      "events_read": 10,
+      "platform": "codex_cloud",
+      "replay_ms": 605.8,
+      "scenario": "completed",
+      "span_count": 2,
+      "submissions": 2,
+      "terminal": "verified",
+      "tested_revision": "660799e0c6a3e2843e6df289d4e655d9dbf21232"
+    },
+    {
+      "captured_at": "2027-01-01T12:27:00.358373736Z",
+      "checksums_sha256": "5b1099ed0228396ee173be0863f742ef1bfc0fae0b44d885799b6bfce685d5a8",
+      "event_count": 8,
+      "events_read": 8,
+      "platform": "codex_cloud",
+      "replay_ms": 440.7,
+      "scenario": "outage",
+      "span_count": 2,
+      "submissions": 2,
+      "terminal": "provider_unavailable",
+      "tested_revision": "660799e0c6a3e2843e6df289d4e655d9dbf21232"
+    },
+    {
+      "captured_at": "2027-01-01T12:27:00.809443475Z",
+      "checksums_sha256": "c12bbb5d247e87ab587ce4c4ff2936c2e51df5e053ba35fde73a47835572009a",
+      "event_count": 10,
+      "events_read": 10,
+      "platform": "codex_cloud",
+      "replay_ms": 650.9,
+      "scenario": "quota",
+      "span_count": 2,
+      "submissions": 2,
+      "terminal": "quota_stop",
+      "tested_revision": "660799e0c6a3e2843e6df289d4e655d9dbf21232"
+    }
+  ],
+  "shutdown_ms": 17,
+  "startup_ms": 109,
+  "state": "verified",
+  "storage_write_bytes": 0
+}
+```
+
+</details>
+
+## Repeat on each platform
+
+Use an approved, trusted, single-user Linux x86-64 host with the
+[host prerequisites and stop procedure](telemetry-host.md#repeat-on-an-approved-host).
+This check uses CPython 3.12 with system bcrypt, writable memory-backed
+`/dev/shm`, procps, prlimit and GNU timeout. It needs no browser or extra Python
+package. Run from a clean checkout with the viewer disconnected. Set
+`platform` to the actual session, one of `codex_cloud`, `claude_code_cloud` or
+`antigravity_remote_agent`. Do not forward any port or retain any bundle.
+
+```bash
+(
+  set -euo pipefail
+  platform=codex_cloud
+  revision=$(git rev-parse HEAD)
+  changes=$(git status --porcelain)
+  [[ -z "$changes" ]] || { echo "Use a clean checkout" >&2; exit 1; }
+  python3 -B -m unittest discover -s tools/evidence -p test_trace_replay.py
+  demo=$(mktemp -d /tmp/xo-replay.XXXXXXXX)
+  trap 'rm -rf -- "${demo:?}"' EXIT
+  curl --fail --location --max-time 120 --output "$demo/archive.tgz" \
+    https://github.com/jaegertracing/jaeger/releases/download/v2.23.0/jaeger-2.23.0-linux-amd64.tar.gz
+  echo "4b7bd152ed31d2205e4e73b873d289c61cd3fabaecc86443070143448d40b753  $demo/archive.tgz" | sha256sum -c -
+  tar -xOf "$demo/archive.tgz" jaeger-2.23.0-linux-amd64/jaeger > "$demo/jaeger"
+  chmod 700 "$demo/jaeger"
+  python3 -B tools/evidence/trace_replay.py --jaeger "$demo/jaeger" \
+    --platform "$platform" --revision "$revision"
+)
+```
+
+Require exit zero and the final JSON object with three receipts. Share only
+that object and the test outcome. No receipt after interruption means no
+verified run. After a forced stop also check for leftover `xo-replay-*`
+folders in `/dev/shm` before reusing the host.
+
+## What the check proves
+
+[replay](../../../tools/evidence/trace_replay.py) accepts the capture path,
+trusted receipt and single-writer destination. It checks the generation
+before each POST, including expiry, and sends only the validated bytes.
+The disposable ledger binds both attempts to the destination instance,
+namespace, bundle ID and digest, trace and span IDs and canonical payload
+hash. Reusing a trace in a later call on the same adapter fails closed.
+The ledger lives only as long as the demonstration. Interruption and
+reconciliation before retry belong to [#274](https://github.com/kuangche-james/uncharted-xo/issues/274).
+
+Jaeger 2.23.0 receives OTLP JSON at `POST /v1/traces`. A separate reader
+credential queries `GET /api/v3/traces/{traceID}` after each POST, with a
+five-second polling budget. The Linux runner reserves the main thread and
+SIGALRM to limit each complete HTTP exchange to two seconds or the remaining
+polling time, whichever is shorter. The reader returns OTLP JSON. Comparison allows
+the default Jaeger service name, empty status and reordered lists. Start,
+end and duration must each agree within 1 ms. Exact event timestamps, IDs,
+predecessors, attributes and counts reconstruct the history by PR, head,
+reviewer, assignment, attempt and finding. A partial history earns no credit.
+
+- **verified** means both queries matched. Only one history is returned.
+- **partial** means a query exposed a discrepancy such as a missing span.
+- **failed** means a blocking input, submission or host error.
+- **unverifiable** means the reader supplied no independent proof.
+
+The check measures logical query results. It cannot establish physical row
+counts or remote durability. No provider runs. Token and cost values remain
+unknown, and replay creates no billable events. The platform and revision
+are caller declarations. The fixture has no native or live overlap data.

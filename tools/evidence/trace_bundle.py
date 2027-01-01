@@ -259,6 +259,12 @@ def _read_bundle(path):
 
 def verify(path, *, now_ns=None):
     """Verify an offline bundle and return a metadata-only receipt."""
+    receipt, _ = verified_batch(path, now_ns=now_ns)
+    return receipt
+
+
+def verified_batch(path, *, now_ns=None):
+    """Return the receipt and the exact OTLP bytes checked in the same read."""
     try:
         files = _read_bundle(Path(path))
     except OSError:
@@ -290,7 +296,7 @@ def verify(path, *, now_ns=None):
         "captured_at": manifest["captured_at"],
         "event_count": manifest["event_count"],
         "span_count": json.loads(files["replay.json"])["span_count"],
-    }
+    }, files["traces.otlp.jsonl"]
 
 
 def capture(path, *, platform, revision, scenario="completed"):
