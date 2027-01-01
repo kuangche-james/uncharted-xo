@@ -756,13 +756,16 @@ class Batch(unittest.TestCase):
         h.comments.append(clean_receipt())
         unmarked = finding_receipt("P1", number=89, commit_id=None, body="An ordinary comment")
         del unmarked["submitted_at"]
+        del unmarked["id"]
+        late = finding_receipt("P1", number=86, commit_id=None, at="2030-01-01T12:07:00Z")
+        late.update(id=None, body=None)
         h.reviews.extend([
             finding_receipt("P1", number=81, user={"login": "other"}),
             finding_receipt("P1", number=82, commit_id=PUSHED),
             finding_receipt("P1", number=83, sha=PUSHED, commit_id=HEAD),
             finding_receipt("P1", number=84, at="2030-01-01T11:59:59Z"),
             finding_receipt("P1", number=85, at="2030-01-01T12:07:00Z"),
-            finding_receipt("P1", number=86, commit_id=None, at="2030-01-01T12:07:00Z"),
+            late,
             finding_receipt("P1", number=87, body="An ordinary comment"),
             finding_receipt("P1", number=88, user=None),  # deleted unrelated account
             unmarked,

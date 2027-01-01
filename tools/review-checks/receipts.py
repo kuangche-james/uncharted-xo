@@ -267,15 +267,13 @@ def _public_reviews(reviews, head, started, ended, selected, problems):
             commit = item.get("commit_id")
             if isinstance(commit, str) and re.fullmatch(r"[a-f0-9]{40}", commit) and commit != head:
                 continue
-            review_id = item["id"]
-            if type(review_id) is not int or not 0 < review_id < 2**63:
-                raise ValueError()
-            if selected and selected != f"pull_request_review/{review_id}":
+            # Any reliable exclusion suffices, even if other fields are unreadable.
+            review_id = item.get("id")
+            valid_id = type(review_id) is int and 0 < review_id < 2**63
+            if selected and valid_id and selected != f"pull_request_review/{review_id}":
                 continue
-            body = item["body"]
-            if not isinstance(body, str):
-                raise ValueError()
-            if MARKER not in body or _about(body, None, head):
+            body = item.get("body")
+            if isinstance(body, str) and (MARKER not in body or _about(body, None, head)):
                 continue
             at = item["submitted_at"]
             if not UTC.fullmatch(at):
@@ -284,7 +282,7 @@ def _public_reviews(reviews, head, started, ended, selected, problems):
             if at > ended or (not selected and not started <= at <= started + LIMIT):
                 continue
             # A matching body makes this a candidate, but cannot prove its revision.
-            if commit != head:
+            if not valid_id or not isinstance(body, str) or commit != head:
                 raise ValueError()
         except (KeyError, TypeError, ValueError):
             bad.append(str(position))
