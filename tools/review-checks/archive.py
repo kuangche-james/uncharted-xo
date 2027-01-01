@@ -48,11 +48,42 @@ def _started(github, record: dict, events: dict) -> dict | None:
             [first] = read_jsonl(text)
         except (InvalidRecord, ValueError):
             continue
-        if first["status"] != "pending" or first["event_id"] in events:
+        if first["status"] != "pending" or first["classification"] != "sanitized_history":
+            continue
+        if first["event_id"] in events:
             continue
         if all(first[field] == record[field] for field in FIXED):
             return first
     return None
+
+
+def _readable_comment(c):
+    if not isinstance(c, dict) or not isinstance(c.get("user"), dict):
+        return False
+    if type(c.get("id")) is not int or not 0 < c["id"] < 2**63:
+        return False
+    login = c["user"].get("login")
+    body = c.get("body")
+    if not isinstance(login, str) or not login.strip() or not isinstance(body, str):
+        return False
+    if login == "github-actions[bot]" and not isinstance(c.get("html_url"), str):
+        return False
+    if COMMANDS["session"].match(body) or STOP.match(body):
+        fields = (c["user"].get("type"), c.get("author_association"), c.get("created_at"), c.get("updated_at"))
+        return all(isinstance(value, str) and value for value in fields)
+    return True
+
+
+def readable_comments(github, number):
+    """Keep usable receipts and commands, reporting gaps by original position."""
+    comments, bad = [], []
+    for i, comment in enumerate(github.issue_comments(number), 1):
+        if _readable_comment(comment):
+            comments.append(comment)
+        else:
+            bad.append(str(i))
+    problem = "unreadable comments at positions " + ", ".join(bad) if bad else None
+    return comments, problem
 
 
 def stopped_waiting(event, summary, comments):
@@ -125,13 +156,14 @@ def archive(github, number: int) -> Files:
     """Every attempt and every finding of this PR, and what could not be found."""
     if not github.pull_request(number)["merged"]:
         raise Refused("The PR is not merged yet.")
-    comments = github.issue_comments(number)
+    comments, problem = readable_comments(github, number)
+    problems = [problem] if problem else []
     links = {
         comment["body"].split(" -->")[0]: comment["html_url"]
         for comment in comments
         if comment["user"]["login"] == "github-actions[bot]"
     }
-    events, submissions, problems = {}, [], []
+    events, submissions = {}, []
     need_starts = []
     interrupted, clean_sources = [], set()
     attempts = set()
@@ -158,8 +190,8 @@ def archive(github, number: int) -> Files:
             if events.setdefault(record["event_id"], record) != record:
                 problems.append(f"Conflicting event for attempt {attempt}.")
                 continue
-            if record["status"] != "pending" and not stopped_waiting(record, summary, comments):
-                need_starts.append(record)
+            if record["status"] != "pending":
+                need_starts.append((record, summary))
             completed = record["status"] == "completed"
             sealed = SEALED.search(summary)
             if not sealed:
@@ -185,11 +217,11 @@ def archive(github, number: int) -> Files:
                 interrupted.append((submission, comment))
 
     # Reserve every check's event ID before accepting any uploaded start.
-    for record in need_starts:
+    for record, summary in need_starts:
         first = _started(github, record, events)
         if first:
             events[first["event_id"]] = first
-        else:
+        elif not stopped_waiting(record, summary, comments):
             problems.append(f"missing start artifact for {record['attempt_id']}")
 
     # Public receipts can precede the final check update. Account for clean

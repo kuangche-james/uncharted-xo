@@ -10,16 +10,13 @@ from archive import archive, main
 from attempts import attempt_name, record_of
 from publisher import Refused, seal, start
 from review_attempts import read_jsonl, write_jsonl
-from test_publisher import HEAD, PUSHED, SECRET, assigned, check, request, result, submit
+from test_publisher import HEAD, PUSHED, SECRET, assigned, check, keep_start, request, result, submit
 from test_push import push
 from test_receipts import clean_receipt, finding_receipt, finish
 
 
 def begin(hub, body):
-    """Start a review and keep its first record as the workflow does."""
-    attempt = start(hub, request(body=body))
-    hub.artifacts.append({"name": attempt["record_name"], "text": attempt["record"]})
-    return attempt
+    return keep_start(hub, request(body=body))
 
 
 def reviewed():
@@ -48,6 +45,38 @@ def start_artifact(hub, outcome):
 
 
 class Archive(unittest.TestCase):
+    def test_unreadable_comments_cannot_hide_a_waiting_stop_or_its_retry(self):
+        hub = assigned(author="codex")
+        stop = request(body="/stop-review claude quota")
+        start(hub, stop)
+        hub.comments.append(stop["comment"])
+        submit(hub, "claude", result("P1"))
+        command = stop["comment"]
+        hub.comments[:0] = [
+            None,
+            {key: value for key, value in command.items() if key != "id"},
+            dict(command, body=None),
+            dict(command, id=float("nan")),
+            dict(command, id=2**100),
+        ]
+        files = merged(hub)
+        self.assertEqual(files.problems, ["unreadable comments at positions 1, 2, 3, 4, 5"])
+        self.assertIn(record_of(check(hub, "Claude")), read_jsonl(files.attempts))
+        self.assertEqual(json.loads(files.findings)["severity_raw"], "P1")
+
+    def test_a_stop_in_the_same_second_keeps_the_uploaded_start(self):
+        hub = assigned(author="codex")
+        attempt = begin(hub, "/start-review claude")
+        stop = request(id=61, body="/stop-review claude unclear")
+        start(hub, stop)
+        # The owner subsequently edited the start command.
+        edited = request(body="/start-review claude", updated_at="2030-01-01T12:01:00Z")
+        hub.comments.extend([edited["comment"], stop["comment"]])
+        files = merged(hub)
+        [pending] = read_jsonl(attempt["record"])
+        self.assertCountEqual(read_jsonl(files.attempts), [pending, record_of(check(hub, "Claude"))])
+        self.assertEqual(files.problems, [])
+
     def test_a_retry_requires_a_start_for_the_same_attempt_and_predecessor(self):
         hub = reviewed()
         outcome = record_of(check(hub, "Claude"))
@@ -96,12 +125,13 @@ class Archive(unittest.TestCase):
         self.assertEqual(events, [outcome])
         self.assertEqual(files.problems, [f"missing start artifact for {outcome['attempt_id']}"])
 
-    def test_a_start_from_another_pr_cannot_hide_the_matching_start(self):
+    def test_a_foreign_or_expiring_start_cannot_hide_the_matching_start(self):
         hub = reviewed()
         outcome = record_of(check(hub, "Codex"))
         start, pending = start_artifact(hub, outcome)
-        misplaced = write_jsonl([{**pending, "pull_request": 301}])
-        hub.artifacts.insert(0, {**start, "text": misplaced})
+        misplaced = {**pending, "pull_request": 301}
+        temporary = dict(pending, classification="operational_metadata", expires_at="2030-01-02T00:00:00Z")
+        hub.artifacts[:0] = [{**start, "text": write_jsonl([e])} for e in (misplaced, temporary)]
         files = merged(hub)
         events = [e for e in read_jsonl(files.attempts) if e["attempt_id"] == outcome["attempt_id"]]
         self.assertCountEqual(events, [pending, outcome])

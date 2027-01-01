@@ -223,11 +223,17 @@ def keep(hub, reviewer, attempt, sealed):
     mark_sealed(hub, 300, reviewer, attempt, sealed.text)
 
 
+def keep_start(hub, event):
+    """Start a review and keep its first record as the workflow does."""
+    attempt = start(hub, event)
+    hub.artifacts.append({"name": attempt["record_name"], "text": attempt["record"]})
+    return attempt
+
+
 def submit(hub, reviewer="claude", text=None, before_seal=lambda: None):
     """One whole attempt: the owner starts it, the result is sealed and kept."""
     event = request(body=f"@{reviewer} review this PR", created_at=stamp(hub.clock))
-    attempt = start(hub, event)
-    hub.artifacts.append({"name": attempt["record_name"], "text": attempt["record"]})
+    attempt = keep_start(hub, event)
     before_seal()
     sealed = seal(hub, 300, reviewer, attempt, result() if text is None else text)
     if sealed:

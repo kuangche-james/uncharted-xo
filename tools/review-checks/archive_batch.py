@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from functools import cache
 from pathlib import Path
 
-from archive import _rows, archive, reviewed_commits, save, stopped_waiting
+from archive import _rows, archive, readable_comments, reviewed_commits, save, stopped_waiting
 from assign import MARK, Unassigned, checks_of
 from attempts import REPOSITORY, ROUTE, attempt_name, record_of
 from audit import audit
@@ -377,19 +377,10 @@ def check_history(github, pull, now, result, *, existing):
 
 
 def checked_comments(github, number):
-    """Preserve the original positions before archive and audit scan comment bodies."""
-    comments = github.issue_comments(number)
-    bad = [
-        str(i)
-        for i, c in enumerate(comments, 1)
-        if not isinstance(c, dict)
-        or not isinstance(c.get("body"), str)
-        or not isinstance(c.get("user"), dict)
-        or not isinstance(c["user"].get("login"), str)
-        or not c["user"]["login"].strip()
-    ]
-    if bad:
-        raise Gap("unreadable comments at positions " + ", ".join(bad))
+    """Do not publish a batch from a partial comment history."""
+    comments, problem = readable_comments(github, number)
+    if problem:
+        raise Gap(problem)
     return comments
 
 
