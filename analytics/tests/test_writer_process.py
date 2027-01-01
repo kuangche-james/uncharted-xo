@@ -13,6 +13,7 @@ import threading
 import time
 import urllib.request
 from collections.abc import Iterator
+from http.client import HTTPResponse
 from pathlib import Path
 
 import pytest
@@ -94,6 +95,80 @@ def test_a_capture_and_a_filter_land_through_the_one_writer(writer: Writer) -> N
     assert (kpi["state"]["district"], kpi["state"]["layer"]) == ("大安區", "AirBox")
     saved = json.loads((writer.data / "surface_state.json").read_text(encoding="utf-8"))
     assert (saved["district"], saved["layer"]) == ("大安區", "AirBox")
+
+
+def raw_post(port: int, path: str, headers: tuple[str, ...], body: bytes = b"") -> tuple[int, dict]:
+    """Send exactly these headers and bytes, then signal EOF without losing the response."""
+    head = "\r\n".join((f"POST {path} HTTP/1.1", "Host: 127.0.0.1", *headers, "", ""))
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as client:
+        client.sendall(head.encode("ascii") + body)
+        client.shutdown(socket.SHUT_WR)
+        with HTTPResponse(client) as response:
+            response.begin()
+            return response.status, json.load(response)
+
+
+@pytest.mark.parametrize("path", ["/filter", "/theme/reload", "/ack"])
+@pytest.mark.parametrize(
+    ("headers", "body", "error"),
+    [
+        (("Content-Length: 30",), b"", "incomplete"),
+        (("Content-Length: 30",), b'{"layer":"Parking"}', "incomplete"),
+        (
+            ("Transfer-Encoding: chunked",),
+            b'13\r\n{"layer":"Parking"}\r\n0\r\n\r\n',
+            "Transfer-Encoding is not supported",
+        ),
+        (
+            ("transfer-encoding: gzip", "Content-Length: 16385"),
+            b"",
+            "Transfer-Encoding is not supported",
+        ),
+    ],
+    ids=["missing", "valid-json", "chunked", "both-headers"],
+)
+def test_rejected_body_changes_neither_state_nor_log(
+    writer: Writer, path: str, headers: tuple[str, ...], body: bytes, error: str
+) -> None:
+    before = writer.first_snapshot()["state"]
+    state = writer.data / "surface_state.json"
+    log = writer.data / "surface_log.jsonl"
+    saved, logged = state.read_bytes(), log.read_bytes()
+
+    status, reply = raw_post(writer.port, path, headers, body)
+
+    assert status == 400
+    assert error in reply["error"]
+    assert request(writer.port, "GET", "/kpi")["state"] == before
+    assert state.read_bytes() == saved
+    assert log.read_bytes() == logged
+
+
+@pytest.mark.parametrize(("path", "theme_bump"), [("/filter", 0), ("/theme/reload", 1)])
+@pytest.mark.parametrize("headers", [(), ("Content-Length: 0",)], ids=["no-length", "zero"])
+def test_an_intentionally_empty_body_logs_one_surface_commit(
+    writer: Writer, path: str, theme_bump: int, headers: tuple[str, ...]
+) -> None:
+    before = writer.first_snapshot()["state"]
+    log = writer.data / "surface_log.jsonl"
+    start = log.stat().st_size
+
+    status, reply = raw_post(writer.port, path, headers)
+
+    assert status == 200
+    state = reply["state"]
+    assert state["state_id"] != before["state_id"]
+    assert state["theme_version"] == before["theme_version"] + theme_bump
+    entries = [json.loads(line) for line in log.read_bytes()[start:].splitlines()]
+    assert [e["state_id"] for e in entries if e["kind"] == "commit"] == [state["state_id"]]
+
+
+def test_the_writer_accepts_up_to_16_kib(writer: Writer) -> None:
+    writer.first_snapshot()
+    body = b"{}".ljust(16384)
+
+    assert raw_post(writer.port, "/filter", ("Content-Length: 16384",), body)[0] == 200
+    assert raw_post(writer.port, "/filter", ("Content-Length: 16385",), body + b" ")[0] == 413
 
 
 @pytest.mark.parametrize("signum", [signal.SIGTERM, signal.SIGINT], ids=["SIGTERM", "SIGINT"])
