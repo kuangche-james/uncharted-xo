@@ -158,6 +158,21 @@ class LaggingChecks(PublishJob):
         sealed = json.loads((self.folder / "sealed").read_text())
         self.assertEqual(sealed["result"]["reference"], "issue_comment/71")
 
+    @mock.patch.object(publisher, "MAX_RESULT", 100)
+    def test_the_size_limit_applies_even_if_a_receipt_appears_in_the_last_sleep(self):
+        for late in (False, True):
+            with self.subTest(late=late):
+                self.waits.clear()
+                self.hub = assigned()
+                job = self.start_job("@codex review this PR")
+                if late:
+                    self.wait_to_deadline(job, clean_receipt())
+                else:
+                    self.hub.comments.append(clean_receipt())
+                    self.run_command(job, "wait", "result")
+                self.assertEqual(self.run_command(job, "seal", "result", "sealed"), {})
+                self.assertEqual(record_of(check(self.hub, "Codex"))["status"], "failed")
+
     def test_a_started_review_can_reach_its_deadline_during_the_last_sleep(self):
         self.hub = assigned(author="claude")
         job = self.start_job("/start-review antigravity")

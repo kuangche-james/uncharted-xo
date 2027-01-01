@@ -515,7 +515,8 @@ def seal(github, number: int, reviewer: str, attempt: dict, text: str | None) ->
     if on_the_pr and result.get("error") == "timed_out" and result.get("recheck"):
         # The review deadline fell in the final sleep. Look for timely receipts before
         # recording a timeout, using the same rules as the receipt job.
-        result = find_result(github, number, run, _valid) or result
+        if current := find_result(github, number, run, _valid):
+            result = _result(json.dumps(current), trusted=True)
     elif reviewer == "antigravity" and "reference" in result:
         # The owner and app can both submit between jobs. Recheck either source
         # before sealing. A repeat may change the exclusion notes, never the result.
