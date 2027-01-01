@@ -11,15 +11,15 @@ from datetime import datetime, timedelta
 from functools import cache
 from pathlib import Path
 
-from archive import _rows, archive, reviewed_commits, save
+from archive import _rows, archive, reviewed_commits, save, stopped_waiting
 from assign import MARK, Unassigned, checks_of
 from attempts import REPOSITORY, ROUTE, attempt_name, record_of
 from audit import audit
-from batch_findings import Gap, direct_owner, reconcile, rows, unrelated, validate
+from batch_findings import Gap, reconcile, rows, unrelated, validate
 from client import GitHub
 from docs_only import docs_only
-from publisher import COMMANDS, STOP, STOPS, Refused
-from receipts import SUBMISSION, unedited_from_owner, unique_keys
+from publisher import Refused
+from receipts import SUBMISSION, direct_owner, unedited_from_owner, unique_keys
 from review_attempts import InvalidRecord, read_jsonl
 
 REVIEWS = Path(__file__).resolve().parents[2] / "docs/reviews"
@@ -234,40 +234,14 @@ def link_pair(fd, folder, stage, paths):
         raise
 
 
-def stopped_waiting(github, event):
-    """publisher._stop can end a waiting assignment before a start event exists."""
-    proof = event["provenance"]["status"]
-    if proof["method"] != "owner_attestation" or event["subscription_basis"] is not None:
-        return False
-    # Waiting stops have a synthetic session route. A running review can
-    # start in the same second, and "unclear" clears its subscription too.
-    runs = checks_of(github, event["pull_request"], event["head_sha"])
-    if not any(
-        record_of(run) == event
-        and isinstance(run["output"].get("summary"), str)
-        and ROUTE.findall(run["output"]["summary"]) == ["session"]
-        for run in runs
-    ):
-        return False
-    comments = checked_comments(github, event["pull_request"])
-    if any(
-        (start := COMMANDS["session"].match(c["body"]))
-        and c["created_at"] == event["started_at"]
-        and start[1] == event["reviewer"]
-        and unedited_from_owner(c)
-        for c in comments
-    ):
-        return False
+def verified_waiting_stop(github, event):
+    """Check a saved event against its live check and the owner's command."""
+    number = event["pull_request"]
+    runs = checks_of(github, number, event["head_sha"])
     return any(
-        # Only quota also changes execution_ref from the workflow to the comment.
-        proof["reference"] == f"issue_comment/{c['id']}"
-        and event["started_at"] == c["created_at"]
-        and direct_owner(c)
-        and (stop := STOP.match(c["body"]))
-        and stop[1] == event["reviewer"]
-        and STOPS.get(stop[2], "failed") == event["status"]
-        and (stop[2] != "quota" or event["execution_ref"] == proof["reference"])
-        for c in comments
+        record_of(run) == event
+        and stopped_waiting(event, run["output"].get("summary"), checked_comments(github, number))
+        for run in runs
     )
 
 
@@ -294,7 +268,7 @@ def measure(github, number, attempts, findings, result):
         if (
             not pending
             and (attempt, True) not in ids
-            and not stopped_waiting(github, ids[attempt, False])
+            and not verified_waiting_stop(github, ids[attempt, False])
         ):
             raise Gap(f"missing start artifact for {attempt}", "missing evidence")
     for event in events:

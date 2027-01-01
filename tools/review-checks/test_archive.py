@@ -7,9 +7,9 @@ from datetime import timedelta
 from pathlib import Path
 
 from archive import archive, main
-from attempts import record_of
+from attempts import attempt_name, record_of
 from publisher import Refused, seal, start
-from review_attempts import read_jsonl
+from review_attempts import read_jsonl, write_jsonl
 from test_publisher import HEAD, PUSHED, SECRET, assigned, check, request, result, submit
 from test_push import push
 from test_receipts import clean_receipt, finding_receipt, finish
@@ -41,7 +41,72 @@ def merged(hub):
     return archive(hub, 300)
 
 
+def start_artifact(hub, outcome):
+    [artifact] = [a for a in hub.artifacts if a["name"] == attempt_name(outcome)]
+    [pending] = read_jsonl(artifact["text"])
+    return artifact, pending
+
+
 class Archive(unittest.TestCase):
+    def test_a_retry_requires_a_start_for_the_same_attempt_and_predecessor(self):
+        hub = reviewed()
+        outcome = record_of(check(hub, "Claude"))
+        other = record_of(check(hub, "Codex"))
+        start, pending = start_artifact(hub, outcome)
+        for field in ("attempt_id", "retry_of"):
+            with self.subTest(field=field):
+                start["text"] = write_jsonl([{**pending, field: other["attempt_id"]}])
+                files = merged(hub)
+                self.assertIn(outcome, read_jsonl(files.attempts))
+                self.assertEqual(files.problems, [f"missing start artifact for {outcome['attempt_id']}"])
+
+    def test_a_start_cannot_displace_a_check_event(self):
+        hub = reviewed()
+        outcomes = [record_of(run) for run in hub.runs]
+        retry = record_of(check(hub, "Claude"))
+        start, pending = start_artifact(hub, retry)
+        for outcome in outcomes:
+            with self.subTest(event=outcome["event_id"]):
+                start["text"] = write_jsonl([{**pending, "event_id": outcome["event_id"]}])
+                files = merged(hub)
+                events = read_jsonl(files.attempts)
+                self.assertCountEqual([e for e in events if e["status"] != "pending"], outcomes)
+                self.assertEqual(files.problems, [f"missing start artifact for {retry['attempt_id']}"])
+
+    def test_missing_start_reports_the_attempt_after_saving_its_outcome_and_findings(self):
+        hub = assigned(author="codex")
+        submit(hub, "claude", result("P1"))
+        outcome = record_of(check(hub, "Claude"))
+        hub.artifacts = [a for a in hub.artifacts if a["name"] != attempt_name(outcome)]
+        hub.pull.update(state="closed", merged=True)
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaisesRegex(SystemExit, f"missing start.*{outcome['attempt_id']}"):
+                main(hub, 300, Path(folder))
+            attempts = Path(folder, "pr-300.attempts.jsonl").read_text()
+            self.assertEqual(read_jsonl(attempts), [outcome])
+            self.assertEqual(json.loads(Path(folder, "pr-300.jsonl").read_text())["severity_raw"], "P1")
+
+    def test_a_terminal_artifact_is_not_a_second_outcome(self):
+        hub = reviewed()
+        outcome = record_of(check(hub, "Codex"))
+        start, pending = start_artifact(hub, outcome)
+        start["text"] = write_jsonl([{**outcome, "event_id": pending["event_id"]}])
+        files = merged(hub)
+        events = [e for e in read_jsonl(files.attempts) if e["attempt_id"] == outcome["attempt_id"]]
+        self.assertEqual(events, [outcome])
+        self.assertEqual(files.problems, [f"missing start artifact for {outcome['attempt_id']}"])
+
+    def test_a_start_from_another_pr_cannot_hide_the_matching_start(self):
+        hub = reviewed()
+        outcome = record_of(check(hub, "Codex"))
+        start, pending = start_artifact(hub, outcome)
+        misplaced = write_jsonl([{**pending, "pull_request": 301}])
+        hub.artifacts.insert(0, {**start, "text": misplaced})
+        files = merged(hub)
+        events = [e for e in read_jsonl(files.attempts) if e["attempt_id"] == outcome["attempt_id"]]
+        self.assertCountEqual(events, [pending, outcome])
+        self.assertEqual(files.problems, [])
+
     def test_every_attempt_keeps_its_ids_and_times(self):
         hub = reviewed()
         on_github = [record_of(run) for run in hub.runs]

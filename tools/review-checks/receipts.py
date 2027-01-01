@@ -50,6 +50,10 @@ def unedited_from_owner(comment: dict) -> bool:
     return from_owner(comment) and comment["created_at"] == comment["updated_at"]
 
 
+def direct_owner(comment):
+    return "performed_via_github_app" in comment and unedited_from_owner(comment)
+
+
 def unique_keys(pairs: list[tuple]) -> dict:
     found = dict(pairs)
     if len(found) != len(pairs):

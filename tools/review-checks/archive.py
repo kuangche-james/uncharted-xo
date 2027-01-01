@@ -14,11 +14,15 @@ from typing import NamedTuple
 from assign import MARK, checks_of
 from attempts import ROUTE, SEALED, attempt_name, record_of
 from client import GitHub
-from publisher import SEVERITY, Refused, inert, matching, sealed_name
+from publisher import COMMANDS, SEVERITY, STOP, STOPS, Refused, inert, matching, sealed_name
+from receipts import direct_owner, unedited_from_owner
 from review_attempts import InvalidRecord, read_jsonl, write_jsonl
 
 REVIEWED = r"review-(?:attempt-)?{number}-([0-9a-f]{{40}})-.*"
-FIXED = ("assignment_id", "attempt_number", "reviewer", "head_sha", "started_at")
+FIXED = (
+    "pull_request", "assignment_id", "attempt_id", "attempt_number", "retry_of",
+    "reviewer", "head_sha", "started_at",
+)
 
 
 class Files(NamedTuple):
@@ -37,18 +41,48 @@ def reviewed_commits(github, number: int) -> tuple[list[str], list[str]]:
     return commits, sorted({name[1] for name in names if name} - set(commits))
 
 
-def _started(github, record: dict) -> dict | None:
+def _started(github, record: dict, events: dict) -> dict | None:
     """The first event of this attempt. Any workflow can upload, so it has to match."""
     for text in github.artifact_texts(attempt_name(record)):
         try:
             [first] = read_jsonl(text)
         except (InvalidRecord, ValueError):
             continue
-        if first["attempt_id"] == record["attempt_id"] and all(
-            first[field] == record[field] for field in FIXED
-        ):
+        if first["status"] != "pending" or first["event_id"] in events:
+            continue
+        if all(first[field] == record[field] for field in FIXED):
             return first
     return None
+
+
+def stopped_waiting(event, summary, comments):
+    """publisher._stop can end a waiting assignment before a start event exists."""
+    proof = event["provenance"]["status"]
+    if proof["method"] != "owner_attestation" or event["subscription_basis"] is not None:
+        return False
+    # Waiting stops have a synthetic session route. A running review can
+    # start in the same second, and "unclear" clears its subscription too.
+    if not isinstance(summary, str) or ROUTE.findall(summary) != ["session"]:
+        return False
+    if any(
+        (start := COMMANDS["session"].match(c["body"]))
+        and c["created_at"] == event["started_at"]
+        and start[1] == event["reviewer"]
+        and unedited_from_owner(c)
+        for c in comments
+    ):
+        return False
+    return any(
+        # Only quota also changes execution_ref from the workflow to the comment.
+        proof["reference"] == f"issue_comment/{c['id']}"
+        and event["started_at"] == c["created_at"]
+        and direct_owner(c)
+        and (stop := STOP.match(c["body"]))
+        and stop[1] == event["reviewer"]
+        and STOPS.get(stop[2], "failed") == event["status"]
+        and (stop[2] != "quota" or event["execution_ref"] == proof["reference"])
+        for c in comments
+    )
 
 
 def _rows(number: int, submission: dict, link: str | None, turn: int) -> list[dict]:
@@ -91,12 +125,14 @@ def archive(github, number: int) -> Files:
     """Every attempt and every finding of this PR, and what could not be found."""
     if not github.pull_request(number)["merged"]:
         raise Refused("The PR is not merged yet.")
+    comments = github.issue_comments(number)
     links = {
         comment["body"].split(" -->")[0]: comment["html_url"]
-        for comment in github.issue_comments(number)
+        for comment in comments
         if comment["user"]["login"] == "github-actions[bot]"
     }
     events, submissions, problems = {}, [], []
+    need_starts = []
     interrupted, clean_sources = [], set()
     attempts = set()
     commits, replaced = reviewed_commits(github, number)
@@ -118,12 +154,12 @@ def archive(github, number: int) -> Files:
             if record["pull_request"] != number or record["head_sha"] != head_sha:
                 problems.append(f"Wrong PR or revision for attempt {attempt}.")
                 continue
-            for event in (_started(github, record), record):
-                if event:
-                    previous = events.setdefault(event["event_id"], event)
-                    if previous != event:
-                        problems.append(f"Conflicting event for attempt {attempt}.")
             summary = run["output"]["summary"] or ""
+            if events.setdefault(record["event_id"], record) != record:
+                problems.append(f"Conflicting event for attempt {attempt}.")
+                continue
+            if record["status"] != "pending" and not stopped_waiting(record, summary, comments):
+                need_starts.append(record)
             completed = record["status"] == "completed"
             sealed = SEALED.search(summary)
             if not sealed:
@@ -147,6 +183,14 @@ def archive(github, number: int) -> Files:
                 submissions.append(submission)
             else:
                 interrupted.append((submission, comment))
+
+    # Reserve every check's event ID before accepting any uploaded start.
+    for record in need_starts:
+        first = _started(github, record, events)
+        if first:
+            events[first["event_id"]] = first
+        else:
+            problems.append(f"missing start artifact for {record['attempt_id']}")
 
     # Public receipts can precede the final check update. Account for clean
     # comments without assigning a round. A retry can release the same receipt.
