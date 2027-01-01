@@ -6,12 +6,11 @@ import json
 import os
 import stat
 import sys
-from datetime import datetime
 from pathlib import Path
 
 from frozen import BOOTSTRAP, EVIDENCE, PULL_URL, PULLS
 from production_sample import select_sample
-from review_attempts import read_jsonl
+from review_attempts import event_order, read_jsonl
 
 # Bind this one-off audit to #256. Partial inputs could change either the five or the verdict.
 MANIFEST_SHA = "02381a8421f0bcddea1b68bf4286207d941c544c6acc4f8d6cf106e70c924355"
@@ -54,7 +53,7 @@ def _status(row: dict) -> str:
 def review_slot(reviewer: str, head: str, events: list[dict], *, required=True) -> dict:
     """Keep retries and older heads, but count the slot once."""
     latest = {}
-    for row in sorted(events, key=lambda event: datetime.fromisoformat(event["captured_at"])):
+    for row in sorted(events, key=event_order):
         if row["reviewer"] == reviewer:
             latest[row["attempt_id"]] = row
     attempts = [

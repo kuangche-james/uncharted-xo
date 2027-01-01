@@ -7,7 +7,7 @@ from pathlib import Path
 
 import diff_cover_cohort as native
 from diff_cover_trial import SOURCE, Unusable, read_hits
-from review_attempts import read_jsonl
+from review_attempts import event_order, read_jsonl
 
 COHORT = "docs/reviews/m6/diff-cover-trial/cohort.json"
 EXAMPLE = "tools/evidence/examples/diff-cover/cohort.json"
@@ -78,6 +78,7 @@ def _recount(root, entry):
     pr = entry["pull_request"]
     folder = (root / COHORT).parent
     attempts = read_jsonl((folder.parent / f"pr-{pr}.attempts.jsonl").read_text())
+    attempts.sort(key=event_order)
     # v2 has one assigned review on each enrolled head and no retries.
     completed = [r for r in attempts if r["pull_request"] == pr and r["status"] == "completed"]
     if (len(completed) != 1 or len(attempts) != 2
