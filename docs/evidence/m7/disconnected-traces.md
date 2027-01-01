@@ -8,16 +8,16 @@ for the separate platform probes.
 
 ## Recorded results
 
-The Codex Cloud run used a clean checkout of [6c39ed8](https://github.com/kuangche-james/uncharted-xo/commit/6c39ed892d907bd4a022ca7fd5744c1093306528).
+The Codex Cloud run used a clean checkout of [cf23e32](https://github.com/kuangche-james/uncharted-xo/commit/cf23e32cb8e2c45f0833164a5d64e9233b27c361).
 A Python audit hook rejected socket operations during capture and API verification.
 The CLI rechecked each bundle in a new process. Its receipt matched the API result
 and GNU sha256sum checked all six files. The temporary bundles were removed.
 
 | Environment | Scenario | Captured at (UTC) | Spans | Events | SHA-256 of checksums.sha256 |
 | --- | --- | --- | ---: | ---: | --- |
-| Codex Cloud | completed | 2027-01-01T09:19:40.263687661Z | 2 | 10 | `777509d5f03470760e4effc2d7da60dd7135ce1beae22f836fba5fe70ca528a5` |
-| Codex Cloud | outage | 2027-01-01T09:19:40.488441632Z | 2 | 8 | `b8dbe0b4a750fad06f9a5ff026c80bdd18c52d1655317972991ce36ed43fd035` |
-| Codex Cloud | quota | 2027-01-01T09:19:40.645459979Z | 2 | 10 | `99d50aa08ea9d5a5e178609c6b190358514a6d9be373aa4cea182f63e16ab306` |
+| Codex Cloud | completed | 2027-01-01T09:23:52.821453759Z | 2 | 10 | `7d0a1b120ea3850ec2ec8de3f488b9852d6996a9e45b83a495a2020f2ccf33db` |
+| Codex Cloud | outage | 2027-01-01T09:23:52.994764176Z | 2 | 8 | `3493091532f3a3609508fa558b7c50b98b5cf502124627d3a49e79e364e8f1c0` |
+| Codex Cloud | quota | 2027-01-01T09:23:53.217392629Z | 2 | 10 | `b42815cf167ffad70120fa626681e37ffa66f19afb79f811ffe8113798579362` |
 
 Claude Code Cloud and Antigravity Remote Agent runs are pending. Tests exercise
 all three platform declarations. A declaration cannot attest where code ran.
@@ -66,7 +66,8 @@ each bundle 30 days from capture. It does not schedule deletion.
 
 [trace_bundle.py](../../../tools/evidence/trace_bundle.py) exposes
 `capture(path, *, platform, revision, scenario="completed")` and `verify(path)`.
-The latter returns the same receipt as `check`. The
+From the repository root, use `from tools.evidence.trace_bundle import capture, verify`.
+The verifier returns the same receipt as `check`. The
 [offline bundle contract](https://github.com/kuangche-james/uncharted-xo/issues/214#issuecomment-8034821980)
 uses seven files.
 
