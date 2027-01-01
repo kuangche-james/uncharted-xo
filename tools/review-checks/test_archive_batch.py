@@ -877,7 +877,7 @@ Please record these three findings in the review archive with verdict_by: "owner
         bad_count = development(312, path=path, changed_files=True)
         report = self.collect(self.one, broken, bad_count)
         self.assertEqual(report["excluded"], {})
-        self.assertIn("PR #311: changed files with unreadable rows: 2", report["errors"])
+        self.assertIn("PR #311: unreadable or repeated changed-file rows: 2", report["errors"])
         self.assertIn("PR #312: incomplete file list", report["errors"])
         self.assertEqual(report["results"][0]["state"], "ready")
 

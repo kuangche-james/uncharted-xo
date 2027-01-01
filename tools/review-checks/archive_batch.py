@@ -97,22 +97,35 @@ def changed_paths(github, n):
     return paths
 
 
+def _usable_path(name):
+    """Git reports relative names, without empty components or directory traversal."""
+    return (
+        isinstance(name, str)
+        and bool(name.strip())
+        and "\0" not in name
+        and all(part not in ("", ".", "..") for part in name.split("/"))
+    )
+
+
 def file_paths(files, expected):
-    """Return usable paths, whether the list is complete, and unreadable row positions."""
-    paths, bad = [], []
+    """Return usable paths, whether the list is complete, and a warning for bad rows."""
+    paths, bad, seen = [], [], set()
     for position, row in enumerate(files, 1):
         if not isinstance(row, dict):
             bad.append(str(position))
             continue
-        names = [row.get("filename")]
+        current = row.get("filename")
+        names = [current]
         if row.get("status") == "renamed" or "previous_filename" in row:
             names.append(row.get("previous_filename"))
-        usable = [name for name in names if isinstance(name, str) and name.strip() and "\0" not in name]
-        if len(usable) != len(names):
+        usable = [name for name in names if _usable_path(name)]
+        if len(usable) != len(names) or current in seen:
             bad.append(str(position))
+        else:
+            seen.add(current)
         paths.extend(usable)
     complete = bool(files) and not bad and type(expected) is int and len(files) == expected
-    warning = "changed files with unreadable rows: " + ", ".join(bad) if bad else None
+    warning = "unreadable or repeated changed-file rows: " + ", ".join(bad) if bad else None
     return paths, complete, warning
 
 

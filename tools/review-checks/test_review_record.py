@@ -335,8 +335,23 @@ class ReviewRecord(unittest.TestCase):
         refresh(hub, 300)
         [run] = hub.runs
         self.assertEqual(run["conclusion"], "success")
-        self.assertIn("unreadable rows: 1, 3", run["output"]["summary"])
+        self.assertIn("Unreadable or repeated changed-file rows: 1, 3", run["output"]["summary"])
         self.assertNotIn("private", str(run["output"]))
+
+    def test_repeated_current_names_do_not_prove_every_file_was_listed(self):
+        hub = development(300, path="docs/reviews/m7/pr-299.jsonl", changed_files=2)
+        hub.files.append(hub.files[0].copy())
+        refresh(hub, 300)
+        [run] = hub.runs
+        self.assertEqual(run["conclusion"], "failure")
+        self.assertIn("complete file list", run["output"]["summary"])
+
+    def test_a_malformed_path_under_the_trial_prefix_cannot_exempt_a_pr(self):
+        hub = development(300, path="docs/reviews/m7/diff-cover-trial/../../../../analytics/workbench.py")
+        refresh(hub, 300)
+        [run] = hub.runs
+        self.assertEqual(run["conclusion"], "failure")
+        self.assertIn("complete file list", run["output"]["summary"])
 
     def test_archive_exemption_requires_a_reliable_file_count(self):
         for count in (True, 1.0, float("nan"), 10**90, 2):

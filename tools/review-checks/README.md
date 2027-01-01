@@ -92,7 +92,7 @@ Each check has the `external_id` `review-checks/v1/<PR number>/<codex, claude, a
 
 `Review record` is advisory on every ready PR, including documentation. It uses the [batch archive](#batch-archive) exclusions for archive-only changes and Dependabot. It checks for a milestone and the same self-review record the archive accepts. A missing, malformed or duplicate record counts as a gap.
 
-An archive-only exemption requires a complete list of changed files with a current name on every row and both names for renames. If only archive paths are visible and the list is incomplete, the check reports the gap. A visible path outside the archive is enough to require the review record. The check identifies unreadable rows by position.
+An archive-only exemption requires a complete list of changed files with a distinct current name on every row and both names for renames. If only archive paths are visible and the list is incomplete, the check reports the gap. A visible path outside the archive is enough to require the review record. The check identifies unreadable or repeated rows by position.
 
 **Hold the findings until every assigned review is released or the owner confirms none will start.** The reminder stays on the check even after merge. After release, publish the [owner account's record](../../docs/reviews/README.md#archive-prs) or, if there were no findings, put `All self-reviews found nothing.` on its own line in the description.
 
