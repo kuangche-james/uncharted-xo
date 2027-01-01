@@ -51,6 +51,24 @@ EVIDENCE_DIR = "docs/evidence/m6"
 MANIFEST_PATH = f"{EVIDENCE_DIR}/manifest.json"
 PULLS_PATH = f"{EVIDENCE_DIR}/pulls.jsonl"
 RECORD_DIRS: dict[int, str] = {4: "docs/reviews/m4", 5: "docs/reviews/m5"}
+# Frozen PRs with attempt records (#407). Each GitHub PR head matched the
+# second parent of its merge commit. Pin both so shallow, offline rebuilds
+# need no Git history and a different merge cannot inherit review credit.
+# PR number -> (merge commit, reviewed branch head at merge)
+MERGE_HEADS = {
+    307: ("9e43504e318b3535f4335843ccb5eddf64cab96c", "5505b8dd0e21f48482bac62a19d2c0c03aafffce"),
+    308: ("360128ed7b257f0fe20271afc4537ec17f8a457d", "8fd7236809f4ef77db6baebea30561e00caa8010"),
+    310: ("3d92c22731e4476c9cc20d3c33c6c177c4498952", "f9e909ffb42cdc1f196af7d8617b832fe7c34e01"),
+    313: ("98a8f7841486aab4db413e55080de70e5e0190ca", "733949eede6492060484fd381b372aebeb562418"),
+    314: ("fdf9fb1f5dcf8bce541d9e5d87433d11c3b06d4f", "6da9d8787858360f363bdb9310d96367dc58ceee"),
+    316: ("383fcfc7e73a0bb5cb6e26f6b45745880d15ddc0", "9ec388e0c4bc2efd94c8501b857fd842c0481ee4"),
+    324: ("5a0e15c16d810e99197063491c5083f63142d57e", "a9298e6c6a0ea6aab2445d8b9aaddbdd523e83c1"),
+    328: ("e7352dbb09c03ebd57a5637ffd9b3a5725792f57", "092ffe8a0b50ab8a41432df5bd9ef9a621963930"),
+    330: ("984530f9de8af46911312d3ddb7fb7a7869e8f35", "0ec3c6722c9a156d6d498bb4874d906986f2765c"),
+    331: ("c3b998d0cbbb574a98d20a267e0d1b44aaf92b26", "d162a0c952f241d9ae84cd1e7a3b34809011c3f5"),
+    335: ("47abfaaf10836500425c70a8a4d2e37d1e95d67b", "83491228b3f01974482100be1ec57ec7bdaf56bd"),
+    339: ("cb3a55627391664458f0273268a80b5119139681", "0f8804d16d95c1f1a9e06f1a54e24bb64665cdfd"),
+}
 M4_LEDGERS: tuple[int, ...] = (
     141, 142, 145, 146, 147, 151, 152, 153, 155, 156, 157, 160, 161, 163,
     164, 165, 166, 171, 172, 174, 176, 177, 178, 181, 188, 190, 196,
@@ -449,6 +467,7 @@ PULL_FIELDS: dict[str, Any] = {
     "base": _is_text,
     "created_at": _is_utc_second,
     "merged_at": lambda v: v is None or _is_utc_second(v),
+    "merge_commit": lambda v: v is None or _matches(SHA40_RE)(v),
     "milestones": _is_history,
     "issues": lambda v: (
         type(v) is list
@@ -803,9 +822,11 @@ def _load_pulls_df(
             unresolved_prs.append(pull["pull_request"])
         created = datetime.fromisoformat(pull["created_at"])
         merged = datetime.fromisoformat(pull["merged_at"])
+        merge, head = MERGE_HEADS.get(pull["pull_request"], (None, None))
         merged_rows.append(
             {
                 "pull_request": pull["pull_request"],
+                "final_head_sha": head if pull["merge_commit"] == merge else None,
                 "milestone": delivered,
                 "carried_over": delivered is not None and origin != delivered,
                 "policy_id": _policy_for(delivered, pull["pull_request"]),
@@ -820,6 +841,7 @@ def _load_pulls_df(
         )
     schema = {
         "pull_request": pl.Int64,
+        "final_head_sha": pl.String,
         "milestone": pl.Int64,
         "carried_over": pl.Boolean,
         "policy_id": pl.String,
@@ -1504,7 +1526,7 @@ def _load_attempt_files(verified: dict[str, bytes]) -> tuple[dict[int, str], pl.
     return attempt_files, pl.DataFrame(event_rows, schema=schema)
 
 
-def _reduce_attempts_df(events_df: pl.DataFrame) -> pl.DataFrame:
+def _reduce_attempts_df(events_df: pl.DataFrame, final_heads: pl.DataFrame) -> pl.DataFrame:
     """Collapse attempt events to one row per distinct attempt_id with PR final head."""
     schema = {
         "pull_request": pl.Int64,
@@ -1525,16 +1547,6 @@ def _reduce_attempts_df(events_df: pl.DataFrame) -> pl.DataFrame:
         return pl.DataFrame([], schema=schema)
 
     ordered = events_df.sort(["pull_request", "captured_at_dt", "status_rank", "row_index"])
-    final_heads = (
-        ordered.filter(
-            pl.col("head_sha").is_not_null()
-            & (~pl.col("head_sha_disputed"))
-            & (~pl.col("status_disputed"))
-            & (~pl.col("status").is_in(["ambiguous", "superseded"]))
-        )
-        .group_by("pull_request", maintain_order=True)
-        .agg(pl.col("head_sha").last().alias("final_head_sha"))
-    )
     reduced = (
         ordered.group_by("attempt_id", maintain_order=True)
         .agg(
@@ -1577,6 +1589,8 @@ def _summarize_attempt_counts(attempts_df: pl.DataFrame) -> dict[str, Any]:
     started = attempts_df.height
     retries = int(attempts_df.filter(pl.col("is_retry")).height)
     completed = int(attempts_df.filter(pl.col("final_status") == "completed").height)
+    # A partial denominator could show 100% even with an unverifiable merge.
+    heads_known = attempts_df["final_head_sha"].null_count() == 0
     completed_final_rows = attempts_df.filter(
         (pl.col("final_status") == "completed") & pl.col("on_final_head")
     )
@@ -1605,19 +1619,21 @@ def _summarize_attempt_counts(attempts_df: pl.DataFrame) -> dict[str, Any]:
         "started": started,
         "retries": retries,
         "completed": completed,
-        "completed_on_final_head": completed_final,
+        "completed_on_final_head": completed_final if heads_known else None,
         "timed_out": timed_out,
-        "made_stale": made_stale,
+        "made_stale": made_stale if heads_known else None,
         "made_stale_superseded": superseded,
-        "made_stale_invalidated_after_completion": invalidated,
+        "made_stale_invalidated_after_completion": invalidated if heads_known else None,
         "assignments_total": assignments_total,
-        "assignments_final_head": assignments_final,
+        "assignments_final_head": assignments_final if heads_known else None,
         "disputed_status_attempts": disputed_status,
         "other_statuses": other,
-        "final_head_completion_rate": _rate(completed_assignments_final, assignments_final),
+        "final_head_completion_rate": (
+            _rate(completed_assignments_final, assignments_final) if heads_known else _rate(None, None)
+        ),
         "attempt_completion_rate": _rate(completed, started),
         "timeout_rate": _rate(timed_out, started),
-        "stale_rate": _rate(made_stale, started),
+        "stale_rate": _rate(made_stale, started) if heads_known else _rate(None, None),
     }
 
 
@@ -1833,9 +1849,10 @@ def _build_trace(
     m4_prs = pulls_df.filter(pl.col("milestone") == 4)["pull_request"].to_list()
     m5_prs = pulls_df.filter(pl.col("milestone") == 5)["pull_request"].to_list()
 
-    stale_df = attempts_df.filter(
-        pl.col("pull_request").is_in(m5_prs) & pl.col("stale_kind").is_not_null()
-    ).sort(["pull_request", "reviewer", "attempt_id"])
+    m5_attempts = attempts_df.filter(pl.col("pull_request").is_in(m5_prs))
+    stale_df = m5_attempts.filter(pl.col("stale_kind").is_not_null()).sort(
+        ["pull_request", "reviewer", "attempt_id"]
+    )
     stale_items = [
         {
             "pull_request": int(row["pull_request"]),
@@ -1889,7 +1906,10 @@ def _build_trace(
     )
     mid_pr = sorted_prs[len(sorted_prs) // 2]["pull_request"] if len(sorted_prs) % 2 == 1 else None
     return {
-        "m5_attempts_made_stale": {"count": len(stale_items), "items": stale_items},
+        "m5_attempts_made_stale": {
+            "count": None if m5_attempts["final_head_sha"].null_count() else len(stale_items),
+            "items": stale_items,
+        },
         "m4_owner_confirmed_defects": {"count": len(confirmed_items), "items": confirmed_items},
         "m4_published_17_code_median": {
             "count": len(sorted_prs),
@@ -2031,11 +2051,15 @@ def build_report(root: Path) -> dict[str, Any]:
     pulls_df, excluded_not_merged, unresolved_prs = _load_pulls_df(verified, manifest)
     pr_files, findings_df = _load_review_files(verified)
     attempt_files, events_df = _load_attempt_files(verified)
-    attempts_df = _reduce_attempts_df(events_df)
+    attempts_df = _reduce_attempts_df(events_df, pulls_df.select("pull_request", "final_head_sha"))
 
     if reference is not None:
         _check_rows(
-            reference, merges=pulls_df, findings=findings_df, events=events_df, attempts=attempts_df
+            reference,
+            merges=pulls_df.drop("final_head_sha"),  # The frozen merges predate the head pins.
+            findings=findings_df,
+            events=events_df,
+            attempts=attempts_df,
         )
 
     milestones_out: list[dict[str, Any]] = []
@@ -2140,6 +2164,9 @@ def build_report(root: Path) -> dict[str, Any]:
         "warnings": [],
     }
     report["warnings"] = _collect_optional_gap_warnings(report, unresolved_prs)
+    unknown_heads = attempts_df.filter(pl.col("final_head_sha").is_null())
+    for pr in sorted(unknown_heads["pull_request"].unique()):
+        report["warnings"].append(f"unknown merge head for PR {pr}")
     return report
 
 
@@ -2219,7 +2246,7 @@ def _worked_trace_bullets(trace: dict[str, Any]) -> list[str]:
             f"median_pr={_fmt_num(med['median_pr'])}, source={med['source_file']}"
         ),
         f"- m4_owner_confirmed_defects: count={conf['count']}",
-        f"- m5_attempts_made_stale: count={stale['count']}",
+        f"- m5_attempts_made_stale: count={_fmt_num(stale['count'])}",
     ]
 
 
@@ -2496,11 +2523,11 @@ def render_markdown(report: dict[str, Any]) -> str:
                     str(rev["started"]),
                     str(rev["retries"]),
                     str(rev["completed"]),
-                    str(rev["completed_on_final_head"]),
+                    _fmt_num(rev["completed_on_final_head"]),
                     str(rev["timed_out"]),
-                    str(rev["made_stale"]),
+                    _fmt_num(rev["made_stale"]),
                     str(rev["made_stale_superseded"]),
-                    str(rev["made_stale_invalidated_after_completion"]),
+                    _fmt_num(rev["made_stale_invalidated_after_completion"]),
                     str(rev["disputed_status_attempts"]),
                     _fmt_rate(rev["final_head_completion_rate"]),
                     _fmt_rate(rev["timeout_rate"]),
@@ -3180,9 +3207,16 @@ def verify_report_agreement(json_text: str, md_text: str) -> list[str]:
             mismatches.append(
                 f"WorkedTrace.confirmed.count: count={conf_tr['count']} len={len(conf_items)}"
             )
-        if stale_tr["count"] != len(stale_items):
+        # With no M5 records the trace is empty. With an unverified merge
+        # it lists known stale attempts but cannot give a complete total.
+        m5_total = next(
+            (m["attempts"]["made_stale"] for m in report["milestones"]
+             if m["milestone"] == 5 and m["attempts"]["observed_files"]),
+            0,
+        )
+        if stale_tr["count"] != m5_total or (m5_total is not None and m5_total != len(stale_items)):
             mismatches.append(
-                f"WorkedTrace.stale.count: count={stale_tr['count']} len={len(stale_items)}"
+                f"WorkedTrace.stale.count: count={stale_tr['count']} M5={m5_total} len={len(stale_items)}"
             )
         if med_tr["count"] != len(med_tr["sorted_prs"]):
             mismatches.append(
@@ -3195,7 +3229,7 @@ def verify_report_agreement(json_text: str, md_text: str) -> list[str]:
                 f"median_pr={_fmt_num(med_tr['median_pr'])}, source={med_tr['source_file']}"
             ),
             f"- m4_owner_confirmed_defects: count={conf_tr['count']}",
-            f"- m5_attempts_made_stale: count={stale_tr['count']}",
+            f"- m5_attempts_made_stale: count={_fmt_num(stale_tr['count'])}",
         ]
         _check_exact_bullets(
             mismatches,
