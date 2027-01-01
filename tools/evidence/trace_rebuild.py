@@ -5,6 +5,7 @@ import shutil
 import signal
 import tempfile
 import time
+from contextlib import ExitStack
 from http.client import HTTPException
 from pathlib import Path
 from subprocess import SubprocessError
@@ -48,15 +49,18 @@ class Retention:
 
     def capture(self, *, diagnostic=False):
         # Only the shorter lifetime is simulated. Never collect diagnostic content.
-        folder = Path(tempfile.mkdtemp(dir=self.root))
-        path = folder / "bundle"
-        receipt = trace_bundle.capture(
-            path, platform=self.platform, revision=self.revision, captured_ns=self.now_ns,
-        )
-        _, payload = trace_bundle.verified_batch(path, now_ns=self.now_ns)
-        trace = _trace_id(json.loads(payload)["resourceSpans"][0])
-        lifetime = 7 * DAY if diagnostic else trace_bundle.LIFETIME
-        self._copies[trace] = (folder, receipt, self.now_ns + lifetime)
+        with ExitStack() as rollback:
+            folder = Path(tempfile.mkdtemp(dir=self.root))
+            rollback.callback(shutil.rmtree, folder)
+            path = folder / "bundle"
+            receipt = trace_bundle.capture(
+                path, platform=self.platform, revision=self.revision, captured_ns=self.now_ns,
+            )
+            _, payload = trace_bundle.verified_batch(path, now_ns=self.now_ns)
+            trace = _trace_id(json.loads(payload)["resourceSpans"][0])
+            lifetime = 7 * DAY if diagnostic else trace_bundle.LIFETIME
+            self._copies[trace] = (folder, receipt, self.now_ns + lifetime)
+            rollback.pop_all()
         return trace
 
     def advance(self, now_ns, *, revoked=(), erased=()):

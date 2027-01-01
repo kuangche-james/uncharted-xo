@@ -52,6 +52,34 @@ class Rebuild(unittest.TestCase):
                                  captured_ns=self.start - 30 * DAY + 1)
         self.assertTrue(path.is_dir())
 
+    def test_failed_capture_removes_only_its_own_directory(self):
+        from unittest.mock import patch
+
+        keep = self.source.capture()
+        before = set(self.root.iterdir())
+        with patch("os.link", side_effect=OSError("disk full")):
+            with self.assertRaisesRegex(OSError, "disk full"):
+                self.source.capture()
+        self.assertEqual(set(self.root.iterdir()), before)
+        self.assertEqual(set(self.source.inventory()), {keep})
+
+    def test_rejected_bundle_leaves_no_copy(self):
+        from unittest.mock import patch
+        import trace_bundle
+
+        capture = trace_bundle.capture
+
+        def damage_bundle(path, **kwargs):
+            receipt = capture(path, **kwargs)
+            (path / "checksums.sha256").unlink()
+            return receipt
+
+        with patch.object(trace_bundle, "capture", damage_bundle):
+            with self.assertRaises(ValueError):
+                self.source.capture()
+        self.assertEqual(list(self.root.iterdir()), [])
+        self.assertEqual(self.source.inventory(), {})
+
     def test_expiry_removes_stopped_copies_at_original_capture_deadlines(self):
         diagnostic = self.source.capture(diagnostic=True)
         old = self.source.capture()
