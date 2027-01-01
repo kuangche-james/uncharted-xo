@@ -487,7 +487,13 @@ def check_submissions(comments, attempts, result, hand_ins=(), *, clean_sources=
             continue
         if not match:
             continue
-        if reference in clean_sources and c["created_at"] == c["updated_at"]:
+        created = c.get("created_at")
+        if (
+            reference in clean_sources
+            and FIELDS["captured_at"](created)
+            and len(created) == 20  # GitHub issue comments use whole UTC seconds.
+            and created == c.get("updated_at")
+        ):
             continue
         if reference not in refs:
             result["problems"].append(

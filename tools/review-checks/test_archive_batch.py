@@ -943,15 +943,55 @@ class Batch(unittest.TestCase):
         receipt = comment(session_result(attempt), id=61)
         h.comments.append(receipt)
         finish(h, "claude", attempt)
-        push_commit(h)
-        receipt.update(body=session_result(attempt, "P1"), updated_at="2030-01-01T12:05:00Z")
-        review(h, "claude")
-        review(h, "codex")
-        mark_merged(h)
+        merge_clean_revision(h)
+        repo = Repository(h, self.two)
+        root = self.folder
+        created = receipt["created_at"]
+        cases = [
+            {"updated_at": created},
+            {"created_at": created},
+            {"created_at": created, "updated_at": "2030-01-01T12:05:00Z"},
+        ]
+        for invalid in (None, "invalid", "2030-02-30T12:00:00Z", "2030-01-01T12:00:00.123Z"):
+            cases.append({"created_at": invalid, "updated_at": invalid})
 
-        report = self.collect(h, write=True)["results"][0]
-        self.assertIn("unmatched submission in comment 61", str(report["problems"]))
-        self.assertFalse(list(self.folder.iterdir()))
+        def assert_reconciliation(mode, times):
+            with patch.dict(receipt, body=session_result(attempt, "P1")):
+                del receipt["created_at"], receipt["updated_at"]
+                receipt.update(times)
+                code, output = self.run_cli(repo, "--milestone", "6", mode)
+            self.assertEqual(code, 1, output)
+            self.assertIn("unmatched submission in comment 61", output)
+            self.assertIn("| Audit | INCOMPLETE |", output)
+            self.assertIn("| Observed majors | 0 |", output)
+
+        for i, times in enumerate(cases):
+            with self.subTest(collection=times):
+                self.folder = root / str(i)
+                folder = self.folder / "m6"
+                folder.mkdir(parents=True)
+                assert_reconciliation("--missing-only", times)
+                self.assertFalse(list(folder.glob("pr-300.*")))
+                self.assertTrue((folder / "pr-301.jsonl").exists())
+
+        self.folder = root
+        folder = root / "m6"
+        folder.mkdir()
+        code, output = self.run_cli(repo, "--milestone", "6", "--missing-only")
+        self.assertEqual(code, 0, output)
+        code, output = self.run_cli(repo, "--milestone", "6", "--audit")
+        self.assertEqual(code, 0, output)
+        self.assertIn("| Audit | PASS |", output)
+        events = batch.rows((folder / "pr-300.attempts.jsonl").read_text())
+        self.assertCountEqual(
+            [e["status"] for e in events if e["attempt_id"] == attempt["attempt"]],
+            ["pending", "superseded"],
+        )
+        saved = {p: p.read_bytes() for p in folder.iterdir()}
+        for times in cases:
+            with self.subTest(audit=times):
+                assert_reconciliation("--audit", times)
+                self.assertEqual({p: p.read_bytes() for p in folder.iterdir()}, saved)
 
     @patch("batch_findings.DECISION_CHANGE", "2030-01-02T00:00:00Z")
     def test_rounds_and_timeout_survive_clean_final_head(self):
