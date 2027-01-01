@@ -1,4 +1,4 @@
-"""Replay a freshly captured synthetic review twice on a disposable host."""
+"""Check repeated or interrupted synthetic trace delivery on a disposable host."""
 
 import argparse
 import hashlib
@@ -33,20 +33,24 @@ def _timestamp(value):
     return isinstance(value, str) and re.fullmatch("[1-9][0-9]{0,19}", value)
 
 
-def _ordered(batch):
-    # V1 has one scope and two spans. Sort lists, never index by ID in a way
-    # that could silently collapse two occurrences of the same event.
+def _scope(resource):
     try:
-        resource, = batch["resourceSpans"]
         resource["resource"]["attributes"].sort(key=itemgetter("key"))
         scope, = resource["scopeSpans"]
-        spans = scope["spans"]
-        if not isinstance(spans, list):
+        if not isinstance(scope["spans"], list):
             raise ValueError
+        return scope
     except (AttributeError, KeyError, TypeError, ValueError):
         raise ValueError("resource") from None
 
-    bad = []
+
+def _ordered(batch):
+    # Sort lists, never index by ID and silently collapse repeated events.
+    resource, = batch["resourceSpans"]
+    return _order_spans(_scope(resource)["spans"], [])
+
+
+def _order_spans(spans, bad):
     for i, span in enumerate(spans, 1):
         if not (
             isinstance(span, dict)
@@ -88,11 +92,31 @@ def reconcile(payload, observed):
     originals = _ordered(expected)
     if not _readable(observed):
         return {"state": "unverifiable"}
-    if len(observed["resourceSpans"]) != 1:
+    if not 1 <= len(observed["resourceSpans"]) <= len(originals):
         return {"state": "partial"}
     try:
         actual = deepcopy(observed)
-        spans = _ordered(actual)
+        groups = actual["resourceSpans"]
+        if len(groups) == 2:
+            # Jaeger v3 can keep one resource group per POST. Keep positions
+            # across both groups even when we must reject the metadata.
+            scopes, bad = [], []
+            for index, group in enumerate(groups, 1):
+                try:
+                    scopes.append(_scope(group))
+                except ValueError:
+                    bad.append(f"resource {index}")
+            combined = [span for scope in scopes for span in scope["spans"]]
+            spans = _order_spans(combined, bad)
+            if any(len(scope["spans"]) != 1 for scope in scopes):
+                return {"state": "partial"}
+            for scope in scopes:
+                scope["spans"] = spans
+            if groups[0] != groups[1]:
+                return {"state": "partial"}
+            groups.pop()
+        else:
+            spans = _ordered(actual)
     except RecursionError:
         return {"state": "unverifiable"}
     except ValueError as exc:
@@ -119,57 +143,144 @@ def reconcile(payload, observed):
     return {"state": "verified", "history": history, "usage": {"tokens": None, "cost_usd": None}}
 
 
-def replay(path, receipt, destination):
-    """Run the two-submit trial once per trace on a private, single-writer destination."""
-    try:
-        verified, payload = trace_bundle.verified_batch(path)
-    except ValueError:
-        return {"state": "failed"}
-    if verified != receipt:
-        return {"state": "failed"}
+def _batch(path, receipt, destination):
+    verified, payload = trace_bundle.verified_batch(path)
+    if receipt != verified:
+        raise ValueError("receipt mismatch")
     spans = _ordered(json.loads(payload))
     trace = spans[0]["traceId"]
-    # One fresh destination per demo. Keep the attempt ledger only as long
-    # as its memory store. Never resume an uncertain write in this exercise.
-    key = (destination.instance, destination.namespace, trace)
-    if any(row["key"] == key for row in destination.ledger):
-        return {"state": "failed"}
     identity = {
-        "version": 1, "key": key, "bundle_id": trace,
+        "version": 1, "key": (destination.instance, destination.namespace, trace), "bundle_id": trace,
         "span_ids": [span["spanId"] for span in spans],
         "bundle_digest": verified["checksums_sha256"],
         "payload_sha256": hashlib.sha256(payload).hexdigest(),
     }
-    attempts = []
-    for attempt in (1, 2):
-        if attempt == 2:
-            try:
-                current, data = trace_bundle.verified_batch(path)
-            except ValueError:
-                return {"state": "failed", "ledger": attempts}
-            if current != verified or data != payload:
-                return {"state": "failed", "ledger": attempts}
-        row = dict(identity, attempt=attempt, state="failed")
-        destination.ledger.append(row)
-        attempts.append(row)
+    attempts = [row for row in destination.ledger if row["key"] == identity["key"]]
+    if any(any(row.get(k) != v for k, v in identity.items()) for row in attempts):
+        raise ValueError("conflicting ledger entry")
+    return payload, identity, attempts
+
+
+def _observe(destination, identity, payload):
+    instance, namespace, trace = identity["key"]
+    try:
+        observed = destination.read(trace)
+    except check.PollError as exc:
+        return {"state": "unverifiable", "observation": str(exc)}, None
+    except (OSError, ValueError):
+        return {"state": "unverifiable"}, None
+    if (instance, namespace) != (destination.instance, destination.namespace):
+        return {"state": "failed"}, None
+    return reconcile(payload, observed), observed
+
+
+def _send(destination, batch, ids):
+    payload, identity, attempts = batch
+    data = payload if ids == set(identity["span_ids"]) else _select(payload, ids)
+    row = dict(identity, attempt=len(attempts) + 1, sent_ids=sorted(ids), state="unverifiable")
+    # Reserve the attempt before sending. Losing the response spends the attempt.
+    destination.ledger.append(row)
+    attempts.append(row)
+    try:
+        destination.submit(data)
+    except TimeoutError:
+        return {"state": "failed", "timed_out": True, "observation": "submission timed out"}
+    except (OSError, ValueError):
+        return {"state": "failed"}
+    result, _ = _observe(destination, identity, payload)
+    row["state"] = result["state"]
+    return result
+
+
+def _send_again(path, receipt, destination, batch, ids):
+    try:
+        if _batch(path, receipt, destination) == batch:
+            return _send(destination, batch, ids)
+    except ValueError:
+        pass
+    return {"state": "failed"}
+
+
+def replay(path, receipt, destination):
+    """Run the two-submit trial once per trace on a private, single-writer destination."""
+    try:
+        batch = _batch(path, receipt, destination)
+    except ValueError:
+        return {"state": "failed"}
+    _, identity, attempts = batch
+    if attempts:
+        return {"state": "failed"}
+    ids = set(identity["span_ids"])
+    result = _send(destination, batch, ids)
+    if result["state"] == "verified":
+        result = _send_again(path, receipt, destination, batch, ids)
+    return result | {"ledger": deepcopy(attempts)}
+
+
+def _loss_report(destination, identity):
+    # A query can lag. Require both proof of non-delivery from the relay
+    # and an exact independent match for the complement of those IDs.
+    confirm = getattr(destination, "confirmed_missing", None)
+    if confirm is None:
+        return set()
+    missing = confirm(identity["bundle_id"])
+    if not isinstance(missing, (set, frozenset)) or not missing.issubset(identity["span_ids"]):
+        raise ValueError("invalid loss report")
+    return missing
+
+
+def _matches_remaining(payload, identity, observed, missing):
+    present = set(identity["span_ids"]) - missing
+    if not present:
+        return observed == {"resourceSpans": []}
+    return reconcile(_select(payload, present), observed)["state"] == "verified"
+
+
+def resume(path, receipt, destination):
+    """Reconcile a pending trace. At most one recovery POST per original trial."""
+    try:
+        batch = _batch(path, receipt, destination)
+    except ValueError:
+        return {"state": "failed"}
+    payload, identity, attempts = batch
+    if not attempts or attempts[-1]["state"] == "verified":
+        return {"state": "failed"}
+    # In the deliberate double-submit trial the first copy can mask a
+    # second POST still in flight. That trial cannot be resumed safely.
+    if attempts[0]["state"] == "verified":
+        return {"state": "unverifiable", "ledger": deepcopy(attempts)}
+    result, observed = _observe(destination, identity, payload)
+    if result["state"] == "partial":
+        attempts[-1]["state"] = "partial"
         try:
-            destination.submit(payload)
-        except TimeoutError:
-            return {"state": "failed", "ledger": attempts, "observation": "submission timed out"}
+            missing = _loss_report(destination, identity)
         except (OSError, ValueError):
-            return {"state": "failed", "ledger": attempts}
-        row["state"] = "unverifiable"
+            return {"state": "unverifiable", "ledger": deepcopy(attempts)}
+        if not missing or not _matches_remaining(payload, identity, observed, missing):
+            return result | {"ledger": deepcopy(attempts)}
+        if len(attempts) >= 2:
+            return result | {"ledger": deepcopy(attempts), "missing_count": len(missing)}
+        result = _send_again(path, receipt, destination, batch, missing)
+    if result["state"] == "verified":
+        # The relay reports current loss, including after an uncertain retry.
         try:
-            observed = destination.read(trace)
-        except check.PollError as exc:
-            return {"state": "unverifiable", "ledger": attempts, "observation": str(exc)}
+            if _loss_report(destination, identity):
+                result = {"state": "partial"}
+            elif _batch(path, receipt, destination) != batch:
+                result = {"state": "failed"}
+            else:
+                result.update(span_count=receipt["span_count"], missing_count=0)
         except (OSError, ValueError):
-            return {"state": "unverifiable", "ledger": attempts}
-        result = reconcile(payload, observed)
-        row["state"] = result["state"]
-        if result["state"] != "verified":
-            break
-    return result | {"ledger": attempts}
+            result = {"state": "unverifiable"}
+    attempts[-1]["state"] = result["state"]
+    return result | {"ledger": deepcopy(attempts)}
+
+
+def _select(payload, ids):
+    batch = json.loads(payload)
+    scope, = batch["resourceSpans"][0]["scopeSpans"]
+    scope["spans"] = [s for s in scope["spans"] if s["spanId"] in ids]
+    return (json.dumps(batch, sort_keys=True, separators=(",", ":")) + "\n").encode()
 
 
 class Jaeger:
@@ -203,6 +314,31 @@ class Jaeger:
         return reply["result"]
 
 
+class InterruptedJaeger(Jaeger):
+    """Controlled relay. Stop after forwarding the root and lose its acknowledgement."""
+
+    def __init__(self, ingest, query, writer, reader):
+        super().__init__(ingest, query, writer, reader)
+        self.dropped = {}
+
+    def submit(self, data):
+        spans = _ordered(json.loads(data))
+        if len(spans) == 1:
+            self.dropped.pop(spans[0]["traceId"], None)
+            return super().submit(data)
+        root, = [span for span in spans if "parentSpanId" not in span]
+        child, = [span for span in spans if "parentSpanId" in span]
+        self.dropped[child["traceId"]] = child["spanId"]
+        super().submit(_select(data, {root["spanId"]}))
+        raise TimeoutError
+
+    def confirmed_missing(self, trace):
+        # The relay can prove the child never left. A missing root could still arrive.
+        if trace in self.dropped:
+            return {self.dropped[trace]}
+        return set()
+
+
 def _unique(pairs):
     obj = dict(pairs)
     if len(obj) != len(pairs):
@@ -220,7 +356,7 @@ def _reply(body):
     return reply
 
 
-def demonstrate(destination, platform, revision):
+def demonstrate(destination, platform, revision, *, interrupt=False):
     """Produce only sanitized measurements. Raw data lives in private tmpfs."""
     receipts = []
     with tempfile.TemporaryDirectory(dir="/dev/shm", prefix="xo-replay-") as root:
@@ -229,6 +365,10 @@ def demonstrate(destination, platform, revision):
             receipt = trace_bundle.capture(path, platform=platform, revision=revision, scenario=scenario)
             start = monotonic()
             result = replay(path, receipt, destination)
+            if interrupt and result.get("timed_out"):
+                result = resume(path, receipt, destination)
+                if result["state"] == "verified" and len(result["ledger"]) != 2:
+                    return {"state": "failed", "scenario": scenario}
             if result["state"] != "verified":
                 failure = {"state": result["state"], "scenario": scenario}
                 for key in ("record", "observation"):
@@ -240,6 +380,8 @@ def demonstrate(destination, platform, revision):
                 events_read=len(result["history"]), terminal=result["history"][-1]["event_type"],
                 replay_ms=round((monotonic() - start) * 1000, 1),
             ))
+            if interrupt:
+                receipts[-1].update(spans_read=result["span_count"], missing_count=result["missing_count"])
     return {"state": "verified", "receipts": receipts}
 
 
@@ -250,6 +392,7 @@ class Command(argparse.ArgumentParser):
 
 def main():
     parser = Command(description=__doc__)
+    parser.add_argument("--interrupt", action="store_true", help="interrupt delivery after the root")
     parser.add_argument("--jaeger", required=True, type=Path)
     parser.add_argument("--platform", required=True, choices=trace_bundle.PLATFORMS)
     parser.add_argument("--revision", required=True)
@@ -259,7 +402,9 @@ def main():
             raise ValueError("invalid revision")
 
         def exercise(ingest, query, writer, reader):
-            return demonstrate(Jaeger(ingest, query, writer, reader), args.platform, args.revision)
+            adapter = InterruptedJaeger if args.interrupt else Jaeger
+            return demonstrate(adapter(ingest, query, writer, reader), args.platform,
+                               args.revision, interrupt=args.interrupt)
 
         for sig in check.SIGNALS:
             signal.signal(sig, check.interrupted)

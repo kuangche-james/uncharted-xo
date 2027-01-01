@@ -1,6 +1,6 @@
 # Review evidence
 
-Seven offline parts, all Python 3.12 and the standard library:
+Eight offline parts, all Python 3.12 and the standard library:
 
 - [Review-attempt records](#review-attempt-records) (#235): the JSONL contract for one review of one PR revision.
 - [Production sample](#production-sample) (#241): the rules for which merges count when the reviewers are judged.
@@ -9,10 +9,9 @@ Seven offline parts, all Python 3.12 and the standard library:
 - [Diff-cover follow-up trial](diff-cover-trial.md) (#341): the procedure, the commands and the cohort of M6's pilot.
 - [Trace capability inventory](#trace-capability-inventory) (#270): offline capability probe, validator and Markdown renderer across the three cloud environments.
 - [Disconnected review traces](../../docs/evidence/m7/disconnected-traces.md) (#271) covers synthetic OTLP capture, local verification and per-platform results.
+- [Trace replay](../../docs/evidence/m7/trace-replay.md) (#273, #274) covers independent readback and recovery after interrupted delivery. The Jaeger runs are opt-in.
 
-[Trace replay](../../docs/evidence/m7/trace-replay.md) (#273) adds an opt-in Jaeger readback check.
-
-Run the tests of all seven from the repository root:
+Run the tests of all eight from the repository root:
 
 ```sh
 python3 -B -m unittest discover -s tools/evidence -v

@@ -124,6 +124,49 @@ that object and the test outcome. No receipt after interruption means no
 verified run. After a forced stop also check for leftover `xo-replay-*`
 folders in `/dev/shm` before reusing the host.
 
+## Recover interrupted delivery
+
+[Issue 274](https://github.com/kuangche-james/uncharted-xo/issues/274) uses
+the same local host and synthetic inputs. Follow the procedure above, adding
+`--interrupt` to the final Python command inside the temporary directory's
+lifetime. Run the offline suite separately from the repository root with
+`python3 -B -m unittest discover -s tools/evidence -p test_trace_replay.py`.
+
+On Codex Cloud at [f9377fb](https://github.com/kuangche-james/uncharted-xo/commit/f9377fb1670b3e9ef45cdbd6d416bb752f84eaee),
+40 offline tests passed. Both modes exited zero on the pinned Jaeger host.
+These are single interrupted runs. Each source contains two spans.
+
+| Scenario | Source events | Events read | Spans read | Missing | Replay ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Completed | 10 | 10 | 2 | 0 | 434.8 |
+| Outage | 8 | 8 | 2 | 0 | 424.8 |
+| Quota | 10 | 10 | 2 | 0 | 449.4 |
+
+A controlled relay forwards the root, withholds the child and drops the
+acknowledgement. The caller sees a timeout. A separate reader must see
+the exact root before the relay can send the child. After that single retry
+the reader must match the whole source, even if Jaeger returns a separate
+resource group for each POST. Resource and scope metadata must agree.
+Only a complete trace earns one history. Usage and cost stay unknown.
+
+Call `resume(path, receipt, destination)` with the original single-writer
+adapter and ledger. A complete read needs no POST. An absent or lagging
+read alone never authorizes one. The optional `confirmed_missing(trace)`
+must report the current set of span IDs the relay knows did not reach
+the store. Remove an ID from that set before forwarding it. Recovery
+checks the report again before awarding credit.
+An ordinary Jaeger query cannot establish that guarantee. Recovery checks
+the remaining spans independently and revalidates the source before sending.
+Both the original request and a retry consume their slots before transmission.
+Later calls can check an uncertain retry without sending again. A verified
+trace cannot earn credit again on the same adapter. If the deliberate
+second full POST is interrupted, the first copy could mask an in-flight
+duplicate. Recovery cannot verify that trial.
+
+The exercise interrupts forwarding inside one disposable session. It cannot
+recover a lost ledger after a process or host restart. No live provider,
+external destination or durable store participates.
+
 ## What the check proves
 
 [replay](../../../tools/evidence/trace_replay.py) accepts the capture path,
@@ -132,8 +175,7 @@ before each POST, including expiry, and sends only the validated bytes.
 The disposable ledger binds both attempts to the destination instance,
 namespace, bundle ID and digest, trace and span IDs and canonical payload
 hash. Reusing a trace in a later call on the same adapter fails closed.
-The ledger lives only as long as the demonstration. Interruption and
-reconciliation before retry belong to [#274](https://github.com/kuangche-james/uncharted-xo/issues/274).
+The ledger lives only as long as the demonstration. Use the [recovery procedure](#recover-interrupted-delivery) for an interrupted trial.
 
 Jaeger 2.23.0 receives OTLP JSON at `POST /v1/traces`. A separate reader
 credential queries `GET /api/v3/traces/{traceID}` after each POST, with a
@@ -145,7 +187,10 @@ end and duration must each agree within 1 ms. Exact event timestamps, IDs,
 predecessors, attributes and counts reconstruct the history by PR, head,
 reviewer, assignment, attempt and finding. A partial history earns no credit.
 
-- **verified** means both queries matched. Only one history is returned.
+- **verified** means both full reads matched in the repeat trial. Recovery
+  needs one complete match after a lost acknowledgement, or a match for
+  the surviving spans followed by a complete match after retry. Conflicting
+  relay evidence prevents credit. Only one history is returned.
 - **partial** means a query exposed a discrepancy such as a missing span.
 - **failed** means a blocking input, submission or host error.
 - **unverifiable** means the reader supplied no independent proof.
