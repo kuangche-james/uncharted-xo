@@ -204,13 +204,13 @@ are caller declarations. The fixture has no native or live overlap data.
 
 [Issue 275](https://github.com/kuangche-james/uncharted-xo/issues/275) tests
 whether a fresh destination can bring back excluded data. On 1 January 2027,
-Codex Cloud ran [40db154](https://github.com/kuangche-james/uncharted-xo/commit/40db154e461b9c59201a560cce2f1996c6330445)
+Codex Cloud ran [210ad28](https://github.com/kuangche-james/uncharted-xo/commit/210ad28e12df69aaba4a452970b6b635c23432e2)
 with Jaeger 2.23.0. Both authenticated queries matched the verified inventory.
 
 | Store | Traces | Spans | Events | Start / stop (ms) | CPU (s) | Peak RSS (KiB) | Storage writes (bytes) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Original | 5 | 10 | 50 | 56 / 8 | 0.85 | 58,540 | 0 |
-| Rebuilt | 1 | 2 | 10 | 103 / 8 | 0.52 | 58,316 | 0 |
+| Original | 5 | 10 | 50 | 57 / 6 | 0.75 | 58,964 | 0 |
+| Rebuilt | 1 | 2 | 10 | 56 / 8 | 0.36 | 57,748 | 0 |
 
 The first host stopped and its in-memory store disappeared before the
 fixture clock advanced. The runner checked the source inventory one
@@ -224,7 +224,10 @@ checked an empty service list before ingestion. After ingestion it queried
 the entire synthetic service through `/api/v3/traces`, including a search
 limit of nine for at most five expected traces. Each returned resource had
 to match one verified OTLP batch under the comparison rules above. Missing,
-extra or duplicate traces fail the exercise.
+extra or duplicate traces fail the exercise. Each host keeps its own
+in-memory delivery ledger. The reader polls for up to five seconds for
+the expected trace count. A discrepancy is `partial`, missing independent
+proof is `unverifiable` and a blocked run is `failed`. None earns credit.
 
 ### Repeat the rebuild
 
