@@ -80,9 +80,11 @@ Three confirmed Majors reached `main` in M7 past Claude as the only reviewer. A 
 | #476 | [#457](https://github.com/kuangche-james/uncharted-xo/pull/457), review tools | Claude | Antigravity, halfway |
 | #477 | [#439](https://github.com/kuangche-james/uncharted-xo/pull/439), review tools | Claude | Antigravity, halfway |
 | #506 | [#494](https://github.com/kuangche-james/uncharted-xo/pull/494), trace replay | Claude | Code review as Major, Claude as P3, both at the close |
-| #499 | [#304](https://github.com/kuangche-james/uncharted-xo/pull/304), review tools | Codex and Antigravity. Claude then missed it on #492. | Antigravity, at the close |
+| #499 | [#304](https://github.com/kuangche-james/uncharted-xo/pull/304), review tools | Codex and Antigravity. Claude then missed it on #457, which rewrote the line, and on #492. | Antigravity, at the close |
 
-Completed PR reviews in M7:
+#510 is also Major, but it is a gap in the whole milestone and came from no single PR.
+
+PR reviews in M7:
 
 | Reviewer on PRs | Started | Completed | Findings | Real |
 | --- | ---: | ---: | ---: | ---: |
