@@ -57,8 +57,9 @@ def _report(github, pull):
     number = pull["number"]
     files = github.pull_request_files(number)
     missing = []
-    if archive_only(file_paths(files)):
-        if files and len(files) == pull["changed_files"]:
+    paths, complete, warning = file_paths(files, pull.get("changed_files"))
+    if archive_only(paths):
+        if complete:
             return None
         # GitHub lists at most 3,000 files. Never infer an exemption from a prefix.
         missing.append("complete file list")
@@ -75,6 +76,8 @@ def _report(github, pull):
         fields.update(status="completed", conclusion="success")
     elif pull["merged"]:
         fields.update(status="completed", conclusion="failure")
+    if warning:
+        output["summary"] += "\n\n" + warning.capitalize()
     output["summary"] += (
         "\n\nHold self-review findings until all assigned reviews are released "
         "or the owner confirms none will start."
