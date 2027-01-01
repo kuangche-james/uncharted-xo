@@ -383,9 +383,14 @@ def _validate_native(native: object) -> None:
         type(upstream) is not str or _UPSTREAM_ISSUE_RE.fullmatch(upstream) is None
     ):
         raise InvalidRecord("observations.native.upstream_reference: invalid reference")
+    if assurance == "declared" and method == "upstream_source" and upstream is None:
+        raise InvalidRecord(
+            "observations.native.upstream_reference: required for upstream_source declared evidence"
+        )
     fields = _require_dict_keys(
         data["fields"], frozenset(NATIVE_FIELDS), "observations.native.fields"
     )
+    any_available = False
     for name in NATIVE_FIELDS:
         path = f"observations.native.fields.{name}"
         entry = _require_dict_keys(fields[name], _NATIVE_FIELD_KEYS, path)
@@ -403,89 +408,76 @@ def _validate_native(native: object) -> None:
             raise InvalidRecord(
                 f"{path}: verified field requires runtime_probe native evidence"
             )
+        if field_assurance in ("declared", "disputed") and method is None:
+            raise InvalidRecord(
+                f"{path}: {field_assurance} field requires parent evidence_method"
+            )
         if status == "unsupported" and field_assurance == "verified" and available is True:
             raise InvalidRecord(
                 f"{path}: cannot mark field available when native status is unsupported"
             )
+        if available is True:
+            any_available = True
+    if status == "supported" and assurance == "verified" and not any_available:
+        raise InvalidRecord(
+            "observations.native: verified supported status requires at least one available field"
+        )
+
+
+def _validate_layer_flags(
+    data: dict,
+    path: str,
+    required_true_keys: tuple[str, ...],
+    *,
+    observation_kind: str | None = None,
+    has_duration: bool = False,
+) -> str:
+    if observation_kind is not None and data["observation_kind"] != observation_kind:
+        raise InvalidRecord(f"{path}.observation_kind: must be {observation_kind}")
+    status = _require_enum(data["status"], CAPABILITY_STATES, f"{path}.status")
+    assurance = _require_enum(data["assurance"], ASSURANCE_LEVELS, f"{path}.assurance")
+    _validate_evidence_method(assurance, data["evidence_method"], path)
+    _validate_status_assurance(status, assurance, path)
+    if observation_kind is not None and (
+        _require_bool(data["backend_independent"], f"{path}.backend_independent")
+        is not True
+    ):
+        raise InvalidRecord(f"{path}.backend_independent: must be true")
+    flags = [_require_bool(data[key], f"{path}.{key}") for key in required_true_keys]
+    if has_duration:
+        _require_duration_ms(data["probe_duration_ms"], f"{path}.probe_duration_ms")
+    if status == "supported" and assurance == "verified" and not all(flags):
+        raise InvalidRecord(
+            f"{path}: verified supported status requires all checks true"
+        )
+    return status
 
 
 def _validate_instrumented(inst: object) -> None:
     data = _require_dict_keys(inst, _INSTRUMENTED_KEYS, "observations.instrumented")
-    if data["observation_kind"] != "instrumented":
-        raise InvalidRecord(
-            "observations.instrumented.observation_kind: must be instrumented"
-        )
-    status = _require_enum(
-        data["status"], CAPABILITY_STATES, "observations.instrumented.status"
+    _validate_layer_flags(
+        data,
+        "observations.instrumented",
+        ("monotonic_clock_ok", "local_otlp_json_roundtrip_ok", "atomic_write_ok"),
+        observation_kind="instrumented",
+        has_duration=True,
     )
-    assurance = _require_enum(
-        data["assurance"], ASSURANCE_LEVELS, "observations.instrumented.assurance"
-    )
-    _validate_evidence_method(
-        assurance, data["evidence_method"], "observations.instrumented"
-    )
-    _validate_status_assurance(status, assurance, "observations.instrumented")
-    if _require_bool(
-        data["backend_independent"], "observations.instrumented.backend_independent"
-    ) is not True:
-        raise InvalidRecord("observations.instrumented.backend_independent: must be true")
-    flags = [
-        _require_bool(data[key], f"observations.instrumented.{key}")
-        for key in (
-            "monotonic_clock_ok",
-            "local_otlp_json_roundtrip_ok",
-            "atomic_write_ok",
-        )
-    ]
-    _require_duration_ms(
-        data["probe_duration_ms"], "observations.instrumented.probe_duration_ms"
-    )
-    if status == "supported" and assurance == "verified" and not all(flags):
-        raise InvalidRecord(
-            "observations.instrumented: verified supported status requires all checks true"
-        )
 
 
 def _validate_synthetic(syn: object) -> None:
     data = _require_dict_keys(syn, _SYNTHETIC_KEYS, "observations.synthetic")
-    if data["observation_kind"] != "synthetic":
-        raise InvalidRecord("observations.synthetic.observation_kind: must be synthetic")
-    status = _require_enum(
-        data["status"], CAPABILITY_STATES, "observations.synthetic.status"
-    )
-    assurance = _require_enum(
-        data["assurance"], ASSURANCE_LEVELS, "observations.synthetic.assurance"
-    )
-    _validate_evidence_method(
-        assurance, data["evidence_method"], "observations.synthetic"
-    )
-    _validate_status_assurance(status, assurance, "observations.synthetic")
-    if _require_bool(
-        data["backend_independent"], "observations.synthetic.backend_independent"
-    ) is not True:
-        raise InvalidRecord("observations.synthetic.backend_independent: must be true")
-    if _require_bool(
-        data["distinct_from_native_and_instrumented"],
-        "observations.synthetic.distinct_from_native_and_instrumented",
-    ) is not True:
-        raise InvalidRecord(
-            "observations.synthetic.distinct_from_native_and_instrumented: must be true"
-        )
-    flags = [
-        _require_bool(data[key], f"observations.synthetic.{key}")
-        for key in (
+    _validate_layer_flags(
+        data,
+        "observations.synthetic",
+        (
+            "distinct_from_native_and_instrumented",
             "root_and_child_linkage_ok",
             "timestamp_precision_ns_ok",
             "allowlist_only_ok",
-        )
-    ]
-    _require_duration_ms(
-        data["probe_duration_ms"], "observations.synthetic.probe_duration_ms"
+        ),
+        observation_kind="synthetic",
+        has_duration=True,
     )
-    if status == "supported" and assurance == "verified" and not all(flags):
-        raise InvalidRecord(
-            "observations.synthetic: verified supported status requires all checks true"
-        )
 
 
 def _expected_fallback_strategy(
@@ -512,25 +504,10 @@ def _validate_fallback(
         _LEVEL_1_KEYS,
         "fallback.level_1_standard_evidence",
     )
-    status = _require_enum(
-        level1["status"], CAPABILITY_STATES, "fallback.level_1_standard_evidence.status"
-    )
-    assurance = _require_enum(
-        level1["assurance"],
-        ASSURANCE_LEVELS,
-        "fallback.level_1_standard_evidence.assurance",
-    )
-    _validate_evidence_method(
-        assurance, level1["evidence_method"], "fallback.level_1_standard_evidence"
-    )
-    _validate_status_assurance(status, assurance, "fallback.level_1_standard_evidence")
-    review_ok = _require_bool(
-        level1["review_attempts_import_ok"],
-        "fallback.level_1_standard_evidence.review_attempts_import_ok",
-    )
-    capture_ok = _require_bool(
-        level1["first_capture_import_ok"],
-        "fallback.level_1_standard_evidence.first_capture_import_ok",
+    status = _validate_layer_flags(
+        level1,
+        "fallback.level_1_standard_evidence",
+        ("review_attempts_import_ok", "first_capture_import_ok"),
     )
     git_ok = _require_bool(
         level1["git_revision_ok"],
@@ -539,10 +516,6 @@ def _validate_fallback(
     if git_ok != has_revision:
         raise InvalidRecord(
             "fallback.level_1_standard_evidence.git_revision_ok: must match tested_revision presence"
-        )
-    if status == "supported" and assurance == "verified" and not (review_ok and capture_ok):
-        raise InvalidRecord(
-            "fallback.level_1_standard_evidence: verified supported status requires imports ok"
         )
     expected = _expected_fallback_strategy(status, instrumented_status)
     if strategy != expected:
@@ -612,13 +585,24 @@ def _minimal_child_env(environ: Mapping[str, str]) -> dict[str, str]:
 
 def _default_distributions() -> Mapping[str, str]:
     found: dict[str, str] = {}
+    seen: set[str] = set()
     for dist in importlib.metadata.distributions():
-        raw_name = dist.metadata["Name"]
-        if not raw_name:
+        try:
+            metadata = dist.metadata
+            if metadata is None:
+                continue
+            raw_name = metadata["Name"]
+            if not raw_name:
+                continue
+            normalized = re.sub(r"[-_.]+", "-", raw_name).lower()
+            if normalized not in ALLOWED_PYTHON_PACKAGES or normalized in seen:
+                continue
+            seen.add(normalized)
+            version = dist.version
+        except (OSError, UnicodeDecodeError, TypeError, ValueError):
             continue
-        normalized = re.sub(r"[-_.]+", "-", raw_name).lower()
-        if normalized in ALLOWED_PYTHON_PACKAGES and dist.version:
-            found[normalized] = dist.version
+        if type(version) is str and _VERSION_RE.fullmatch(version) is not None:
+            found[normalized] = version
     return found
 
 
@@ -635,10 +619,12 @@ def _safe_run(
             env=dict(env),
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=timeout,
             check=False,
         )
-    except (OSError, subprocess.TimeoutExpired):
+    except (OSError, subprocess.TimeoutExpired, UnicodeDecodeError):
         return None
 
 
@@ -693,7 +679,11 @@ def _probe_docker(
         env=clean_env,
         timeout=5,
     )
-    compose_ok = compose_proc is not None and compose_proc.returncode == 0
+    compose_ok = (
+        compose_proc is not None
+        and compose_proc.returncode == 0
+        and bool((compose_proc.stdout or "").strip())
+    )
     return daemon_ok, compose_ok
 
 
@@ -721,65 +711,14 @@ def _self_test_level_1(git_revision_ok: bool) -> dict:
     expires_ts = (clock + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
     try:
         review_mod = _import_sibling("review_attempts")
-        sample = {
-            "schema_version": 1,
-            "event_id": str(uuid.uuid4()),
-            "event_type": "review_attempt",
-            "captured_at": captured_ts,
-            "classification": "operational_metadata",
-            "expires_at": expires_ts,
-            "repository": "kuangche-james/uncharted-xo",
-            "milestone": 7,
-            "issue": 270,
-            "pull_request": 1,
-            "head_sha": "0" * 40,
-            "assignment_id": str(uuid.uuid4()),
-            "reviewer": "claude",
-            "primary_author": "antigravity",
-            "reviewer_contributed": False,
-            "attempt_id": str(uuid.uuid4()),
-            "attempt_number": 1,
-            "retry_of": None,
-            "trigger": "owner_started",
-            "execution_ref": None,
-            "session_id": None,
-            "environment": "cloud_session",
-            "operator_id": None,
-            "model": None,
-            "subscription_basis": "included",
-            "started_at": captured_ts,
-            "ended_at": None,
-            "status": "pending",
-            "major_findings": None,
-            "minor_findings": None,
-            "trivial_findings": None,
-            "input_tokens": None,
-            "cached_tokens": None,
-            "output_tokens": None,
-            "requests": None,
-            "quota_resets_at": None,
-            "provenance": {
-                field: {
-                    "assurance": "declared" if val is not None else "unknown",
-                    "declared": val,
-                    "method": None,
-                    "reference": None,
-                    "verified_at": None,
-                }
-                for field, val in (
-                    ("head_sha", "0" * 40),
-                    ("reviewer", "claude"),
-                    ("primary_author", "antigravity"),
-                    ("reviewer_contributed", False),
-                    ("model", None),
-                    ("subscription_basis", "included"),
-                    ("status", "pending"),
-                )
-            },
-        }
-        serialized = review_mod.write_jsonl([sample])
-        roundtripped = review_mod.read_jsonl(serialized)
-        review_ok = roundtripped == [sample]
+        example_path = (
+            Path(__file__).resolve().parent / "examples" / "review-attempts.v1.jsonl"
+        )
+        example_text = example_path.read_text(encoding="utf-8")
+        roundtripped = review_mod.read_jsonl(example_text)
+        review_ok = bool(roundtripped) and (
+            review_mod.write_jsonl(roundtripped) == example_text
+        )
     except _SELF_TEST_ERRORS:
         review_ok = False
     try:
@@ -1037,7 +976,11 @@ def probe_environment(
     captured_at = _format_utc(now if now is not None else datetime.now(UTC))
     env = os.environ if environ is None else environ
     child_env = _minimal_child_env(env)
-    lookup = shutil.which if which is None else which
+    lookup = (
+        (lambda name: shutil.which(name, path=child_env["PATH"]))
+        if which is None
+        else which
+    )
     dist_lookup = _default_distributions if distributions is None else distributions
     runner = subprocess.run if run_cmd is None else run_cmd
 
@@ -1194,8 +1137,17 @@ def _reject_constant(_token: str) -> None:
 
 
 def _load_one_record(file_path: Path) -> dict:
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+    )
     try:
-        fd = os.open(file_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        fd = os.open(file_path, flags)
+    except PermissionError as exc:
+        raise InvalidRecord("permission denied") from exc
+    except FileNotFoundError as exc:
+        raise InvalidRecord("file disappeared") from exc
     except OSError as exc:
         raise InvalidRecord("not a regular file") from exc
     try:
@@ -1242,13 +1194,22 @@ def load_inventory(directory: Path) -> InventoryResult:
     records: dict[str, dict] = {}
     errors: list[InventoryError] = []
     if folder.is_dir():
-        for file_path in sorted(folder.glob("*.json")):
-            if file_path.name.startswith("."):
-                continue
+        try:
+            with os.scandir(folder) as entries:
+                names = sorted(
+                    entry.name
+                    for entry in entries
+                    if entry.name.endswith(".json") and not entry.name.startswith(".")
+                )
+        except OSError:
+            errors.append(InventoryError(".", "inventory directory unreadable"))
+            names = []
+        for name in names:
+            file_path = folder / name
             try:
                 record = _load_one_record(file_path)
             except InvalidRecord as exc:
-                errors.append(InventoryError(file_path.name, str(exc)))
+                errors.append(InventoryError(name, str(exc)))
                 continue
             records[record["platform"]] = record
     missing = tuple(platform for platform in PLATFORMS if platform not in records)
@@ -1282,7 +1243,13 @@ def _short_rev(rev: str | None) -> str:
 
 
 def _escape_md_cell(text: str) -> str:
-    return text.replace("\\", "\\\\").replace("|", "\\|").replace("`", "'").replace("\n", " ")
+    return (
+        text.replace("\\", "\\\\")
+        .replace("|", "\\|")
+        .replace("`", "'")
+        .replace("\r", " ")
+        .replace("\n", " ")
+    )
 
 
 def _yes_no(value: bool) -> str:
@@ -1391,11 +1358,15 @@ def render_markdown(inventory: InventoryResult) -> str:
             if rec["working_tree_clean"] is None
             else ("clean" if rec["working_tree_clean"] else "dirty")
         )
-        otel_found = [k for k, v in sig["otel_env_present"].items() if v]
-        platform_found = [k for k, v in sig["platform_env_present"].items() if v]
-        tools_found = [k for k, v in sig["tools_present"].items() if v]
+        otel_found = [k for k in sorted(sig["otel_env_present"]) if sig["otel_env_present"][k]]
+        platform_found = [
+            k for k in sorted(sig["platform_env_present"]) if sig["platform_env_present"][k]
+        ]
+        tools_found = [k for k in sorted(sig["tools_present"]) if sig["tools_present"][k]]
         pkgs_found = [
-            f"`{k}=={v}`" for k, v in sig["python_packages"].items() if v is not None
+            f"`{k}=={sig['python_packages'][k]}`"
+            for k in sorted(sig["python_packages"])
+            if sig["python_packages"][k] is not None
         ]
         upstream_ref = native["upstream_reference"]
         upstream_cell = f"[{upstream_ref}]({upstream_ref})" if upstream_ref else "none"
@@ -1481,9 +1452,30 @@ def render_markdown(inventory: InventoryResult) -> str:
             "- **No active native probe:** No provider-CLI or live-session telemetry capture was attempted, even where `claude` or `codex` CLIs are installed; native fields stay `unknown` until directly verified in [#271](https://github.com/kuangche-james/uncharted-xo/issues/271)+.",
             "- **Platform label provenance:** When no allowlisted platform env marker is present (for example `codex_cloud`), platform identity is caller-declared via `--platform`.",
             "- **Standard-field bundle scope:** Per-platform inventory of full #226 bundle metadata (`identity`, `role`, `issue`, `PR`, `GitHub references`, `tests`, `review outcomes`) and disk-exported OTLP bundles is deferred to [#271](https://github.com/kuangche-james/uncharted-xo/issues/271); CI and unit-test verification links live on [#270](https://github.com/kuangche-james/uncharted-xo/issues/270) and the corresponding PR.",
-            "",
         ]
     )
+    pre_hardening_revs = {
+        "b63205862125fea268c32d91f28ee086c27370a6",
+        "67cc5b976e418e9cb1bfb82c93c7784040bc176f",
+        "66c46e298a78395f4f8d8c2e1c6eeb3cac271199",
+    }
+    older = [
+        PLATFORM_LABELS[p]
+        for p in PLATFORMS
+        if p in inventory.records
+        and inventory.records[p]["tested_revision"] in pre_hardening_revs
+    ]
+    if older:
+        joined_older = ", ".join(older)
+        lines.append(
+            f"- **Probe code version skew:** {joined_older} ran on probe code from "
+            f"{_short_rev('b63205862125fea268c32d91f28ee086c27370a6')} prior to "
+            f"{_short_rev('71d1b0752054d2f1f58e56a23fb89571510c4565')}: those runs "
+            "checked `review_attempts` import callability (without a JSONL round-trip) "
+            "and hardcoded `distinct_from_native_and_instrumented` (without checking "
+            "resource/span attributes). Re-run on current `HEAD` for full parity."
+        )
+    lines.append("")
     return "\n".join(lines)
 
 
@@ -1530,6 +1522,11 @@ def main(argv: list[str] | None = None) -> int:
             sys.stdout.write(json.dumps(record, indent=2, sort_keys=True) + "\n")
         return 0
 
+    # Refuse missing directories before scanning so render avoids TOCTOU and never overwrites a good report.
+    if args.command == "render" and not args.directory.is_dir():
+        sys.stderr.write("inventory directory not found\n")
+        return 1
+
     inventory = load_inventory(args.directory)
     if args.command == "check":
         failed = False
@@ -1550,13 +1547,12 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 0
 
-    # Refuse missing directories or errored batches so render never overwrites a good report.
-    if not args.directory.is_dir():
-        sys.stderr.write("inventory directory not found\n")
-        return 1
     if inventory.errors:
         for err in inventory.errors:
             sys.stderr.write(f"{err.filename}: {err.reason}\n")
+        return 1
+    if not inventory.records:
+        sys.stderr.write("no valid capability records found\n")
         return 1
     markdown = render_markdown(inventory)
     if args.output is not None:

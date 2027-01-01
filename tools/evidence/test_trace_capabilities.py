@@ -342,6 +342,39 @@ class ValidateRecordTests(unittest.TestCase):
         }
         tc.validate_record(runtime_verified_field)
 
+        declared_field_no_parent_method = _valid_record()
+        declared_field_no_parent_method["observations"]["native"]["fields"][
+            "trace_id"
+        ] = {"available": True, "assurance": "declared"}
+        with self.assertRaisesRegex(tc.InvalidRecord, "native.fields.trace_id"):
+            tc.validate_record(declared_field_no_parent_method)
+
+        disputed_field_no_parent_method = _valid_record()
+        disputed_field_no_parent_method["observations"]["native"]["fields"][
+            "trace_id"
+        ] = {"available": None, "assurance": "disputed"}
+        with self.assertRaisesRegex(tc.InvalidRecord, "native.fields.trace_id"):
+            tc.validate_record(disputed_field_no_parent_method)
+
+        supported_no_available = _valid_record()
+        supported_no_available["observations"]["native"]["status"] = "supported"
+        supported_no_available["observations"]["native"]["assurance"] = "verified"
+        supported_no_available["observations"]["native"]["evidence_method"] = (
+            "runtime_probe"
+        )
+        with self.assertRaisesRegex(tc.InvalidRecord, "at least one available field"):
+            tc.validate_record(supported_no_available)
+
+        declared_no_upstream_ref = _valid_record()
+        declared_no_upstream_ref["observations"]["native"]["status"] = "unknown"
+        declared_no_upstream_ref["observations"]["native"]["assurance"] = "declared"
+        declared_no_upstream_ref["observations"]["native"]["evidence_method"] = (
+            "upstream_source"
+        )
+        declared_no_upstream_ref["observations"]["native"]["upstream_reference"] = None
+        with self.assertRaisesRegex(tc.InvalidRecord, "upstream_reference"):
+            tc.validate_record(declared_no_upstream_ref)
+
     def test_enforces_instrumented_synthetic_and_fallback_invariants(self) -> None:
         for bad_dur in (
             True,
@@ -808,6 +841,136 @@ class ProbeEnvironmentTests(unittest.TestCase):
         self.assertFalse(synthetic["distinct_from_native_and_instrumented"])
         self.assertEqual(synthetic["status"], "unsupported")
 
+    def test_default_distributions_isolates_corrupt_preserves_first_and_filters_versions(
+        self,
+    ) -> None:
+        class _BrokenDist:
+            @property
+            def metadata(self):
+                raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad")
+
+            @property
+            def version(self):
+                return "1.0.0"
+
+        class _NoneMetaDist:
+            metadata = None
+            version = "1.0.0"
+
+        class _FakeDist:
+            def __init__(self, name: str, version: str) -> None:
+                self.metadata = {"Name": name}
+                self.version = version
+
+        fake_dists = [
+            _BrokenDist(),
+            _NoneMetaDist(),
+            _FakeDist("opentelemetry-api", "1.45.2"),
+            _FakeDist("opentelemetry-api", "1.20.0"),
+            _FakeDist("opentelemetry-sdk", "1.0.0+dev." + "a" * 40),
+            _FakeDist("opentelemetry-sdk", "1.0.0"),
+        ]
+        with mock.patch.object(
+            tc.importlib.metadata, "distributions", return_value=fake_dists
+        ):
+            found = tc._default_distributions()
+        self.assertEqual(found, {"opentelemetry-api": "1.45.2"})
+
+    def test_non_utf8_subprocess_output_and_environ_path_lookup(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp, "repo")
+            repo.mkdir()
+            self._init_repo(repo)
+            bad_file = os.path.join(os.fsencode(repo), b"bad\xffname")
+            with open(bad_file, "wb") as handle:
+                handle.write(b"x\n")
+            clean_env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            subprocess.run(
+                ["git", "config", "core.quotepath", "false"],
+                cwd=repo,
+                env=clean_env,
+                check=True,
+            )
+            record = tc.probe_environment(
+                "codex_cloud",
+                repo_root=repo,
+                now=datetime(2026, 12, 31, 3, 0, 0, tzinfo=UTC),
+                environ={"PATH": os.environ.get("PATH", "")},
+                distributions=dict,
+            )
+            tc.validate_record(record)
+            self.assertFalse(record["working_tree_clean"])
+
+            no_path_record = tc.probe_environment(
+                "codex_cloud",
+                repo_root=repo,
+                now=datetime(2026, 12, 31, 3, 0, 0, tzinfo=UTC),
+                environ={"PATH": ""},
+                distributions=dict,
+            )
+            tc.validate_record(no_path_record)
+            self.assertFalse(no_path_record["signals"]["tools_present"]["git"])
+
+            def raise_decode(*_args, **_kwargs):
+                raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad")
+
+            self.assertIsNone(
+                tc._safe_run(raise_decode, ["git"], env={"LC_ALL": "C"}, timeout=5)
+            )
+
+    def test_empty_compose_partial_git_and_failed_synthetic_probe(self) -> None:
+        sha = "b" * 40
+
+        def fake_run(cmd, **_kwargs):
+            if cmd[0] == "docker" and "info" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+            if cmd[0] == "docker" and "compose" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, stdout="   \n", stderr="")
+            if cmd[0] == "git" and "rev-parse" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, stdout=sha + "\n", stderr="")
+            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="failed")
+
+        real_make_payload = tc._make_otlp_payload
+
+        def bad_resource_payload(spans: list[dict], observation_kind: str) -> dict:
+            payload = real_make_payload(spans, observation_kind)
+            payload["resourceSpans"][0]["resource"]["attributes"] = [
+                {
+                    "key": "uncharted_xo.observation_kind",
+                    "value": {"stringValue": "native"},
+                }
+            ]
+            return payload
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(
+                tc, "_make_otlp_payload", side_effect=bad_resource_payload
+            ),
+        ):
+            record = tc.probe_environment(
+                "codex_cloud",
+                repo_root=Path(tmp),
+                now=datetime(2026, 12, 31, 3, 0, 0, tzinfo=UTC),
+                environ={},
+                which=lambda name: f"/bin/{name}" if name in ("git", "docker") else None,
+                distributions=dict,
+                run_cmd=fake_run,
+            )
+
+        tc.validate_record(record)
+        self.assertFalse(record["runtime"]["docker_daemon_reachable"])
+        self.assertFalse(record["runtime"]["docker_compose_present"])
+        self.assertEqual(record["tested_revision"], sha)
+        self.assertIsNone(record["working_tree_clean"])
+        self.assertTrue(
+            record["fallback"]["level_1_standard_evidence"]["git_revision_ok"]
+        )
+        self.assertEqual(record["observations"]["synthetic"]["status"], "unsupported")
+        self.assertFalse(
+            record["observations"]["synthetic"]["distinct_from_native_and_instrumented"]
+        )
+
 
 class InventoryAndRenderTests(unittest.TestCase):
     def test_write_record_fsync_order(self) -> None:
@@ -1027,6 +1190,131 @@ class InventoryAndRenderTests(unittest.TestCase):
         self.assertIn("probe_duration_ms", result.errors[0].reason)
         self.assertEqual(result.missing_platforms, ("codex_cloud",))
 
+    def test_load_inventory_handles_fifo_dir_infinity_and_unreadable_entries(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            inv = Path(tmp, "inv")
+            inv.mkdir()
+            tc.write_record(
+                inv / "antigravity_remote_agent.json",
+                _valid_record("antigravity_remote_agent"),
+            )
+            (inv / "dir.json").mkdir()
+            inf_rec = _valid_record("codex_cloud")
+            inf_rec["observations"]["synthetic"]["probe_duration_ms"] = "INF_MARKER"
+            (inv / "inf.json").write_text(
+                json.dumps(inf_rec).replace('"INF_MARKER"', "Infinity"),
+                encoding="utf-8",
+            )
+            neg_inf = json.dumps(inf_rec).replace('"INF_MARKER"', "-Infinity")
+            (inv / "neginf.json").write_text(neg_inf, encoding="utf-8")
+            expected = {"dir.json", "inf.json", "neginf.json"}
+            if hasattr(os, "mkfifo"):
+                os.mkfifo(inv / "fifo.json")
+                expected.add("fifo.json")
+
+            unreadable_file = inv / "unreadable.json"
+            check_perms = hasattr(os, "geteuid") and os.geteuid() != 0
+            if check_perms:
+                unreadable_file.write_text("SECRET_NO_PERM", encoding="utf-8")
+                unreadable_file.chmod(0o000)
+                expected.add("unreadable.json")
+            try:
+                result = tc.load_inventory(inv)
+            finally:
+                if check_perms:
+                    unreadable_file.chmod(0o600)
+
+            self.assertEqual(list(result.records.keys()), ["antigravity_remote_agent"])
+            by_name = {err.filename: err.reason for err in result.errors}
+            self.assertEqual(set(by_name), expected)
+            if check_perms:
+                self.assertEqual(by_name["unreadable.json"], "permission denied")
+            if "fifo.json" in expected:
+                self.assertEqual(by_name["fifo.json"], "not a regular file")
+
+            if check_perms:
+                locked = Path(tmp, "locked")
+                locked.mkdir()
+                locked.chmod(0o000)
+                try:
+                    locked_result = tc.load_inventory(locked)
+                finally:
+                    locked.chmod(0o700)
+                self.assertEqual(locked_result.records, {})
+                self.assertEqual(
+                    locked_result.errors,
+                    [tc.InventoryError(".", "inventory directory unreadable")],
+                )
+
+    def test_write_record_cleans_temp_on_replace_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp, "antigravity_remote_agent.json")
+            target.write_text("EXISTING\n", encoding="utf-8")
+            with (
+                mock.patch.object(
+                    tc.os, "replace", side_effect=OSError("disk full")
+                ),
+                self.assertRaisesRegex(OSError, "disk full"),
+            ):
+                tc.write_record(target, _valid_record("antigravity_remote_agent"))
+            self.assertEqual(target.read_text(encoding="utf-8"), "EXISTING\n")
+            self.assertEqual(list(Path(tmp).glob("*.tmp")), [])
+
+    def test_render_markdown_sorts_signal_keys_and_notes_pre_hardening_revisions(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            in_mem = tc.probe_environment(
+                "antigravity_remote_agent",
+                repo_root=Path(tmp),
+                now=datetime(2026, 12, 31, 3, 0, 0, tzinfo=UTC),
+                environ={},
+                which=lambda name: (
+                    f"/bin/{name}" if name in ("python3", "git", "docker", "uv") else None
+                ),
+                distributions=lambda: {
+                    "opentelemetry-api": "1.45.2",
+                    "google-antigravity": "0.1.0",
+                },
+                run_cmd=lambda cmd, **_kw: subprocess.CompletedProcess(
+                    cmd, 0, stdout="ok\n", stderr=""
+                ),
+            )
+            path = Path(tmp, "antigravity_remote_agent.json")
+            tc.write_record(path, in_mem)
+            loaded = tc.load_inventory(Path(tmp)).records["antigravity_remote_agent"]
+
+        md_mem = tc.render_markdown(
+            tc.InventoryResult(
+                records={"antigravity_remote_agent": in_mem},
+                errors=[],
+                missing_platforms=("claude_code_cloud", "codex_cloud"),
+            )
+        )
+        md_loaded = tc.render_markdown(
+            tc.InventoryResult(
+                records={"antigravity_remote_agent": loaded},
+                errors=[],
+                missing_platforms=("claude_code_cloud", "codex_cloud"),
+            )
+        )
+        self.assertEqual(md_mem, md_loaded)
+        self.assertNotIn("Probe code version skew", md_mem)
+
+        older = _valid_record("codex_cloud")
+        older["tested_revision"] = "66c46e298a78395f4f8d8c2e1c6eeb3cac271199"
+        md_skew = tc.render_markdown(
+            tc.InventoryResult(
+                records={"codex_cloud": older},
+                errors=[],
+                missing_platforms=("claude_code_cloud", "antigravity_remote_agent"),
+            )
+        )
+        self.assertIn("Probe code version skew", md_skew)
+        self.assertIn("Codex Cloud", md_skew)
+
 
 class CliTests(unittest.TestCase):
     SCRIPT = Path(__file__).with_name("trace_capabilities.py")
@@ -1119,6 +1407,25 @@ class CliTests(unittest.TestCase):
             self.assertEqual(missing_render.returncode, 1)
             self.assertIn("not found", missing_render.stderr)
             self.assertEqual(md_path.read_text(encoding="utf-8"), prev_md)
+
+            empty_render = self._run_cli("render", str(empty), "--output", str(md_path))
+            self.assertEqual(empty_render.returncode, 1)
+            self.assertIn("no valid capability records", empty_render.stderr)
+            self.assertEqual(md_path.read_text(encoding="utf-8"), prev_md)
+
+            if hasattr(os, "geteuid") and os.geteuid() != 0:
+                locked = Path(tmp, "locked")
+                locked.mkdir()
+                locked.chmod(0o000)
+                try:
+                    locked_render = self._run_cli(
+                        "render", str(locked), "--output", str(md_path)
+                    )
+                finally:
+                    locked.chmod(0o700)
+                self.assertEqual(locked_render.returncode, 1)
+                self.assertIn("unreadable", locked_render.stderr)
+                self.assertEqual(md_path.read_text(encoding="utf-8"), prev_md)
 
             after = {p: p.read_bytes() for p in caller_git.rglob("*") if p.is_file()}
             self.assertEqual(before, after)
