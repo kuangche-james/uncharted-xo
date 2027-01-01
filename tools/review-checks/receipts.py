@@ -11,6 +11,7 @@ from datetime import datetime
 from itertools import pairwise
 
 from attempts import LIMIT, ROUTE, deadline, elapsed, record_of
+from review_attempts import UTC
 
 CODEX = "chatgpt-codex-connector[bot]"
 # Google Antigravity for GitHub, observed on PR #308. A display name can be copied.
@@ -148,17 +149,54 @@ def _about(receipt: dict, head_sha: str) -> str | None:
     return None
 
 
+def _original_findings(github, number, identifier, problems):
+    """Match inline comments before parsing so a damaged row cannot hide a sibling."""
+    comments = []
+    for position, comment in enumerate(github.pull_request_comments(number), 1):
+        parent = comment.get("pull_request_review_id") if isinstance(comment, dict) else None
+        if type(parent) is not int or not 0 < parent < 2**63:
+            problems.append(f"Unreadable inline comment at position {position} on PR {number}.")
+            continue
+        if parent != identifier:
+            continue
+        line, original = comment.get("line"), comment.get("original_line")
+        if any(type(n) is not int or n <= 0 for n in (line, original) if n is not None):
+            return None
+        # A push can move the current line. Compare the reviewed revision.
+        comments.append(dict(comment, line=original or line))
+    try:
+        return _codex_findings(comments)
+    except (KeyError, TypeError):
+        return None
+
+
 def unsealed_findings(github, record, summary, problems):
     """Only native reviews carry inline findings. An unsealed upload proves nothing."""
+    if record["reviewer"] != "codex" or not record["started_at"]:
+        return
     routes = ROUTE.findall(summary)
-    if len(routes) != 1 or record["reviewer"] != "codex" or not record["started_at"]:
+    route = routes[0] if len(routes) == 1 else ""
+    if route == "session":
         return
-    route, _, chosen = routes[0].partition(" ")
-    if route not in ("codex_github", "accepted"):
+    chosen = route.partition(" ")[2]
+    if route != "codex_github" and not re.fullmatch(
+        r"accepted (issue_comment|pull_request_review)/[1-9][0-9]{0,18}", route
+    ):
+        problems.append(f"Unreadable route for attempt {record['attempt_id']}.")
         return
+    if chosen.startswith("issue_comment/"):
+        return
+    started = datetime.fromisoformat(record["started_at"])
+    ended = datetime.fromisoformat(record["ended_at"])
     number, head = record["pull_request"], record["head_sha"]
     for position, review in enumerate(github.pull_request_reviews(number), 1):
         try:
+            identifier = review["id"]
+            if type(identifier) is not int or not 0 < identifier < 2**63:
+                raise ValueError
+            reference = f"pull_request_review/{identifier}"
+            if chosen and reference != chosen:
+                continue
             login = review["user"]["login"]
             if not isinstance(login, str) or not login.strip():
                 raise ValueError
@@ -169,37 +207,16 @@ def unsealed_findings(github, record, summary, problems):
                 raise ValueError
             if MARKER not in body or _about({"body": body, "commit": commit}, head):
                 continue
-            identifier = review["id"]
-            if type(identifier) is not int or not 0 < identifier < 2**63:
-                raise ValueError
-            reference = f"pull_request_review/{identifier}"
             at = review["submitted_at"]
-            if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", at):
+            if not UTC.fullmatch(at):
                 raise ValueError
-            datetime.fromisoformat(at)
-            if route == "accepted":
-                if reference != chosen:
-                    continue
-            elif not record["started_at"] <= at <= min(deadline(record), record["ended_at"]):
+            submitted = datetime.fromisoformat(at)
+            if not chosen and not (started <= submitted <= ended and submitted - started <= LIMIT):
                 continue
         except (KeyError, TypeError, ValueError):
             problems.append(f"Unreadable review at position {position} on PR {number}.")
             continue
-        comments = github.review_comments(number, identifier)
-        try:
-            if any(
-                type(line) is not int or line <= 0
-                for comment in comments
-                for line in (comment.get("line"), comment.get("original_line"))
-                if line is not None
-            ):
-                raise ValueError
-            # A push can move the current line. Compare the reviewed revision.
-            findings = _codex_findings([
-                dict(c, line=c.get("original_line") or c.get("line")) for c in comments
-            ])
-        except (KeyError, TypeError, ValueError, AttributeError):
-            findings = None
+        findings = _original_findings(github, number, identifier, problems)
         if not findings:
             # A partial review cannot be compared with a released retry.
             problems.append(f"Reconcile unreadable findings at {reference}.")

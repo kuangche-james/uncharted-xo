@@ -137,8 +137,8 @@ class Repository:
     def pull_request_reviews(self, n):
         return self.hubs[n].pull_request_reviews(n)
 
-    def review_comments(self, n, review_id):
-        return self.hubs[n].review_comments(n, review_id)
+    def pull_request_comments(self, n):
+        return self.hubs[n].pull_request_comments(n)
 
     def artifact_names(self, prefix):
         return [name for h in self.hubs.values() for name in h.artifact_names(prefix)]
@@ -673,6 +673,50 @@ class Batch(unittest.TestCase):
         problems = str(self.collect(h)["results"][0]["problems"])
         self.assertIn("missing start artifact", problems)
         self.assertIn("pull_request_review/81", problems)
+
+    def interrupted_request(self):
+        h = assigned()
+        attempt = begin(h, "@codex review")
+        h.clock += timedelta(minutes=5)
+        h.reviews.append(finding_receipt("P3"))
+        finish_after_push(h)
+        check = next(r for r in h.runs if r["head_sha"] == HEAD and r["name"] == "Review: Codex")
+        return h, check["output"], attempt["attempt"]
+
+    def test_unreadable_route_cannot_clear_an_unsealed_request(self):
+        h, output, attempt = self.interrupted_request()
+        route = "- Route: `codex_github`"
+        for summary in (None, "unknown", "- Route: `codex_githu`", route + "\n" + route):
+            with self.subTest(summary=summary):
+                output["summary"] = summary
+                problems = str(self.collect(h)["results"][0]["problems"])
+                self.assertIn("route", problems)
+                self.assertIn(attempt, problems)
+
+    def test_interrupted_acceptance_of_issue_comment_needs_no_native_reviews(self):
+        h = assigned()
+        begin(h, "/accept-review codex issue_comment/88")
+        finish_after_push(h)
+        with patch.object(h, "pull_request_reviews", side_effect=OSError):
+            self.assert_archivable(h)
+
+    def test_attempt_ending_a_fraction_after_the_receipt_includes_it(self):
+        h, output, _ = self.interrupted_request()
+        output["text"] = output["text"].replace("12:05:05Z", "12:05:00.100Z")
+        problems = str(self.collect(h)["results"][0]["problems"])
+        self.assertIn("pull_request_review/81", problems)
+
+    def test_bad_inline_parent_does_not_hide_another_public_finding(self):
+        h, _, _ = self.interrupted_request()
+        valid = dict(h.reviews[0]["comments"][0], pull_request_review_id=81)
+        for bad in (None, {}, {"pull_request_review_id": "81"}, {"pull_request_review_id": 2**100}):
+            source = batch.BatchGitHub("fixture", "")
+            with self.subTest(bad=bad), patch.object(
+                source, "_pages", return_value=[bad, valid]
+            ), patch.object(h, "pull_request_comments", source.pull_request_comments):
+                problems = str(self.collect(h)["results"][0]["problems"])
+                self.assertIn("comment at position 1", problems)
+                self.assertIn("pull_request_review/81", problems)
 
     def test_native_finding_posted_before_supersession_needs_reconciliation(self):
         h = assigned()
