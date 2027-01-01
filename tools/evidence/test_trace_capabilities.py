@@ -1474,6 +1474,13 @@ class CliTests(unittest.TestCase):
                 self.assertIn("unreadable", locked_child_render.stderr)
                 self.assertEqual(md_path.read_text(encoding="utf-8"), prev_md)
 
+            plain_file = Path(tmp, "not_a_dir.txt")
+            plain_file.write_text("x\n", encoding="utf-8")
+            file_render = self._run_cli("render", str(plain_file), "--output", str(md_path))
+            self.assertEqual(file_render.returncode, 1)
+            self.assertIn("unreadable", file_render.stderr)
+            self.assertEqual(md_path.read_text(encoding="utf-8"), prev_md)
+
             after = {p: p.read_bytes() for p in caller_git.rglob("*") if p.is_file()}
             self.assertEqual(before, after)
 

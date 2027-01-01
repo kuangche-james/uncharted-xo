@@ -1527,12 +1527,15 @@ def main(argv: list[str] | None = None) -> int:
     # Refuse missing or unreadable directories before scanning so render avoids TOCTOU and never overwrites a good report.
     if args.command == "render":
         try:
-            is_dir = args.directory.is_dir()
+            info = os.stat(args.directory)
+        except FileNotFoundError:
+            sys.stderr.write("inventory directory not found\n")
+            return 1
         except OSError:
             sys.stderr.write("inventory directory unreadable\n")
             return 1
-        if not is_dir:
-            sys.stderr.write("inventory directory not found\n")
+        if not stat.S_ISDIR(info.st_mode):
+            sys.stderr.write("inventory directory unreadable\n")
             return 1
 
     inventory = load_inventory(args.directory)
