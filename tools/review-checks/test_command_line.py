@@ -4,6 +4,7 @@ import io
 import json
 import os
 import tempfile
+import threading
 import unittest
 from contextlib import redirect_stdout
 from datetime import timedelta
@@ -12,7 +13,7 @@ from unittest import mock
 
 import publisher
 from attempts import SEALED, record_of
-from test_publisher import SECRET, assigned, check, comment, posted, request, result
+from test_publisher import PUSHED, SECRET, assigned, check, comment, posted, request, result
 from test_receipts import clean_receipt, session_result
 
 
@@ -119,19 +120,59 @@ class LaggingChecks(PublishJob):
             self.run_command(job, "wait", "result")
         self.assertFalse((self.folder / "result").exists())
 
-    def test_a_started_review_can_reach_its_deadline_during_the_last_sleep(self):
+    def test_the_job_interrupts_a_blocked_lookup(self):
         self.hub = assigned(author="claude")
-        job = self.start_job("/start-review antigravity")
+        body = session_result({"attempt": "antigravity"})
+        job = self.start_job(body)
+
+        def blocked(number):
+            threading.Event().wait(2)
+            self.fail("The listing returned without being interrupted")
+
+        self.hub.issue_comments = blocked
+        with mock.patch.object(publisher, "LOOKUP_BUDGET", 0.1):
+            with self.assertRaisesRegex(SystemExit, "deadline"):
+                self.run_command(job, "wait", "result")
+        self.assertFalse((self.folder / "result").exists())
+
+    def wait_to_deadline(self, job, last_comment=None):
+        # A backwards correction puts the 15-minute deadline at the end of the last sleep.
         self.hub.clock -= timedelta(seconds=125)
 
         def sleep(seconds):
             self.waits.append(seconds)
             self.hub.clock += timedelta(seconds=seconds)
+            if last_comment and sum(self.waits) >= 17 * 60:
+                self.hub.comments.append(last_comment)
 
         publisher.time.sleep.side_effect = sleep
         self.run_command(job, "wait", "result")
+
+    def test_a_timely_result_can_appear_during_the_last_sleep(self):
+        self.hub = assigned(author="claude")
+        job = self.start_job("/start-review antigravity")
+        at = "2030-01-01T12:14:59Z"
+        body = session_result({"attempt": "antigravity"}, "P1")
+        self.wait_to_deadline(job, comment(body, id=71, created_at=at, updated_at=at))
+        self.assertIn("artifact", self.run_command(job, "seal", "result", "sealed"))
+        sealed = json.loads((self.folder / "sealed").read_text())
+        self.assertEqual(sealed["result"]["reference"], "issue_comment/71")
+
+    def test_a_started_review_can_reach_its_deadline_during_the_last_sleep(self):
+        self.hub = assigned(author="claude")
+        job = self.start_job("/start-review antigravity")
+        self.wait_to_deadline(job)
         self.assertEqual(self.run_command(job, "seal", "result", "sealed"), {})
         self.assertEqual(record_of(check(self.hub, "Antigravity"))["status"], "timed_out")
+
+    def test_a_timeout_during_the_last_sleep_keeps_the_reason_for_exclusion(self):
+        job = self.start_job("@codex review this PR")
+        self.hub.comments.append(clean_receipt(sha=PUSHED))
+        self.wait_to_deadline(job)
+        self.assertEqual(self.run_command(job, "seal", "result", "sealed"), {})
+        shown = check(self.hub, "Codex")
+        self.assertEqual(record_of(shown)["status"], "timed_out")
+        self.assertIn("`issue_comment/71`: it is for another revision", shown["output"]["summary"])
 
     def test_a_failed_listing_is_not_evidence_of_a_missing_submission(self):
         self.hub = assigned(author="claude")

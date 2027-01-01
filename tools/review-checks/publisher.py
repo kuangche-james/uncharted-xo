@@ -89,6 +89,7 @@ STOPS = {"quota": "quota_exhausted", "outage": "unavailable", "error": "failed"}
 GRACE = timedelta(minutes=10)
 # Seconds between two looks at the PR.
 POLL = 30
+LOOKUP_BUDGET = (LIMIT + timedelta(minutes=2)).total_seconds()
 # GitHub's check list can miss a seal that was just written (#319). How many seconds to keep
 # looking for it, and to wait between two looks.
 SEAL_LIMIT, SEAL_POLL = 60, 5
@@ -511,7 +512,11 @@ def seal(github, number: int, reviewer: str, attempt: dict, text: str | None) ->
         return None
     on_the_pr = route_of(run) != "claude_action"
     result = _result(text, trusted=on_the_pr)
-    if reviewer == "antigravity" and "reference" in result:
+    if on_the_pr and result.get("error") == "timed_out" and result.get("recheck"):
+        # The review deadline fell in the final sleep. Look for timely receipts before
+        # recording a timeout, using the same rules as the receipt job.
+        result = find_result(github, number, run, _valid) or result
+    elif reviewer == "antigravity" and "reference" in result:
         # The owner and app can both submit between jobs. Recheck either source
         # before sealing. A repeat may change the exclusion notes, never the result.
         current = find_result(github, number, run, _valid) or {}
@@ -746,7 +751,7 @@ def _limit_lookup(until: float):
 
 def _wait(github, number: int, reviewer: str, attempt: dict) -> str:
     """Bound this job's polling even when the review has no start time."""
-    give_up = time.monotonic() + (LIMIT + timedelta(minutes=2)).total_seconds()
+    give_up = time.monotonic() + LOOKUP_BUDGET
     last_check = None
     while time.monotonic() < give_up:
         try:
@@ -765,7 +770,7 @@ def _wait(github, number: int, reviewer: str, attempt: dict) -> str:
         if record["started_at"] is None:
             return json.dumps({"error": "failed", "why": "GitHub did not list the result in time"})
         if elapsed(github, record) >= LIMIT:
-            return json.dumps({"error": "timed_out"})
+            return json.dumps({"error": "timed_out", "recheck": True})
     sys.exit("::error::GitHub gave no usable answer before the deadline.")
 
 
