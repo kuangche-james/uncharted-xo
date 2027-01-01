@@ -17,6 +17,7 @@ import os
 import platform as py_platform
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -35,6 +36,12 @@ PLATFORM_LABELS = {
     "codex_cloud": "Codex Cloud",
     "antigravity_remote_agent": "Antigravity Remote Agent",
 }
+PLATFORM_CLIS = {
+    "claude_code_cloud": ("claude",),
+    "codex_cloud": ("codex",),
+    "antigravity_remote_agent": ("agy", "antigravity"),
+}
+MAX_RECORD_BYTES = 1_048_576
 ASSURANCE_LEVELS = ("verified", "declared", "unknown", "disputed")
 CAPABILITY_STATES = ("supported", "unsupported", "unknown")
 EVIDENCE_METHODS = ("runtime_probe", "upstream_source", "owner_attestation")
@@ -495,7 +502,9 @@ def _expected_fallback_strategy(
     return "none_available"
 
 
-def _validate_fallback(fallback: object, instrumented_status: str) -> None:
+def _validate_fallback(
+    fallback: object, instrumented_status: str, has_revision: bool
+) -> None:
     data = _require_dict_keys(fallback, _FALLBACK_KEYS, "fallback")
     strategy = _require_enum(data["strategy"], FALLBACK_STRATEGIES, "fallback.strategy")
     level1 = _require_dict_keys(
@@ -523,10 +532,14 @@ def _validate_fallback(fallback: object, instrumented_status: str) -> None:
         level1["first_capture_import_ok"],
         "fallback.level_1_standard_evidence.first_capture_import_ok",
     )
-    _require_bool(
+    git_ok = _require_bool(
         level1["git_revision_ok"],
         "fallback.level_1_standard_evidence.git_revision_ok",
     )
+    if git_ok != has_revision:
+        raise InvalidRecord(
+            "fallback.level_1_standard_evidence.git_revision_ok: must match tested_revision presence"
+        )
     if status == "supported" and assurance == "verified" and not (review_ok and capture_ok):
         raise InvalidRecord(
             "fallback.level_1_standard_evidence: verified supported status requires imports ok"
@@ -561,14 +574,16 @@ def validate_record(record: object) -> dict:
     _validate_native(observations["native"])
     _validate_instrumented(observations["instrumented"])
     _validate_synthetic(observations["synthetic"])
-    _validate_fallback(data["fallback"], observations["instrumented"]["status"])
+    _validate_fallback(
+        data["fallback"], observations["instrumented"]["status"], rev is not None
+    )
     _require_code_list(data["gaps"], "gaps")
     _require_code_list(data["limitations"], "limitations")
     return copy.deepcopy(data)
 
 
 _UPSTREAM_ISSUE_206 = "https://github.com/kuangche-james/uncharted-xo/issues/206"
-_DEFAULT_LIMITATIONS = [
+_PROBE_LIMITATIONS = [
     "no_live_collector_or_backend_tested",
     "unobserved_native_fields_left_unknown",
     "env_values_not_inspected_for_privacy",
@@ -645,7 +660,7 @@ def _probe_git(
         return None, None
     status_proc = _safe_run(
         run_cmd,
-        ["git", "-C", str(repo_root), "status", "--porcelain"],
+        ["git", "--no-optional-locks", "-C", str(repo_root), "status", "--porcelain"],
         env=clean_env,
         timeout=10,
     )
@@ -695,37 +710,87 @@ def _import_sibling(module_name: str):
             sys.path.remove(evidence_dir)
 
 
-_SELF_TEST_ERRORS = (
-    ImportError,
-    OSError,
-    AttributeError,
-    TypeError,
-    ValueError,
-    KeyError,
-)
+_SELF_TEST_ERRORS = (ImportError, OSError, ValueError)
 
 
 def _self_test_level_1(git_revision_ok: bool) -> dict:
     review_ok = False
     capture_ok = False
+    clock = datetime(2026, 12, 31, 0, 0, 0, tzinfo=UTC)
+    captured_ts = clock.strftime("%Y-%m-%dT%H:%M:%SZ")
+    expires_ts = (clock + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
     try:
         review_mod = _import_sibling("review_attempts")
-        review_ok = callable(getattr(review_mod, "read_jsonl", None)) and callable(
-            getattr(review_mod, "write_jsonl", None)
-        )
+        sample = {
+            "schema_version": 1,
+            "event_id": str(uuid.uuid4()),
+            "event_type": "review_attempt",
+            "captured_at": captured_ts,
+            "classification": "operational_metadata",
+            "expires_at": expires_ts,
+            "repository": "kuangche-james/uncharted-xo",
+            "milestone": 7,
+            "issue": 270,
+            "pull_request": 1,
+            "head_sha": "0" * 40,
+            "assignment_id": str(uuid.uuid4()),
+            "reviewer": "claude",
+            "primary_author": "antigravity",
+            "reviewer_contributed": False,
+            "attempt_id": str(uuid.uuid4()),
+            "attempt_number": 1,
+            "retry_of": None,
+            "trigger": "owner_started",
+            "execution_ref": None,
+            "session_id": None,
+            "environment": "cloud_session",
+            "operator_id": None,
+            "model": None,
+            "subscription_basis": "included",
+            "started_at": captured_ts,
+            "ended_at": None,
+            "status": "pending",
+            "major_findings": None,
+            "minor_findings": None,
+            "trivial_findings": None,
+            "input_tokens": None,
+            "cached_tokens": None,
+            "output_tokens": None,
+            "requests": None,
+            "quota_resets_at": None,
+            "provenance": {
+                field: {
+                    "assurance": "declared" if val is not None else "unknown",
+                    "declared": val,
+                    "method": None,
+                    "reference": None,
+                    "verified_at": None,
+                }
+                for field, val in (
+                    ("head_sha", "0" * 40),
+                    ("reviewer", "claude"),
+                    ("primary_author", "antigravity"),
+                    ("reviewer_contributed", False),
+                    ("model", None),
+                    ("subscription_basis", "included"),
+                    ("status", "pending"),
+                )
+            },
+        }
+        serialized = review_mod.write_jsonl([sample])
+        roundtripped = review_mod.read_jsonl(serialized)
+        review_ok = roundtripped == [sample]
     except _SELF_TEST_ERRORS:
         review_ok = False
     try:
         capture_mod = _import_sibling("first_capture")
         captured: list[list[dict]] = []
-        clock = datetime(2026, 12, 31, 0, 0, 0, tzinfo=UTC)
-        expires = clock + timedelta(days=1)
         batch = [
             {
                 "schema_version": 1,
                 "event_id": str(uuid.uuid4()),
-                "captured_at": clock.strftime("%Y-%m-%dT%H:%M:%SZ"),
-                "expires_at": expires.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "captured_at": captured_ts,
+                "expires_at": expires_ts,
                 "classification": "operational_metadata",
                 "event_type": "review_attempt",
                 "provenance": "declared",
@@ -806,23 +871,16 @@ def _self_test_instrumented() -> dict:
     roundtrip_ok = False
     atomic_ok = False
     try:
-        encoded = (json.dumps(payload, separators=(",", ":"), sort_keys=True) + "\n").encode(
-            "utf-8"
-        )
-        expected_sha = hashlib.sha256(encoded).hexdigest()
+        text = json.dumps(payload, separators=(",", ":"), sort_keys=True) + "\n"
+        expected_sha = hashlib.sha256(text.encode("utf-8")).hexdigest()
         with tempfile.TemporaryDirectory() as scratch:
             scratch_dir = Path(scratch)
-            tmp_path = scratch_dir / "probe.tmp"
             final_path = scratch_dir / "probe.otlp.json"
-            with open(tmp_path, "wb") as handle:
-                handle.write(encoded)
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.replace(tmp_path, final_path)
-            _fsync_dir(scratch_dir)
+            _write_atomic_text(final_path, text)
             raw = final_path.read_bytes()
+            leftovers = list(scratch_dir.glob("*.tmp"))
             atomic_ok = (
-                not tmp_path.exists()
+                not leftovers
                 and final_path.exists()
                 and hashlib.sha256(raw).hexdigest() == expected_sha
             )
@@ -896,15 +954,29 @@ def _self_test_synthetic() -> dict:
         ],
         "synthetic",
     )
+    distinct_ok = False
     linkage_ok = False
     precision_ok = False
     allowlist_ok = False
     try:
         decoded = json.loads(json.dumps(payload, separators=(",", ":"), sort_keys=True))
-        spans = decoded["resourceSpans"][0]["scopeSpans"][0]["spans"]
+        resource_span = decoded["resourceSpans"][0]
+        resource_attrs = {
+            attr["key"]: attr["value"].get("stringValue")
+            for attr in resource_span["resource"]["attributes"]
+        }
+        spans = resource_span["scopeSpans"][0]["spans"]
         by_id = {span["spanId"]: span for span in spans}
         root = by_id[root_id]
         child = by_id[child_id]
+        distinct_ok = resource_attrs.get("uncharted_xo.observation_kind") == "synthetic" and all(
+            {
+                attr["key"]: attr["value"].get("stringValue")
+                for attr in span["attributes"]
+            }.get("uncharted_xo.observation_kind")
+            == "synthetic"
+            for span in spans
+        )
         linkage_ok = (
             len(spans) == 2
             and root["traceId"] == trace_id
@@ -924,19 +996,20 @@ def _self_test_synthetic() -> dict:
             for span in spans
         )
     except _SELF_TEST_ERRORS:
+        distinct_ok = False
         linkage_ok = False
         precision_ok = False
         allowlist_ok = False
     mono_end = time.monotonic_ns()
     duration_ms = round(max(0, mono_end - mono_start) / 1_000_000, 3)
-    all_ok = linkage_ok and precision_ok and allowlist_ok
+    all_ok = distinct_ok and linkage_ok and precision_ok and allowlist_ok
     return {
         "observation_kind": "synthetic",
         "status": "supported" if all_ok else "unsupported",
         "assurance": "verified",
         "evidence_method": "runtime_probe",
         "backend_independent": True,
-        "distinct_from_native_and_instrumented": True,
+        "distinct_from_native_and_instrumented": distinct_ok,
         "root_and_child_linkage_ok": linkage_ok,
         "timestamp_precision_ns_ok": precision_ok,
         "allowlist_only_ok": allowlist_ok,
@@ -956,8 +1029,8 @@ def probe_environment(
 ) -> dict:
     """Probe the current host offline and return a validated capability record.
 
-    Inspects environment variable names only (never values) and leaves all
-    unobserved native provider fields explicitly unknown.
+    Inspects environment variable names only (except reading PATH to forward to
+    child git/docker probes) and leaves unobserved native provider fields unknown.
     """
     _require_enum(platform, PLATFORMS, "platform")
     root = repo_root if repo_root is not None else Path(__file__).resolve().parents[2]
@@ -977,7 +1050,10 @@ def probe_environment(
         name: found_pkgs.get(name) for name in ALLOWED_PYTHON_PACKAGES
     }
 
-    tested_revision, working_tree_clean = _probe_git(root, runner, child_env)
+    if tools_present["git"]:
+        tested_revision, working_tree_clean = _probe_git(root, runner, child_env)
+    else:
+        tested_revision, working_tree_clean = None, None
     docker_cli = tools_present["docker"]
     docker_daemon, docker_compose = _probe_docker(docker_cli, runner, child_env)
 
@@ -992,9 +1068,7 @@ def probe_environment(
         gaps.append("opentelemetry_sdk_not_installed")
     if not (tools_present["otelcol"] or tools_present["otelcol-contrib"]):
         gaps.append("otel_collector_not_installed")
-    if not any(
-        tools_present[name] for name in ("claude", "codex", "agy", "antigravity")
-    ):
+    if not any(tools_present[name] for name in PLATFORM_CLIS[platform]):
         gaps.append("provider_cli_not_installed")
     if not docker_cli:
         gaps.append("docker_cli_not_installed")
@@ -1057,7 +1131,7 @@ def probe_environment(
             "strategy": strategy,
         },
         "gaps": gaps,
-        "limitations": list(_DEFAULT_LIMITATIONS),
+        "limitations": list(_PROBE_LIMITATIONS),
     }
     return validate_record(record)
 
@@ -1098,8 +1172,7 @@ def _write_atomic_text(path: Path, text: str) -> None:
         raise
     _fsync_dir(parent)
     for created in missing_parents:
-        if created.parent.exists():
-            _fsync_dir(created.parent)
+        _fsync_dir(created.parent)
 
 
 def write_record(path: Path, record: dict) -> None:
@@ -1122,11 +1195,31 @@ def _reject_constant(_token: str) -> None:
 
 def _load_one_record(file_path: Path) -> dict:
     try:
-        raw = file_path.read_text(encoding="utf-8")
-    except UnicodeDecodeError as exc:
-        raise InvalidRecord("invalid UTF-8 encoding") from exc
+        fd = os.open(file_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    except OSError as exc:
+        raise InvalidRecord("not a regular file") from exc
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise InvalidRecord("not a regular file")
+        if info.st_size > MAX_RECORD_BYTES:
+            raise InvalidRecord("record exceeds maximum size")
+        with os.fdopen(fd, "rb") as handle:
+            fd = -1
+            data = handle.read(MAX_RECORD_BYTES + 1)
+    except InvalidRecord:
+        raise
     except OSError as exc:
         raise InvalidRecord("file read failed") from exc
+    finally:
+        if fd >= 0:
+            os.close(fd)
+    if len(data) > MAX_RECORD_BYTES:
+        raise InvalidRecord("record exceeds maximum size")
+    try:
+        raw = data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise InvalidRecord("invalid UTF-8 encoding") from exc
     try:
         parsed = json.loads(
             raw, object_pairs_hook=_unique_keys, parse_constant=_reject_constant
@@ -1152,19 +1245,12 @@ def load_inventory(directory: Path) -> InventoryResult:
         for file_path in sorted(folder.glob("*.json")):
             if file_path.name.startswith("."):
                 continue
-            if not file_path.is_file():
-                errors.append(InventoryError(file_path.name, "not a regular file"))
-                continue
             try:
                 record = _load_one_record(file_path)
             except InvalidRecord as exc:
                 errors.append(InventoryError(file_path.name, str(exc)))
                 continue
-            platform = record["platform"]
-            if platform in records:
-                errors.append(InventoryError(file_path.name, "duplicate platform record"))
-                continue
-            records[platform] = record
+            records[record["platform"]] = record
     missing = tuple(platform for platform in PLATFORMS if platform not in records)
     return InventoryResult(records=records, errors=errors, missing_platforms=missing)
 
@@ -1179,18 +1265,24 @@ _LIMITATION_TEXT = {
         "explicitly unknown."
     ),
     "env_values_not_inspected_for_privacy": (
-        "Environment variable values were never read or stored; only presence booleans "
-        "for allowlisted variable names are recorded."
+        "Non-`PATH` environment variable values were never read or stored; only presence "
+        "booleans for allowlisted variable names are recorded (`PATH` is read solely to "
+        "invoke `git` and `docker`)."
     ),
     "single_platform_runtime_probe_only": (
-        "Each JSON record reflects a single live run in its own cloud environment; "
-        "cross-platform parity requires running the probe on all three platforms."
+        "Each JSON record reflects a single point-in-time run in its own cloud "
+        "environment; repeat runs, drift, outage, and quota behavior were not measured."
     ),
 }
+_COMMIT_URL_PREFIX = "https://github.com/kuangche-james/uncharted-xo/commit/"
 
 
 def _short_rev(rev: str | None) -> str:
-    return f"`{rev[:7]}`" if rev else "`unknown`"
+    return f"[`{rev[:7]}`]({_COMMIT_URL_PREFIX}{rev})" if rev else "`unknown`"
+
+
+def _escape_md_cell(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("|", "\\|").replace("`", "'").replace("\n", " ")
 
 
 def _yes_no(value: bool) -> str:
@@ -1261,9 +1353,9 @@ def render_markdown(inventory: InventoryResult) -> str:
             "",
             "| Layer | Kind | Backend required | What it proves | Boundary |",
             "| --- | --- | --- | --- | --- |",
-            "| Level 1 standard evidence | `fallback` | no | Offline `review_attempts` and `first_capture` contracts work without a collector. | Carries no provider spans or model timings. |",
+            "| Level 1 standard evidence | `fallback` | no | Offline `review_attempts` and `first_capture` self-tests work without a collector. | Carries no provider spans or model timings; `first_capture` emits in memory only. |",
             "| Level 2 repository instrumentation | `instrumented` | no | Local monotonic clock, OTLP JSON serialization, and atomic temp-replace-fsync write work offline. | Measures repository-controlled steps only; never native model spans. |",
-            "| Synthetic probe spans | `synthetic` | no | Dated root+child span linkage, nanosecond timestamp preservation, and allowlist-only attributes round-trip locally. | Proves pipeline shape only; never provider behavior or spend. |",
+            "| Synthetic probe spans | `synthetic` | no | Dated root+child span linkage, nanosecond timestamp preservation, resource kind marking, and allowlist-only attributes round-trip locally in memory. | Proves pipeline shape only; never provider behavior, disk export, or spend. |",
             "| Level 3 native provider telemetry | `native` | no | Provider-emitted model/tool spans, token counts, and timings when directly verified at runtime. | Unobserved hosted fields remain explicitly `unknown` (`null`). Never inferred from wall-clock session duration. |",
             "",
             "## Per-Platform Capability Records",
@@ -1305,6 +1397,8 @@ def render_markdown(inventory: InventoryResult) -> str:
         pkgs_found = [
             f"`{k}=={v}`" for k, v in sig["python_packages"].items() if v is not None
         ]
+        upstream_ref = native["upstream_reference"]
+        upstream_cell = f"[{upstream_ref}]({upstream_ref})" if upstream_ref else "none"
         lines.extend(
             [
                 "",
@@ -1320,7 +1414,7 @@ def render_markdown(inventory: InventoryResult) -> str:
                 f"- **Allowlisted Python packages:** {', '.join(pkgs_found) if pkgs_found else 'none'}",
                 f"- **Instrumented self-test:** `{inst['status']}` (`{inst['assurance']}`, monotonic `{_yes_no(inst['monotonic_clock_ok'])}`, OTLP JSON round-trip `{_yes_no(inst['local_otlp_json_roundtrip_ok'])}`, atomic write `{_yes_no(inst['atomic_write_ok'])}`, duration `{inst['probe_duration_ms']} ms`)",
                 f"- **Synthetic root+child self-test:** `{syn['status']}` (`{syn['assurance']}`, distinct `{_yes_no(syn['distinct_from_native_and_instrumented'])}`, linkage `{_yes_no(syn['root_and_child_linkage_ok'])}`, ns precision `{_yes_no(syn['timestamp_precision_ns_ok'])}`, allowlist only `{_yes_no(syn['allowlist_only_ok'])}`, duration `{syn['probe_duration_ms']} ms`)",
-                f"- **Native provider telemetry:** `{native['status']}` (assurance `{native['assurance']}`, evidence method `{native['evidence_method'] or 'none'}`, wall-clock inference `{str(native['duration_inferred_from_wall_clock']).lower()}`, upstream context: [{native['upstream_reference']}]({native['upstream_reference']}))",
+                f"- **Native provider telemetry:** `{native['status']}` (assurance `{native['assurance']}`, evidence method `{native['evidence_method'] or 'none'}`, wall-clock inference `{str(native['duration_inferred_from_wall_clock']).lower()}`, upstream context: {upstream_cell})",
                 f"- **Recorded gaps:** {', '.join(f'`{g}`' for g in rec['gaps']) if rec['gaps'] else 'none'}",
                 "",
                 "| Native field | Available | Assurance |",
@@ -1343,7 +1437,9 @@ def render_markdown(inventory: InventoryResult) -> str:
             ]
         )
         for err in inventory.errors:
-            lines.append(f"| `{err.filename}` | {err.reason} |")
+            lines.append(
+                f"| `{_escape_md_cell(err.filename)}` | {_escape_md_cell(err.reason)} |"
+            )
 
     limitations_seen: list[str] = []
     for platform in PLATFORMS:
@@ -1354,14 +1450,14 @@ def render_markdown(inventory: InventoryResult) -> str:
             if code not in limitations_seen:
                 limitations_seen.append(code)
     if not limitations_seen:
-        limitations_seen = list(_DEFAULT_LIMITATIONS)
+        limitations_seen = list(_PROBE_LIMITATIONS)
 
     lines.extend(
         [
             "",
             "## Repeat the Check",
             "",
-            "Run on a clean checkout of the target revision in each cloud environment:",
+            "Run on a clean checkout of the target revision in each cloud environment (`--allow-partial` is only for incremental collection before all three records exist):",
             "",
             "```bash",
             "python3 -B tools/evidence/trace_capabilities.py probe --platform <platform> --output docs/evidence/m7/trace-capabilities/<platform>.json",
@@ -1378,7 +1474,16 @@ def render_markdown(inventory: InventoryResult) -> str:
     for code in limitations_seen:
         desc = _LIMITATION_TEXT.get(code, code)
         lines.append(f"- `{code}`: {desc}")
-    lines.append("")
+    lines.extend(
+        [
+            "- **Interpreter scope:** Python version and package presence reflect the interpreter running the probe, not necessarily `analytics/.venv`.",
+            "- **Docker readiness:** `docker info` and `docker compose version` do not prove container execution, image pulls, networking, CPU/memory, or disk capacity (left to [#272](https://github.com/kuangche-james/uncharted-xo/issues/272)).",
+            "- **No active native probe:** No provider-CLI or live-session telemetry capture was attempted, even where `claude` or `codex` CLIs are installed; native fields stay `unknown` until directly verified in [#271](https://github.com/kuangche-james/uncharted-xo/issues/271)+.",
+            "- **Platform label provenance:** When no allowlisted platform env marker is present (for example `codex_cloud`), platform identity is caller-declared via `--platform`.",
+            "- **Standard-field bundle scope:** Per-platform inventory of full #226 bundle metadata (`identity`, `role`, `issue`, `PR`, `GitHub references`, `tests`, `review outcomes`) and disk-exported OTLP bundles is deferred to [#271](https://github.com/kuangche-james/uncharted-xo/issues/271); CI and unit-test verification links live on [#270](https://github.com/kuangche-james/uncharted-xo/issues/270) and the corresponding PR.",
+            "",
+        ]
+    )
     return "\n".join(lines)
 
 
@@ -1445,6 +1550,10 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 0
 
+    # Refuse missing directories or errored batches so render never overwrites a good report.
+    if not args.directory.is_dir():
+        sys.stderr.write("inventory directory not found\n")
+        return 1
     if inventory.errors:
         for err in inventory.errors:
             sys.stderr.write(f"{err.filename}: {err.reason}\n")

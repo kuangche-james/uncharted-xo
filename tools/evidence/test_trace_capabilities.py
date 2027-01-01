@@ -158,7 +158,18 @@ class ValidateRecordTests(unittest.TestCase):
             tc.validate_record(no_rev)
 
         no_rev["working_tree_clean"] = None
+        with self.assertRaisesRegex(tc.InvalidRecord, "git_revision_ok"):
+            tc.validate_record(no_rev)
+
+        no_rev["fallback"]["level_1_standard_evidence"]["git_revision_ok"] = False
         self.assertIsNone(tc.validate_record(no_rev)["tested_revision"])
+
+        has_rev_flag_false = _valid_record()
+        has_rev_flag_false["fallback"]["level_1_standard_evidence"][
+            "git_revision_ok"
+        ] = False
+        with self.assertRaisesRegex(tc.InvalidRecord, "git_revision_ok"):
+            tc.validate_record(has_rev_flag_false)
 
     def test_rejects_unsafe_runtime_and_docker_inconsistency(self) -> None:
         bad_os = _valid_record()
@@ -490,7 +501,9 @@ class ProbeEnvironmentTests(unittest.TestCase):
                 now=datetime(2026, 12, 31, 3, 0, 0, tzinfo=UTC),
                 environ=env,
                 which=lambda name: (
-                    f"/bin/{name}" if name in ("python3", "git", "uv", "docker") else None
+                    f"/bin/{name}"
+                    if name in ("python3", "git", "uv", "docker", "codex")
+                    else None
                 ),
                 distributions=lambda: {
                     "opentelemetry-api": "1.45.2",
@@ -547,6 +560,9 @@ class ProbeEnvironmentTests(unittest.TestCase):
         self.assertNotIn("native_otlp_env_not_configured", record["gaps"])
         self.assertNotIn("docker_daemon_unavailable", record["gaps"])
         self.assertTrue(any(cmd[0] == "docker" for cmd in seen_cmds))
+        git_status_cmds = [cmd for cmd in seen_cmds if cmd[0] == "git" and "status" in cmd]
+        self.assertEqual(len(git_status_cmds), 1)
+        self.assertIn("--no-optional-locks", git_status_cmds[0])
 
     def test_failed_or_missing_docker_and_git_probes_report_gaps(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -629,8 +645,9 @@ class ProbeEnvironmentTests(unittest.TestCase):
         self.assertFalse(record["runtime"]["docker_cli_present"])
         self.assertFalse(record["runtime"]["docker_daemon_reachable"])
         self.assertFalse(record["runtime"]["docker_compose_present"])
-        self.assertFalse(any(cmd[0] == "docker" for cmd in calls))
+        self.assertEqual(calls, [])
         self.assertIn("docker_cli_not_installed", record["gaps"])
+        self.assertIn("git_revision_unavailable", record["gaps"])
 
     def test_env_values_are_not_read_empty_markers_count_and_child_env_is_minimal(self) -> None:
         class _NameOnlyEnviron(Mapping[str, str]):
@@ -753,8 +770,87 @@ class ProbeEnvironmentTests(unittest.TestCase):
                     not inst_ok,
                 )
 
+    def test_self_tests_verify_review_attempts_roundtrip_and_synthetic_resource_kind(
+        self,
+    ) -> None:
+        real_import_sibling = tc._import_sibling
+
+        def fake_import(name: str):
+            mod = real_import_sibling(name)
+            if name == "review_attempts":
+                broken = mock.Mock()
+                broken.write_jsonl = mod.write_jsonl
+                broken.read_jsonl = lambda _text: []
+                return broken
+            return mod
+
+        with mock.patch.object(tc, "_import_sibling", side_effect=fake_import):
+            level1 = tc._self_test_level_1(git_revision_ok=True)
+        self.assertFalse(level1["review_attempts_import_ok"])
+        self.assertEqual(level1["status"], "unsupported")
+
+        real_make_payload = tc._make_otlp_payload
+
+        def bad_resource_payload(spans: list[dict], observation_kind: str) -> dict:
+            payload = real_make_payload(spans, observation_kind)
+            payload["resourceSpans"][0]["resource"]["attributes"] = [
+                {
+                    "key": "uncharted_xo.observation_kind",
+                    "value": {"stringValue": "native"},
+                }
+            ]
+            return payload
+
+        with mock.patch.object(
+            tc, "_make_otlp_payload", side_effect=bad_resource_payload
+        ):
+            synthetic = tc._self_test_synthetic()
+        self.assertFalse(synthetic["distinct_from_native_and_instrumented"])
+        self.assertEqual(synthetic["status"], "unsupported")
+
 
 class InventoryAndRenderTests(unittest.TestCase):
+    def test_write_record_fsync_order(self) -> None:
+        events: list[str] = []
+        in_dir_fsync = False
+        real_fsync = os.fsync
+        real_replace = os.replace
+        real_fsync_dir = tc._fsync_dir
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "nested" / "antigravity_remote_agent.json"
+
+            def spy_fsync(fd: int) -> None:
+                if not in_dir_fsync:
+                    events.append("file_fsync")
+                real_fsync(fd)
+
+            def spy_replace(src: Path | str, dst: Path | str) -> None:
+                events.append("replace")
+                real_replace(src, dst)
+
+            def spy_fsync_dir(directory: Path) -> None:
+                nonlocal in_dir_fsync
+                events.append(f"dir_fsync:{Path(directory).name}")
+                in_dir_fsync = True
+                try:
+                    real_fsync_dir(directory)
+                finally:
+                    in_dir_fsync = False
+
+            with (
+                mock.patch.object(tc.os, "fsync", side_effect=spy_fsync),
+                mock.patch.object(tc.os, "replace", side_effect=spy_replace),
+                mock.patch.object(tc, "_fsync_dir", side_effect=spy_fsync_dir),
+            ):
+                tc.write_record(target, _valid_record("antigravity_remote_agent"))
+
+        self.assertEqual(
+            events,
+            ["file_fsync", "replace", "dir_fsync:nested", f"dir_fsync:{root.name}"],
+        )
+
     def test_write_record_validates_before_touching_disk_and_roundtrips(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             bad_path = Path(tmp, "nested", "bad.json")
@@ -797,6 +893,22 @@ class InventoryAndRenderTests(unittest.TestCase):
                 ("[" * 1200) + ("]" * 1200), encoding="utf-8"
             )
             (inv / "g_bad_utf8.json").write_bytes(b"\xff\xfeSECRET_BYTES")
+            missing_field = _valid_record("claude_code_cloud")
+            del missing_field["fallback"]
+            (inv / "h_missing_field.json").write_text(
+                json.dumps(missing_field), encoding="utf-8"
+            )
+            wrong_type = _valid_record("codex_cloud")
+            wrong_type["runtime"]["os"] = 12345
+            (inv / "i_wrong_type.json").write_text(
+                json.dumps(wrong_type), encoding="utf-8"
+            )
+            outside = Path(tmp, "claude_code_cloud.json")
+            tc.write_record(outside, _valid_record("claude_code_cloud"))
+            (inv / "claude_code_cloud.json").symlink_to(outside)
+            (inv / "j_oversized.json").write_bytes(
+                b" " * (tc.MAX_RECORD_BYTES + 1)
+            )
             wrong_stem = _valid_record("codex_cloud")
             tc.write_record(inv / "wrong_name.json", wrong_stem)
 
@@ -813,15 +925,25 @@ class InventoryAndRenderTests(unittest.TestCase):
                 "a_not_object.json",
                 "b_malformed.json",
                 "c_dup_key.json",
+                "claude_code_cloud.json",
                 "d_nan.json",
                 "e_huge_int.json",
                 "f_deep.json",
                 "g_bad_utf8.json",
+                "h_missing_field.json",
+                "i_wrong_type.json",
+                "j_oversized.json",
                 "wrong_name.json",
             },
         )
         joined = " ".join(err.reason for err in result.errors)
-        for secret in ("SECRET_ARR", "SECRET_JSON", "SECRET_DUP", "SECRET_BYTES", "SECRET_DOTFILE"):
+        for secret in (
+            "SECRET_ARR",
+            "SECRET_JSON",
+            "SECRET_DUP",
+            "SECRET_BYTES",
+            "SECRET_DOTFILE",
+        ):
             self.assertNotIn(secret, joined)
 
     def test_load_inventory_on_missing_directory_reports_all_missing(self) -> None:
@@ -859,6 +981,21 @@ class InventoryAndRenderTests(unittest.TestCase):
         md_complete = tc.render_markdown(complete)
         self.assertIn("3 of 3 cloud environments probed", md_complete)
         self.assertNotIn("Pending live probe", md_complete)
+
+    def test_render_markdown_handles_none_upstream_ref_and_escapes_error_cells(
+        self,
+    ) -> None:
+        rec = _valid_record("antigravity_remote_agent")
+        rec["observations"]["native"]["upstream_reference"] = None
+        inv = tc.InventoryResult(
+            records={"antigravity_remote_agent": rec},
+            errors=[tc.InventoryError("bad|`name`\n.json", "bad|`reason`\nline")],
+            missing_platforms=("claude_code_cloud", "codex_cloud"),
+        )
+        md = tc.render_markdown(inv)
+        self.assertNotIn("[None](None)", md)
+        self.assertIn("upstream context: none", md)
+        self.assertIn(r"| `bad\|'name' .json` | bad\|'reason' line |", md)
 
     def test_load_inventory_isolates_oversized_integer_duration(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -976,6 +1113,13 @@ class CliTests(unittest.TestCase):
             self.assertEqual(md_path.read_text(encoding="utf-8"), prev_md)
             self.assertNotIn("SECRET_BAD_BODY", bad_render.stderr)
 
+            missing_render = self._run_cli(
+                "render", str(Path(tmp, "absent")), "--output", str(md_path)
+            )
+            self.assertEqual(missing_render.returncode, 1)
+            self.assertIn("not found", missing_render.stderr)
+            self.assertEqual(md_path.read_text(encoding="utf-8"), prev_md)
+
             after = {p: p.read_bytes() for p in caller_git.rglob("*") if p.is_file()}
             self.assertEqual(before, after)
 
@@ -983,7 +1127,8 @@ class CliTests(unittest.TestCase):
         bad = self._run_cli("probe", "--platform", "invalid_platform")
         self.assertEqual(bad.returncode, 2)
 
-        ok = self._run_cli("probe", "--platform", "codex_cloud")
+        with tempfile.TemporaryDirectory() as tmp:
+            ok = self._run_cli("probe", "--platform", "codex_cloud", "--repo", tmp)
         self.assertEqual(ok.returncode, 0, ok.stderr)
         parsed = json.loads(ok.stdout)
         tc.validate_record(parsed)
