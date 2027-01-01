@@ -1,13 +1,13 @@
 """Exercise capture-time expiry and clean recovery using disposable synthetic traces."""
 
 import json
-import signal
-import time
-from subprocess import SubprocessError
-from http.client import HTTPException
 import shutil
+import signal
 import tempfile
+import time
+from http.client import HTTPException
 from pathlib import Path
+from subprocess import SubprocessError
 
 if __package__:
     from . import trace_bundle, trace_replay
@@ -17,6 +17,20 @@ else:
 DAY = 86_400 * trace_bundle.NS
 check = trace_replay.check
 Jaeger = trace_replay.Jaeger
+
+
+class Gap(ValueError):
+    """Only record positions, never payloads or upstream errors, may leave the trial."""
+
+    def __init__(self, state, records=()):
+        super().__init__(", ".join(records))
+        self.result = {"state": state}
+        if records:
+            self.result["records"] = records
+
+
+def _trace_id(resource):
+    return resource["scopeSpans"][0]["spans"][0]["traceId"]
 
 
 class Retention:
@@ -38,7 +52,7 @@ class Retention:
             path, platform=self.platform, revision=self.revision, captured_ns=self.now_ns,
         )
         _, payload = trace_bundle.verified_batch(path, now_ns=self.now_ns)
-        trace = json.loads(payload)["resourceSpans"][0]["scopeSpans"][0]["spans"][0]["traceId"]
+        trace = _trace_id(json.loads(payload)["resourceSpans"][0])
         lifetime = 7 * DAY if diagnostic else trace_bundle.LIFETIME
         self._copies[trace] = (folder, receipt, self.now_ns + lifetime)
         return trace
@@ -61,45 +75,84 @@ class Retention:
     def inventory(self):
         if self._pending:
             raise ValueError("incomplete removal")
-        batches = {}
-        for trace, (folder, receipt, _) in self._copies.items():
-            verified, payload = trace_bundle.verified_batch(folder / "bundle", now_ns=self.now_ns)
+        batches, bad = {}, []
+        for i, (trace, (folder, receipt, _)) in enumerate(self._copies.items(), 1):
+            try:
+                verified, payload = trace_bundle.verified_batch(folder / "bundle", now_ns=self.now_ns)
+            except ValueError:
+                bad.append(f"bundle {i}")
+                continue
             if verified != receipt:
-                raise ValueError("changed bundle")
-            batches[trace] = payload
+                bad.append(f"bundle {i}")
+            else:
+                batches[trace] = verified, payload
+        # A partial inventory could make a lost trace look deliberately excluded.
+        if bad:
+            raise Gap("failed", bad)
         return batches
+
+
+def _compare(expected, observed):
+    if not isinstance(observed, list):
+        raise Gap("unverifiable")
+    spans = events = 0
+    bad = []
+    for position, resource in enumerate(observed, 1):
+        try:
+            _, payload = expected.pop(_trace_id(resource))
+            result = trace_replay.reconcile(payload, {"resourceSpans": [resource]})
+        except (KeyError, IndexError, TypeError, ValueError):
+            bad.append(f"resource {position}")
+            continue
+        if result["state"] != "verified":
+            bad.append(f"resource {position}")
+            continue
+        spans += len(resource["scopeSpans"][0]["spans"])
+        events += len(result["history"])
+    if bad or expected:
+        raise Gap("partial", bad)
+    return {"traces": len(observed), "spans": spans, "events": events}
+
+
+def _read(query):
+    try:
+        return query()
+    except trace_replay.UnexpectedService:
+        raise Gap("partial") from None
+    except (OSError, ValueError, HTTPException):
+        raise Gap("unverifiable") from None
 
 
 def restore(source, destination, *, previous):
     """Compare the entire new store with the verified, eligible inventory."""
     instance = destination.instance
-    if not isinstance(instance, str) or not instance.strip() or instance == previous or not destination.empty():
+    if (not isinstance(instance, str) or not instance.strip() or instance == previous
+            or destination.ledger or not _read(destination.empty)):
         raise ValueError("expected a fresh, empty destination")
     expected = source.inventory()
-    for payload in expected.values():
-        if destination.instance != instance or source.inventory() != expected:
+    key = instance, destination.namespace
+
+    def check_current():
+        if (destination.instance, destination.namespace) != key or source.inventory() != expected:
             raise ValueError("destination or inventory changed")
+
+    for receipt, payload in expected.values():
+        check_current()
+        batch = trace_replay.prepare_batch(receipt, payload, destination)
+        trace_replay.reserve(destination, batch, batch[1]["span_ids"])
         destination.submit(payload)
-    if source.inventory() != expected:
-        raise ValueError("inventory changed before readback")
-    observed = destination.read_all()
-    # A partial read cannot prove that excluded traces stayed out of the new store.
-    if (destination.instance != instance or source.inventory() != expected
-            or not isinstance(observed, list) or len(observed) != len(expected)):
-        raise ValueError("destination or inventory changed")
-    spans = events = 0
-    for position, resource in enumerate(observed, 1):
-        try:
-            rows = resource["scopeSpans"][0]["spans"]
-            payload = expected.pop(rows[0]["traceId"])
-            result = trace_replay.reconcile(payload, {"resourceSpans": [resource]})
-        except (KeyError, IndexError, TypeError, ValueError):
-            raise ValueError(f"invalid resource {position}") from None
-        if result["state"] != "verified":
-            raise ValueError(f"readback mismatch at resource {position}")
-        spans += len(rows)
-        events += len(result["history"])
-    return {"traces": len(observed), "spans": spans, "events": events}
+    check_current()
+    try:
+        observed = _read(destination.read_all)
+        check_current()
+        counts = _compare(expected, observed)
+    except Gap as error:
+        for row in destination.ledger:
+            row["state"] = error.result["state"]
+        raise
+    for row in destination.ledger:
+        row["state"] = "verified"
+    return counts
 
 
 def demonstrate(binary, platform, revision):
@@ -158,6 +211,8 @@ def main(argv=None):
         for sig in check.SIGNALS:
             signal.signal(sig, check.interrupted)
         result = demonstrate(args.jaeger.resolve(), args.platform, args.revision)
+    except Gap as error:
+        result = error.result
     except (OSError, ValueError, RuntimeError, SubprocessError, HTTPException, ImportError, StopIteration):
         result = {"state": "failed"}
     print(json.dumps(result, sort_keys=True))

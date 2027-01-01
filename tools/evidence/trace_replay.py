@@ -12,7 +12,7 @@ from http.client import HTTPException
 from operator import itemgetter
 from pathlib import Path
 from subprocess import SubprocessError
-from time import monotonic
+from time import monotonic, sleep
 
 if __package__:
     from . import trace_bundle
@@ -147,6 +147,11 @@ def _batch(path, receipt, destination):
     verified, payload = trace_bundle.verified_batch(path)
     if receipt != verified:
         raise ValueError("receipt mismatch")
+    return prepare_batch(verified, payload, destination)
+
+
+def prepare_batch(verified, payload, destination):
+    """Bind an already verified generation to its destination ledger."""
     spans = _ordered(json.loads(payload))
     trace = spans[0]["traceId"]
     identity = {
@@ -174,13 +179,19 @@ def _observe(destination, identity, payload):
     return reconcile(payload, observed), observed
 
 
-def _send(destination, batch, ids):
-    payload, identity, attempts = batch
-    data = payload if ids == set(identity["span_ids"]) else _select(payload, ids)
+def reserve(destination, batch, ids):
+    _, identity, attempts = batch
     row = dict(identity, attempt=len(attempts) + 1, sent_ids=sorted(ids), state="unverifiable")
     # Reserve the attempt before sending. Losing the response spends the attempt.
     destination.ledger.append(row)
     attempts.append(row)
+    return row
+
+
+def _send(destination, batch, ids):
+    payload, identity, _ = batch
+    data = payload if ids == set(identity["span_ids"]) else _select(payload, ids)
+    row = reserve(destination, batch, ids)
     try:
         destination.submit(data)
     except TimeoutError:
@@ -283,6 +294,10 @@ def _select(payload, ids):
     return (json.dumps(batch, sort_keys=True, separators=(",", ":")) + "\n").encode()
 
 
+class UnexpectedService(ValueError):
+    """An independent query found a service outside the synthetic inventory."""
+
+
 class Jaeger:
     namespace = "demo"
 
@@ -300,32 +315,53 @@ class Jaeger:
         if status != 200 or _reply(body) not in ({}, {"partialSuccess": {}}):
             raise ValueError("OTLP rejected")
 
-    def _query(self, path):
-        status, body = check.request(self.query, path, auth=self.reader)
+    def _query(self, path, deadline):
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            raise TimeoutError
+        status, body = check.request(self.query, path, auth=self.reader, timeout=min(2, remaining))
+        if monotonic() > deadline:
+            raise TimeoutError
         if status != 200:
             raise ValueError("inventory unavailable")
         return _reply(body)
 
-    def empty(self):
-        reply = self._query("/api/v3/services")
+    def _services(self, deadline):
+        reply = self._query("/api/v3/services", deadline)
         if reply.keys() != {"services"} or not isinstance(reply["services"], list):
             raise ValueError("missing service inventory")
-        return not reply["services"]
+        return reply["services"]
 
-    def read_all(self):
-        # A private store, one synthetic service, at most five expected
-        # traces. Search beyond that count so an extra trace fails the run.
-        services = self._query("/api/v3/services")
-        if services != {"services": ["missing-service-name"]}:
-            raise ValueError("unexpected service inventory")
+    def empty(self):
+        return not self._services(monotonic() + 2)
+
+    def _search(self, deadline):
+        # The private store expects at most five traces. Search beyond that
+        # count so an extra trace cannot hide behind the expected limit.
+        services = self._services(deadline)
+        if not services:
+            return []
+        if services != ["missing-service-name"]:
+            raise UnexpectedService
         reply = self._query(
             "/api/v3/traces?query.service_name=missing-service-name"
             "&query.start_time_min=1970-01-01T00:00:00Z"
-            "&query.start_time_max=2100-01-01T00:00:00Z&query.num_traces=9"
+            "&query.start_time_max=2100-01-01T00:00:00Z&query.num_traces=9", deadline,
         )
         if reply.keys() != {"result"} or not _readable(reply["result"]):
             raise ValueError("missing trace inventory")
         return reply["result"]["resourceSpans"]
+
+    def read_all(self):
+        deadline = monotonic() + 5
+        while True:
+            resources = self._search(deadline)
+            if len(resources) >= len(self.ledger):
+                return resources
+            remaining = deadline - monotonic()
+            if remaining <= 0.05:
+                return resources
+            sleep(0.05)
 
     def read(self, trace):
         if not re.fullmatch("[0-9a-f]{32}", trace):

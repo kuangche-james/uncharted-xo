@@ -17,6 +17,8 @@ class Store:
 
     def __init__(self):
         self.instance = "new"
+        self.ledger = []
+        self.namespace = "demo"
         self.resources = []
 
     def empty(self):
@@ -87,6 +89,12 @@ class Rebuild(unittest.TestCase):
         self.assertEqual(result, {"traces": 2, "spans": 4, "events": 20})
         spans = [s for r in store.resources for s in r["scopeSpans"][0]["spans"]]
         self.assertCountEqual([s["traceId"] for s in spans], list(keep) * 2)
+        self.assertCountEqual([r["key"] for r in store.ledger], [("new", "demo", t) for t in keep])
+        for row in store.ledger:
+            self.assertEqual((row["version"], row["attempt"], row["state"]), (1, 1, "verified"))
+            self.assertEqual(row["span_ids"], row["sent_ids"])
+            self.assertEqual(len(row["bundle_digest"]), 64)
+            self.assertEqual(len(row["payload_sha256"]), 64)
 
     def test_reused_identity_or_nonempty_store_stops_before_upload(self):
         self.source.capture()
@@ -151,6 +159,19 @@ class Rebuild(unittest.TestCase):
         self.assertEqual(len(store.resources), 1)
 
 
+    def test_bad_bundles_are_identified_before_any_write(self):
+        for index in range(3):
+            before = set(self.root.iterdir())
+            self.source.capture()
+            if index != 1:
+                folder, = set(self.root.iterdir()) - before
+                (folder / "bundle" / "manifest.json").unlink()
+        store = Store()
+        with self.assertRaisesRegex(ValueError, "bundle 1, bundle 3"):
+            rebuild.restore(self.source, store, previous="old")
+        self.assertEqual(store.resources, [])
+
+
 class Command(unittest.TestCase):
     def invoke(self):
         import io
@@ -203,6 +224,29 @@ class Command(unittest.TestCase):
         host.assert_not_called()
 
 
+    def test_cli_distinguishes_bad_records_from_no_independent_proof(self):
+        from unittest.mock import patch
+        from test_trace_replay import local_host
+
+        class Reader(Store):
+            def read_all(self):
+                if unavailable:
+                    raise TimeoutError("private")
+                self.resources[0] = None
+                self.resources[2] = {"scopeSpans": "private"}
+                return self.resources
+
+        for unavailable, expected in (
+            (False, {"state": "partial", "records": ["resource 1", "resource 3"]}),
+            (True, {"state": "unverifiable"}),
+        ):
+            with self.subTest(unavailable=unavailable), \
+                 patch("host.check.run", side_effect=local_host), \
+                 patch("trace_rebuild.Jaeger", return_value=Reader()) as adapter:
+                self.assertEqual(self.invoke(), (1, expected))
+                self.assertEqual({r["state"] for r in adapter.return_value.ledger}, {expected["state"]})
+
+
 class Query(unittest.TestCase):
     def test_checks_empty_index_and_searches_with_reader_credentials(self):
         from unittest.mock import patch
@@ -215,7 +259,8 @@ class Query(unittest.TestCase):
             self.assertEqual(store.read_all(), [{}, {}])
         for call in request.call_args_list:
             self.assertEqual(call.args[0], 16686)
-            self.assertEqual(call.kwargs, {"auth": "reader"})
+            self.assertEqual(call.kwargs["auth"], "reader")
+            self.assertLessEqual(call.kwargs["timeout"], 2)
         self.assertTrue(request.call_args.args[1].startswith("/api/v3/traces?"))
 
     def test_missing_or_ambiguous_index_never_proves_emptiness(self):
@@ -227,3 +272,40 @@ class Query(unittest.TestCase):
             with self.subTest(reply=reply), patch("host.check.request", return_value=reply):
                 with self.assertRaises(ValueError):
                     store.empty()
+
+    def test_empty_recovery_and_delayed_search_are_distinct(self):
+        from unittest.mock import patch
+
+        store = rebuild.Jaeger(4318, 16686, "writer", "reader")
+        empty = (200, b'{"services":[]}')
+        with patch("host.check.request", return_value=empty):
+            self.assertEqual(store.read_all(), [])
+        store.ledger.append({"state": "unverifiable"})
+        responses = [empty, (200, b'{"services":["missing-service-name"]}'),
+                     (200, b'{"result":{"resourceSpans":[{}]}}')]
+        with patch("host.check.request", side_effect=responses):
+            self.assertEqual(store.read_all(), [{}])
+
+    def test_search_cannot_claim_a_late_result(self):
+        from unittest.mock import patch
+
+        store = rebuild.Jaeger(4318, 16686, "writer", "reader")
+        with patch("trace_replay.monotonic", side_effect=[0, 4, 6]), \
+             patch("host.check.request", return_value=(200, b'{"services":[]}')) as request:
+            with self.assertRaises(TimeoutError):
+                store.read_all()
+            self.assertEqual(request.call_args.kwargs["timeout"], 1)
+
+    def test_unreadable_initial_index_and_unexpected_service_are_distinct(self):
+        from unittest.mock import patch
+
+        root = self.enterContext(tempfile.TemporaryDirectory())
+        source = rebuild.Retention(root, "codex_cloud", REVISION, time.time_ns())
+        empty = (200, b'{"services":[]}')
+        for replies, state in (([(403, b"")], "unverifiable"),
+                               ([empty, (200, b'{"services":["unknown"]}')], "partial")):
+            store = rebuild.Jaeger(4318, 16686, "writer", "reader")
+            with self.subTest(state=state), patch("host.check.request", side_effect=replies):
+                with self.assertRaises(rebuild.Gap) as gap:
+                    rebuild.restore(source, store, previous="old")
+                self.assertEqual(gap.exception.result["state"], state)
