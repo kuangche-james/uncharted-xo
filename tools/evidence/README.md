@@ -9,7 +9,7 @@ Eight offline parts, all Python 3.12 and the standard library:
 - [Diff-cover follow-up trial](diff-cover-trial.md) (#341): the procedure, the commands and the cohort of M6's pilot.
 - [Trace capability inventory](#trace-capability-inventory) (#270): offline capability probe, validator and Markdown renderer across the three cloud environments.
 - [Disconnected review traces](../../docs/evidence/m7/disconnected-traces.md) (#271) covers synthetic OTLP capture, local verification and per-platform results.
-- [Trace replay](../../docs/evidence/m7/trace-replay.md) (#273, #274) covers independent readback and recovery after interrupted delivery. The Jaeger runs are opt-in.
+- [Trace replay](../../docs/evidence/m7/trace-replay.md) (#273–#275) covers independent readback, interrupted delivery and [rebuilding after expiry](../../docs/evidence/m7/trace-replay.md#rebuild-after-expiry). The Jaeger runs are opt-in.
 
 Run the tests of all eight from the repository root:
 

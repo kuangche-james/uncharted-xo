@@ -199,3 +199,48 @@ The check measures logical query results. It cannot establish physical row
 counts or remote durability. No provider runs. Token and cost values remain
 unknown, and replay creates no billable events. The platform and revision
 are caller declarations. The fixture has no native or live overlap data.
+
+## Rebuild after expiry
+
+[Issue 275](https://github.com/kuangche-james/uncharted-xo/issues/275) tests
+whether a fresh destination can bring back excluded data. On 1 January 2027,
+Codex Cloud ran [40db154](https://github.com/kuangche-james/uncharted-xo/commit/40db154e461b9c59201a560cce2f1996c6330445)
+with Jaeger 2.23.0. Both authenticated queries matched the verified inventory.
+
+| Store | Traces | Spans | Events | Start / stop (ms) | CPU (s) | Peak RSS (KiB) | Storage writes (bytes) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original | 5 | 10 | 50 | 56 / 8 | 0.85 | 58,540 | 0 |
+| Rebuilt | 1 | 2 | 10 | 103 / 8 | 0.52 | 58,316 | 0 |
+
+The first host stopped and its in-memory store disappeared before the
+fixture clock advanced. The runner checked the source inventory one
+nanosecond before each change and again at the change. It removed the
+diagnostic stand-in on day 7, revoked one trace on day 8, erased another
+on day 9 and expired the oldest telemetry on day 30. The survivor was
+captured on day 1, so it still had one day left. Replay never renews it.
+
+The second host used fresh credentials and a new instance ID. The reader
+checked an empty service list before ingestion. After ingestion it queried
+the entire synthetic service through `/api/v3/traces`, including a search
+limit of nine for at most five expected traces. Each returned resource had
+to match one verified OTLP batch under the comparison rules above. Missing,
+extra or duplicate traces fail the exercise.
+
+### Repeat the rebuild
+
+Run `python3 -B -m unittest discover -s tools/evidence -p test_trace_rebuild.py`
+offline. For real readback follow [the approved host procedure](#repeat-on-each-platform),
+substituting `tools/evidence/trace_rebuild.py` for `tools/evidence/trace_replay.py`
+in the final command. Require exit zero, `state` equal to `verified`, the
+counts above and one removal for each reason. After interruption check
+`/dev/shm` for both `xo-host-*` and `xo-rebuild-*` directories. Keep only
+sanitized measurements.
+
+The clock, revocation and erasure requests are local to this single-writer
+exercise. All five inputs are freshly generated synthetic metadata. One
+uses a stricter seven-day lifetime to model diagnostics without collecting
+any. The runner removes its private copies on temporary memory storage.
+This demonstrates logical expiry with the service stopped. It does not
+test persistent storage, third-party backups, physical erasure or a
+production scheduler. Resource counters cover Jaeger alone. Costs remain
+unknown. Owner teardown verification remains with #276.
