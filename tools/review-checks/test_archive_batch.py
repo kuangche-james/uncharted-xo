@@ -699,6 +699,58 @@ class Batch(unittest.TestCase):
         with patch.object(h, "pull_request_reviews", side_effect=OSError):
             self.assert_archivable(h)
 
+    def test_interrupted_finding_with_unverifiable_commit_blocks_collection(self):
+        h = assigned()
+        attempt = begin(h, "@codex review")
+        h.clock += timedelta(minutes=5)
+        receipt = finding_receipt("P1")
+        h.reviews.append(receipt)
+        self.assertIsNotNone(collect(h, 300, "codex", attempt))
+        merge_clean_revision(h)
+
+        for metadata in ({"commit_id": None}, {}, {"commit_id": "invalid"}, {"commit_id": []}):
+            with self.subTest(metadata=metadata), tempfile.TemporaryDirectory() as folder:
+                receipt.pop("commit_id", None)
+                receipt.update(metadata)
+                result = batch.collect(Repository(h), Path(folder), write=True)["results"][0]
+                self.assertEqual(result["state"], "missing evidence", result)
+                self.assertIn("unreadable reviews at positions 1", str(result["problems"]))
+                self.assertFalse(list(Path(folder).iterdir()))
+
+    def test_audit_requires_a_verifiable_commit_for_an_interrupted_finding(self):
+        h = assigned()
+        attempt = begin(h, "@codex review")
+        h.clock += timedelta(minutes=5)
+        receipt = finding_receipt("P1")
+        h.reviews.append(receipt)
+        self.assertIsNotNone(collect(h, 300, "codex", attempt))
+        merge_clean_revision(h)
+
+        # Recreate the empty archive from before the review was visible.
+        h.reviews.remove(receipt)
+        self.assert_archivable(h)
+        self.assertEqual((self.folder / "pr-300.jsonl").read_text(), "")
+        saved = {p: p.read_bytes() for p in self.folder.iterdir()}
+        events = batch.rows((self.folder / "pr-300.attempts.jsonl").read_text())
+        self.assertCountEqual(
+            [e["status"] for e in events if e["attempt_id"] == attempt["attempt"]],
+            ["pending", "superseded"],
+        )
+
+        h.reviews.append(receipt)
+        for commit in (HEAD, None, "invalid"):
+            with self.subTest(commit=commit):
+                receipt["commit_id"] = commit
+                report = self.collect(h, auditing=True)
+                self.assertEqual(report["audit"], "INCOMPLETE")
+                problems = str(report["results"][0]["problems"])
+                if commit == HEAD:
+                    self.assertIn("pull_request_review/81", problems)
+                else:
+                    self.assertIn("unreadable reviews at positions 1", problems)
+                    self.assertNotIn("pull_request_review/81", problems)
+                self.assertEqual({p: p.read_bytes() for p in self.folder.iterdir()}, saved)
+
     def test_unrelated_reviews_do_not_taint_an_interrupted_clean_attempt(self):
         h = assigned()
         begin(h, "@codex review")
@@ -710,9 +762,11 @@ class Batch(unittest.TestCase):
             finding_receipt("P1", number=83, sha=PUSHED, commit_id=HEAD),
             finding_receipt("P1", number=84, at="2030-01-01T11:59:59Z"),
             finding_receipt("P1", number=85, at="2030-01-01T12:07:00Z"),
-            finding_receipt("P1", number=86, commit_id=None),
+            finding_receipt("P1", number=86, commit_id=None, at="2030-01-01T12:07:00Z"),
             finding_receipt("P1", number=87, body="An ordinary comment"),
             finding_receipt("P1", number=88, user=None),  # deleted unrelated account
+            finding_receipt("P1", number=89, commit_id=None, body="An ordinary comment"),
+            finding_receipt("P1", number=90, commit_id=None, sha=PUSHED),
         ])
         merge_clean_revision(h)
         self.assert_archivable(h)
@@ -722,6 +776,7 @@ class Batch(unittest.TestCase):
         h = assigned()
         earlier = "2030-01-01T11:58:00Z"
         h.reviews.extend([finding_receipt("P1", at=earlier), finding_receipt("P2", number=82, at=earlier)])
+        h.reviews.append(finding_receipt("P1", number=83, at=earlier, commit_id=None))
         attempt = begin(h, "/accept-review codex pull_request_review/82")
         merge_clean_revision(h)
 
@@ -729,6 +784,7 @@ class Batch(unittest.TestCase):
         self.assertIn("pull_request_review/82", problems)
         self.assertIn(attempt["attempt"], problems)
         self.assertNotIn("pull_request_review/81", problems)
+        self.assertNotIn("unreadable reviews", problems)
 
     def test_missing_end_still_identifies_the_explicitly_selected_review(self):
         h = assigned()
