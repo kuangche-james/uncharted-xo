@@ -14,11 +14,15 @@ from typing import NamedTuple
 from assign import MARK, checks_of
 from attempts import ROUTE, SEALED, attempt_name, record_of
 from client import GitHub
-from publisher import SEVERITY, Refused, inert, matching, sealed_name
+from publisher import COMMANDS, SEVERITY, STOP, STOPS, Refused, inert, matching, sealed_name
+from receipts import direct_owner, from_owner
 from review_attempts import InvalidRecord, read_jsonl, write_jsonl
 
 REVIEWED = r"review-(?:attempt-)?{number}-([0-9a-f]{{40}})-.*"
-FIXED = ("assignment_id", "attempt_number", "reviewer", "head_sha", "started_at")
+FIXED = (
+    "pull_request", "assignment_id", "attempt_id", "attempt_number", "retry_of",
+    "reviewer", "head_sha", "started_at",
+)
 
 
 class Files(NamedTuple):
@@ -37,18 +41,101 @@ def reviewed_commits(github, number: int) -> tuple[list[str], list[str]]:
     return commits, sorted({name[1] for name in names if name} - set(commits))
 
 
-def _started(github, record: dict) -> dict | None:
-    """The first event of this attempt. Any workflow can upload, so it has to match."""
+def matches_start(first, record):
+    return (
+        first["status"] == "pending"
+        and first["classification"] == "sanitized_history"
+        and all(first[field] == record[field] for field in FIXED)
+    )
+
+
+def _starts(github, record: dict, events: dict):
+    """Any workflow can upload, so check each proposed start against its outcome."""
     for text in github.artifact_texts(attempt_name(record)):
         try:
             [first] = read_jsonl(text)
         except (InvalidRecord, ValueError):
             continue
-        if first["attempt_id"] == record["attempt_id"] and all(
-            first[field] == record[field] for field in FIXED
-        ):
-            return first
-    return None
+        if first["event_id"] not in events and matches_start(first, record):
+            yield first
+
+
+def _matching_starts(github, outcomes, events):
+    # A check always owns its ID. Two different uploads claiming the same
+    # remaining ID cannot settle which one is genuine, even across attempts.
+    candidates = {}
+    for record, _ in outcomes:
+        for start in _starts(github, record, events):
+            key = start["event_id"]
+            if candidates.setdefault(key, start) != start:
+                candidates[key] = None
+    starts = {}
+    for candidate in candidates.values():
+        if candidate:
+            starts.setdefault(candidate["attempt_id"], []).append(candidate)
+    return starts
+
+
+def _readable_comment(c):
+    if not isinstance(c, dict) or not isinstance(c.get("user"), dict):
+        return False
+    if type(c.get("id")) is not int or not 0 < c["id"] < 2**63:
+        return False
+    login = c["user"].get("login")
+    body = c.get("body")
+    if not isinstance(login, str) or not login.strip() or not isinstance(body, str):
+        return False
+    if login == "github-actions[bot]" and not isinstance(c.get("html_url"), str):
+        return False
+    if COMMANDS["session"].match(body) or STOP.match(body):
+        fields = (
+            c["user"].get("type"), c.get("author_association"),
+            c.get("created_at"), c.get("updated_at"),
+        )
+        return all(isinstance(value, str) and value for value in fields)
+    return True
+
+
+def readable_comments(github, number):
+    """Keep usable receipts and commands, reporting gaps by original position."""
+    comments, bad = [], []
+    for i, comment in enumerate(github.issue_comments(number), 1):
+        if _readable_comment(comment):
+            comments.append(comment)
+        else:
+            bad.append(str(i))
+    problem = "unreadable comments at positions " + ", ".join(bad) if bad else None
+    return comments, problem
+
+
+def stopped_waiting(event, summary, comments):
+    """publisher._stop can end a waiting assignment before a start event exists."""
+    proof = event["provenance"]["status"]
+    if proof["method"] != "owner_attestation" or event["subscription_basis"] is not None:
+        return False
+    # Waiting stops have a synthetic session route. A running review can
+    # start in the same second, and "unclear" clears its subscription too.
+    if not isinstance(summary, str) or ROUTE.findall(summary) != ["session"]:
+        return False
+    if any(
+        (start := COMMANDS["session"].match(c["body"]))
+        and c["created_at"] == event["started_at"]
+        and start[1] == event["reviewer"]
+        and from_owner(c)
+        for c in comments
+    ):
+        return False
+    return any(
+        # Only quota also changes execution_ref from the workflow to the comment.
+        proof["reference"] == f"issue_comment/{c['id']}"
+        and (stop := STOP.match(c["body"]))
+        and event["started_at"] == c["created_at"]
+        and direct_owner(c)
+        and stop[1] == event["reviewer"]
+        and STOPS.get(stop[2], "failed") == event["status"]
+        and (stop[2] != "quota" or event["execution_ref"] == proof["reference"])
+        for c in comments
+    )
 
 
 def _rows(number: int, submission: dict, link: str | None, turn: int) -> list[dict]:
@@ -91,12 +178,15 @@ def archive(github, number: int) -> Files:
     """Every attempt and every finding of this PR, and what could not be found."""
     if not github.pull_request(number)["merged"]:
         raise Refused("The PR is not merged yet.")
+    comments, problem = readable_comments(github, number)
+    problems = [problem] if problem else []
     links = {
         comment["body"].split(" -->")[0]: comment["html_url"]
-        for comment in github.issue_comments(number)
+        for comment in comments
         if comment["user"]["login"] == "github-actions[bot]"
     }
-    events, submissions, problems = {}, [], []
+    events, submissions = {}, []
+    need_starts = []
     interrupted, clean_sources = [], set()
     attempts = set()
     commits, replaced = reviewed_commits(github, number)
@@ -118,12 +208,11 @@ def archive(github, number: int) -> Files:
             if record["pull_request"] != number or record["head_sha"] != head_sha:
                 problems.append(f"Wrong PR or revision for attempt {attempt}.")
                 continue
-            for event in (_started(github, record), record):
-                if event:
-                    previous = events.setdefault(event["event_id"], event)
-                    if previous != event:
-                        problems.append(f"Conflicting event for attempt {attempt}.")
             summary = run["output"]["summary"] or ""
+            if events.setdefault(record["event_id"], record) != record:
+                problems.append(f"Conflicting event for attempt {attempt}.")
+            elif record["status"] != "pending":
+                need_starts.append((record, summary))
             completed = record["status"] == "completed"
             sealed = SEALED.search(summary)
             if not sealed:
@@ -147,6 +236,17 @@ def archive(github, number: int) -> Files:
                 submissions.append(submission)
             else:
                 interrupted.append((submission, comment))
+
+    starts = _matching_starts(github, need_starts, events)
+    for record, summary in need_starts:
+        matches = starts.get(record["attempt_id"], [])
+        if len(matches) > 1:
+            problems.append(f"ambiguous start for {record['attempt_id']}")
+        elif matches:
+            [first] = matches
+            events[first["event_id"]] = first
+        elif not stopped_waiting(record, summary, comments):
+            problems.append(f"missing start artifact for {record['attempt_id']}")
 
     # Public receipts can precede the final check update. Account for clean
     # comments without assigning a round. A retry can release the same receipt.

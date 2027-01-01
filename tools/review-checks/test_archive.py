@@ -7,19 +7,16 @@ from datetime import timedelta
 from pathlib import Path
 
 from archive import archive, main
-from attempts import record_of
+from attempts import attempt_name, record_of
 from publisher import Refused, seal, start
-from review_attempts import read_jsonl
-from test_publisher import HEAD, PUSHED, SECRET, assigned, check, request, result, submit
+from review_attempts import read_jsonl, write_jsonl
+from test_publisher import HEAD, PUSHED, SECRET, assigned, check, keep_start, request, result, submit
 from test_push import push
 from test_receipts import clean_receipt, finding_receipt, finish
 
 
 def begin(hub, body):
-    """Start a review and keep its first record as the workflow does."""
-    attempt = start(hub, request(body=body))
-    hub.artifacts.append({"name": attempt["record_name"], "text": attempt["record"]})
-    return attempt
+    return keep_start(hub, request(body=body))
 
 
 def reviewed():
@@ -41,7 +38,163 @@ def merged(hub):
     return archive(hub, 300)
 
 
+def start_artifact(hub, outcome):
+    [artifact] = [a for a in hub.artifacts if a["name"] == attempt_name(outcome)]
+    [pending] = read_jsonl(artifact["text"])
+    return artifact, pending
+
+
 class Archive(unittest.TestCase):
+    def test_distinct_starts_are_ambiguous_in_either_order_but_copies_agree(self):
+        hub = assigned(author="codex")
+        submit(hub, "claude", result("P1"))
+        outcome = record_of(check(hub, "Claude"))
+        artifact, pending = start_artifact(hub, outcome)
+        other = dict(pending, event_id="aa000000-0000-4000-8000-000000000000")
+        alternative = {**artifact, "text": write_jsonl([other])}
+        for index in (0, len(hub.artifacts)):
+            hub.artifacts.insert(index, alternative)
+            files = merged(hub)
+            self.assertEqual(files.problems, [f"ambiguous start for {outcome['attempt_id']}"])
+            self.assertEqual(read_jsonl(files.attempts), [outcome])
+            self.assertEqual(json.loads(files.findings)["severity_raw"], "P1")
+            hub.artifacts.pop(index)
+        hub.artifacts.append(artifact.copy())
+        files = merged(hub)
+        self.assertEqual(files.problems, [])
+        self.assertCountEqual(read_jsonl(files.attempts), [pending, outcome])
+
+    def test_conflicting_check_ids_still_keep_the_released_findings(self):
+        hub = reviewed()
+        claude = check(hub, "Claude")["output"]
+        outcome = record_of(check(hub, "Claude"))
+        other = record_of(check(hub, "Codex"))
+        claude["text"] = claude["text"].replace(outcome["event_id"], other["event_id"])
+        files = merged(hub)
+        self.assertIn("Conflicting event", str(files.problems))
+        self.assertEqual(len(files.findings.splitlines()), 2)
+
+    def test_a_shared_start_id_cannot_displace_an_unambiguous_start(self):
+        hub = reviewed()
+        codex = record_of(check(hub, "Codex"))
+        claude = record_of(check(hub, "Claude"))
+        artifact, pending = start_artifact(hub, codex)
+        _, other = start_artifact(hub, claude)
+        conflict = dict(pending, event_id=other["event_id"])
+        hub.artifacts.insert(0, {**artifact, "text": write_jsonl([conflict])})
+        files = merged(hub)
+        events = read_jsonl(files.attempts)
+        self.assertIn(pending, events)
+        self.assertNotIn(conflict, events)
+        self.assertIn(claude, events)
+        self.assertEqual(files.problems, [f"missing start artifact for {claude['attempt_id']}"])
+
+    def test_an_unverifiable_stop_does_not_hide_the_released_retry(self):
+        hub = assigned(author="codex")
+        stop = request(body="/stop-review claude quota")
+        start(hub, stop)
+        stopped = record_of(check(hub, "Claude"))
+        hub.comments.append({"id": 60, "body": "edited", "user": stop["comment"]["user"]})
+        submit(hub, "claude", result("P1"))
+        files = merged(hub)
+        self.assertEqual(files.problems, [f"missing start artifact for {stopped['attempt_id']}"])
+        self.assertIn(stopped, read_jsonl(files.attempts))
+        self.assertEqual(json.loads(files.findings)["severity_raw"], "P1")
+
+    def test_unreadable_comments_cannot_hide_a_waiting_stop_or_its_retry(self):
+        hub = assigned(author="codex")
+        stop = request(body="/stop-review claude quota")
+        start(hub, stop)
+        hub.comments.append(stop["comment"])
+        submit(hub, "claude", result("P1"))
+        command = stop["comment"]
+        hub.comments[:0] = [
+            None,
+            {key: value for key, value in command.items() if key != "id"},
+            dict(command, body=None),
+            dict(command, id=float("nan")),
+            dict(command, id=2**100),
+        ]
+        files = merged(hub)
+        self.assertEqual(files.problems, ["unreadable comments at positions 1, 2, 3, 4, 5"])
+        self.assertIn(record_of(check(hub, "Claude")), read_jsonl(files.attempts))
+        self.assertEqual(json.loads(files.findings)["severity_raw"], "P1")
+
+    def test_a_stop_in_the_same_second_keeps_the_uploaded_start(self):
+        hub = assigned(author="codex")
+        attempt = begin(hub, "/start-review claude")
+        stop = request(id=61, body="/stop-review claude unclear")
+        start(hub, stop)
+        # The owner subsequently edited the start command.
+        edited = request(body="/start-review claude", updated_at="2030-01-01T12:01:00Z")
+        hub.comments.extend([edited["comment"], stop["comment"]])
+        files = merged(hub)
+        [pending] = read_jsonl(attempt["record"])
+        self.assertCountEqual(read_jsonl(files.attempts), [pending, record_of(check(hub, "Claude"))])
+        self.assertEqual(files.problems, [])
+        hub.artifacts.clear()
+        self.assertEqual(merged(hub).problems, [f"missing start artifact for {pending['attempt_id']}"])
+
+    def test_a_retry_requires_a_start_for_the_same_attempt_and_predecessor(self):
+        hub = reviewed()
+        outcome = record_of(check(hub, "Claude"))
+        other = record_of(check(hub, "Codex"))
+        start, pending = start_artifact(hub, outcome)
+        for field in ("attempt_id", "retry_of"):
+            with self.subTest(field=field):
+                start["text"] = write_jsonl([{**pending, field: other["attempt_id"]}])
+                files = merged(hub)
+                self.assertIn(outcome, read_jsonl(files.attempts))
+                self.assertEqual(files.problems, [f"missing start artifact for {outcome['attempt_id']}"])
+
+    def test_a_start_cannot_displace_a_check_event(self):
+        hub = reviewed()
+        outcomes = [record_of(run) for run in hub.runs]
+        retry = record_of(check(hub, "Claude"))
+        start, pending = start_artifact(hub, retry)
+        for outcome in outcomes:
+            with self.subTest(event=outcome["event_id"]):
+                start["text"] = write_jsonl([{**pending, "event_id": outcome["event_id"]}])
+                files = merged(hub)
+                events = read_jsonl(files.attempts)
+                self.assertCountEqual([e for e in events if e["status"] != "pending"], outcomes)
+                self.assertEqual(files.problems, [f"missing start artifact for {retry['attempt_id']}"])
+
+    def test_missing_start_reports_the_attempt_after_saving_its_outcome_and_findings(self):
+        hub = assigned(author="codex")
+        submit(hub, "claude", result("P1"))
+        outcome = record_of(check(hub, "Claude"))
+        hub.artifacts = [a for a in hub.artifacts if a["name"] != attempt_name(outcome)]
+        hub.pull.update(state="closed", merged=True)
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaisesRegex(SystemExit, f"missing start.*{outcome['attempt_id']}"):
+                main(hub, 300, Path(folder))
+            attempts = Path(folder, "pr-300.attempts.jsonl").read_text()
+            self.assertEqual(read_jsonl(attempts), [outcome])
+            self.assertEqual(json.loads(Path(folder, "pr-300.jsonl").read_text())["severity_raw"], "P1")
+
+    def test_a_terminal_artifact_is_not_a_second_outcome(self):
+        hub = reviewed()
+        outcome = record_of(check(hub, "Codex"))
+        start, pending = start_artifact(hub, outcome)
+        start["text"] = write_jsonl([{**outcome, "event_id": pending["event_id"]}])
+        files = merged(hub)
+        events = [e for e in read_jsonl(files.attempts) if e["attempt_id"] == outcome["attempt_id"]]
+        self.assertEqual(events, [outcome])
+        self.assertEqual(files.problems, [f"missing start artifact for {outcome['attempt_id']}"])
+
+    def test_a_foreign_or_expiring_start_cannot_hide_the_matching_start(self):
+        hub = reviewed()
+        outcome = record_of(check(hub, "Codex"))
+        start, pending = start_artifact(hub, outcome)
+        misplaced = {**pending, "pull_request": 301}
+        temporary = dict(pending, classification="operational_metadata", expires_at="2030-01-02T00:00:00Z")
+        hub.artifacts[:0] = [{**start, "text": write_jsonl([e])} for e in (misplaced, temporary)]
+        files = merged(hub)
+        events = [e for e in read_jsonl(files.attempts) if e["attempt_id"] == outcome["attempt_id"]]
+        self.assertCountEqual(events, [pending, outcome])
+        self.assertEqual(files.problems, [])
+
     def test_every_attempt_keeps_its_ids_and_times(self):
         hub = reviewed()
         on_github = [record_of(run) for run in hub.runs]

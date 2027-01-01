@@ -645,6 +645,18 @@ class Batch(unittest.TestCase):
         attempts.write_text(attempts.read_text() * 2)
         self.assertTrue(self.collect(h)["results"][0]["problems"])
 
+    def test_an_existing_start_must_match_the_outcome(self):
+        h = assigned(author="codex")
+        review(h, "claude")
+        mark_merged(h)
+        self.assert_archivable(h)
+        path = self.folder / "pr-300.attempts.jsonl"
+        events = batch.rows(path.read_text())
+        [pending] = [e for e in events if e["status"] == "pending"]
+        pending["started_at"] = "2000-01-01T00:00:00Z"
+        path.write_text("".join(json.dumps(e) + "\n" for e in events))
+        self.assertIn("mismatched start", str(self.collect(h)["results"][0]["problems"]))
+
     def test_artifact_expiry_and_missing_start(self):
         h = assigned(author="codex")
         review(h, "claude")

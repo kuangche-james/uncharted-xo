@@ -8,7 +8,7 @@ from datetime import datetime
 import owner_decisions
 from audit import VERDICTS
 from publisher import SEVERITY
-from receipts import _owner_account, unedited_from_owner, unique_keys
+from receipts import _owner_account, direct_owner, unique_keys
 
 SELF = "Self-review findings"
 JUDGMENTS = "## Review dispositions"
@@ -161,10 +161,6 @@ def _filed(match, keyed, source, number):
     ):
         raise Gap(f"{source}: ambiguous filed group for {sha} and {issue}")
     return [{"ids": [key], "verdict": keyed[key]["verdict"]} for key in ids]
-
-
-def direct_owner(comment):
-    return "performed_via_github_app" in comment and unedited_from_owner(comment)
 
 
 def unrelated(comment, warnings):
