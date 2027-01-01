@@ -72,7 +72,7 @@ def _matching_starts(github, outcomes, events):
     starts = {}
     for candidate in candidates.values():
         if candidate:
-            starts.setdefault(candidate["attempt_id"], candidate)
+            starts.setdefault(candidate["attempt_id"], []).append(candidate)
     return starts
 
 
@@ -239,8 +239,11 @@ def archive(github, number: int) -> Files:
 
     starts = _matching_starts(github, need_starts, events)
     for record, summary in need_starts:
-        first = starts.get(record["attempt_id"])
-        if first:
+        matches = starts.get(record["attempt_id"], [])
+        if len(matches) > 1:
+            problems.append(f"ambiguous start for {record['attempt_id']}")
+        elif matches:
+            [first] = matches
             events[first["event_id"]] = first
         elif not stopped_waiting(record, summary, comments):
             problems.append(f"missing start artifact for {record['attempt_id']}")

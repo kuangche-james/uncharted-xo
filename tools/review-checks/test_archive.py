@@ -45,6 +45,25 @@ def start_artifact(hub, outcome):
 
 
 class Archive(unittest.TestCase):
+    def test_distinct_starts_are_ambiguous_in_either_order_but_copies_agree(self):
+        hub = assigned(author="codex")
+        submit(hub, "claude", result("P1"))
+        outcome = record_of(check(hub, "Claude"))
+        artifact, pending = start_artifact(hub, outcome)
+        other = dict(pending, event_id="aa000000-0000-4000-8000-000000000000")
+        alternative = {**artifact, "text": write_jsonl([other])}
+        for index in (0, len(hub.artifacts)):
+            hub.artifacts.insert(index, alternative)
+            files = merged(hub)
+            self.assertEqual(files.problems, [f"ambiguous start for {outcome['attempt_id']}"])
+            self.assertEqual(read_jsonl(files.attempts), [outcome])
+            self.assertEqual(json.loads(files.findings)["severity_raw"], "P1")
+            hub.artifacts.pop(index)
+        hub.artifacts.append(artifact.copy())
+        files = merged(hub)
+        self.assertEqual(files.problems, [])
+        self.assertCountEqual(read_jsonl(files.attempts), [pending, outcome])
+
     def test_conflicting_check_ids_still_keep_the_released_findings(self):
         hub = reviewed()
         claude = check(hub, "Claude")["output"]
