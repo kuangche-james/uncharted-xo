@@ -1,4 +1,4 @@
-"""Replay a freshly captured synthetic review twice on a disposable host."""
+"""Check repeated or interrupted synthetic trace delivery on a disposable host."""
 
 import argparse
 import hashlib
@@ -96,12 +96,12 @@ def reconcile(payload, observed):
         if len(groups) == 2:
             # Jaeger v3 can keep one resource group per POST. Only combine
             # groups with identical metadata and one span apiece.
-            left, right = groups[0], deepcopy(groups[1])
+            left, right = groups
             for group in (left, right):
                 if len(_ordered({"resourceSpans": [group]})) != 1:
                     return {"state": "partial"}
             first = left["scopeSpans"][0].pop("spans")
-            second = right["scopeSpans"][0].pop("spans")
+            second = right["scopeSpans"][0].pop("spans", [])
             if left != right:
                 return {"state": "partial"}
             left["scopeSpans"][0]["spans"] = first + second
@@ -151,85 +151,101 @@ def _batch(path, receipt, destination):
     return payload, identity, attempts
 
 
+def _observe(destination, identity, payload):
+    instance, namespace, trace = identity["key"]
+    try:
+        observed = destination.read(trace)
+    except check.PollError as exc:
+        return {"state": "unverifiable", "observation": str(exc)}, None
+    except (OSError, ValueError):
+        return {"state": "unverifiable"}, None
+    if (instance, namespace) != (destination.instance, destination.namespace):
+        return {"state": "failed"}, None
+    return reconcile(payload, observed), observed
+
+
+def _send(destination, batch, ids):
+    payload, identity, attempts = batch
+    data = payload if ids == set(identity["span_ids"]) else _select(payload, ids)
+    row = dict(identity, attempt=len(attempts) + 1, sent_ids=sorted(ids), state="unverifiable")
+    # Reserve the attempt before sending. Losing the response spends the attempt.
+    destination.ledger.append(row)
+    attempts.append(row)
+    try:
+        destination.submit(data)
+    except TimeoutError:
+        return {"state": "failed", "observation": "submission timed out"}
+    except (OSError, ValueError):
+        return {"state": "failed"}
+    result, _ = _observe(destination, identity, payload)
+    row["state"] = result["state"]
+    return result
+
+
 def replay(path, receipt, destination):
     """Run the two-submit trial once per trace on a private, single-writer destination."""
     try:
-        payload, identity, attempts = _batch(path, receipt, destination)
+        batch = _batch(path, receipt, destination)
     except ValueError:
         return {"state": "failed"}
+    _, identity, attempts = batch
     if attempts:
         return {"state": "failed"}
-    trace = identity["bundle_id"]
-    for attempt in (1, 2):
-        if attempt == 2:
-            try:
-                current, data = trace_bundle.verified_batch(path)
-            except ValueError:
-                return {"state": "failed", "ledger": attempts}
-            if current != receipt or data != payload:
-                return {"state": "failed", "ledger": attempts}
-        row = dict(identity, attempt=attempt, state="failed")
-        destination.ledger.append(row)
-        attempts.append(row)
+    ids = set(identity["span_ids"])
+    result = _send(destination, batch, ids)
+    if result["state"] == "verified":
         try:
-            destination.submit(payload)
-        except TimeoutError:
-            return {"state": "failed", "ledger": attempts, "observation": "submission timed out"}
-        except (OSError, ValueError):
+            if _batch(path, receipt, destination) != batch:
+                raise ValueError("changed generation or destination")
+        except ValueError:
             return {"state": "failed", "ledger": attempts}
-        row["state"] = "unverifiable"
-        try:
-            observed = destination.read(trace)
-        except check.PollError as exc:
-            return {"state": "unverifiable", "ledger": attempts, "observation": str(exc)}
-        except (OSError, ValueError):
-            return {"state": "unverifiable", "ledger": attempts}
-        result = reconcile(payload, observed)
-        row["state"] = result["state"]
-        if result["state"] != "verified":
-            break
+        result = _send(destination, batch, ids)
     return result | {"ledger": attempts}
 
 
+def _confirmed_loss(destination, identity, payload, observed):
+    # A query can lag. Require both proof of non-delivery from the relay
+    # and an exact independent match for the complement of those IDs.
+    confirm = getattr(destination, "confirmed_missing", None)
+    if confirm is None:
+        return set()
+    missing = confirm(identity["bundle_id"])
+    if not isinstance(missing, (set, frozenset)) or not missing.issubset(identity["span_ids"]):
+        raise ValueError("invalid loss report")
+    present = set(identity["span_ids"]) - missing
+    if not present:
+        return missing if observed == {"resourceSpans": []} else set()
+    if missing and reconcile(_select(payload, present), observed)["state"] == "verified":
+        return missing
+    return set()
+
+
 def resume(path, receipt, destination):
-    """Read back an interrupted submission on the same single-writer host."""
+    """Reconcile a pending trace. At most one recovery POST per original trial."""
     try:
-        payload, identity, attempts = _batch(path, receipt, destination)
+        batch = _batch(path, receipt, destination)
     except ValueError:
         return {"state": "failed"}
+    payload, identity, attempts = batch
     if not attempts or attempts[-1]["state"] == "verified":
         return {"state": "failed"}
-    trace = identity["bundle_id"]
-    try:
-        observed = destination.read(trace)
-    except (OSError, ValueError):
-        return {"state": "unverifiable", "ledger": attempts}
-    result = reconcile(payload, observed)
-    if result["state"] == "partial":
-        # Absence in a query alone can be eventual consistency.
-        confirm = getattr(destination, "confirmed_missing", None)
-        missing = confirm(trace) if confirm else set()
-        present = set(identity["span_ids"]) - missing
-        if missing and reconcile(_select(payload, present), observed)["state"] == "verified":
-            if len(attempts) >= 2:
-                return result | {"ledger": attempts, "missing_count": len(missing)}
-            try:
-                if _batch(path, receipt, destination) != (payload, identity, attempts):
-                    return {"state": "failed", "ledger": attempts}
-            except ValueError:
-                return {"state": "failed", "ledger": attempts}
-            row = dict(identity, attempt=2, sent_ids=sorted(missing), state="failed")
-            destination.ledger.append(row)
-            attempts.append(row)
-            try:
-                destination.submit(_select(payload, missing))
-            except (OSError, ValueError):
-                return {"state": "failed", "ledger": attempts}
-            try:
-                result = reconcile(payload, destination.read(trace))
-            except (OSError, ValueError):
-                result = {"state": "unverifiable"}
+    result, observed = _observe(destination, identity, payload)
     attempts[-1]["state"] = result["state"]
+    if result["state"] == "partial":
+        try:
+            missing = _confirmed_loss(destination, identity, payload, observed)
+        except (OSError, ValueError):
+            return {"state": "unverifiable", "ledger": attempts}
+        if not missing:
+            return result | {"ledger": attempts}
+        if len(attempts) >= 2:
+            return result | {"ledger": attempts, "missing_count": len(missing)}
+        try:
+            if _batch(path, receipt, destination) != batch:
+                raise ValueError("changed generation or destination")
+        except ValueError:
+            return {"state": "failed", "ledger": attempts}
+        result = _send(destination, batch, missing)
     if result["state"] == "verified":
         result.update(span_count=receipt["span_count"], missing_count=0)
     return result | {"ledger": attempts}

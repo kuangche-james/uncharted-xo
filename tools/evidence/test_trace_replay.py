@@ -236,6 +236,54 @@ class Replay(unittest.TestCase):
         self.assertEqual(reconcile(payload, observed)["state"], "partial")
         self.assertEqual(reconcile(payload, {"resourceSpans": [root, root]})["state"], "partial")
 
+    def test_a_rebuilt_store_cannot_supply_the_original_recovery_receipt(self):
+        from trace_replay import resume
+
+        def interrupted(data):
+            raise TimeoutError
+        self.store.submit = interrupted
+        replay(self.path, self.receipt, self.store)
+        def changed(trace):
+            self.store.instance = "replacement"
+            return self.store.trace
+        self.store.read = changed
+        result = resume(self.path, self.receipt, self.store)
+        self.assertEqual(result["state"], "failed")
+        self.assertNotIn("history", result)
+
+    def test_unknown_or_malformed_loss_evidence_does_not_authorize_delivery(self):
+        from trace_replay import resume
+
+        dropped = self.store.trace["resourceSpans"][0]["scopeSpans"][0]["spans"].pop()
+        replay(self.path, self.receipt, self.store)
+        def timeout(trace):
+            raise TimeoutError
+        self.store.confirmed_missing = timeout
+        self.assertEqual(resume(self.path, self.receipt, self.store)["state"], "unverifiable")
+        for bad in (None, "unknown", {dropped["spanId"], "foreign"}):
+            self.store.confirmed_missing = lambda trace: bad
+            self.assertEqual(resume(self.path, self.receipt, self.store)["state"], "unverifiable")
+        self.assertEqual(len(self.store.sent), 1)
+
+    def test_confirmed_total_loss_needs_an_explicit_empty_read_then_retries_both(self):
+        from trace_replay import resume
+
+        def interrupted(data):
+            self.store.sent.append(data)
+            raise TimeoutError
+        self.store.submit = interrupted
+        replay(self.path, self.receipt, self.store)
+        self.store.confirmed_missing = lambda trace: {self.store.child["spanId"], self.store.root["spanId"]}
+        self.store.read = lambda trace: {"resourceSpans": []}
+        def deliver(data):
+            self.store.sent.append(data)
+            self.store.read = lambda trace: self.store.trace
+        self.store.submit = deliver
+        result = resume(self.path, self.receipt, self.store)
+        self.assertEqual(result["state"], "verified")
+        self.assertEqual(len(self.store.sent), 2)
+        self.assertEqual(self.store.sent[0], self.store.sent[1])
+
     def test_rebuilds_one_ordered_history_from_two_independent_queries(self):
         result = replay(self.path, self.receipt, self.store)
         self.assertEqual(result["state"], "verified")
