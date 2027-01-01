@@ -76,6 +76,8 @@ class BatchGitHub(GitHub):
             "pull_request_files",
             "pull_request_commits",
             "issue_comments",
+            "pull_request_reviews",
+            "review_comments",
             "check_runs",
             "artifact_texts",
         ):

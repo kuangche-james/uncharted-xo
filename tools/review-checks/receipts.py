@@ -7,6 +7,7 @@ that doesn't count is left out with a reason. README.md has the rules.
 
 import json
 import re
+from datetime import datetime
 from itertools import pairwise
 
 from attempts import LIMIT, ROUTE, deadline, elapsed, record_of
@@ -81,19 +82,26 @@ def levels_problem(result: dict) -> str | None:
     return None
 
 
-def _codex_findings(comments: list[dict]) -> list[dict] | None:
+def _codex_findings(comments: list[dict], *, original=False) -> list[dict] | None:
     """The inline findings, or None when any of them can't be read."""
     found = []
     for comment in comments:
+        # A partial review could wrongly match a released retry.
+        if not isinstance(comment, dict) or not isinstance(comment.get("body"), str):
+            return None
+        if not isinstance(comment.get("path"), str) or not comment["path"]:
+            return None
         match = FINDING.search(comment["body"])
         if not match:
             return None
         priority, title, body = match.groups()
+        # GitHub can move the current line after a push.
+        line, initial = comment.get("line"), comment.get("original_line")
         found.append(
             {
                 "priority": priority,
                 "path": comment["path"],
-                "line": comment.get("line") or comment.get("original_line"),
+                "line": (initial or line) if original else (line or initial),
                 "title": title.strip(),
                 "body": body.split("\nUseful? React with")[0].strip(),
             }
@@ -122,12 +130,7 @@ def _codex_receipts(github, number: int) -> list[dict]:
         }
         for item in github.issue_comments(number)
         if item["user"]["login"] == CODEX
-    ] + _codex_reviews(github, number)
-    return sorted((r for r in receipts if MARKER in r["body"]), key=lambda receipt: receipt["at"])
-
-
-def _codex_reviews(github, number):
-    return [
+    ] + [
         {
             "reference": f"pull_request_review/{item['id']}",
             "link": item["html_url"],
@@ -137,39 +140,59 @@ def _codex_reviews(github, number):
             "read": lambda item=item: _codex_findings(github.review_comments(number, item["id"])),
         }
         for item in github.pull_request_reviews(number)
-        if (item.get("user") or {}).get("login") == CODEX
+        if item["user"]["login"] == CODEX
     ]
+    return sorted((r for r in receipts if MARKER in r["body"]), key=lambda receipt: receipt["at"])
 
 
-def _about(receipt: dict, head_sha: str) -> str | None:
+def _about(body: str, commit: str | None, head_sha: str) -> str | None:
     """Why this receipt isn't about the head, or None if it is."""
-    revision = REVISION.search(receipt["body"])
+    revision = REVISION.search(body)
     if not revision:
         return "it names no revision"
-    if not head_sha.startswith(revision[1]) or receipt["commit"] not in (None, head_sha):
+    if not head_sha.startswith(revision[1]) or commit not in (None, head_sha):
         return "it is for another revision"
     return None
 
 
-def public_findings(github, number, record, summary):
-    """A public Codex review can outlive a request interrupted before sealing."""
+def public_findings(github, number, record, summary, problems):
+    """Look for a public Codex review even if the workflow never recorded a seal."""
     route = ROUTE.search(summary)
     if not route or not record["started_at"] or not record["ended_at"]:
         return
-    selected = route[1].removeprefix("accepted ")
+    selected = route[1].partition("accepted ")[2]
     if route[1] != "codex_github" and not selected.startswith("pull_request_review/"):
         return
-    for receipt in _codex_reviews(github, number):
-        if receipt["commit"] != record["head_sha"]:
-            continue
-        if MARKER not in receipt["body"] or _about(receipt, record["head_sha"]):
-            continue
-        if route[1] == "codex_github":
-            if not record["started_at"] <= receipt["at"] <= min(record["ended_at"], deadline(record)):
+    head = record["head_sha"]
+    bad = []
+    for position, item in enumerate(github.pull_request_reviews(number), 1):
+        try:
+            user = item["user"]
+            if user is None or user["login"] != CODEX or item["commit_id"] != head:
                 continue
-        elif receipt["reference"] != selected:
+            body, at, review_id = item["body"], item["submitted_at"], item["id"]
+            if type(review_id) is not int or not 0 < review_id < 2**63 or not isinstance(body, str):
+                raise ValueError()
+            if MARKER not in body or _about(body, item["commit_id"], head):
+                continue
+            if len(at) != 20:
+                raise ValueError()
+            datetime.strptime(at, "%Y-%m-%dT%H:%M:%SZ")
+        except (KeyError, TypeError, ValueError):
+            bad.append(str(position))
             continue
-        yield {"reference": receipt["reference"], "findings": receipt["read"]()}
+        reference = f"pull_request_review/{review_id}"
+        if at > record["ended_at"]:
+            continue
+        if selected:
+            if reference != selected:
+                continue
+        elif not record["started_at"] <= at <= deadline(record):
+            continue
+        comments = github.review_comments(number, review_id)
+        yield {"reference": reference, "findings": _codex_findings(comments, original=True)}
+    if bad:
+        problems.append("unreadable reviews at positions " + ", ".join(bad))
 
 
 def _unanswered(github, run: dict, receipts: list[dict], started: str) -> bool:
@@ -199,7 +222,7 @@ def _from_codex(github, number: int, run: dict, record: dict, left_out: list) ->
     head_sha, started = record["head_sha"], record["started_at"]
     receipts = []
     for receipt in _codex_receipts(github, number):
-        if why := _about(receipt, head_sha):
+        if why := _about(receipt["body"], receipt["commit"], head_sha):
             if receipt["at"] >= started:
                 left_out.append((receipt["reference"], why))
         else:

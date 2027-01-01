@@ -164,13 +164,13 @@ def _rows(number: int, submission: dict, link: str | None, turn: int) -> list[di
     ]
 
 
-def _same_receipt(first, second):
+def _same_receipt(record, result, released):
     """A retry can release a native review that the earlier check could not."""
     return (
-        first["reviewer"] == second["reviewer"]
-        and first["head_sha"] == second["head_sha"]
-        and first["result"].get("reference") == second["result"].get("reference")
-        and first["result"]["findings"] == second["result"]["findings"]
+        record["reviewer"] == released["reviewer"]
+        and record["head_sha"] == released["head_sha"]
+        and result.get("reference") == released["result"].get("reference")
+        and result["findings"] == released["result"]["findings"]
     )
 
 
@@ -219,11 +219,8 @@ def archive(github, number: int) -> Files:
                 if completed:
                     problems.append(f"Missing seal for attempt {attempt}.")
                 elif record["reviewer"] == "codex":
-                    for result in public_findings(github, number, record, summary):
-                        interrupted.append(({
-                            "reviewer": "codex", "head_sha": head_sha, "attempt": attempt,
-                            "result": result,
-                        }, None))
+                    for result in public_findings(github, number, record, summary, problems):
+                        interrupted.append((record, result, None))
                 continue
             # Claude in Actions can publish only through the bot comment.
             comment = links.get(f"<!-- {MARK}{attempt}")
@@ -241,7 +238,7 @@ def archive(github, number: int) -> Files:
                 # Only released reviews advance the round, including clean ones.
                 submissions.append(submission)
             else:
-                interrupted.append((submission, comment))
+                interrupted.append((record, submission["result"], comment))
 
     starts = _matching_starts(github, need_starts, events)
     for record, summary in need_starts:
@@ -256,15 +253,14 @@ def archive(github, number: int) -> Files:
 
     # Public receipts can precede the final check update. Account for clean
     # comments without assigning a round. A retry can release the same receipt.
-    for prior, comment in interrupted:
-        result = prior["result"]
+    for prior, result, comment in interrupted:
         reference = result.get("reference")
         if not (reference or comment):
             continue
-        attempt = prior["attempt"]
+        attempt = prior["attempt_id"]
         if result["findings"] == []:
             clean_sources.add(reference or f"<!-- {MARK}{attempt} -->")
-        elif not reference or not any(_same_receipt(prior, done) for done in submissions):
+        elif not reference or not any(_same_receipt(prior, result, done) for done in submissions):
             problems.append(f"Reconcile findings at {reference or comment} for incomplete attempt {attempt}.")
 
     rows, turns = [], {}
