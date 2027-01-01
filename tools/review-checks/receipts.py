@@ -83,19 +83,28 @@ def levels_problem(result: dict) -> str | None:
     return None
 
 
-def _codex_findings(comments: list[dict]) -> list[dict] | None:
+def _codex_findings(comments: list[dict], *, original=False) -> list[dict] | None:
     """The inline findings, or None when any of them can't be read."""
     found = []
     for comment in comments:
+        # A partial review could wrongly match a released retry.
+        if not isinstance(comment, dict) or not isinstance(comment.get("body"), str):
+            return None
+        if not isinstance(comment.get("path"), str) or not comment["path"]:
+            return None
         match = FINDING.search(comment["body"])
         if not match:
             return None
         priority, title, body = match.groups()
+        # GitHub can move the current line after a push.
+        line, initial = comment.get("line"), comment.get("original_line")
+        if original and any(type(n) is not int or n <= 0 for n in (line, initial) if n is not None):
+            return None
         found.append(
             {
                 "priority": priority,
                 "path": comment["path"],
-                "line": comment.get("line") or comment.get("original_line"),
+                "line": (initial or line) if original else (line or initial),
                 "title": title.strip(),
                 "body": body.split("\nUseful? React with")[0].strip(),
             }
@@ -139,93 +148,97 @@ def _codex_receipts(github, number: int) -> list[dict]:
     return sorted((r for r in receipts if MARKER in r["body"]), key=lambda receipt: receipt["at"])
 
 
-def _about(receipt: dict, head_sha: str) -> str | None:
+def _about(body: str, commit: str | None, head_sha: str) -> str | None:
     """Why this receipt isn't about the head, or None if it is."""
-    revision = REVISION.search(receipt["body"])
+    revision = REVISION.search(body)
     if not revision:
         return "it names no revision"
-    if not head_sha.startswith(revision[1]) or receipt["commit"] not in (None, head_sha):
+    if not head_sha.startswith(revision[1]) or commit not in (None, head_sha):
         return "it is for another revision"
     return None
 
 
-def _original_findings(github, number, identifier, problems):
-    """Match inline comments before parsing so a damaged row cannot hide a sibling."""
-    comments = []
-    for position, comment in enumerate(github.pull_request_comments(number), 1):
-        parent = comment.get("pull_request_review_id") if isinstance(comment, dict) else None
-        if type(parent) is not int or not 0 < parent < 2**63:
-            problems.append(f"Unreadable inline comment at position {position} on PR {number}.")
-            continue
-        if parent != identifier:
-            continue
-        line, original = comment.get("line"), comment.get("original_line")
-        if any(type(n) is not int or n <= 0 for n in (line, original) if n is not None):
-            return None
-        # A push can move the current line. Compare the reviewed revision.
-        comments.append(dict(comment, line=original or line))
-    try:
-        return _codex_findings(comments)
-    except (KeyError, TypeError):
-        return None
+def _inline_by_review(comments, problems):
+    by_review, bad = {}, []
+    for position, comment in enumerate(comments, 1):
+        review_id = comment.get("pull_request_review_id") if isinstance(comment, dict) else None
+        if type(review_id) is int and 0 < review_id < 2**63:
+            by_review.setdefault(review_id, []).append(comment)
+        else:
+            bad.append(str(position))
+    if bad:
+        problems.append("unreadable inline comments at positions " + ", ".join(bad))
+    return by_review
 
 
-def unsealed_findings(github, record, summary, problems):
-    """Only native reviews carry inline findings. An unsealed upload proves nothing."""
-    if record["reviewer"] != "codex" or not record["started_at"]:
-        return
+def _public_reviews(reviews, head, problems):
+    """Verify the account and both revision markers before reading any findings."""
+    bad = []
+    for position, item in enumerate(reviews, 1):
+        try:
+            user = item["user"]
+            if user is None:  # deleted account
+                continue
+            login = user["login"]
+            if not isinstance(login, str) or not login.strip():
+                raise ValueError()
+            if login != CODEX or item["commit_id"] is None:
+                continue
+            if not re.fullmatch(r"[a-f0-9]{40}", item["commit_id"]):
+                raise ValueError()
+            if item["commit_id"] != head:
+                continue
+            body, at, review_id = item["body"], item["submitted_at"], item["id"]
+            if type(review_id) is not int or not 0 < review_id < 2**63 or not isinstance(body, str):
+                raise ValueError()
+            if MARKER not in body or _about(body, item["commit_id"], head):
+                continue
+            if not UTC.fullmatch(at):
+                raise ValueError()
+            at = datetime.fromisoformat(at)
+        except (KeyError, TypeError, ValueError):
+            bad.append(str(position))
+            continue
+        yield review_id, at
+    if bad:
+        problems.append("unreadable reviews at positions " + ", ".join(bad))
+
+
+def public_findings(github, number, record, summary, problems):
+    """Look for a public Codex review even if the workflow never recorded a seal."""
     routes = ROUTE.findall(summary)
     route = routes[0] if len(routes) == 1 else ""
     if route == "session":
         return
-    chosen = route.partition(" ")[2]
     if route != "codex_github" and not re.fullmatch(
         r"accepted (issue_comment|pull_request_review)/[1-9][0-9]{0,18}", route
     ):
-        problems.append(f"Unreadable route for attempt {record['attempt_id']}.")
+        problems.append(f"Unclear Codex route for attempt {record['attempt_id']}.")
         return
-    if chosen.startswith("issue_comment/"):
+    selected = route.partition(" ")[2]
+    if selected.startswith("issue_comment/"):
         return
-    if not chosen:
-        if record["ended_at"] is None:
-            problems.append(f"Missing end time for attempt {record['attempt_id']}.")
-            return
-        started = datetime.fromisoformat(record["started_at"])
-        ended = datetime.fromisoformat(record["ended_at"])
-    number, head = record["pull_request"], record["head_sha"]
-    for position, review in enumerate(github.pull_request_reviews(number), 1):
-        try:
-            identifier = review["id"]
-            if type(identifier) is not int or not 0 < identifier < 2**63:
-                raise ValueError
-            reference = f"pull_request_review/{identifier}"
-            if chosen and reference != chosen:
-                continue
-            login = review["user"]["login"]
-            if not isinstance(login, str) or not login.strip():
-                raise ValueError
-            if login != CODEX:
-                continue
-            body, commit = review["body"], review["commit_id"]
-            if not isinstance(body, str) or not re.fullmatch(r"[0-9a-f]{40}", commit):
-                raise ValueError
-            if MARKER not in body or _about({"body": body, "commit": commit}, head):
-                continue
-            at = review["submitted_at"]
-            if not UTC.fullmatch(at):
-                raise ValueError
-            submitted = datetime.fromisoformat(at)
-            if not chosen and not (started <= submitted <= ended and submitted - started <= LIMIT):
-                continue
-        except (KeyError, TypeError, ValueError):
-            problems.append(f"Unreadable review at position {position} on PR {number}.")
+    if not record["started_at"] or not record["ended_at"]:
+        detail = f" (requested {selected})" if selected else ""
+        problems.append(f"Missing Codex request times for attempt {record['attempt_id']}{detail}.")
+        return
+    started = datetime.fromisoformat(record["started_at"])
+    ended = datetime.fromisoformat(record["ended_at"])
+    by_review = None
+    reviews = github.pull_request_reviews(number)
+    for review_id, at in _public_reviews(reviews, record["head_sha"], problems):
+        reference = f"pull_request_review/{review_id}"
+        if at > ended:
             continue
-        findings = _original_findings(github, number, identifier, problems)
-        if not findings:
-            # A partial review cannot be compared with a released retry.
-            problems.append(f"Reconcile unreadable findings at {reference}.")
+        if selected:
+            if reference != selected:
+                continue
+        elif not started <= at <= started + LIMIT:
             continue
-        yield {"reference": reference, "findings": findings}
+        if by_review is None:
+            by_review = _inline_by_review(github.inline_comments(number), problems)
+        comments = by_review.get(review_id, [])
+        yield {"reference": reference, "findings": _codex_findings(comments, original=True)}
 
 
 def _unanswered(github, run: dict, receipts: list[dict], started: str) -> bool:
@@ -255,7 +268,7 @@ def _from_codex(github, number: int, run: dict, record: dict, left_out: list) ->
     head_sha, started = record["head_sha"], record["started_at"]
     receipts = []
     for receipt in _codex_receipts(github, number):
-        if why := _about(receipt, head_sha):
+        if why := _about(receipt["body"], receipt["commit"], head_sha):
             if receipt["at"] >= started:
                 left_out.append((receipt["reference"], why))
         else:

@@ -16,7 +16,7 @@ from assign import MARK, checks_of
 from attempts import ROUTE, SEALED, attempt_name, record_of
 from client import GitHub
 from publisher import COMMANDS, SEVERITY, STOP, STOPS, Refused, inert, matching, sealed_name
-from receipts import direct_owner, from_owner, unsealed_findings
+from receipts import direct_owner, from_owner, public_findings
 from review_attempts import InvalidRecord, read_jsonl, write_jsonl
 
 REVIEWED = r"review-(?:attempt-)?{number}-([0-9a-f]{{40}})-.*"
@@ -165,13 +165,13 @@ def _rows(number: int, submission: dict, link: str | None, turn: int) -> list[di
     ]
 
 
-def _same_receipt(first, second):
+def _same_receipt(record, result, released):
     """A retry can release a native review that the earlier check could not."""
     return (
-        first["reviewer"] == second["reviewer"]
-        and first["head_sha"] == second["head_sha"]
-        and first["result"].get("reference") == second["result"].get("reference")
-        and first["result"]["findings"] == second["result"]["findings"]
+        record["reviewer"] == released["reviewer"]
+        and record["head_sha"] == released["head_sha"]
+        and result.get("reference") == released["result"].get("reference")
+        and result["findings"] == released["result"]["findings"]
     )
 
 
@@ -190,6 +190,7 @@ def archive(github, number: int) -> Files:
     need_starts = []
     interrupted, clean_sources = [], set()
     attempts = set()
+    requests, unsealed = Counter(), set()
     commits, replaced = reviewed_commits(github, number)
     for head_sha in [*commits, *replaced]:
         runs = checks_of(github, number, head_sha)
@@ -209,16 +210,23 @@ def archive(github, number: int) -> Files:
             if record["pull_request"] != number or record["head_sha"] != head_sha:
                 problems.append(f"Wrong PR or revision for attempt {attempt}.")
                 continue
-            summary = run["output"]["summary"] or ""
+            summary = run["output"].get("summary") or ""
             if events.setdefault(record["event_id"], record) != record:
                 problems.append(f"Conflicting event for attempt {attempt}.")
             elif record["status"] != "pending":
                 need_starts.append((record, summary))
             completed = record["status"] == "completed"
             sealed = SEALED.search(summary)
+            if record["reviewer"] == "codex" and ROUTE.findall(summary) == ["codex_github"]:
+                requests[head_sha] += 1
+                if not sealed:
+                    unsealed.add(attempt)
             if not sealed:
                 if completed:
                     problems.append(f"Missing seal for attempt {attempt}.")
+                elif record["reviewer"] == "codex" and record["status"] != "pending":
+                    for result in public_findings(github, number, record, summary, problems):
+                        interrupted.append((record, result, None))
                 continue
             # Claude in Actions can publish only through the bot comment.
             comment = links.get(f"<!-- {MARK}{attempt}")
@@ -236,15 +244,9 @@ def archive(github, number: int) -> Files:
                 # Only released reviews advance the round, including clean ones.
                 submissions.append(submission)
             else:
-                interrupted.append((submission, comment))
+                interrupted.append((record, submission["result"], comment))
 
     starts = _matching_starts(github, need_starts, events)
-    # Codex does not attach an attempt ID. A reply during a retry can
-    # still answer an earlier request for that same revision.
-    requests = Counter(
-        record["head_sha"] for record, summary in need_starts
-        if ROUTE.findall(summary) == ["codex_github"]
-    )
     for record, summary in need_starts:
         matches = starts.get(record["attempt_id"], [])
         if len(matches) > 1:
@@ -255,33 +257,20 @@ def archive(github, number: int) -> Files:
         elif not stopped_waiting(record, summary, comments):
             problems.append(f"missing start artifact for {record['attempt_id']}")
 
-        if not SEALED.search(summary):
-            attempt = record["attempt_id"]
-            if requests[record["head_sha"]] > 1 and ROUTE.findall(summary) == ["codex_github"]:
-                attempt = None
-            for result in unsealed_findings(github, record, summary, problems):
-                prior = {
-                    "reviewer": "codex",
-                    "head_sha": record["head_sha"],
-                    "attempt": attempt,
-                    "result": result,
-                }
-                interrupted.append((prior, None))
-
     # Public receipts can precede the final check update. Account for clean
     # comments without assigning a round. A retry can release the same receipt.
-    for prior, comment in interrupted:
-        result = prior["result"]
+    for prior, result, comment in interrupted:
         reference = result.get("reference")
         if not (reference or comment):
             continue
-        attempt = prior["attempt"]
-        if not result["findings"]:
+        attempt = prior["attempt_id"]
+        if result["findings"] == []:
             clean_sources.add(reference or f"<!-- {MARK}{attempt} -->")
-        elif not reference or not any(_same_receipt(prior, done) for done in submissions):
-            if attempt:
-                target = f"incomplete attempt {attempt}"
-            else:
+        elif not reference or not any(_same_receipt(prior, result, done) for done in submissions):
+            # A native reply has no attempt ID. During a retry it could still
+            # be answering a previous request for this revision.
+            target = f"incomplete attempt {attempt}"
+            if attempt in unsealed and requests[prior["head_sha"]] > 1:
                 target = f"multiple requests on {prior['head_sha']}"
             problems.append(f"Reconcile findings at {reference or comment} for {target}.")
 

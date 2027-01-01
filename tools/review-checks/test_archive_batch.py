@@ -15,7 +15,7 @@ from test_archive import begin
 from test_audit import review
 from test_publisher import HEAD, PUSHED, assigned, comment, keep, keep_start, request, result
 from test_push import push
-from test_receipts import finding_receipt, finish, session_result
+from test_receipts import clean_receipt, finding_receipt, finish, session_result
 
 MERGE = "2030-01-01T14:00:00Z"
 
@@ -77,6 +77,13 @@ def push_second_commit(h):
     h.pull["commits"] = 2
 
 
+def merge_clean_revision(h):
+    push_second_commit(h)
+    review(h, "claude")
+    review(h, "codex")
+    mark_merged(h)
+
+
 def fail_before_release(h, *priorities):
     """The artifact is unavailable when the second reviewer finishes."""
     attempt = begin(h, "@claude review")
@@ -96,14 +103,6 @@ def mark_merged(h):
         user={"login": "dev"},
     )
     h.comments.append(record("Self-review findings"))
-
-
-def finish_after_push(h):
-    """Replace the open checks, then release two clean reviews on the new head."""
-    push_second_commit(h)
-    review(h, "claude")
-    review(h, "codex")
-    mark_merged(h)
 
 
 class Repository:
@@ -128,17 +127,17 @@ class Repository:
     def issue_comments(self, n):
         return self.hubs[n].comments
 
+    def pull_request_reviews(self, n):
+        return self.hubs[n].pull_request_reviews(n)
+
+    def inline_comments(self, n):
+        return self.hubs[n].inline_comments(n)
+
     def pull_request_commits(self, n):
         return self.hubs[n].commits
 
     def check_runs(self, sha):
         return [run for h in self.hubs.values() for run in h.check_runs(sha)]
-
-    def pull_request_reviews(self, n):
-        return self.hubs[n].pull_request_reviews(n)
-
-    def pull_request_comments(self, n):
-        return self.hubs[n].pull_request_comments(n)
 
     def artifact_names(self, prefix):
         return [name for h in self.hubs.values() for name in h.artifact_names(prefix)]
@@ -505,113 +504,74 @@ class Batch(unittest.TestCase):
     def test_interrupted_clean_bot_comment_does_not_consume_a_round(self):
         self.check_published_round(self.interrupt_after_comment(), PUSHED, 1)
 
-    def test_push_before_seal_cannot_hide_a_public_codex_finding(self):
+    def test_push_before_sealing_cannot_hide_a_public_codex_finding(self):
         h = assigned()
         attempt = begin(h, "@codex review")
         h.clock += timedelta(minutes=5)
         h.reviews.append(finding_receipt("P3"))
-        receipt = collect(h, 300, "codex", attempt)
-        self.assertEqual(json.loads(receipt)["reference"], "pull_request_review/81")
-        finish_after_push(h)
+        receipt = json.loads(collect(h, 300, "codex", attempt))
+        self.assertEqual(receipt["reference"], "pull_request_review/81")
+        merge_clean_revision(h)
 
+        # The version 1 format permits an end partway through the receipt's second.
+        run = h.runs[0]
+        ended = dict(batch.record_of(run), ended_at="2030-01-01T12:05:00.250Z")
+        run["output"]["text"] = json.dumps(ended) + "\n"
         result = self.collect(h, write=True)["results"][0]
         self.assertIn("pull_request_review/81", str(result["problems"]))
         self.assertIn(attempt["attempt"], str(result["problems"]))
         self.assertFalse(list(self.folder.iterdir()))
 
-    def test_audit_catches_public_finding_between_upload_and_check_update(self):
+    def test_audit_detects_a_public_finding_after_upload_before_check_update(self):
         h = assigned()
         attempt = begin(h, "@codex review")
         h.clock += timedelta(minutes=5)
         h.reviews.append(finding_receipt("P3"))
         sealed = seal(h, 300, "codex", attempt, collect(h, 300, "codex", attempt))
         h.artifacts.append({"name": sealed.artifact, "text": sealed.text})
-        finish_after_push(h)
+        merge_clean_revision(h)
 
-        # Simulate an earlier archive made without the public receipt. The
-        # upload alone cannot establish a finding or a completed round.
-        hidden = h.reviews.pop()
-        self.assert_archivable(h)
-        h.reviews.append(hidden)
+        # Recreate the old archive, which saw the checks but missed the public review.
+        receipt = h.reviews.pop()
+        self.assertEqual(self.collect(h, write=True)["results"][0]["state"], "archived")
+        saved = {p: p.read_bytes() for p in self.folder.iterdir()}
+        h.reviews.append(receipt)
         report = self.collect(h, auditing=True)
         self.assertEqual(report["audit"], "INCOMPLETE")
         self.assertIn("pull_request_review/81", str(report["results"][0]["problems"]))
-        self.assertEqual((self.folder / "pr-300.jsonl").read_text(), "")
+        self.assertEqual({p: p.read_bytes() for p in self.folder.iterdir()}, saved)
 
-    def test_interrupted_acceptance_checks_only_the_named_review(self):
+    def accepted_retry(self, line=7):
         h = assigned()
-        h.reviews.extend([
-            finding_receipt("P2", number=82, at="2030-01-01T11:54:00Z"),
-            finding_receipt("P3", number=81, at="2030-01-01T11:55:00Z"),
-        ])
-        begin(h, "/accept-review codex pull_request_review/81")
-        finish_after_push(h)
-
-        problems = str(self.collect(h)["results"][0]["problems"])
-        self.assertIn("pull_request_review/81", problems)
-        self.assertNotIn("pull_request_review/82", problems)
-
-    def test_unsealed_request_ignores_unrelated_reviews(self):
-        h = assigned()
-        begin(h, "@codex review")
-        h.clock += timedelta(minutes=6)
-        h.reviews.extend([
-            finding_receipt("P3", number=82, user={"login": "someone-else"}),
-            finding_receipt("P3", number=83, at="2030-01-01T11:59:59Z"),
-            finding_receipt("P3", number=84, at="2030-01-01T12:07:00Z"),
-            finding_receipt("P3", number=85, commit_id=HEAD[:10] + "f" * 30),
-            finding_receipt("P3", number=86, sha=PUSHED, commit_id=HEAD),
-            finding_receipt("P3", number=87, body="Unrelated review"),
-        ])
-        finish_after_push(h)
-        self.assert_archivable(h)
-
-    def accept_unsealed(self):
-        h = assigned()
-        begin(h, "@codex review")
+        attempt = begin(h, "@codex review")
+        h.clock += timedelta(minutes=5)
         h.reviews.append(finding_receipt("P3"))
-        h.reviews[0]["comments"][0].update(line=1, original_line=1)
-        h.clock += timedelta(minutes=26)  # the unsealed check times out on retry
+        h.reviews[0]["comments"][0].update(line=line, original_line=line)
+        self.assertIsNotNone(collect(h, 300, "codex", attempt))
+        # A dead run times out when the owner explicitly accepts its receipt.
+        h.clock += timedelta(minutes=25)
         retry = begin(h, "/accept-review codex pull_request_review/81")
         finish(h, "codex", retry)
         review(h, "claude")
         return h
 
-    def test_accepting_unsealed_finding_releases_it_once_in_round_one(self):
-        self.check_published_round(self.accept_unsealed(), HEAD, 1, reviewer="codex")
+    def test_retry_can_release_the_public_receipt_of_an_unsealed_attempt_once(self):
+        h = self.accepted_retry()
+        # GitHub moves the current line after a push. The reviewed line stays at 7.
+        push_second_commit(h)
+        h.reviews[0]["comments"][0]["line"] = 8
+        review(h, "claude")
+        review(h, "codex")
+        self.check_published_round(h, HEAD, 1, reviewer="codex")
 
     def test_invalid_line_cannot_match_a_released_retry(self):
-        h = self.accept_unsealed()
-        h.reviews[0]["comments"][0]["line"] = True
+        h = self.accepted_retry(line=1)
         mark_merged(h)
-        problems = str(self.collect(h)["results"][0]["problems"])
-        self.assertIn("pull_request_review/81", problems)
-
-    def test_unreadable_review_does_not_hide_a_valid_public_receipt(self):
-        h = assigned()
-        begin(h, "@codex review")
-        h.clock += timedelta(minutes=5)
-        h.reviews.append(finding_receipt("P3"))
-        finish_after_push(h)
-
-        # Damage only the reviews response, not the separate inline comments endpoint.
-        for bad in (
-            None,
-            {},
-            finding_receipt("P3", number=82, commit_id=None),
-            finding_receipt("P3", number=82, user={"login": None}),
-            finding_receipt("P3", number=82, body=[]),
-            finding_receipt("P3", number=82, at="2030-1-1T12:05:00Z"),
-            finding_receipt("P3", number="82"),
-            finding_receipt("P3", number=2**100),
-            finding_receipt("P3", number=float("nan")),
-        ):
-            with self.subTest(bad=bad), patch.object(
-                h, "pull_request_reviews", return_value=[bad, *h.reviews]
-            ):
-                problems = str(self.collect(h)["results"][0]["problems"])
-                self.assertIn("review at position 1", problems)
-                self.assertIn("pull_request_review/81", problems)
+        for field in ("line", "original_line"):
+            with self.subTest(field=field):
+                with patch.dict(h.reviews[0]["comments"][0], {field: True}):
+                    problems = str(self.collect(h)["results"][0]["problems"])
+                    self.assertIn("pull_request_review/81", problems)
 
     def test_unreadable_inline_comment_cannot_turn_a_native_finding_into_a_pass(self):
         h = assigned()
@@ -620,7 +580,7 @@ class Batch(unittest.TestCase):
         receipt = finding_receipt("P3")
         receipt["comments"].append({"body": "no badge"})
         h.reviews.append(receipt)
-        finish_after_push(h)
+        merge_clean_revision(h)
         problems = str(self.collect(h)["results"][0]["problems"])
         self.assertIn("pull_request_review/81", problems)
 
@@ -639,14 +599,6 @@ class Batch(unittest.TestCase):
         self.assertIn("pull_request_review/81", problems)
         self.assertNotIn("pull_request_review/82", problems)
 
-    def test_later_push_moving_inline_comments_preserves_released_retry(self):
-        h = self.accept_unsealed()
-        push_second_commit(h)
-        review(h, "claude")
-        review(h, "codex")
-        h.reviews[0]["comments"][0]["line"] = 2
-        self.check_published_round(h, HEAD, 1, reviewer="codex")
-
     def test_unanswered_request_leaves_retry_receipt_unattributed(self):
         h = assigned()
         first = begin(h, "@codex review")
@@ -657,9 +609,10 @@ class Batch(unittest.TestCase):
         h.clock += timedelta(minutes=6)
         h.reviews.append(finding_receipt("P3", at="2030-01-01T12:21:00Z"))
         self.assertEqual(json.loads(collect(h, 300, "codex", retry))["error"], "ambiguous")
-        finish_after_push(h)
+        merge_clean_revision(h)
         problems = str(self.collect(h)["results"][0]["problems"])
         self.assertIn("pull_request_review/81", problems)
+        self.assertIn(HEAD, problems)
         self.assertNotIn(retry["attempt"], problems)
         self.assertNotIn(first["attempt"], problems)
 
@@ -669,69 +622,128 @@ class Batch(unittest.TestCase):
         h.artifacts.clear()
         h.clock += timedelta(minutes=5)
         h.reviews.append(finding_receipt("P3"))
-        finish_after_push(h)
+        merge_clean_revision(h)
         problems = str(self.collect(h)["results"][0]["problems"])
         self.assertIn("missing start artifact", problems)
         self.assertIn("pull_request_review/81", problems)
 
-    def interrupted_request(self, command="@codex review"):
-        h = assigned()
-        attempt = begin(h, command)
-        h.clock += timedelta(minutes=5)
-        h.reviews.append(finding_receipt("P3"))
-        finish_after_push(h)
-        check = next(r for r in h.runs if r["head_sha"] == HEAD and r["name"] == "Review: Codex")
-        return h, check["output"], attempt["attempt"]
-
-    def test_unreadable_route_cannot_clear_an_unsealed_request(self):
-        h, output, attempt = self.interrupted_request()
-        route = "- Route: `codex_github`"
-        for summary in (None, "unknown", "- Route: `codex_githu`", route + "\n" + route):
-            with self.subTest(summary=summary):
-                output["summary"] = summary
-                problems = str(self.collect(h)["results"][0]["problems"])
-                self.assertIn("route", problems)
-                self.assertIn(attempt, problems)
-
     def test_interrupted_acceptance_of_issue_comment_needs_no_native_reviews(self):
         h = assigned()
         begin(h, "/accept-review codex issue_comment/88")
-        finish_after_push(h)
+        merge_clean_revision(h)
         with patch.object(h, "pull_request_reviews", side_effect=OSError):
             self.assert_archivable(h)
 
-    def test_attempt_ending_a_fraction_after_the_receipt_includes_it(self):
-        h, output, _ = self.interrupted_request()
-        output["text"] = output["text"].replace("12:05:05Z", "12:05:00.100Z")
+    def test_unrelated_reviews_do_not_taint_an_interrupted_clean_attempt(self):
+        h = assigned()
+        begin(h, "@codex review")
+        h.clock += timedelta(minutes=6)
+        h.comments.append(clean_receipt())
+        h.reviews.extend([
+            finding_receipt("P1", number=81, user={"login": "other"}),
+            finding_receipt("P1", number=82, commit_id=PUSHED),
+            finding_receipt("P1", number=83, sha=PUSHED, commit_id=HEAD),
+            finding_receipt("P1", number=84, at="2030-01-01T11:59:59Z"),
+            finding_receipt("P1", number=85, at="2030-01-01T12:07:00Z"),
+            finding_receipt("P1", number=86, commit_id=None),
+            finding_receipt("P1", number=87, body="An ordinary comment"),
+            finding_receipt("P1", number=88, user=None),  # deleted unrelated account
+        ])
+        merge_clean_revision(h)
+        self.assert_archivable(h)
+        self.assertEqual((self.folder / "pr-300.jsonl").read_text(), "")
+
+    def test_interrupted_owner_acceptance_checks_only_the_selected_receipt(self):
+        h = assigned()
+        earlier = "2030-01-01T11:58:00Z"
+        h.reviews.extend([finding_receipt("P1", at=earlier), finding_receipt("P2", number=82, at=earlier)])
+        attempt = begin(h, "/accept-review codex pull_request_review/82")
+        merge_clean_revision(h)
+
         problems = str(self.collect(h)["results"][0]["problems"])
+        self.assertIn("pull_request_review/82", problems)
+        self.assertIn(attempt["attempt"], problems)
+        self.assertNotIn("pull_request_review/81", problems)
+
+    def test_missing_end_still_identifies_the_explicitly_selected_review(self):
+        h = assigned()
+        attempt = begin(h, "/accept-review codex pull_request_review/81")
+        merge_clean_revision(h)
+        run = h.runs[0]
+        run["output"]["text"] = json.dumps(dict(batch.record_of(run), ended_at=None)) + "\n"
+        problems = str(self.collect(h)["results"][0]["problems"])
+        self.assertIn(attempt["attempt"], problems)
         self.assertIn("pull_request_review/81", problems)
+        self.assertIn("Missing Codex request times", problems)
 
-    def test_bad_inline_parent_does_not_hide_another_public_finding(self):
-        h, _, _ = self.interrupted_request()
-        valid = dict(h.reviews[0]["comments"][0], pull_request_review_id=81)
-        for bad in (None, {}, {"pull_request_review_id": "81"}, {"pull_request_review_id": 2**100}):
-            source = batch.BatchGitHub("fixture", "")
-            with self.subTest(bad=bad), patch.object(
-                source, "_pages", return_value=[bad, valid]
-            ), patch.object(h, "pull_request_comments", source.pull_request_comments):
-                problems = str(self.collect(h)["results"][0]["problems"])
-                self.assertIn("comment at position 1", problems)
-                self.assertIn("pull_request_review/81", problems)
+    def test_interrupted_acceptance_cannot_claim_a_future_receipt(self):
+        h = assigned()
+        begin(h, "/accept-review codex pull_request_review/81")
+        merge_clean_revision(h)
+        h.reviews.append(finding_receipt("P3"))
+        self.assert_archivable(h)
 
-    def test_missing_end_limits_only_requests_that_need_a_time_window(self):
-        for command in ("@codex review", "/accept-review codex pull_request_review/81"):
-            with self.subTest(command=command):
-                h, output, attempt = self.interrupted_request(command)
-                output["text"] = output["text"].replace(
-                    '"ended_at":"2030-01-01T12:05:05Z"', '"ended_at":null'
-                )
-                problems = str(self.collect(h)["results"][0]["problems"])
-                self.assertIn(attempt, problems)
-                if command.startswith("/accept-review"):
-                    self.assertIn("pull_request_review/81", problems)
-                else:
-                    self.assertIn("end time", problems)
-                    self.assertNotIn("pull_request_review/81", problems)
+    def test_unverifiable_codex_request_needs_reconciliation(self):
+        h = assigned()
+        attempt = begin(h, "@codex review")
+        h.clock += timedelta(minutes=5)
+        h.reviews.append(finding_receipt("P3"))
+        merge_clean_revision(h)
+        output = h.runs[0]["output"]
+        summary = output["summary"]
+        event = batch.record_of(h.runs[0])
+        for route in (
+            None,
+            "- Route: `session`\n" + summary,
+            "- Route: `accepted pull_request_review/0`",
+            "- Route: `accepted issue_comment/0`",
+            summary,
+        ):
+            with self.subTest(route=route):
+                output["summary"] = route
+                if route == summary:
+                    output["text"] = json.dumps(dict(event, ended_at=None)) + "\n"
+                self.assertIn(attempt["attempt"], str(self.collect(h)["results"][0]["problems"]))
+
+    def test_bad_inline_comment_does_not_hide_the_review_or_attempt(self):
+        h = assigned()
+        attempt = begin(h, "@codex review")
+        h.clock += timedelta(minutes=5)
+        h.reviews.append(finding_receipt("P3"))
+        merge_clean_revision(h)
+        client = batch.BatchGitHub("example/repo", "token")
+        page = [
+            {}, None, {"pull_request_review_id": []}, {"pull_request_review_id": 2**80},
+            dict(h.reviews[0]["comments"][0], pull_request_review_id=81),
+        ]
+        with patch.object(client, "_pages", return_value=page), patch.object(
+            h, "inline_comments", client.inline_comments
+        ):
+            problems = str(self.collect(h, write=True)["results"][0]["problems"])
+        self.assertIn("pull_request_review/81", problems)
+        self.assertIn(attempt["attempt"], problems)
+        self.assertIn("unreadable inline comments at positions 1, 2, 3, 4", problems)
+        self.assertFalse(list(self.folder.iterdir()))
+
+    def test_bad_review_records_do_not_hide_a_public_finding(self):
+        h = assigned()
+        begin(h, "@codex review")
+        h.clock += timedelta(minutes=5)
+        h.reviews.append(finding_receipt("P3"))
+        merge_clean_revision(h)
+        # The inline comments endpoint remains usable despite bad review metadata.
+        reviews = [
+            None, {}, finding_receipt("P1", user="invalid"),
+            finding_receipt("P1", body=None), finding_receipt("P1", id=2**80),
+            finding_receipt("P1", id="invalid"), finding_receipt("P1", user={"login": []}),
+            finding_receipt("P1", commit_id=[]), *h.reviews,
+        ]
+        with patch.object(h, "pull_request_reviews", return_value=reviews):
+            problems = str(self.collect(h, write=True)["results"][0]["problems"])
+        self.assertIn("pull_request_review/81", problems)
+        self.assertIn("unreadable reviews at positions 1, 2, 3, 4, 5, 6, 7, 8", problems)
+        self.assertNotIn("invalid", problems)
+        self.assertFalse(list(self.folder.iterdir()))
 
     def test_native_finding_posted_before_supersession_needs_reconciliation(self):
         h = assigned()
