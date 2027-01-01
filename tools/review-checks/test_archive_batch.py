@@ -1463,18 +1463,121 @@ Please record these three findings in the review archive with verdict_by: "owner
         self.assertIn("no outcome", str(self.collect(h, write=True)))
         self.assertFalse(list(self.folder.iterdir()))
 
-    def test_refused_hand_in_then_correction_keeps_both_attempts(self):
-        from test_receipts import OneComment, finish
+    def hand_in(self, h, *priorities, sha=HEAD, body=None):
+        body = body or session_result({"attempt": "antigravity"}, *priorities, sha=sha)
+        event = request(body=body, id=70 + len(h.comments))
+        h.comments.append(event["comment"])
+        return keep_start(h, event)
 
+    def test_one_comment_replacement_keeps_both_attempts_but_only_one_round(self):
+        h = assigned(author="claude")
+        first = self.hand_in(h, "P1")
+        finish(h, "antigravity", self.hand_in(h, "P3"))
+        self.check_published_round(h, HEAD, 1, reviewer="antigravity")
+
+        events = batch.rows((self.folder / "pr-300.attempts.jsonl").read_text())
+        self.assertCountEqual(
+            [e["status"] for e in events], ["pending", "superseded", "pending", "completed"]
+        )
+        [old] = [e for e in events if e["status"] == "superseded"]
+        self.assertEqual(old["attempt_id"], first["attempt"])
+        self.assertIsNone(old["major_findings"])
+
+    def test_push_before_one_comment_seal_preserves_the_old_attempt(self):
+        h = assigned(author="claude")
+        self.hand_in(h, "P1")
+        push_second_commit(h)
+        finish(h, "antigravity", self.hand_in(h, "P3", sha=PUSHED))
+        self.check_published_round(h, PUSHED, 1, reviewer="antigravity")
+        events = batch.rows((self.folder / "pr-300.attempts.jsonl").read_text())
+        [old] = [e for e in events if e["status"] == "superseded"]
+        self.assertEqual(old["head_sha"], HEAD)
+
+    def test_one_comment_timeout_before_github_lists_the_submission(self):
+        h = assigned(author="claude")
+        first = self.hand_in(h, "P1")
+        delayed = h.comments.pop()
+        h.clock += timedelta(minutes=16)
+        finish(h, "antigravity", first)
+        h.comments.append(delayed)
+        finish(h, "antigravity", self.hand_in(h, "P3"))
+        self.check_published_round(h, HEAD, 1, reviewer="antigravity")
+        events = batch.rows((self.folder / "pr-300.attempts.jsonl").read_text())
+        self.assertCountEqual(
+            [e["status"] for e in events], ["pending", "timed_out", "pending", "completed"]
+        )
+
+    def test_stopped_one_comment_submissions_keep_the_stop_and_the_hand_in_distinct(self):
+        from test_publisher import start
+
+        h = assigned(author="claude")
+        for cause in ("quota", "outage", "unclear", "error"):
+            self.hand_in(h, "P1")
+            stop = request(body=f"/stop-review antigravity {cause}", id=100 + len(h.comments))
+            h.comments.append(stop["comment"])
+            start(h, stop)
+        finish(h, "antigravity", self.hand_in(h, "P3"))
+        self.check_published_round(h, HEAD, 1, reviewer="antigravity")
+        events = batch.rows((self.folder / "pr-300.attempts.jsonl").read_text())
+        self.assertCountEqual(
+            [e["status"] for e in events if e["status"] != "pending"],
+            ["quota_exhausted", "unavailable", "failed", "failed", "completed"],
+        )
+
+    def test_audit_rejects_an_ambiguous_or_unrelated_submission_route(self):
+        h = assigned(author="claude")
+        self.hand_in(h, "P1")
+        finish(h, "antigravity", self.hand_in(h))
+        mark_merged(h)
+        self.assert_archivable(h)
+        run = h.runs[0]
+        original = run["output"]["summary"]
+        for changes in (
+            {"summary": original + "\n- Route: `submitted issue_comment/71`"},
+            {"summary": original.replace("issue_comment/70", "issue_comment/99")},
+            {"summary": original.replace("submitted", "accepted")},
+        ):
+            with self.subTest(changes=changes), patch.dict(run["output"], changes):
+                report = self.collect(h, auditing=True)
+                self.assertEqual(report["audit"], "INCOMPLETE")
+                self.assertIn("unmatched submission in comment 70", str(report))
+        with patch.dict(run, external_id=run["external_id"].replace("/antigravity/", "/codex/")):
+            report = self.collect(h, auditing=True)
+            self.assertEqual(report["audit"], "INCOMPLETE")
+            self.assertIn("unmatched submission in comment 70", str(report))
+
+    def test_two_attempts_claiming_the_same_comment_need_reconciliation(self):
+        h = assigned(author="claude")
+        self.hand_in(h)
+        finish(h, "antigravity", self.hand_in(h))
+        mark_merged(h)
+        # The first comment is gone, and both checks now claim the second.
+        h.comments.pop(0)
+        output = h.runs[0]["output"]
+        output["summary"] = output["summary"].replace("issue_comment/70", "issue_comment/71")
+        problems = str(self.collect(h, write=True)["results"][0]["problems"])
+        self.assertIn("ambiguous", problems)
+        self.assertIn("issue_comment/71", problems)
+        self.assertFalse(list(self.folder.iterdir()))
+
+    def test_malformed_second_route_cannot_hide_behind_a_valid_one(self):
+        h = assigned(author="claude")
+        self.hand_in(h)
+        finish(h, "antigravity", self.hand_in(h))
+        mark_merged(h)
+        h.runs[0]["output"]["summary"] += "\n- Route: `submitted issue_comment/not-an-id`"
+        result = self.collect(h, write=True)["results"][0]
+        self.assertIn("ambiguous submission route", str(result["problems"]))
+        self.assertFalse(list(self.folder.iterdir()))
+
+    def test_refused_hand_in_then_correction_keeps_both_attempts(self):
         h = assigned(author="claude")
         missing_levels = json.dumps({"head_sha": HEAD, "findings": []})
         for body in (
             f"/submit-review antigravity\n```json\n{missing_levels}\n```",
             None,
         ):
-            attempt = OneComment().hand_in(h, body=body)
-            h.artifacts.append({"name": attempt["record_name"], "text": attempt["record"]})
-            finish(h, "antigravity", attempt)
+            finish(h, "antigravity", self.hand_in(h, body=body))
         mark_merged(h)
         failed = h.runs[0]["output"]
         summary = failed["summary"]

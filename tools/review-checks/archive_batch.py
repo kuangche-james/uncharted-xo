@@ -13,7 +13,7 @@ from pathlib import Path
 
 from archive import _rows, archive, matches_start, readable_comments, reviewed_commits, save, stopped_waiting
 from assign import MARK, Unassigned, checks_of
-from attempts import REPOSITORY, ROUTE, attempt_name, record_of
+from attempts import REPOSITORY, attempt_name, record_of
 from audit import audit
 from batch_findings import Gap, reconcile, rows, unrelated, validate
 from client import GitHub
@@ -330,6 +330,34 @@ def measure(github, number, attempts, findings, result):
     )
 
 
+# An unfinished hand-in can retain a workflow or stop command as its
+# execution reference. Only its check route names the initiating comment.
+INCOMPLETE_HAND_INS = {"failed", "superseded", "timed_out", "quota_exhausted", "unavailable"}
+
+
+def hand_in_reference(run, record, number, problems):
+    if not (
+        record["reviewer"] == "antigravity"
+        and record["started_at"] is None
+        and record["status"] in INCOMPLETE_HAND_INS
+        and run["status"] == "completed"
+        and run["name"] == "Review: Antigravity"
+        and run["external_id"] == f"{MARK}{number}/antigravity/{record['assignment_id']}"
+        and run["head_sha"] == record["head_sha"]
+    ):
+        return None
+    summary = run["output"].get("summary")
+    if "summary" not in run["output"] or (summary is not None and not isinstance(summary, str)):
+        raise Gap(f"check {int(run['id'])}: unreadable submission route")
+    routes = [line for line in (summary or "").splitlines() if line.startswith("- Route:")]
+    if len(routes) == 1:
+        match = re.fullmatch(r"- Route: `submitted (issue_comment/[1-9][0-9]{0,18})`", routes[0])
+        if match:
+            return match[1]
+    problems.append(f"check {int(run['id'])}: ambiguous submission route")
+    return None
+
+
 def check_history(github, pull, now, result, *, existing):
     """An artifact can outlast a check, and a check can outlast its artifact."""
     number = pull["number"]
@@ -338,29 +366,22 @@ def check_history(github, pull, now, result, *, existing):
         raise Gap("incomplete commit list", "missing evidence")
     checks = [run for sha in commits + replaced for run in checks_of(github, number, sha)]
     records = []
-    refused = set()
+    hand_ins = {}
     for run in checks:
         record = record_of(run)
         if not record:
             continue
         records.append(record)
-        # A refused one-comment hand-in keeps the workflow as its execution
-        # reference. Only its check route identifies the initiating comment.
-        if (
-            record["reviewer"] == "antigravity"
-            and record["status"] == "failed"
-            and record["started_at"] is None
-            and run["status"] == "completed"
-            and run["name"] == "Review: Antigravity"
-        ):
-            summary = run["output"].get("summary")
-            if "summary" not in run["output"] or (summary is not None and not isinstance(summary, str)):
-                raise Gap(f"check {int(run['id'])}: unreadable submission route")
-            routes = ROUTE.findall(summary or "")
-            if len(routes) == 1 and routes[0].startswith("submitted issue_comment/"):
-                refused.add(routes[0].split()[1])
-            else:
-                result["problems"].append(f"check {int(run['id'])}: ambiguous submission route")
+        reference = hand_in_reference(run, record, number, result["problems"])
+        if reference:
+            if reference in hand_ins:
+                result["problems"].append(f"ambiguous submission route for {reference}")
+            hand_ins[reference] = record["attempt_id"]
+    # A released retry may already claim the comment in its execution record.
+    for record in records:
+        reference = record["execution_ref"]
+        if reference in hand_ins and hand_ins[reference] != record["attempt_id"]:
+            result["problems"].append(f"ambiguous submission route for {reference}")
     paths = changed_paths(github, number)
     if (
         not records
@@ -401,7 +422,7 @@ def check_history(github, pull, now, result, *, existing):
     )
     if deadlines and min(deadlines) <= now + WEEK:
         result["warnings"].append(f"earliest artifact expires around {min(deadlines).isoformat()}")
-    return refused
+    return hand_ins
 
 
 def checked_comments(github, number):
@@ -412,7 +433,7 @@ def checked_comments(github, number):
     return comments
 
 
-def check_submissions(comments, attempts, result, refused=(), *, clean_sources=()):
+def check_submissions(comments, attempts, result, hand_ins=(), *, clean_sources=()):
     events = read_jsonl(attempts) if attempts else []
     refs = {event["execution_ref"] for event in events}
     markers = {f"<!-- {MARK}{e['attempt_id']} -->" for e in events if e["status"] == "completed"}
@@ -434,7 +455,7 @@ def check_submissions(comments, attempts, result, refused=(), *, clean_sources=(
         reference = f"issue_comment/{c['id']}"
         if reference in clean_sources and c["created_at"] == c["updated_at"]:
             continue
-        if match[1] == "antigravity" and reference in refused and direct_owner(c):
+        if match[1] == "antigravity" and reference in hand_ins and direct_owner(c):
             continue
         if reference not in refs:
             result["problems"].append(
@@ -478,7 +499,7 @@ def process(github, folder, paths, pull, result, *, write, auditing, now):
         if not auditing:
             return "pending reconciliation" if result["problems"] else "existing"
     comments = checked_comments(github, n)
-    refused = check_history(github, pull, now, result, existing=existing)
+    hand_ins = check_history(github, pull, now, result, existing=existing)
     if auditing:
         _, problems = audit(github, folder, n)
         result["problems"].extend(problems)
@@ -487,7 +508,7 @@ def process(github, folder, paths, pull, result, *, write, auditing, now):
     live = archive(github, n)
     if live.problems:
         raise Gap("; ".join(live.problems), "missing evidence")
-    check_submissions(comments, live.attempts, result, refused, clean_sources=live.clean_sources)
+    check_submissions(comments, live.attempts, result, hand_ins, clean_sources=live.clean_sources)
     if existing:
         if attempts != live.attempts:
             raise Gap("attempt history differs", "audit failure")
