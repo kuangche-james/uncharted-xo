@@ -246,4 +246,4 @@ any. The runner removes its private copies on temporary memory storage.
 This demonstrates logical expiry with the service stopped. It does not
 test persistent storage, third-party backups, physical erasure or a
 production scheduler. Resource counters cover Jaeger alone. Costs remain
-unknown. Owner teardown verification remains with #276.
+unknown. [Telemetry teardown](telemetry-teardown.md) checks what stays on the host.

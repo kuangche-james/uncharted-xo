@@ -1,6 +1,6 @@
 # Review evidence
 
-Eight offline parts, all Python 3.12 and the standard library:
+Nine offline parts, all Python 3.12 and the standard library:
 
 - [Review-attempt records](#review-attempt-records) (#235): the JSONL contract for one review of one PR revision.
 - [Production sample](#production-sample) (#241): the rules for which merges count when the reviewers are judged.
@@ -10,8 +10,9 @@ Eight offline parts, all Python 3.12 and the standard library:
 - [Trace capability inventory](#trace-capability-inventory) (#270): offline capability probe, validator and Markdown renderer across the three cloud environments.
 - [Disconnected review traces](../../docs/evidence/m7/disconnected-traces.md) (#271) covers synthetic OTLP capture, local verification and per-platform results.
 - [Trace replay](../../docs/evidence/m7/trace-replay.md) (#273–#275) covers independent readback, interrupted delivery and [rebuilding after expiry](../../docs/evidence/m7/trace-replay.md#rebuild-after-expiry). The Jaeger runs are opt-in.
+- [Telemetry teardown](../../docs/evidence/m7/telemetry-teardown.md) (#276): a read-only check for what a demo left on its host.
 
-Run the tests of all eight from the repository root:
+Run the tests of all nine from the repository root:
 
 ```sh
 python3 -B -m unittest discover -s tools/evidence -v
