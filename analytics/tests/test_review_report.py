@@ -735,6 +735,10 @@ def test_cli_marks_unverified_merge_head_unknown(tmp_path: Path, capsys) -> None
     }
     assert attempts["made_stale_invalidated_after_completion"] is None
     assert attempts["stale_rate"]["rate"] is None
+    stale = report["trace"]["m5_attempts_made_stale"]
+    assert stale["count"] is None
+    assert len(stale["items"]) == 3
+    assert "m5_attempts_made_stale: count=null" in (out / "report.md").read_text()
     later = next(c for c in report["cohorts"] if c["cohort_id"] == "m5_later_eligible")
     assert later["attempts"]["final_head_completion_rate"]["rate"] == 1.0
     warning = "unknown merge head for PR 310"

@@ -1849,9 +1849,10 @@ def _build_trace(
     m4_prs = pulls_df.filter(pl.col("milestone") == 4)["pull_request"].to_list()
     m5_prs = pulls_df.filter(pl.col("milestone") == 5)["pull_request"].to_list()
 
-    stale_df = attempts_df.filter(
-        pl.col("pull_request").is_in(m5_prs) & pl.col("stale_kind").is_not_null()
-    ).sort(["pull_request", "reviewer", "attempt_id"])
+    m5_attempts = attempts_df.filter(pl.col("pull_request").is_in(m5_prs))
+    stale_df = m5_attempts.filter(pl.col("stale_kind").is_not_null()).sort(
+        ["pull_request", "reviewer", "attempt_id"]
+    )
     stale_items = [
         {
             "pull_request": int(row["pull_request"]),
@@ -1905,7 +1906,10 @@ def _build_trace(
     )
     mid_pr = sorted_prs[len(sorted_prs) // 2]["pull_request"] if len(sorted_prs) % 2 == 1 else None
     return {
-        "m5_attempts_made_stale": {"count": len(stale_items), "items": stale_items},
+        "m5_attempts_made_stale": {
+            "count": None if m5_attempts["final_head_sha"].null_count() else len(stale_items),
+            "items": stale_items,
+        },
         "m4_owner_confirmed_defects": {"count": len(confirmed_items), "items": confirmed_items},
         "m4_published_17_code_median": {
             "count": len(sorted_prs),
@@ -2242,7 +2246,7 @@ def _worked_trace_bullets(trace: dict[str, Any]) -> list[str]:
             f"median_pr={_fmt_num(med['median_pr'])}, source={med['source_file']}"
         ),
         f"- m4_owner_confirmed_defects: count={conf['count']}",
-        f"- m5_attempts_made_stale: count={stale['count']}",
+        f"- m5_attempts_made_stale: count={_fmt_num(stale['count'])}",
     ]
 
 
@@ -3203,9 +3207,16 @@ def verify_report_agreement(json_text: str, md_text: str) -> list[str]:
             mismatches.append(
                 f"WorkedTrace.confirmed.count: count={conf_tr['count']} len={len(conf_items)}"
             )
-        if stale_tr["count"] != len(stale_items):
+        # With no M5 records the trace is empty. With an unverified merge
+        # it lists known stale attempts but cannot give a complete total.
+        m5_total = next(
+            (m["attempts"]["made_stale"] for m in report["milestones"]
+             if m["milestone"] == 5 and m["attempts"]["observed_files"]),
+            0,
+        )
+        if stale_tr["count"] != m5_total or (m5_total is not None and m5_total != len(stale_items)):
             mismatches.append(
-                f"WorkedTrace.stale.count: count={stale_tr['count']} len={len(stale_items)}"
+                f"WorkedTrace.stale.count: count={stale_tr['count']} M5={m5_total} len={len(stale_items)}"
             )
         if med_tr["count"] != len(med_tr["sorted_prs"]):
             mismatches.append(
@@ -3218,7 +3229,7 @@ def verify_report_agreement(json_text: str, md_text: str) -> list[str]:
                 f"median_pr={_fmt_num(med_tr['median_pr'])}, source={med_tr['source_file']}"
             ),
             f"- m4_owner_confirmed_defects: count={conf_tr['count']}",
-            f"- m5_attempts_made_stale: count={stale_tr['count']}",
+            f"- m5_attempts_made_stale: count={_fmt_num(stale_tr['count'])}",
         ]
         _check_exact_bullets(
             mismatches,
