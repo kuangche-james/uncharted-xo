@@ -1534,6 +1534,7 @@ Please record these three findings in the review archive with verdict_by: "owner
         original = run["output"]["summary"]
         for changes in (
             {"summary": original + "\n- Route: `submitted issue_comment/71`"},
+            {"summary": original + "\n  - Route: `submitted issue_comment/71`"},
             {"summary": original.replace("issue_comment/70", "issue_comment/99")},
             {"summary": original.replace("submitted", "accepted")},
         ):
@@ -1621,6 +1622,38 @@ Please record these three findings in the review archive with verdict_by: "owner
         problems = str(self.collect(h, write=True)["results"][0]["problems"])
         self.assertIn("ambiguous submission route", problems)
         self.assertFalse(list(self.folder.iterdir()))
+
+    def test_an_interrupted_route_cannot_claim_a_future_submission(self):
+        h = self.replaced_hand_in()
+        h.comments.pop(0)
+        output = h.runs[0]["output"]
+        output["summary"] = output["summary"].replace("issue_comment/70", "issue_comment/99")
+        body = session_result({"attempt": "antigravity"}, "P1")
+        h.comments.append(comment(body, id=99, created_at=MERGE, updated_at=MERGE))
+        problems = str(self.collect(h, write=True)["results"][0]["problems"])
+        self.assertIn("unmatched submission in comment 99", problems)
+        self.assertFalse(list(self.folder.iterdir()))
+
+    def test_failed_hand_in_cannot_change_its_comment_reference(self):
+        h = assigned(author="claude")
+        body = session_result({"attempt": "antigravity"}, subscription_basis="not_included")
+        finish(h, "antigravity", self.hand_in(h, body=body))
+        finish(h, "antigravity", self.hand_in(h))
+        mark_merged(h)
+        self.assertEqual(self.collect(h)["results"][0]["state"], "ready")
+        h.comments.pop(0)
+        output = h.runs[0]["output"]
+        output["summary"] = output["summary"].replace("issue_comment/70", "issue_comment/99")
+        h.comments.append(comment(session_result({"attempt": "antigravity"}, "P1"), id=99))
+        problems = str(self.collect(h)["results"][0]["problems"])
+        self.assertIn("unmatched submission in comment 99", problems)
+
+    def test_unrelated_hand_in_warns_once_without_clearing_the_route(self):
+        h = self.replaced_hand_in()
+        h.comments[0]["author_association"] = "NONE"
+        result = self.collect(h)["results"][0]
+        self.assertEqual(result["warnings"], ["ignored unrelated review comment 70"])
+        self.assertIn("issue_comment/70", str(result["problems"]))
 
     def test_refused_hand_in_then_correction_keeps_both_attempts(self):
         h = assigned(author="claude")

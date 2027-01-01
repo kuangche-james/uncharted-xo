@@ -353,16 +353,20 @@ def hand_in_reference(run, record, number, problems):
     summary = run["output"].get("summary")
     if "summary" not in run["output"] or (summary is not None and not isinstance(summary, str)):
         raise Gap(f"check {int(run['id'])}: unreadable submission route")
-    routes = [line for line in (summary or "").splitlines() if line.startswith("- Route:")]
-    if len(routes) == 1:
-        match = re.fullmatch(r"- Route: `submitted (issue_comment/[1-9][0-9]{0,18})`", routes[0])
-        if match and int(match[1].split("/")[1]) < 2**63:
-            if record["status"] != "completed":
-                return match[1]
-            if match[1] == record["execution_ref"]:
-                return None  # A released review already accounts for this comment.
-    problems.append(f"check {int(run['id'])}: ambiguous submission route")
-    return None
+    routes = [line for line in (summary or "").splitlines() if line.lstrip().startswith("- Route:")]
+    route = routes[0] if len(routes) == 1 else ""
+    match = re.fullmatch(r"- Route: `submitted (issue_comment/([1-9][0-9]{0,18}))`", route)
+    if not match or int(match[2]) >= 2**63:
+        problems.append(f"check {int(run['id'])}: ambiguous submission route")
+        return None
+    reference = record["execution_ref"] or ""
+    # A quota stop points at the stop command. Other comment references
+    # identify the submission itself and must agree with the route.
+    claims_comment = reference.startswith("issue_comment/") and record["status"] != "quota_exhausted"
+    if (claims_comment or record["status"] == "completed") and reference != match[1]:
+        problems.append(f"check {int(run['id'])}: ambiguous submission route")
+        return None
+    return None if record["status"] == "completed" else match[1]
 
 
 def check_history(github, pull, now, result, *, existing):
@@ -448,6 +452,8 @@ def check_submissions(comments, attempts, result, hand_ins=(), *, clean_sources=
         event["execution_ref"] for event in events
         if event["reviewer"] != "antigravity" or event["started_at"] or event["status"] == "completed"
     }
+    # The comment opened the attempt. A later post cannot be its source.
+    starts = {e["attempt_id"]: instant(e["captured_at"]) for e in events if e["status"] == "pending"}
     remaining = set(hand_ins)
     markers = {f"<!-- {MARK}{e['attempt_id']} -->" for e in events if e["status"] == "completed"}
     for c in comments:
@@ -463,18 +469,23 @@ def check_submissions(comments, attempts, result, hand_ins=(), *, clean_sources=
                 "missing evidence",
             )
         reference = f"issue_comment/{c['id']}"
+        match = SUBMISSION.fullmatch(c["body"].strip())
+        if not match and reference not in remaining:
+            continue
+        if unrelated(c, result.setdefault("warnings", [])):
+            continue
         if (
             reference in remaining
             and COMMANDS["submitted"].match(c["body"])
             and FIELDS["captured_at"](c.get("created_at"))
+            and hand_ins[reference] in starts
+            and instant(c["created_at"]) <= starts[hand_ins[reference]]
             and c["created_at"] == c.get("updated_at")
-            and not unrelated(c, result.setdefault("warnings", []))
             and direct_owner(c)
         ):
             remaining.remove(reference)
             continue
-        match = SUBMISSION.fullmatch(c["body"].strip())
-        if not match or unrelated(c, result.setdefault("warnings", [])):
+        if not match:
             continue
         if reference in clean_sources and c["created_at"] == c["updated_at"]:
             continue
