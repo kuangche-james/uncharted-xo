@@ -120,6 +120,17 @@ class Replay(unittest.TestCase):
         self.assertEqual(reconcile(payload, self.store.trace),
                          {"state": "partial", "record": "span 1"})
 
+    def test_all_unreadable_spans_are_identified_in_query_order(self):
+        from trace_replay import reconcile
+        payload = (self.path / "traces.otlp.jsonl").read_bytes()
+        for field in ("startTimeUnixNano", "endTimeUnixNano", "traceId", "name", "spanId"):
+            with self.subTest(field=field):
+                store = Destination(self.path)
+                del store.root[field]
+                store.child[field] = float("nan")
+                self.assertEqual(reconcile(payload, store.trace),
+                                 {"state": "partial", "record": "span 1, span 2"})
+
     def test_each_endpoint_and_duration_must_agree_within_one_millisecond(self):
         from trace_replay import reconcile
         payload = (self.path / "traces.otlp.jsonl").read_bytes()

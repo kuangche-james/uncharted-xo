@@ -26,6 +26,13 @@ def _readable(result):
     return isinstance(result, dict) and isinstance(result.get("resourceSpans"), list)
 
 
+ENDPOINTS = ("startTimeUnixNano", "endTimeUnixNano")
+
+
+def _timestamp(value):
+    return isinstance(value, str) and re.fullmatch("[1-9][0-9]{0,19}", value)
+
+
 def _ordered(batch):
     # V1 has one scope and two spans. Sort lists, never index by ID in a way
     # that could silently collapse two occurrences of the same event.
@@ -41,15 +48,17 @@ def _ordered(batch):
 
     bad = []
     for i, span in enumerate(spans, 1):
-        if not (isinstance(span, dict) and isinstance(span.get("spanId"), str)
-                and isinstance(span.get("events"), list)):
+        if not (
+            isinstance(span, dict)
+            and all(isinstance(span.get(key), str) for key in ("spanId", "traceId", "name"))
+            and all(_timestamp(span.get(key)) for key in ENDPOINTS)
+            and isinstance(span.get("events"), list)
+        ):
             bad.append(f"span {i}")
             continue
         for j, event in enumerate(span["events"], 1):
             try:
-                if not isinstance(event["name"], str) or not re.fullmatch(
-                    "[1-9][0-9]{0,19}", event["timeUnixNano"]
-                ):
+                if not isinstance(event["name"], str) or not _timestamp(event["timeUnixNano"]):
                     raise ValueError
                 for attr in event["attributes"]:
                     if not isinstance(attr["value"]["stringValue"], str):
@@ -67,11 +76,8 @@ def _ordered(batch):
 
 def _align_times(source, span):
     drift = []
-    for key in ("startTimeUnixNano", "endTimeUnixNano"):
-        value = span.get(key)
-        if not isinstance(value, str) or not re.fullmatch("[1-9][0-9]{0,19}", value):
-            return False
-        drift.append(int(value) - int(source[key]))
+    for key in ENDPOINTS:
+        drift.append(int(span[key]) - int(source[key]))
         span[key] = source[key]
     return max(abs(drift[0]), abs(drift[1]), abs(drift[1] - drift[0])) <= 1_000_000
 
