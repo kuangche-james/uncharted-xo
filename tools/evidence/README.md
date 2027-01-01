@@ -1,6 +1,6 @@
 # Review evidence
 
-Six offline parts, all Python 3.12 and the standard library:
+Seven offline parts, all Python 3.12 and the standard library:
 
 - [Review-attempt records](#review-attempt-records) (#235): the JSONL contract for one review of one PR revision.
 - [Production sample](#production-sample) (#241): the rules for which merges count when the reviewers are judged.
@@ -8,8 +8,9 @@ Six offline parts, all Python 3.12 and the standard library:
 - [Frozen M1–M5 evidence](#frozen-m1m5-evidence) (#256): the PR list, review records and M4 counts that M6 builds on.
 - [Diff-cover follow-up trial](diff-cover-trial.md) (#341): the procedure, the commands and the cohort of M6's pilot.
 - [Trace capability inventory](#trace-capability-inventory) (#270): offline capability probe, validator and Markdown renderer across the three cloud environments.
+- [Disconnected review traces](../../docs/evidence/m7/disconnected-traces.md) (#271) covers synthetic OTLP capture, local verification and per-platform results.
 
-Run the tests of all six from the repository root:
+Run the tests of all seven from the repository root:
 
 ```sh
 python3 -B -m unittest discover -s tools/evidence -v
