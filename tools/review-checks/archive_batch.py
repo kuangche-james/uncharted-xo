@@ -474,26 +474,25 @@ def check_submissions(comments, attempts, result, hand_ins=(), *, clean_sources=
             continue
         if unrelated(c, result.setdefault("warnings", [])):
             continue
+        created = c.get("created_at")
+        unchanged = (
+            FIELDS["captured_at"](created)
+            and len(created) == 20  # GitHub issue comments use whole UTC seconds.
+            and created == c.get("updated_at")
+        )
         if (
             reference in remaining
             and COMMANDS["submitted"].match(c["body"])
-            and FIELDS["captured_at"](c.get("created_at"))
+            and unchanged
             and hand_ins[reference] in starts
-            and instant(c["created_at"]) <= starts[hand_ins[reference]]
-            and c["created_at"] == c.get("updated_at")
+            and instant(created) <= starts[hand_ins[reference]]
             and direct_owner(c)
         ):
             remaining.remove(reference)
             continue
         if not match:
             continue
-        created = c.get("created_at")
-        if (
-            reference in clean_sources
-            and FIELDS["captured_at"](created)
-            and len(created) == 20  # GitHub issue comments use whole UTC seconds.
-            and created == c.get("updated_at")
-        ):
+        if reference in clean_sources and unchanged:
             continue
         if reference not in refs:
             result["problems"].append(

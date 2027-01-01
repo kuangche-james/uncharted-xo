@@ -1778,7 +1778,7 @@ Please record these three findings in the review archive with verdict_by: "owner
         self.assertEqual(result["warnings"], ["ignored unrelated review comment 70"])
         self.assertIn("issue_comment/70", str(result["problems"]))
 
-    def test_interrupted_seal_and_route_cannot_cover_different_hand_ins(self):
+    def superseded_clean_hand_in(self):
         h = assigned(author="claude")
         attempt = self.hand_in(h)
         sealed = seal(h, 300, "antigravity", attempt, collect(h, 300, "antigravity", attempt))
@@ -1786,6 +1786,23 @@ Please record these three findings in the review archive with verdict_by: "owner
         push_commit(h)
         finish(h, "antigravity", self.hand_in(h, sha=PUSHED))
         mark_merged(h)
+        return h
+
+    def test_clean_hand_in_cannot_bypass_comment_time_validation(self):
+        h = self.superseded_clean_hand_in()
+        fractional = "2030-01-01T12:00:00.123Z"
+        h.comments[0].update(
+            body=session_result({"attempt": "antigravity"}, "P1"),
+            created_at=fractional, updated_at=fractional,
+        )
+        (self.folder / "m6").mkdir()
+        code, output = self.run_cli(Repository(h), "--milestone", "6", "--missing-only")
+        self.assertEqual(code, 1, output)
+        self.assertIn("unmatched submission in comment 70", output)
+        self.assertFalse(list((self.folder / "m6").iterdir()))
+
+    def test_interrupted_seal_and_route_cannot_cover_different_hand_ins(self):
+        h = self.superseded_clean_hand_in()
         self.assertEqual(self.collect(h)["results"][0]["state"], "ready")
 
         h.comments.append(comment(session_result({"attempt": "antigravity"}, "P1"), id=69))
