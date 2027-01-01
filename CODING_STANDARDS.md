@@ -1,6 +1,6 @@
 # Coding standards
 
-Read when writing a script, a test that runs Git, or any code that saves a result, measures time or reads a batch of records (`docs/agents/sdlc.md` step 2), and when reviewing one (step 4: the Standards axis of `mattpocock-skills:code-review` reads this file). Each rule covers a kind of real bug that reviewers found again and again: the shell rules in M3 (`docs/retros/m3-reviewers.md` § Recurring classes), the next two in M4 (`docs/retros/m4.md`), and the last two in M5 (`docs/retros/m5.md`). Cite the rule by its heading.
+Read when writing a script, a test that runs Git, or any code that saves a result, measures time or reads a batch of records (`docs/agents/sdlc.md` step 2), and when reviewing one (step 4: the Standards axis of `mattpocock-skills:code-review` reads this file). The shell rules came from [M3](docs/retros/m3-reviewers.md), crash safety and elapsed time from [M4](docs/retros/m4.md), record isolation and Git test safety from [M5](docs/retros/m5.md), and revision credit from [M6](docs/retros/m6.md). Cite the rule by its heading.
 
 `tools/shell/shell-lint` checks the parts a script can tell, in CI and locally, and its errors name the fix. What it can't tell is yours to judge:
 
