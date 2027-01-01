@@ -1,4 +1,4 @@
-# Issue tracker: GitHub (mirrored to Linear)
+# GitHub issues and Linear ownership
 
 Issues and specs for this repo live as GitHub issues. Use `gh api` (the REST API) for all operations: Claude Code cloud sessions block GitHub's GraphQL API, so `gh issue …` and `gh pr …` fail there with HTTP 403. Run the commands from the clone: `gh api` fills in `{owner}/{repo}` from its git remote.
 
@@ -13,15 +13,50 @@ Issues and specs for this repo live as GitHub issues. Use `gh api` (the REST API
 - **Close**: comment as above, then `gh api -X PATCH repos/{owner}/{repo}/issues/<number> -f state=closed`
 - **Database id** (what the sub-issue and dependency endpoints take): `gh api repos/{owner}/{repo}/issues/<number> --jq .id`, _not_ the `#number` or `node_id`
 
-## Linear mirror
+## Linear and GitHub
 
-GitHub Issues are the source of truth for code work. Linear mirrors them for planning: team **Builder** (`BUI`), project **uncharted-xo**, one milestone per plan milestone. Builder's GitHub links are one-way, so an issue created in Linear never opens a GitHub issue.
+Use GitHub for engineering issues, acceptance criteria, dependencies, PRs, CI and reviews. Coordinate selection, ownership, progress and handoffs in Linear, team **Builder** (`BUI`), project **uncharted-xo**. Creating a Linear issue doesn't open a GitHub issue.
 
 - **Code work starts as a GitHub issue.** Create it in GitHub; the sync creates its Linear issue.
 - **Non-code work may live only in Linear:** design, Figma, research and similar. Create these in Linear or with `@Linear` in `#p-uncharted-xo`, in project `uncharted-xo`.
 - **When a Linear-only issue turns into code work,** create a GitHub issue for the code. Its synced Linear issue is new, so mark the two as related in Linear.
-- **When you pick up an issue,** after assigning it in GitHub, set its synced Linear issue's project to `uncharted-xo` and its milestone to the current one. The Builder team also holds another project, so nothing files these automatically. Use the Linear MCP tools if you have them; otherwise ask the user.
 - **Link GitHub issues by full URL in Linear text.** Linear can resolve a bare `#n` to an issue in another repo.
+
+## Claim implementation work
+
+Humans and agents follow the same steps. Keep unprioritized work in **Backlog**. The owner selects work in Linear and can move an available item to **Todo** or direct you to do so.
+
+1. **Check both trackers.** Read the live GitHub issue and comments, open blockers (§ Wayfinding operations), linked branches and PRs. For new work require an open, unblocked issue with no competing work. Match its synced Builder item by full GitHub URL. Read the assignee, labels, full comment history and linked PRs. Respect any existing claim, even if idle. Only claim a free Todo. File it under `uncharted-xo` and the corresponding GitHub milestone if unset.
+2. **Record one implementer.** Assign the accountable human on GitHub and verify the Linear assignee. Use Builder's single-select `agent` group for the implementer. The choices are `agent:codex`, `agent:claude`, `agent:antigravity` and `agent:human` (shown as e.g. `agent › codex`). Reviewers stay separate. Change only the ownership label and preserve all other labels. Sync can copy the child name (`codex`) to GitHub. Leave that copy to sync. GitHub triage and PR authorship remain independent.
+3. **Claim and verify.** Add a top-level Linear comment with a unique public-safe reference per session, e.g. `Claim · agent:codex · docs/123-checks-a72b`. Use a fresh branch name or add a suffix when sharing a branch. Reload the comments. Only if yours is the sole outstanding claim and the item is still free of competing activity, select the matching label and set **In Progress**. Before editing, on resume and before each push or publication, reload both trackers. Verify your exact reference, sole owner label, assignee, expected state and branch or PR against the live work.
+
+**A readback cannot lock an issue.** At every check count all claim references without a matching release, including two sessions using the same label. If claims compete or records disagree, stop affected edits and publication, preserve both branches and local changes, and ask the owner to resolve the conflict. Record the owner's choice and close only the superseded references explicitly. Recheck before proceeding.
+
+For a missing, delayed or ambiguous mirror, pause and ask the owner to reconcile the sync. Wait for one matching item. Avoid creating a duplicate. If you lack access, have the owner perform and confirm each Linear check and write for you before proceeding.
+
+After a failed or interrupted write, reload before retrying. If the outcome is uncertain, apply the same stop rule. Have the owner reconcile the history with both parties, record any release by reference, restore the chosen claim and state or confirm availability. Verify the result. At rollout, confirm the current implementer and head with the owner for existing branches and PRs. Record and verify that claim in place before resuming.
+
+### Track progress
+
+- **In Review** requires a linked open PR. Verify the link and state after opening. Keep the claim through review. If the PR closes unmerged, return to **In Progress** for continued work or release it. For a reopened PR recheck ownership before restoring **In Review**.
+- Builder can move work on start, review or merge. Check the actual GitHub event and correct a lagging state. Treat early **Done** as provisional. Keep the claim until [step 8](sdlc.md#per-issue-steps) verifies merge and issue closure. Only then finish as **Done**. A reopened issue needs fresh checks and owner selection before new work.
+
+### Release or hand off
+
+Stop work. Recheck the exact claim before changing it. Append a Linear comment naming the reference, progress, branch or PR, head SHA and next action. Keep the [handoff evidence](../../tools/cloud/README.md#hand-off-an-issue) with the issue or PR.
+
+- **Release** by recording `Release · <ref>`, removing only that claim's label and verifying no outstanding claim or owner label remains. Use **Todo** for available work without an open PR and **Done** for verified completion.
+- **Transfer** with the owner's agreement. Record `Release · <old> → Claim · <new agent> · <fresh ref>` in one comment. Switch the group selection to the recipient, retaining **In Review** for a linked open PR or **In Progress** otherwise. Only the recipient may continue, after verifying the new claim and matching head. Preserve original authorship and check reviewer eligibility again.
+
+### Worked examples
+
+| Event | Expected Linear state and who may proceed |
+| --- | --- |
+| Owner selects a Backlog item | Free Todo → In Progress after Codex verifies claim A → In Review with linked PR. A retains the claim through an early Done. After verified merge and closure, Done with no claim. |
+| Codex A and Claude B, or Codex A and Codex B, both claim | Even if In Progress shows one label, both pause. Only the owner's choice continues after the other reference is released and the survivor verified. |
+| Human B takes over A's PR | In Review throughout. A stops. B verifies `agent:human`, reference B and the PR head before continuing. |
+| A times out after posting a claim | Todo with an outstanding reference is unavailable. Nobody proceeds until reconciled to verified A in In Progress or released to free Todo. |
+| GitHub issue arrives before its mirror | No Linear state yet. Nobody starts until sync, selection and verification. |
 
 ## Pull requests as a triage surface
 
@@ -51,7 +86,7 @@ Used by `/wayfinder`. The **map** is a single issue with **child** issues as tic
 - **Child ticket**: an issue linked to the map as a GitHub sub-issue (`gh api repos/{owner}/{repo}/issues/<map>/sub_issues -F sub_issue_id=<child-db-id>`, with the child's database id from § Conventions). Where sub-issues aren't enabled, add the child to a task list in the map body and put `Part of #<map>` at the top of the child body. Labels: `wayfinder:<type>` (`research`/`prototype`/`grilling`/`task`). Once claimed, the ticket is assigned to the driving dev.
 - **Blocking**: GitHub's **native issue dependencies**, the canonical, UI-visible representation. Add an edge with `gh api repos/{owner}/{repo}/issues/<child>/dependencies/blocked_by -F issue_id=<blocker-db-id>`, where `<blocker-db-id>` is the blocker's **database id** (§ Conventions). GitHub reports `issue_dependencies_summary.blocked_by` (open blockers only, the live gate). Where dependencies aren't available, fall back to a `Blocked by: #<n>, #<n>` line at the top of the child body. A ticket is unblocked when every blocker is closed.
 - **Frontier query**: list the map's open children (`gh api 'repos/{owner}/{repo}/issues/<map>/sub_issues?per_page=100'` keeping `state == "open"`, or the map's task list), drop any with an open blocker (`issue_dependencies_summary.blocked_by > 0`, or an open issue in the `Blocked by` line) or an assignee; first in map order wins.
-- **Claim**: assign the ticket to the driving dev (§ Conventions), the session's first write.
+- **Claim**: assign the ticket to the driving dev (§ Conventions), the session's first write. For implementation tickets, first check availability in Linear and then complete [the claim](#claim-implementation-work) before editing. Assignment alone covers planning tickets.
 - **Resolve**: comment the answer, then close the ticket (§ Conventions), then append a context pointer (gist + link) to the map's Decisions-so-far.
 
 Map rules from the M2 retro (`docs/retros/m2.md`):

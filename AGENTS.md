@@ -96,7 +96,7 @@ Codex, Claude (`.github/workflows/claude.yml`) and Antigravity (`tools/review-ch
 
 ### Issue tracker
 
-GitHub Issues for `kuangche-james/uncharted-xo` via `gh api` (REST), mirrored to Linear (project `uncharted-xo`). See `docs/agents/issue-tracker.md`.
+Use GitHub Issues via `gh api` (REST) for engineering work. Before editing, on resume and before publishing, [verify your Linear claim](docs/agents/issue-tracker.md#claim-implementation-work). Follow the same guide for handoffs and release.
 
 ### Triage labels
 
