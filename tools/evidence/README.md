@@ -1,14 +1,15 @@
 # Review evidence
 
-Five offline parts, all Python 3.12 and the standard library:
+Six offline parts, all Python 3.12 and the standard library:
 
 - [Review-attempt records](#review-attempt-records) (#235): the JSONL contract for one review of one PR revision.
 - [Production sample](#production-sample) (#241): the rules for which merges count when the reviewers are judged.
 - [First capture](#first-capture) (#234): a demonstration of what may leave an agent.
 - [Frozen M1–M5 evidence](#frozen-m1m5-evidence) (#256): the PR list, review records and M4 counts that M6 builds on.
 - [Diff-cover follow-up trial](diff-cover-trial.md) (#341): the procedure, the commands and the cohort of M6's pilot.
+- [Trace capability inventory](#trace-capability-inventory) (#270): offline capability probe, validator and Markdown renderer across the three cloud environments.
 
-Run the tests of all five from the repository root:
+Run the tests of all six from the repository root:
 
 ```sh
 python3 -B -m unittest discover -s tools/evidence -v
@@ -196,3 +197,30 @@ The 27 M4 files are the exception: leave them as they are. They are what the M4 
 ## Offline Promptfoo pilot
 
 [Run one sealed cohort and compare its results](../../docs/evidence/m6/promptfoo.md#repeat-after-disconnecting). The local pilot is advisory. The M6 report reads saved results, so CI needs no Promptfoo installation.
+
+## Trace capability inventory
+
+[Issue #270](https://github.com/kuangche-james/uncharted-xo/issues/270) inventories what each cloud environment (`claude_code_cloud`, `codex_cloud`, `antigravity_remote_agent`) can observe without requiring a collector or backend ([M7 spec #226](https://github.com/kuangche-james/uncharted-xo/issues/226)).
+
+[trace_capabilities.py](trace_capabilities.py) probes the host offline, validates capability records, loads a directory with per-file fault isolation, writes JSON atomically (`tmp -> fsync -> replace -> dir fsync`), and renders a deterministic Markdown report.
+
+### Privacy and provenance rules
+
+- **Observation separation:** `native`, `instrumented`, and `synthetic` observations are recorded separately alongside the Level 1 `standard_evidence` fallback (`review_attempts` and `first_capture`). The `review_attempts_import_ok` key retains its version-1 name and now verifies a round-trip of the committed `examples/review-attempts.v1.jsonl` sample through `read_jsonl`/`write_jsonl`. `backend_required` is always `false`, and `duration_inferred_from_wall_clock` is always `false`.
+- **Unknown stays unknown:** unsupported or unobserved native provider fields stay `null` (`unknown`). Upstream source evidence (for example [#206](https://github.com/kuangche-james/uncharted-xo/issues/206)) is linked via `upstream_reference` as non-runtime upstream context while `native.assurance` stays `unknown`; when claims are recorded directly, `declared` accepts `upstream_source` or `owner_attestation` and never `verified`, and any `upstream_source` claim (`declared` or `disputed`) requires `upstream_reference`. Field-level `declared`/`disputed` claims require a parent `evidence_method`, verified native fields require parent `native.assurance == "verified"` with `evidence_method == "runtime_probe"`, verified `supported` native status requires at least one verified available field, and verified fields cannot be marked available when `native.status == "unsupported"`.
+- **Env names only and minimal child env:** presence checks inspect allowlisted OTEL and platform variable names only (`name in env`, so empty markers count as present; `JULES_SESSION_ID` is included as an allowlisted marker name for presence only). Non-`PATH` environment variable values, hostnames, usernames, home paths, and session IDs are never read or stored, and tool lookup (`shutil.which`) and subprocesses (`git`, `docker`) use only an explicit minimal environment (`LC_ALL=C` and `PATH`, which is read solely for executable lookup and child probes).
+- **Fallback strategy:** `fallback.strategy` is derived from and validated against both Level 1 standard evidence and Level 2 repository instrumentation (`standard_evidence_and_repo_instrumentation`, `standard_evidence_only`, `repo_instrumentation_only`, or `none_available`).
+- **No value echoes on error:** `InvalidRecord` and `InventoryError` name only the field/path and reason, never rejected values or unknown key names.
+- **Fault isolation:** `load_inventory` scans via `os.scandir` (reporting unreadable directories in `errors`), opens regular files without following symlinks or blocking on FIFOs (`O_NOFOLLOW | O_NONBLOCK`, max 1 MiB per file via `MAX_RECORD_BYTES`), and drops invalid JSON files (bad UTF-8, duplicate keys, `NaN`/`Infinity`, oversized integers, deep nesting, filename/platform mismatch, schema violations) into `errors` while retaining valid platform records and reporting `missing_platforms`.
+
+### Commands
+
+```sh
+python3 -B tools/evidence/trace_capabilities.py probe --platform <platform> --output docs/evidence/m7/trace-capabilities/<platform>.json
+python3 -B tools/evidence/trace_capabilities.py render docs/evidence/m7/trace-capabilities --output docs/evidence/m7/trace-capabilities.md
+python3 -B tools/evidence/trace_capabilities.py check --allow-partial docs/evidence/m7/trace-capabilities
+python3 -B tools/evidence/trace_capabilities.py check docs/evidence/m7/trace-capabilities
+```
+
+`check` exits 0 only when there are no validation errors and all three platforms are present (`--allow-partial` permits 1 or 2 valid records during cross-platform collection). `render` refuses missing, unreadable, empty, or errored directories so it never overwrites `--output` with an incomplete or broken report.
+

@@ -36,10 +36,10 @@ SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
 # No suite reads these either, though a change to them is not docs-only.
 UNREAD = ("docs/*", ".agents/*")
-# Except these docs, which tools/evidence/ (#256, #341) and analytics/review_report.py (#258) check.
+# Except these docs, which tools/evidence/ (#256, #270, #341) and analytics/review_report.py (#258) check.
 FROZEN = ("docs/evidence/m6/*", "docs/reviews/m4/*", "docs/reviews/m5/*")
 CHECKED = (
-    *FROZEN, "docs/reviews/m6/diff-cover-trial/*",
+    *FROZEN, "docs/evidence/m7/*", "docs/reviews/m6/diff-cover-trial/*",
     "docs/reviews/README.md", "tools/evidence/diff-cover-trial.md",
 )
 # The analytics suite runs the offline rebuild with the locked Polars installation.
