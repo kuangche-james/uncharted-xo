@@ -72,6 +72,7 @@ To reproduce #406 and #417 with local history, run the same tests against the ol
 set +e  # Run both historical checks even when the first fails as expected.
 set -o pipefail
 old=$(mktemp -d) || exit 1
+[[ "$old" = /* ]] || old="$PWD/$old"  # Keep a relative TMPDIR valid after cd analytics.
 trap 'rm -rf -- "$old"' EXIT
 git archive 979cfa5 analytics/src tools/review-checks tools/evidence | tar -x -C "$old" || exit 1
 cp tools/review-checks/test_command_line.py "$old/tools/review-checks/" || exit 1
