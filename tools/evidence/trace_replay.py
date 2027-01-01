@@ -300,6 +300,33 @@ class Jaeger:
         if status != 200 or _reply(body) not in ({}, {"partialSuccess": {}}):
             raise ValueError("OTLP rejected")
 
+    def _query(self, path):
+        status, body = check.request(self.query, path, auth=self.reader)
+        if status != 200:
+            raise ValueError("inventory unavailable")
+        return _reply(body)
+
+    def empty(self):
+        reply = self._query("/api/v3/services")
+        if reply.keys() != {"services"} or not isinstance(reply["services"], list):
+            raise ValueError("missing service inventory")
+        return not reply["services"]
+
+    def read_all(self):
+        # A private store, one synthetic service, at most five expected
+        # traces. Search beyond that count so an extra trace fails the run.
+        services = self._query("/api/v3/services")
+        if services != {"services": ["missing-service-name"]}:
+            raise ValueError("unexpected service inventory")
+        reply = self._query(
+            "/api/v3/traces?query.service_name=missing-service-name"
+            "&query.start_time_min=1970-01-01T00:00:00Z"
+            "&query.start_time_max=2100-01-01T00:00:00Z&query.num_traces=9"
+        )
+        if reply.keys() != {"result"} or not _readable(reply["result"]):
+            raise ValueError("missing trace inventory")
+        return reply["result"]["resourceSpans"]
+
     def read(self, trace):
         if not re.fullmatch("[0-9a-f]{32}", trace):
             raise ValueError("invalid trace ID")
