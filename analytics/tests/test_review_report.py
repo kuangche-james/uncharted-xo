@@ -372,10 +372,12 @@ def _valid_pull_row() -> dict:
         ("[]", "not an object"),
         ("{}", "no pull_request"),
         (json.dumps({**_valid_pull_row(), "pull_request": "bad"}), "invalid pull_request"),
+        (json.dumps({**_valid_pull_row(), "merge_commit": []}), "invalid merge_commit"),
+        (json.dumps({**_valid_pull_row(), "merge_commit": "bad"}), "invalid merge_commit"),
         ('{"pull_request": NaN}', "nonstandard JSON constant"),
         (json.dumps({**_valid_pull_row(), "pull_request": 2**63}), "invalid pull_request"),
     ],
-    ids=["non-object", "missing-field", "wrong-type", "nan-constant", "huge-int"],
+    ids=["non-object", "missing-field", "wrong-type", "merge-type", "merge-sha", "nan-constant", "huge-int"],
 )
 def test_build_report_refuses_bad_pull_json_records(
     tmp_path: Path, bad_line: str, pattern: str

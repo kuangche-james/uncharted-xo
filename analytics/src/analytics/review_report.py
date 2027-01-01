@@ -467,6 +467,7 @@ PULL_FIELDS: dict[str, Any] = {
     "base": _is_text,
     "created_at": _is_utc_second,
     "merged_at": lambda v: v is None or _is_utc_second(v),
+    "merge_commit": lambda v: v is None or _matches(SHA40_RE)(v),
     "milestones": _is_history,
     "issues": lambda v: (
         type(v) is list
@@ -825,7 +826,7 @@ def _load_pulls_df(
         merged_rows.append(
             {
                 "pull_request": pull["pull_request"],
-                "final_head_sha": head if pull.get("merge_commit") == merge else None,
+                "final_head_sha": head if pull["merge_commit"] == merge else None,
                 "milestone": delivered,
                 "carried_over": delivered is not None and origin != delivered,
                 "policy_id": _policy_for(delivered, pull["pull_request"]),
