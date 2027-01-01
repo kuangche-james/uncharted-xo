@@ -13,14 +13,14 @@ from pathlib import Path
 
 from archive import _rows, archive, matches_start, readable_comments, reviewed_commits, save, stopped_waiting
 from assign import MARK, Unassigned, checks_of
-from attempts import REPOSITORY, ROUTE, attempt_name, record_of
+from attempts import REPOSITORY, attempt_name, record_of
 from audit import audit
 from batch_findings import Gap, reconcile, rows, unrelated, validate
 from client import GitHub
 from docs_only import docs_only
-from publisher import Refused
+from publisher import COMMANDS, Refused
 from receipts import SUBMISSION, direct_owner, unedited_from_owner, unique_keys
-from review_attempts import InvalidRecord, read_jsonl
+from review_attempts import FIELDS, InvalidRecord, read_jsonl
 
 REVIEWS = Path(__file__).resolve().parents[2] / "docs/reviews"
 BOUNDARIES = {6: 350, 7: 436}
@@ -330,6 +330,45 @@ def measure(github, number, attempts, findings, result):
     )
 
 
+# An unfinished hand-in can retain a workflow or stop command as its
+# execution reference. Only its check route names the initiating comment.
+HAND_IN_OUTCOMES = {"completed", "failed", "superseded", "timed_out", "quota_exhausted", "unavailable"}
+
+
+def hand_in_reference(run, record, number, problems):
+    if not (
+        record["reviewer"] == "antigravity"
+        and record["started_at"] is None
+        and record["status"] in HAND_IN_OUTCOMES
+    ):
+        return None
+    if (
+        run.get("status") != "completed"
+        or run.get("name") != "Review: Antigravity"
+        or run.get("external_id") != f"{MARK}{number}/antigravity/{record['assignment_id']}"
+        or run.get("head_sha") != record["head_sha"]
+    ):
+        problems.append(f"check {int(run['id'])}: inconsistent submission check")
+        return None
+    summary = run["output"].get("summary")
+    if "summary" not in run["output"] or (summary is not None and not isinstance(summary, str)):
+        raise Gap(f"check {int(run['id'])}: unreadable submission route")
+    routes = [line for line in (summary or "").splitlines() if line.lstrip().startswith("- Route:")]
+    route = routes[0] if len(routes) == 1 else ""
+    match = re.fullmatch(r"- Route: `submitted (issue_comment/([1-9][0-9]{0,18}))`", route)
+    if not match or int(match[2]) >= 2**63:
+        problems.append(f"check {int(run['id'])}: ambiguous submission route")
+        return None
+    reference = record["execution_ref"] or ""
+    # A quota stop points at the stop command. Other comment references
+    # identify the submission itself and must agree with the route.
+    claims_comment = reference.startswith("issue_comment/") and record["status"] != "quota_exhausted"
+    if (claims_comment or record["status"] == "completed") and reference != match[1]:
+        problems.append(f"check {int(run['id'])}: ambiguous submission route")
+        return None
+    return None if record["status"] == "completed" else match[1]
+
+
 def check_history(github, pull, now, result, *, existing):
     """An artifact can outlast a check, and a check can outlast its artifact."""
     number = pull["number"]
@@ -338,29 +377,22 @@ def check_history(github, pull, now, result, *, existing):
         raise Gap("incomplete commit list", "missing evidence")
     checks = [run for sha in commits + replaced for run in checks_of(github, number, sha)]
     records = []
-    refused = set()
+    hand_ins = {}
     for run in checks:
         record = record_of(run)
         if not record:
             continue
         records.append(record)
-        # A refused one-comment hand-in keeps the workflow as its execution
-        # reference. Only its check route identifies the initiating comment.
-        if (
-            record["reviewer"] == "antigravity"
-            and record["status"] == "failed"
-            and record["started_at"] is None
-            and run["status"] == "completed"
-            and run["name"] == "Review: Antigravity"
-        ):
-            summary = run["output"].get("summary")
-            if "summary" not in run["output"] or (summary is not None and not isinstance(summary, str)):
-                raise Gap(f"check {int(run['id'])}: unreadable submission route")
-            routes = ROUTE.findall(summary or "")
-            if len(routes) == 1 and routes[0].startswith("submitted issue_comment/"):
-                refused.add(routes[0].split()[1])
-            else:
-                result["problems"].append(f"check {int(run['id'])}: ambiguous submission route")
+        reference = hand_in_reference(run, record, number, result["problems"])
+        if reference:
+            if reference in hand_ins:
+                result["problems"].append(f"ambiguous submission route for {reference}")
+            hand_ins[reference] = record["attempt_id"]
+    # A released retry may already claim the comment in its execution record.
+    for record in records:
+        reference = record["execution_ref"]
+        if reference in hand_ins and hand_ins[reference] != record["attempt_id"]:
+            result["problems"].append(f"ambiguous submission route for {reference}")
     paths = changed_paths(github, number)
     if (
         not records
@@ -401,7 +433,7 @@ def check_history(github, pull, now, result, *, existing):
     )
     if deadlines and min(deadlines) <= now + WEEK:
         result["warnings"].append(f"earliest artifact expires around {min(deadlines).isoformat()}")
-    return refused
+    return hand_ins
 
 
 def checked_comments(github, number):
@@ -412,9 +444,17 @@ def checked_comments(github, number):
     return comments
 
 
-def check_submissions(comments, attempts, result, refused=(), *, clean_sources=()):
+def check_submissions(comments, attempts, result, hand_ins=(), *, clean_sources=()):
     events = read_jsonl(attempts) if attempts else []
-    refs = {event["execution_ref"] for event in events}
+    # An interrupted hand-in's execution reference can be the quota stop.
+    # Only the submitted route can account for its initiating comment.
+    refs = {
+        event["execution_ref"] for event in events
+        if event["reviewer"] != "antigravity" or event["started_at"] or event["status"] == "completed"
+    }
+    # The comment opened the attempt. A later post cannot be its source.
+    starts = {e["attempt_id"]: instant(e["captured_at"]) for e in events if e["status"] == "pending"}
+    remaining = set(hand_ins)
     markers = {f"<!-- {MARK}{e['attempt_id']} -->" for e in events if e["status"] == "completed"}
     for c in comments:
         marker = c["body"].partition("\n")[0].strip()
@@ -428,18 +468,33 @@ def check_submissions(comments, attempts, result, refused=(), *, clean_sources=(
                 f"missing attempt for release comment {int(c['id'])}",
                 "missing evidence",
             )
-        match = SUBMISSION.fullmatch(c["body"].strip())
-        if not match or unrelated(c, result.setdefault("warnings", [])):
-            continue
         reference = f"issue_comment/{c['id']}"
-        if reference in clean_sources and c["created_at"] == c["updated_at"]:
+        match = SUBMISSION.fullmatch(c["body"].strip())
+        if not match and reference not in remaining:
             continue
-        if match[1] == "antigravity" and reference in refused and direct_owner(c):
+        if unrelated(c, result.setdefault("warnings", [])):
+            continue
+        if (
+            reference in remaining
+            and COMMANDS["submitted"].match(c["body"])
+            and FIELDS["captured_at"](c.get("created_at"))
+            and hand_ins[reference] in starts
+            and instant(c["created_at"]) <= starts[hand_ins[reference]]
+            and c["created_at"] == c.get("updated_at")
+            and direct_owner(c)
+        ):
+            remaining.remove(reference)
+            continue
+        if not match:
+            continue
+        if reference in clean_sources and c["created_at"] == c["updated_at"]:
             continue
         if reference not in refs:
             result["problems"].append(
                 f"unmatched submission in comment {int(c['id'])}, reconcile by hand"
             )
+    for reference in sorted(remaining):
+        result["problems"].append(f"unverified submission at {reference}, reconcile by hand")
 
 
 def audit_sources(number, comments, published, saved):
@@ -478,7 +533,7 @@ def process(github, folder, paths, pull, result, *, write, auditing, now):
         if not auditing:
             return "pending reconciliation" if result["problems"] else "existing"
     comments = checked_comments(github, n)
-    refused = check_history(github, pull, now, result, existing=existing)
+    hand_ins = check_history(github, pull, now, result, existing=existing)
     if auditing:
         _, problems = audit(github, folder, n)
         result["problems"].extend(problems)
@@ -487,7 +542,7 @@ def process(github, folder, paths, pull, result, *, write, auditing, now):
     live = archive(github, n)
     if live.problems:
         raise Gap("; ".join(live.problems), "missing evidence")
-    check_submissions(comments, live.attempts, result, refused, clean_sources=live.clean_sources)
+    check_submissions(comments, live.attempts, result, hand_ins, clean_sources=live.clean_sources)
     if existing:
         if attempts != live.attempts:
             raise Gap("attempt history differs", "audit failure")
