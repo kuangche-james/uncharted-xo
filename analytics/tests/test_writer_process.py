@@ -13,7 +13,7 @@ import threading
 import time
 import urllib.request
 from collections.abc import Iterator
-from http.client import HTTPResponse
+from http.client import HTTPConnection, HTTPResponse
 from pathlib import Path
 
 import pytest
@@ -56,9 +56,15 @@ class Writer:
 
 
 @pytest.fixture
-def writer(tmp_path: Path, home: Path) -> Iterator[Writer]:
+def writer(
+    tmp_path: Path, home: Path, request: pytest.FixtureRequest
+) -> Iterator[Writer]:
+    """The Writer process; an indirect parameter is the surface_state.json it starts on."""
     port = free_port()
     data = tmp_path / "data"
+    if hasattr(request, "param"):
+        data.mkdir()
+        (data / "surface_state.json").write_bytes(request.param)
     process = subprocess.Popen(
         [
             sys.executable,
@@ -95,6 +101,19 @@ def test_a_capture_and_a_filter_land_through_the_one_writer(writer: Writer) -> N
     assert (kpi["state"]["district"], kpi["state"]["layer"]) == ("大安區", "AirBox")
     saved = json.loads((writer.data / "surface_state.json").read_text(encoding="utf-8"))
     assert (saved["district"], saved["layer"]) == ("大安區", "AirBox")
+
+
+@pytest.mark.parametrize("writer", [b'{"district": nul'], indirect=True, ids=["damaged"])
+def test_the_writer_process_starts_on_a_damaged_state_file(writer: Writer) -> None:
+    assert writer.first_snapshot()["state"]["layer"] == "YouBike"
+
+    request(writer.port, "POST", "/filter", {"layer": "AirBox"})
+
+    assert request(writer.port, "GET", "/kpi")["state"]["layer"] == "AirBox"
+    exit_code, journal = writer.stop(signal.SIGTERM)
+    assert exit_code == 0, journal
+    assert journal.count("surface_state.json") == 1  # one warning, with the reason
+    assert "Expecting value" in journal
 
 
 def raw_post(
@@ -145,6 +164,36 @@ def test_rejected_body_changes_neither_state_nor_log(
         assert request(writer.port, "GET", "/kpi")["state"] == before, path
         assert state.read_bytes() == saved, path
         assert log.read_bytes() == logged, path
+
+
+def raw_exchange(port: int, method: str, path: str, body: bytes = b"") -> tuple[int, bytes]:
+    """The status and the response body's exact bytes."""
+    client = HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        client.request(method, path, body)
+        response = client.getresponse()
+        return response.status, response.read()
+    finally:
+        client.close()
+
+
+def test_an_unknown_state_id_with_half_a_surrogate_pair_is_404(writer: Writer) -> None:
+    writer.first_snapshot()
+    log = writer.data / "surface_log.jsonl"
+    logged = log.read_bytes()
+    ack = b'{"state_id":"%s","session_id":"s","applied_at":"2026-12-06T08:00:00+00:00"}'
+
+    status, body = raw_exchange(writer.port, "POST", "/ack", ack % rb"\ud800")
+
+    assert (status, body) == (404, rb'{"error": "no Surface Commit has state_id \ud800"}')
+    assert json.loads(body.decode("utf-8"))["error"].endswith("\ud800")
+    status, body = raw_exchange(writer.port, "POST", "/ack", ack % b"gone")
+    assert (status, body) == (404, b'{"error": "no Surface Commit has state_id gone"}')
+    assert log.read_bytes() == logged
+    status, body = raw_exchange(writer.port, "GET", "/kpi")
+    assert status == 200
+    assert "中正區".encode() in body
+    assert b"\\u" not in body
 
 
 @pytest.mark.parametrize(("path", "theme_bump"), [("/filter", 0), ("/theme/reload", 1)])

@@ -9,6 +9,7 @@ import polars as pl
 import pytest
 
 from analytics.engine import PulseConfig, PulseEngine
+from analytics.transforms import summarize_district_pulses
 from conftest import FIXTURES_DIR, GRUVBOX_TOML, T0, DownSource
 
 
@@ -81,6 +82,10 @@ def test_history_waits_for_three_live_pulse_snapshots(tmp_path: Path) -> None:
     assert (view.snapshot_count, view.live_snapshot_count, view.history) == (3, 0, None)
 
 
+def anomaly_scores(district_pulses: pl.DataFrame) -> dict[str, float]:
+    return dict(district_pulses.select("district", "spatial_anomaly").iter_rows())
+
+
 def test_brushed_entities_narrow_the_view_but_keep_citywide_scores(engine: PulseEngine) -> None:
     engine.capture_snapshot()
     citywide = engine.workbench_view()
@@ -94,13 +99,21 @@ def test_brushed_entities_narrow_the_view_but_keep_citywide_scores(engine: Pulse
 
     assert sorted(view.entities["entity_id"]) == sorted(brushed_ids)
     assert sorted(view.district_pulses["district"]) == sorted(picks["district"])
-    # Scores come from all twelve Districts before the brush applies.
-    citywide_scores = dict(
-        zip(citywide.district_pulses["district"], citywide.district_pulses["spatial_anomaly"])
+    # Scores come from all twelve Districts before the brush applies. Polars adds floats in any
+    # order across its threads, so two reads of one snapshot can differ in the last digits (#434).
+    citywide_scores = anomaly_scores(citywide.district_pulses)
+    expected = {
+        district: pytest.approx(citywide_scores[district], rel=0, abs=1e-9)
+        for district in picks["district"]
+    }
+    assert anomaly_scores(view.district_pulses) == expected
+    # The same comparison catches scores worked out from the brushed Districts alone.
+    brushed_only = pl.scan_parquet(engine.watch_paths[0]).filter(
+        pl.col("district").is_in(picks["district"].to_list())
     )
-    scores = zip(view.district_pulses["district"], view.district_pulses["spatial_anomaly"])
-    for district, score in scores:
-        assert score == citywide_scores[district]
+    recomputed = anomaly_scores(summarize_district_pulses(brushed_only, active_layer="YouBike"))
+    for district, score in expected.items():
+        assert recomputed[district] != score
 
 
 def test_an_empty_brush_selects_nothing(engine: PulseEngine) -> None:

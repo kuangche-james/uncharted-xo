@@ -18,7 +18,7 @@ from analytics.transforms import (
     query_temporal_series,
     summarize_district_pulses,
 )
-from conftest import OVERSIZED, T0, oversize
+from conftest import NESTED, OVERSIZED, T0, TOO_DEEP, nest, oversize
 
 
 def station(
@@ -461,6 +461,50 @@ def test_a_live_youbike_feed_survives_an_oversized_integer_in_one_station() -> N
     assert frame.select("entity_id", "bike_fill").rows() == [("a", 0.2), ("b", 0.7)]
     with pytest.raises(ValueError, match="1 of 2"):  # the bad station still counts as eligible
         parse_youbike(oversize(youbike_payload(first, bad)), T0, live=True)
+
+
+@pytest.mark.parametrize("levels", TOO_DEEP)
+def test_a_live_youbike_feed_survives_a_deeply_nested_value_in_one_station(levels: int) -> None:
+    first, last = station("a", bikes=2), station("b", bikes=7)
+    bad = station("bad") | {"extra": {"unused": NESTED}}
+
+    frame = parse_youbike(nest(youbike_payload(first, bad, last), levels), T0, live=True)
+
+    assert frame.select("entity_id", "bike_fill").rows() == [("a", 0.2), ("b", 0.7)]
+    with pytest.raises(ValueError, match="1 of 2"):  # the bad station still counts as eligible
+        parse_youbike(nest(youbike_payload(first, bad), levels), T0, live=True)
+
+
+def test_a_deep_station_with_a_missing_bracket_never_swallows_the_ones_after_it() -> None:
+    # A later stray bracket evens out the count, so only the bracket types show the damage.
+    broken = b'{"x": ' + b"[" * 100 + b"]" * 99 + b"}"
+    good = [json.dumps(station(sno)).encode() for sno in "abcdef"]
+    raw = b"[" + b",".join([*good[:3], broken, *good[3:5], b'{"y": 1}}', good[5]]) + b"]"
+
+    with pytest.raises(ValueError):
+        parse_youbike(raw, T0, live=True)
+
+
+def test_a_value_nested_up_to_64_levels_keeps_its_station() -> None:
+    # The station itself is the first level.
+    raw = youbike_payload(station("a"), station("b") | {"extra": NESTED})
+
+    assert parse_youbike(nest(raw, 63), T0)["entity_id"].to_list() == ["a", "b"]
+    assert parse_youbike(nest(raw, 64), T0)["entity_id"].to_list() == ["a"]
+
+
+def test_brackets_inside_text_are_not_nesting() -> None:
+    name = '\\"' + "[{" * 100
+
+    frame = parse_youbike(youbike_payload(station("a") | {"sna": name}, station("b")), T0)
+
+    assert frame.select("entity_id", "name").rows() == [("a", name), ("b", "YouBike2.0_b")]
+
+
+@pytest.mark.parametrize("raw", [b"[" * 100_000, b'[{"sno": ' + b"[" * 100_000, b'[{"sno": "a'])
+def test_a_youbike_feed_that_is_cut_off_is_rejected(raw: bytes) -> None:
+    with pytest.raises((ValueError, RecursionError)):  # the Writer falls back on either
+        parse_youbike(raw, T0)
 
 
 def test_an_oversized_integer_costs_only_its_station_under_the_lowest_process_limit() -> None:

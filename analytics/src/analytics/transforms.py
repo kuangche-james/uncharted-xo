@@ -117,6 +117,12 @@ def _newest_time(times: Iterable[datetime | None], captured_at: datetime) -> dat
 FEED_NUMBER_LIMIT = 1e6
 
 
+# Feeds nest their records at most 4 levels deep. Python's decoder takes thousands.
+MAX_RECORD_NESTING = 64
+# Possessive, so an unterminated string is read once rather than retried from every quote.
+_TEXT_OR_BRACKET = re.compile(rb'"(?:[^"\\]++|\\.)*+"?|[\[\]{}]', re.DOTALL)
+
+
 def _feed_integer(token: str) -> int | float:
     """A JSON integer. CPython refuses to convert one over 4,300 digits, which would discard the
     whole Feed, so one too long to be any Feed value becomes an infinity: present, but unusable."""
@@ -124,9 +130,35 @@ def _feed_integer(token: str) -> int | float:
     return int(token) if len(token) <= sys.int_info.str_digits_check_threshold else float(token)
 
 
-def load_feed(raw_json: bytes) -> Any:
-    """Decode a Feed's JSON so that an oversized integer costs only its own record (#401)."""
-    return json.loads(raw_json, parse_int=_feed_integer)
+def _without_nested_records(raw_json: bytes, record_depth: int) -> bytes:
+    """`raw_json` with null for each record nested over MAX_RECORD_NESTING levels, itself
+    included. Python's decoder can't skip one record, and its own limit varies by version.
+    This only pairs up brackets outside text: the decoder judges the JSON that is left, and nothing
+    else checks the inside of a dropped record."""
+    kept: list[bytes] = []
+    copied = deepest = start = 0
+    closers = bytearray()  # the bracket that closes each open array and object
+    for token in _TEXT_OR_BRACKET.finditer(raw_json):
+        match raw_json[token.start()]:
+            case 0x5B | 0x7B as opener:  # [ {
+                if len(closers) == record_depth:
+                    start, deepest = token.start(), 0
+                closers.append(opener + 2)  # ] and } each come two after their opener in ASCII
+                deepest = max(deepest, len(closers) - record_depth)
+            case 0x5D | 0x7D as closer:  # ] }
+                if not closers or closers.pop() != closer:
+                    return raw_json  # no telling where a record ends, so let the decoder refuse it
+                if len(closers) == record_depth and deepest > MAX_RECORD_NESTING:
+                    kept += [raw_json[copied:start], b"null"]
+                    copied = token.end()
+    return b"".join([*kept, raw_json[copied:]])
+
+
+def load_feed(raw_json: bytes, *, record_depth: int) -> Any:
+    """Decode a Feed's JSON so that an oversized integer (#401) or a deeply nested value (#443)
+    costs only its own record. `record_depth` is how many arrays and objects enclose a record;
+    a record nested too deeply reads as None."""
+    return json.loads(_without_nested_records(raw_json, record_depth), parse_int=_feed_integer)
 
 
 def _feed_text(value: object) -> str | None:
@@ -175,7 +207,9 @@ def parse_youbike(
     """YouBike 2.0 payload -> one Pulse Snapshot row per Bike Station."""
     # A malformed record costs only itself: without a readable sno it names no Bike Station.
     eligible = [
-        r for r in load_feed(raw_json) if not (isinstance(r, dict) and _feed_text(r.get("act")) == "0")
+        r
+        for r in load_feed(raw_json, record_depth=1)
+        if not (isinstance(r, dict) and _feed_text(r.get("act")) == "0")
     ]
     records = [r for r in eligible if isinstance(r, dict) and _feed_text(r.get("sno"))]
     stations = pl.DataFrame(
@@ -226,7 +260,7 @@ def parse_youbike(
 def parking_lots(meta_json: bytes) -> pl.DataFrame:
     """The usable Parking Lots in TCMSV metadata, one row each: `entity_id`, `name`, `district`,
     `capacity`, `lat` and `lon`. A malformed lot costs only itself."""
-    parks = load_feed(meta_json)["data"]["park"]
+    parks = load_feed(meta_json, record_depth=3)["data"]["park"]
     lots = [p for p in parks if isinstance(p, dict) and _feed_text(p.get("id"))]
     return (
         pl.DataFrame(
@@ -255,7 +289,7 @@ def parse_parking(
     is_fallback: bool = False,
 ) -> pl.DataFrame:
     """TCMSV availability joined onto TCMSV metadata -> one Pulse Snapshot row per Parking Lot."""
-    data = load_feed(avail_json)["data"]
+    data = load_feed(avail_json, record_depth=3)["data"]
     feed_at = _taipei_time(data.get("UPDATETIME"), "%a %b %d %H:%M:%S CST %Y")
     parks = [p for p in data["park"] if isinstance(p, dict) and _feed_text(p.get("id"))]
     availability = pl.DataFrame(
@@ -344,7 +378,7 @@ def parse_airbox(
     raw: bytes, captured_at: datetime, *, is_fallback: bool = False, live: bool = False
 ) -> pl.DataFrame:
     """AirBox payload (plain or gzipped JSON) -> one Pulse Snapshot row per Air Sensor in Taipei."""
-    payload = load_feed(gzip.decompress(raw) if raw[:2] == GZIP_MAGIC else raw)
+    payload = load_feed(gzip.decompress(raw) if raw[:2] == GZIP_MAGIC else raw, record_depth=2)
     # Confirmed out-of-city sensors never count against the live majority (#357).
     # Malformed records still count, even when they cannot name or locate a sensor.
     eligible = [f for f in payload["feeds"] if not _outside_taipei(f)]
