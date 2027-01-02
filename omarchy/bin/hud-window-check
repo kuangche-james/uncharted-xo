@@ -73,12 +73,22 @@ shot() {
   grim "$SHOTS/$PAINTER-$1.png" || echo "grim failed: $PAINTER-$1.png" >&2
 }
 
+# stop_hud UNIT: stops UNIT, with a FAIL line if it can't. One unit a call: when
+# one of several isn't loaded, systemd stops none of them (#186). The vello unit
+# is transient, so it is loaded only while it runs or has failed.
+stop_hud() {
+  local out
+  out="$(systemctl --user stop "$1" 2>&1)" && return
+  [ "$1" = "$VELLO_UNIT" ] && [[ $out == *"not loaded"* ]] && return
+  line FAIL "$1 stopped: ${out:-systemctl failed}"
+  return 1
+}
+
 # Every run starts clean, so a rerun after a dropped session or a Spot stop
-# just works: no HUD running, no failed transient unit blocking its name, and
-# nothing left floating.
+# just works: no failed transient unit blocking its name and nothing left
+# floating.
 clean_start() {
   local address
-  systemctl --user stop exact-app "$VELLO_UNIT" 2> /dev/null
   systemctl --user reset-failed "$VELLO_UNIT" 2> /dev/null
   for address in $(hyprctl clients -j | jq -r ".[] | select(.floating) | $HEX_ADDRESS | .address"); do
     toggle_float "$address"
@@ -250,28 +260,54 @@ unit_checks() {
   line RECORD "$PAINTER CPU and RSS: ${usage[0]:-?}% CPU, ${usage[1]:-?} kB RSS"
 }
 
-# clean_up: the run, finished or cancelled, stops the HUD unit it started last
-# (UNIT) and puts back a Surface State the keyboard check changed. Earlier units
-# are already stopped: a HUD in one of them by now was started by someone else.
-ORIGINAL_STATE='' UNIT=''
+# restore_hud: the Console's HUD runs again if it did before the check (#154).
+restore_hud() {
+  [ -z "$HUD_WAS_RUNNING" ] || systemctl --user start exact-app
+}
+
+# clean_up: a cancelled run stops the HUD unit it started last (UNIT), and puts
+# back the Console's HUD and a Surface State the keyboard check changed. A
+# finished one has already.
+ORIGINAL_STATE='' UNIT='' HUD_WAS_RUNNING=''
 # shellcheck disable=SC2329 # run by cleanup_on_exit
 clean_up() {
   [ -z "$ORIGINAL_STATE" ] || restore_surface_state "$ORIGINAL_STATE"
-  [ -z "$UNIT" ] || systemctl --user stop "$UNIT"
+  [ -z "$UNIT" ] || stop_hud "$UNIT" >&2
+  restore_hud
 }
 cleanup_on_exit clean_up
 
 mkdir -p "$SHOTS"
+# is-active exits non-zero for a stopped unit too, so the state says more.
+state="$(systemctl --user is-active exact-app 2>&1)"
+case "$state" in
+  active|activating|reloading|refreshing) HUD_WAS_RUNNING=yes ;;
+  inactive|failed|deactivating) ;;
+  *) line FAIL "exact-app's state read: ${state:-no answer}"; exit 1 ;;
+esac
+# A HUD that won't stop is not this run's to measure, and the other still runs.
+TINY_SKIA=yes VELLO=yes
+stop_hud exact-app || TINY_SKIA=''
+stop_hud "$VELLO_UNIT" || VELLO=''
 clean_start
-if window_loop tiny-skia exact-app systemctl --user start exact-app; then
-  keyboard_check
-else
-  line FAIL "Keyboard picks the Parking Layer: no tiny-skia window"
+if [ -n "$TINY_SKIA" ]; then
+  if window_loop tiny-skia exact-app systemctl --user start exact-app; then
+    keyboard_check
+  else
+    line FAIL "Keyboard picks the Parking Layer: no tiny-skia window"
+  fi
+  unit_checks
+  stop_hud exact-app
+  UNIT=''
 fi
-unit_checks
-systemctl --user stop exact-app
-window_loop vello "$VELLO_UNIT" systemd-run --user --unit="$VELLO_UNIT" \
-  --working-directory="$HUD_DIR" --setenv=WAYLAND_DISPLAY="$WAYLAND_DISPLAY" \
-  --setenv=EXACT_PAINTER=gpu --setenv=NODEVICE_SELECT=1 "$HUD_BINARY"
-unit_checks
+if [ -n "$VELLO" ]; then
+  window_loop vello "$VELLO_UNIT" systemd-run --user --unit="$VELLO_UNIT" \
+    --working-directory="$HUD_DIR" --setenv=WAYLAND_DISPLAY="$WAYLAND_DISPLAY" \
+    --setenv=EXACT_PAINTER=gpu --setenv=NODEVICE_SELECT=1 "$HUD_BINARY"
+  unit_checks
+  stop_hud "$VELLO_UNIT"
+  UNIT=''
+fi
+restored="$(restore_hud 2>&1)" || line FAIL "the Console's HUD runs again: ${restored:-systemctl failed}"
+HUD_WAS_RUNNING=''
 exit "$FAILED"

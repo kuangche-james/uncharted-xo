@@ -176,6 +176,29 @@ arch_in() {
   grep -qx "$1" <<< "$(id -nG arch | tr ' ' '\n')"
 }
 
+# wait_for_seatd: returns once seatd runs and listens on its socket. Its unit is
+# Type=simple, so its start succeeds even if seatd dies right after (#180), and a
+# dead seatd leaves its socket's file behind. So look at the sockets of the
+# process: the unit has a network namespace of its own, which `ss` can't see.
+# 00010000 is the flag of a listening one.
+wait_for_seatd() {
+  local now deadline='' unit state
+  while true; do # shell-lint: allowed, uptime_cs below reads the time since boot
+    unit="$(systemctl show -p ActiveState -p MainPID seatd.service || true)"
+    state="$(sed -n 's/^ActiveState=//p' <<< "$unit")"
+    if [ "$state" = active ] && grep -qs ' 00010000 .* /run/seatd\.sock$' \
+      "$ROOT/proc/$(sed -n 's/^MainPID=//p' <<< "$unit")/net/unix"; then
+      return 0
+    fi
+    now="$(uptime_cs)"
+    [ -n "$deadline" ] || deadline=$((now + 1000))
+    [ "$now" -lt "$deadline" ] || break
+    sleep 0.2
+  done
+  echo "seatd isn't running and listening on /run/seatd.sock after 10 s (its unit is ${state:-in no known state}), so the desktop can't start; journalctl -u seatd says why."
+  return 1
+}
+
 # list FILE: the entries of a one-per-line list, without comments or blanks.
 list() {
   grep -vE '^[[:space:]]*(#|$)' "$1"
@@ -247,6 +270,7 @@ fi
 put "$OMARCHY_DIR/system/seatd-run.conf" /etc/systemd/system/seatd.service.d/run.conf 644
 live systemctl daemon-reload
 live systemctl enable --now seatd.service
+live wait_for_seatd
 if ! arch_in seat || ! arch_in video; then
   # A running user manager keeps its old groups until it restarts.
   touch "$STATE/pending-usergroups"

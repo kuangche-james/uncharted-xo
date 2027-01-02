@@ -80,6 +80,11 @@ a_boot() {
 LOG
   fake journalctl <<'FAKE'
 [ ! -e "$FAKES/journal-fails" ] || { echo "Failed to open the journal" >&2; exit 1; }
+# The system journal, unless arch may not read it: then journalctl fails.
+if [[ " $* " == *" --system "* ]]; then
+  [ -e "$FAKES/system-journal" ] || { echo "No journal files were opened due to insufficient permissions." >&2; exit 1; }
+  cat "$FAKES/system-journal"; exit
+fi
 [ -s "$FAKES/journal" ] || [[ " $* " == *" -q "* ]] || echo "-- No entries --"
 cat "$FAKES/journal"
 FAKE
@@ -88,6 +93,33 @@ FAKE
 echo "Startup finished in 812ms (firmware) + 1.250s (kernel) + 2.5s (initrd) + 1min 2.755s (userspace) = 1min 7.317s "
 echo "graphical.target reached after 9.001s in userspace."
 FAKE
+}
+
+# clock_set SECONDS AHEAD: the clock was set at SECONDS after kernel boot, by
+# AHEAD, going by the user journal's entries.
+clock_set() {
+  jq -c --argjson at "$1" --argjson ahead "$2" 'if (.__MONOTONIC_TIMESTAMP | tonumber) >= $at * 1e6
+    then .__REALTIME_TIMESTAMP |= (tonumber + $ahead * 1e6 | round | tostring) else . end' "$FAKES/journal" > "$FAKES/journal.new"
+  mv "$FAKES/journal.new" "$FAKES/journal"
+}
+
+# sync_record SECONDS AHEAD: systemd-timesyncd's record of its first sync, in the
+# system journal: written 2 ms after it set the clock at SECONDS, by AHEAD, with
+# the time it got the server's answer, 1 ms before (systemd 263's source).
+sync_record() {
+  jq -cn --argjson at "$1" --argjson ahead "$2" --argjson boot "$BOOT" '
+    {__MONOTONIC_TIMESTAMP: (($at + 0.002) * 1e6 | round | tostring),
+     __REALTIME_TIMESTAMP: (($boot + $at + $ahead + 0.002) * 1e6 | round | tostring),
+     MONOTONIC_USEC: (($at - 0.001) * 1e6 | round | tostring),
+     MESSAGE_ID: "7c8a41f37b764941a0e1780b1be2f037", SYSLOG_IDENTIFIER: "systemd-timesyncd",
+     MESSAGE: "Initial clock synchronization to Tue 2026-12-22 04:00:53.990000 UTC."}' > "$FAKES/system-journal"
+}
+
+# first_ack SECONDS: the first Acknowledgement's received_at, SECONDS after
+# kernel boot by the clock the boot started with.
+first_ack() {
+  sed -i "4s/\"received_at\": \"[^\"]*\"/\"received_at\": \"$(date -u -d "@$(jq -n "$BOOT + $1")" +%Y-%m-%dT%H:%M:%S.%6N+00:00)\"/" \
+    "$DATA/surface_log.jsonl"
 }
 
 @test "cold-start times the Console from kernel boot and from the Writer's start to the first Acknowledgement after the reboot" {
@@ -128,13 +160,14 @@ FAKE
   [ "$(value .milestones_s.writer_first_live_snapshot)" = 73.5 ]
 }
 
-@test "cold-start only reads: this boot's user journal, systemd-analyze and files" {
+@test "cold-start only reads: this boot's journals, systemd-analyze and files" {
   a_boot
   before="$(cat "$DATA/surface_log.jsonl"; ls -A "$DATA")"
   bench cold-start
   [ "$status" -eq 0 ]
-  [ "$(cut -d' ' -f1 "$CALLS" | sort | paste -sd ' ')" = "journalctl systemd-analyze" ]
+  [ "$(cut -d' ' -f1 "$CALLS" | sort | paste -sd ' ')" = "journalctl journalctl systemd-analyze" ]
   grep -q '^journalctl --user -b ' "$CALLS"
+  grep -q '^journalctl --system -b ' "$CALLS"
   [ "$(cat "$DATA/surface_log.jsonl"; ls -A "$DATA")" = "$before" ]
 }
 
@@ -296,15 +329,110 @@ fails() {
   done
 }
 
-@test "cold-start fails when the clock was set after the Workbench came up" {
+@test "cold-start gives its numbers on M4's boot, whose clock was set after the Console came up" {
+  # The boot of #139, by the VM's journal.
+  a_boot
+  : > "$FAKES/journal"
+  rm "$RUNTIME/wayland-1"
+  journal 29.25 hyprland-headless
+  journal 29.3 writer
+  socket 38.01
+  journal 38.85 exact-app
+  journal 41.9 workbench '        ➜  URL: http://localhost:2718'
+  journal 42.3 workbench-window
+  journal 42.35 console
+  journal 92.1 writer "INFO Pulse Snapshot 2026-12-22T04:01:31+00:00: {'YouBike': 'live', 'Parking': 'live', 'AirBox': 'live'}"
+  clock_set 53.51 0.48
+  sync_record 53.51 0.48
+  first_ack 60.48
+  bench cold-start
+  [ "$status" -eq 0 ] || { echo "$stderr"; false; }
+  [ "$(value .milestones_s.hyprland_socket)" = 38.01 ]
+  [ "$(value .milestones_s.first_acknowledgement)" = 60 ]
+  first_ack 47.5
+  bench cold-start
+  [ "$(value .milestones_s.first_acknowledgement)" = 47.5 ]
+  [ "$(value .services_to_console_s)" = 18.2 ]
+}
+
+@test "cold-start times the socket when the clock was set between Hyprland's start and the socket" {
+  # #139's boot again, with the clock set at 31 s.
+  a_boot
+  : > "$FAKES/journal"
+  journal 29.25 hyprland-headless
+  journal 29.3 writer "INFO Pulse Snapshot 2026-12-22T04:00:29+00:00: {'YouBike': 'live', 'Parking': 'live', 'AirBox': 'live'}"
+  journal 29.3 writer
+  rm "$RUNTIME/wayland-1"
+  socket 38.49
+  journal 38.85 exact-app
+  journal 41.9 workbench '        ➜  URL: http://localhost:2718'
+  journal 42.3 workbench-window
+  journal 42.35 console
+  clock_set 31 0.48
+  sync_record 31 0.48
+  first_ack 60.48
+  bench cold-start
+  [ "$status" -eq 0 ] || { echo "$stderr"; false; }
+  [ "$(value .milestones_s.hyprland_socket)" = 38.01 ]
+}
+
+@test "cold-start times the first Acknowledgement by the clock it was written with, when that was set later" {
   a_boot
   cp "$FAKES/journal" "$FAKES/boot"
-  for us in 5000000 -400000; do
-    jq -c --argjson us "$us" 'if (.__MONOTONIC_TIMESTAMP | tonumber) > 60000000
-      then .__REALTIME_TIMESTAMP |= (tonumber + $us | tostring) else . end' "$FAKES/boot" > "$FAKES/journal"
+  for ahead in 5 -0.4; do
+    cp "$FAKES/boot" "$FAKES/journal"
+    clock_set 60 "$ahead"
+    sync_record 60 "$ahead"
     bench cold-start
-    fails "the clock was set after the Workbench came up"
+    [ "$status" -eq 0 ] || { echo "$stderr"; false; }
+    [ "$(value .boot_to_console_s)" = 34.2 ]
   done
+}
+
+@test "cold-start sees a clock change after the Console's last line" {
+  a_boot
+  jq -c 'select((.__MONOTONIC_TIMESTAMP | tonumber) < 2e7 or ._SYSTEMD_USER_UNIT != "writer.service")' "$FAKES/journal" > "$FAKES/journal.new"
+  mv "$FAKES/journal.new" "$FAKES/journal"
+  journal 18.2 writer "INFO Pulse Snapshot 2026-12-22T04:00:18+00:00: {'YouBike': 'live', 'Parking': 'live', 'AirBox': 'live'}"
+  sync_record 25 0.48
+  first_ack 34.48
+  bench cold-start
+  [ "$status" -eq 0 ] || { echo "$stderr"; false; }
+  [ "$(value .boot_to_console_s)" = 34 ]
+  # Without that record nothing shows the change, until the Console logs again.
+  rm "$FAKES/system-journal"
+  bench cold-start
+  fails "the Console has logged nothing since and the system journal can't be read; measure again in a minute"
+  [[ "$stderr" == *"insufficient permissions"* ]]
+}
+
+@test "cold-start fails when only the Console's own lines show when the clock was set, and both clocks fit" {
+  a_boot
+  clock_set 60 5
+  # arch can't read the system journal, or it has no record of the change.
+  for _ in 1 2; do
+    bench cold-start
+    fails "can't tell when the first Acknowledgement came, as the clock was set around then (5 s ahead, between 18.1 s and 73.5 s after boot)"
+    : > "$FAKES/system-journal"
+  done
+}
+
+@test "cold-start fails when the first Acknowledgement came so close to the change that both clocks fit" {
+  a_boot
+  # Set 0.4 s back at 34.3 s, so the clock showed 34.2 s twice.
+  clock_set 34.3 -0.4
+  sync_record 34.3 -0.4
+  bench cold-start
+  fails "can't tell when the first Acknowledgement came, as the clock was set around then (0.4 s back, between 34.299 s and 34.302 s after boot)"
+}
+
+@test "cold-start fails when no clock fits the first Acknowledgement" {
+  a_boot
+  clock_set 60 5
+  sync_record 60 5
+  first_ack 62
+  bench cold-start
+  fails "can't tell when the first Acknowledgement came"
 }
 
 @test "cold-start allows for the moment between journald's readings of its two clocks" {
@@ -316,7 +444,7 @@ fails() {
   [ "$(value .boot_to_console_s)" = 34.2 ]
 }
 
-@test "cold-start fails when a clock set later makes the first Acknowledgement look older than the Writer" {
+@test "cold-start allows a clock set later that would make the first Acknowledgement older than the boot" {
   a_boot
   # At 60 s the clock moved 90 s ahead. The first Acknowledgement, at 34.2 s,
   # was written before that and the second one after it.
@@ -325,7 +453,7 @@ fails() {
   mv "$FAKES/journal.new" "$FAKES/journal"
   sed -i '5s/04:02:00/04:03:30/g' "$DATA/surface_log.jsonl"
   bench cold-start
-  fails "the clock was set after the Workbench came up"
+  [ "$(value .boot_to_console_s)" = 34.2 ]
 }
 
 @test "cold-start says so when the Console logged nothing since boot" {

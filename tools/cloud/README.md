@@ -19,7 +19,7 @@ tools/cloud/check.sh skills workflow analytics
 | `infra` | `infra/gcp/` Lint and offline Test | `infra` |
 | `omarchy` | `omarchy/` Lint and offline Test; run `analytics` Setup first | `omarchy` |
 | `exact-app` | `exact-app/` Lint and offline Test | `exact-app` |
-| `arch-setup` | `omarchy/test/container.sh`, in Docker | `setup-container` |
+| `arch-setup` | `omarchy/test/container.sh` and `omarchy/test/systemd.sh`, in Docker | `setup-container`, `systemd-container` |
 | `arch-exact` | `exact-app/scripts/check.sh`, in the Arch root `sandbox-root.sh` makes | `exact-app` |
 
 - **`OK`** (exit 0 when every area asked for is OK): the tools are there and run. Start the issue with the baseline in `docs/agents/sdlc.md` step 1.
@@ -52,7 +52,7 @@ Before continuing, compare the latest commit on the PR's **Commits** tab (or the
 
 | Area | In the session | In CI |
 | --- | --- | --- |
-| `arch-setup` | Docker's daemon, then the `docker run` command in [`omarchy/README.md`](../../omarchy/README.md) (about 1 minute) | `setup-container` |
+| `arch-setup` | Docker's daemon, then the `docker run` command and `omarchy/test/systemd.sh`, as in [`omarchy/README.md`](../../omarchy/README.md) (about 1 minute each) | `setup-container`, `systemd-container` |
 | `arch-exact` | `zstd` and the right to mount, then `sudo exact-app/scripts/sandbox-root.sh exact-app/scripts/check.sh` (about 15 minutes the first time); before you delete the Arch root, [unmount it](../../exact-app/README.md) | `exact-app` |
 
 On a PR, each CI check starts only if certain folders change ([the list](../../docs/agents/sdlc.md#systems-and-their-roles)). For any other PR, run its workflow by hand on the branch: Actions, then **Omarchy CI** or **Exact app CI**, then **Run workflow**.
@@ -67,6 +67,14 @@ docker run --rm --network host \
   -v ~/.ccr/ca-bundle.crt:/etc/ca-certificates/trust-source/anchors/sandbox-ca.crt:ro \
   -v "$PWD:/src:ro" archlinux:latest \
   sh -c 'update-ca-trust && exec bash /src/omarchy/test/container.sh'
+```
+
+`omarchy/test/systemd.sh` passes its arguments on to `docker run` and trusts the certificate itself:
+
+```bash
+omarchy/test/systemd.sh --network host \
+  -e HTTPS_PROXY -e https_proxy -e NO_PROXY -e no_proxy \
+  -v ~/.ccr/ca-bundle.crt:/etc/ca-certificates/trust-source/anchors/sandbox-ca.crt:ro
 ```
 
 ## Each platform

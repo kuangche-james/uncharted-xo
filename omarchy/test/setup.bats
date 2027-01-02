@@ -239,6 +239,57 @@ unit() {
   [ "$(grep -B1 -x 'systemctl enable --now seatd.service' "$CALLS" | head -n1)" = "systemctl daemon-reload" ]
 }
 
+# seatd_failed: the run stopped at the display step and said where to look,
+# before the long Exact build.
+seatd_failed() {
+  [ "$status" -ne 0 ] || return 1
+  [ "$(tail -n1 "$ROOT/dev/console")" = "OMARCHY-LITE FAILED display" ] || return 1
+  grep -q "seatd isn't running.*journalctl -u seatd" "$ROOT/var/log/omarchy-setup.log" || return 1
+  ! called '.*exact-build.sh.*'
+}
+
+# leftover_socket: the socket file that a seatd which died before left behind.
+leftover_socket() {
+  mkdir -p "$ROOT/run"
+  python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$ROOT/run/seatd.sock"
+}
+
+@test "a seatd that dies right after its start ends the run FAILED display, naming seatd, also with an old socket" {
+  leftover_socket
+  FAKE_SEATD=dead run_setup
+  seatd_failed
+}
+
+@test "a seatd that runs but doesn't listen ends the run FAILED display after 10 s, also with an old socket" {
+  leftover_socket
+  FAKE_SEATD=no-socket run_setup
+  seatd_failed
+  [ "$(last_run '.steps.display >= 10 and .steps.display < 11')" = true ]
+}
+
+@test "a seatd that takes a few seconds passes, and one that already runs costs no wait" {
+  FAKE_SEATD=slow run_setup
+  [ "$status" -eq 0 ] || { echo "$stderr" >&2; false; }
+  [ "$(last_run '.steps.display >= 3 and .steps.display < 4')" = true ]
+
+  rerun
+  [ "$status" -eq 0 ]
+  ! called 'sleep .*'
+}
+
+@test "a dead seatd at a first boot with a new kernel fails instead of rebooting READY" {
+  rm -r "$ROOT/usr/lib/modules/$KERNEL"
+  FAKE_SEATD=dead run_setup
+  seatd_failed
+  ! called reboot
+}
+
+@test "container mode doesn't look for seatd" {
+  OMARCHY_CONTAINER=1 FAKE_SEATD=dead run_setup
+  [ "$status" -eq 0 ]
+  ! called 'systemctl.*seatd.*'
+}
+
 @test "a rerun with arch already in both groups leaves its groups and user manager alone" {
   run_setup
 
