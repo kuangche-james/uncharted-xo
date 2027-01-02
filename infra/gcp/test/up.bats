@@ -430,3 +430,116 @@ refuses_fw_rule() {
   [[ "$stderr" == *"has no omarchy/setup.sh"* ]]
   [ "$(gcloud_calls)" = "${STATUS[*]}" ]
 }
+
+# --restore-test (#187): a second VM, made from arch-base-xo beside the kept one.
+TEST_VM=omarchy-restore-test
+TEST_STATUS=("${STATUS[@]/$VM/$TEST_VM}")
+TEST_CREATE=("${VM_CREATE[@]/$VM/$TEST_VM}")
+
+# The kept VM is in state $1 (empty: missing). up.sh --restore-test creates
+# the test VM all the same, and never asks about the kept one.
+creates_beside_kept() {
+  given_repo
+  expect_gcloud --stdout "$1" -- "${STATUS[@]}"
+  expect_gcloud -- "${TEST_STATUS[@]}"
+  given_existing_guardrails
+  expect_gcloud -- "${TEST_CREATE[@]}"
+
+  run_up --restore-test
+
+  [ "$status" -eq 0 ]
+  calls_in_order TEST_STATUS TEST_CREATE
+  [[ "$(gcloud_calls)" != *"$VM"* ]]
+  [[ "$(cat "$(metadata_file user-data)")" == *"checkout --detach $HEAD_SHA "* ]]
+  [[ "$output" == *"get-serial-port-output $TEST_VM $P $Z"* ]]
+  [[ "$output" == *"gcloud compute ssh arch@$TEST_VM $P $Z --tunnel-through-iap"* ]]
+  [[ "$output" == *"delete-restore-test.sh"* ]]
+}
+
+@test "--restore-test creates the test VM while the kept one is stopped" {
+  creates_beside_kept TERMINATED
+}
+
+@test "--restore-test creates the test VM while the kept one is running" {
+  creates_beside_kept RUNNING
+}
+
+@test "--restore-test creates the test VM when the kept one is missing" {
+  creates_beside_kept ""
+}
+
+@test "on a fresh project, --restore-test makes the same guardrails" {
+  given_repo
+  expect_gcloud -- "${TEST_STATUS[@]}"
+  given_fresh_guardrails
+  expect_gcloud -- "${TEST_CREATE[@]}"
+
+  run_up --restore-test
+
+  [ "$status" -eq 0 ]
+  calls_in_order FW_CREATE SCHEDULE_CREATE TEST_CREATE
+}
+
+@test "--restore-test and --commit go together, in either order" {
+  local args fix_sha
+  given_repo
+  git -C "$REPO" checkout --quiet -b fix
+  commit_in_repo "an agent's fix"
+  git -C "$REPO" push --quiet origin fix
+  fix_sha="$(git -C "$REPO" rev-parse HEAD)"
+  git -C "$REPO" checkout --quiet main
+  expect_gcloud -- "${TEST_STATUS[@]}"
+  given_existing_guardrails
+  expect_gcloud -- "${TEST_CREATE[@]}"
+
+  for args in "--restore-test --commit fix" "--commit fix --restore-test"; do
+    # shellcheck disable=SC2086 # two or three words on purpose
+    run_up $args
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Creating $TEST_VM; first boot checks out $fix_sha"* ]]
+  done
+}
+
+@test "refuses --commit without a ref, before calling gcloud" {
+  # Read as a ref, --restore-test would leave the run to start the kept VM.
+  local args
+  given_repo
+
+  for args in "--restore-test --commit" "--commit --restore-test"; do
+    # shellcheck disable=SC2086 # two words on purpose
+    run_up $args
+    [ "$status" -ne 0 ]
+    [[ "$stderr" == *"Usage: up.sh"* ]]
+  done
+  [ -z "$(gcloud_calls)" ]
+}
+
+@test "--restore-test refuses a test VM that already exists, whatever its state" {
+  local state
+  given_repo
+  for state in RUNNING TERMINATED SUSPENDED STOPPING; do
+    expect_gcloud --once --stdout "$state" -- "${TEST_STATUS[@]}"
+
+    run_up --restore-test
+
+    [ "$status" -ne 0 ]
+    [[ "$stderr" == *"$TEST_VM already exists ($state)"* ]]
+    [[ "$stderr" == *"delete-restore-test.sh"* ]]
+  done
+  [ "$(gcloud_calls | sort -u)" = "${TEST_STATUS[*]}" ]
+}
+
+@test "when creating the test VM fails, the rerun it names keeps --restore-test and --commit" {
+  # A plain up.sh would start the kept VM instead.
+  given_repo
+  expect_gcloud -- "${TEST_STATUS[@]}"
+  given_existing_guardrails
+  expect_gcloud --exit 1 -- "${TEST_CREATE[@]}"
+
+  run_up --restore-test --commit main
+
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"rerun up.sh --restore-test --commit main"* ]]
+  # The cause may be a test disk left behind without its VM.
+  [[ "$stderr" == *"delete-restore-test.sh"* ]]
+}

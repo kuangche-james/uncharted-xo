@@ -9,6 +9,7 @@ PROJECT=uncharted-xo
 REGION=us-central1
 ZONE=us-central1-a
 VM=omarchy-exact-poc
+RESTORE_TEST_VM=omarchy-restore-test
 IMAGE=arch-base-xo
 FIREWALL=exact-poc-allow-iap-ssh
 SCHEDULE=exact-poc-nightly-stop
@@ -26,6 +27,16 @@ printf '  Type %s to delete them: ' "$PROJECT"
 answer=""
 if ! read -r answer || [[ "$answer" != "$PROJECT" ]]; then
   fail "Nothing was deleted."
+fi
+
+# A restore test's VM (#187) uses the schedule too, so that couldn't be deleted,
+# and the VM or its disk would stay behind, billing.
+test_status=$(gcloud compute instances list "${P[@]}" --zones="$ZONE" \
+  --filter=name="$RESTORE_TEST_VM" --format='value(status)')
+test_disk=$(gcloud compute disks list "${P[@]}" --zones="$ZONE" \
+  --filter=name="$RESTORE_TEST_VM" --format='value(name)')
+if [[ -n "$test_status$test_disk" ]]; then
+  fail "Nothing was deleted: the restore test's VM or disk, $RESTORE_TEST_VM, still exists. Delete it with infra/gcp/delete-restore-test.sh, then rerun teardown.sh."
 fi
 
 # delete_if_listed WHAT LISTED DELETE_ARGS... runs `gcloud DELETE_ARGS...`

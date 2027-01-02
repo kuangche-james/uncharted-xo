@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# cloudshell-vnc.sh [--workbench]: the owner runs this in Google Cloud Shell,
-# which has no VNC client, to see the omarchy-exact-poc desktop in the browser.
+# cloudshell-vnc.sh [--workbench] [--restore-test]: the owner runs this in Google Cloud Shell,
+# which has no VNC client, to see the omarchy-exact-poc desktop in the browser,
+# or omarchy-restore-test's with --restore-test.
 # It serves a noVNC viewer through websockify on Cloud Shell's port 6080, for
 # Web Preview, then runs vnc.sh's IAP tunnel in the foreground until Ctrl-C.
 # websockify carries the viewer's WebSocket to the tunnel's 127.0.0.1:5900.
@@ -12,7 +13,7 @@ shopt -s inherit_errexit
 
 GCP_DIR="$(cd "$(dirname "$0")" && pwd)"
 PORT=6080
-USAGE="Usage: cloudshell-vnc.sh [--workbench]"
+USAGE="Usage: cloudshell-vnc.sh [--workbench] [--restore-test]"
 # Only the tests set this: the Python that runs websockify.
 PYTHON="${CLOUDSHELL_VNC_PYTHON:-python3}"
 # shellcheck source=/dev/null # novnc.pin: four NOVNC_/WEBSOCKIFY_ variables
@@ -23,9 +24,11 @@ say() { printf '  %s\n' "$1"; }
 fail() { printf '  ✗ %s\n' "$1" >&2; exit 1; }
 
 workbench=no
+vm=omarchy-exact-poc
 for arg in "$@"; do
   case "$arg" in
     --workbench) workbench=yes ;;
+    --restore-test) vm=omarchy-restore-test ;; # vnc.sh picks it too
     *) fail "$USAGE" ;;
   esac
 done
@@ -98,7 +101,8 @@ websockify=$(fetch websockify "$WEBSOCKIFY_URL" "$WEBSOCKIFY_SHA256")
 web="$tmp/web"
 mkdir "$web"
 ln -s "$novnc/package/core" "$novnc/package/vendor" "$web/"
-cp "$GCP_DIR/cloudshell-vnc.html" "$web/index.html"
+# The page names the VM it shows.
+sed "s/omarchy-exact-poc/$vm/g" "$GCP_DIR/cloudshell-vnc.html" > "$web/index.html"
 
 log="$tmp/websockify.log"
 PYTHONPATH="$websockify" "$PYTHON" -m websockify --web "$web" \

@@ -2,16 +2,18 @@
 # vnc.sh: the owner runs this at the start of each session, signed in with
 # `gcloud auth login`, to open an IAP tunnel from this machine to the VNC
 # server on the omarchy-exact-poc VM (127.0.0.1:5900 there), plus the
-# Workbench (127.0.0.1:2718) with --workbench. The tunnel stays open in the
-# foreground until Ctrl-C.
-# Background: issues #30, #33, #47.
+# Workbench (127.0.0.1:2718) with --workbench. With --restore-test it opens it
+# to omarchy-restore-test instead. The tunnel stays open in the foreground
+# until Ctrl-C.
+# Background: issues #30, #33, #47, #187.
 set -euo pipefail
 
 PROJECT=uncharted-xo
 ZONE=us-central1-a
 VM=omarchy-exact-poc
 ROLE=roles/iap.tunnelResourceAccessor
-USAGE="Usage: vnc.sh [--workbench]"
+USAGE="Usage: vnc.sh [--workbench] [--restore-test]"
+RERUN=vnc.sh
 
 P=(--project="$PROJECT")
 PZ=(--project="$PROJECT" --zone="$ZONE")
@@ -20,12 +22,21 @@ say() { printf '  %s\n' "$1"; }
 # fail "..." prints why the run stopped and exits non-zero.
 fail() { printf '  ✗ %s\n' "$1" >&2; exit 1; }
 
+START=infra/gcp/up.sh
+CREATE=infra/gcp/up.sh
 # Bound to loopback, so a GatewayPorts setting in ~/.ssh/config never exposes
 # them to the local network.
 forwards=(-L 127.0.0.1:5900:127.0.0.1:5900)
 for arg in "$@"; do
   case "$arg" in
     --workbench) forwards+=(-L 127.0.0.1:2718:127.0.0.1:2718) ;;
+    --restore-test)
+      VM=omarchy-restore-test
+      RERUN="vnc.sh --restore-test"
+      # up.sh starts only the kept VM.
+      START="gcloud compute instances start $VM ${PZ[*]}"
+      CREATE="infra/gcp/up.sh --restore-test"
+      ;;
     *) fail "$USAGE" ;;
   esac
 done
@@ -34,10 +45,10 @@ status=$(gcloud compute instances list "${P[@]}" --zones="$ZONE" \
   --filter=name="$VM" --format='value(status)')
 case "$status" in
   RUNNING) ;;
-  "") fail "$VM doesn't exist. Create it with infra/gcp/up.sh, then rerun vnc.sh." ;;
-  TERMINATED) fail "$VM is TERMINATED, not RUNNING. Start it with infra/gcp/up.sh, then rerun vnc.sh." ;;
+  "") fail "$VM doesn't exist. Create it with $CREATE, then rerun $RERUN." ;;
+  TERMINATED) fail "$VM is TERMINATED, not RUNNING. Start it with $START, then rerun $RERUN." ;;
   SUSPENDED) fail "$VM is SUSPENDED, not RUNNING. Resume it with: gcloud compute instances resume $VM ${PZ[*]}" ;;
-  *) fail "$VM is $status, not RUNNING. Wait a minute for it to settle, then rerun vnc.sh." ;;
+  *) fail "$VM is $status, not RUNNING. Wait a minute for it to settle, then rerun $RERUN." ;;
 esac
 
 say "Point your VNC client at 127.0.0.1:5900."
@@ -72,7 +83,7 @@ closed_by_owner
 refused || exit 1
 
 account=$(gcloud config get-value account)
-[[ -n "$account" ]] || fail "IAP refused the tunnel and gcloud has no signed-in account. Run gcloud auth login, then rerun vnc.sh."
+[[ -n "$account" ]] || fail "IAP refused the tunnel and gcloud has no signed-in account. Run gcloud auth login, then rerun $RERUN."
 grant=(gcloud projects add-iam-policy-binding "$PROJECT" --member="user:$account"
   --role="$ROLE" --condition=None --format=none)
 say "IAP refused the tunnel: $account needs $ROLE on $PROJECT."
@@ -84,11 +95,11 @@ fi
 "${grant[@]}"
 say "Granted. IAM can take a minute to spread."
 printf '  Press Enter to retry. '
-read -r _ || fail "Not retried. The role is granted: rerun vnc.sh in a minute."
+read -r _ || fail "Not retried. The role is granted: rerun $RERUN in a minute."
 
 tunnel && exit 0
 closed_by_owner
 if refused; then
-  fail "IAP still refused the tunnel. The grant may still be spreading: wait a minute and rerun vnc.sh."
+  fail "IAP still refused the tunnel. The grant may still be spreading: wait a minute and rerun $RERUN."
 fi
 exit 1

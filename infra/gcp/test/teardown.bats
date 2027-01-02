@@ -19,6 +19,17 @@ FW_DELETE=(compute firewall-rules delete exact-poc-allow-iap-ssh "$P" --quiet)
 IMAGE_LIST=(compute images list "$P" --filter=name=arch-base-xo "--format=value(name)")
 IMAGE_DELETE=(compute images delete arch-base-xo "$P" --quiet)
 
+# The restore test's VM and disk (#187), which teardown.sh looks for before it
+# deletes anything. In every test but the last two there are none.
+TEST_VM=omarchy-restore-test
+TEST_STATUS=("${STATUS[@]/$VM/$TEST_VM}")
+TEST_DISK=("${DISK_LIST[@]/$VM/$TEST_VM}")
+setup() {
+  setup_fake_gcloud
+  expect_gcloud -- "${TEST_STATUS[@]}"
+  expect_gcloud -- "${TEST_DISK[@]}"
+}
+
 # Everything up.sh and build-image.sh made is there. The boot disk goes with
 # the VM (auto-delete), so the disk listing after it is empty.
 given_everything() {
@@ -125,4 +136,27 @@ run_teardown() {
 
   [ "$status" -ne 0 ]
   [[ "$(gcloud_calls)" != *resource-policies* ]]
+}
+
+# teardown.sh asks for the project name, finds the test VM's status $1 and
+# disk $2, and must then stop.
+teardown_refuses() {
+  rm -r "$FAKE_GCLOUD_DIR"/expect/* # the "no test VM" answers from setup
+  expect_gcloud --stdout "$1" -- "${TEST_STATUS[@]}"
+  expect_gcloud --stdout "$2" -- "${TEST_DISK[@]}"
+
+  run_teardown <<< "uncharted-xo"
+
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"delete-restore-test.sh"* ]]
+  [[ "$stderr" == *"Nothing was deleted"* ]]
+  [[ "$(gcloud_calls)" != *" delete "* ]]
+}
+
+@test "deletes nothing while the test VM exists" {
+  teardown_refuses TERMINATED "$TEST_VM"
+}
+
+@test "deletes nothing while the test VM's disk is left behind" {
+  teardown_refuses "" "$TEST_VM"
 }

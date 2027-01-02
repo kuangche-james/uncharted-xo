@@ -13,7 +13,7 @@ What the PoC proved on the real VM, what it costs to keep, and what M5 starts fr
 Three things to know before relying on it:
 
 1. **Two of the three Feeds are frozen upstream.** Parking has not changed since 2026-10-19 and AirBox since 2026-09-01, yet the Console calls both Layers `live` ([#183](https://github.com/kuangche-james/uncharted-xo/issues/183)). Only YouBike's numbers in this report describe December.
-2. **A clean restore is unproven.** M4's setup was timed as a rerun on the existing disk, never as a first boot from `arch-base-xo` (§ 2). `teardown.sh` stays off limits until one succeeds, and there is no documented way yet to prove one without deleting the working VM first ([#187](https://github.com/kuangche-james/uncharted-xo/issues/187)).
+2. **A clean restore is unproven.** M4's setup was timed as a rerun on the existing disk, never as a first boot from `arch-base-xo` (§ 2). `teardown.sh` stays off limits until one succeeds. How to prove one without touching the working VM: [infra/gcp/README.md § Proving a clean restore](../infra/gcp/README.md#proving-a-clean-restore) ([#187](https://github.com/kuangche-james/uncharted-xo/issues/187)); the run itself is [#317](https://github.com/kuangche-james/uncharted-xo/issues/317).
 3. **Arch keeps moving.** The bring-up itself broke on a systemd update that arrived that day ([#179](https://github.com/kuangche-james/uncharted-xo/issues/179), fixed in PR 181).
 
 ## 2. Reference Baseline & Stack
@@ -230,7 +230,7 @@ Rates are from [`gcp-guardrails.md` § 3](research/gcp-guardrails.md#3-what-a-st
 | [#184](https://github.com/kuangche-james/uncharted-xo/issues/184) | The mouse pointer is invisible over the HUD in noVNC | needs triage |
 | [#185](https://github.com/kuangche-james/uncharted-xo/issues/185) | The HUD's citywide numbers don't say they are citywide | needs triage |
 | [#186](https://github.com/kuangche-james/uncharted-xo/issues/186) | `hud-window-check` seems to time the running HUD | needs triage |
-| [#187](https://github.com/kuangche-james/uncharted-xo/issues/187) | No documented way to prove a clean restore before `teardown.sh` | needs triage |
+| [#187](https://github.com/kuangche-james/uncharted-xo/issues/187) | No documented way to prove a clean restore before `teardown.sh` | documented in M8; the run is [#317](https://github.com/kuangche-james/uncharted-xo/issues/317) |
 | [#154](https://github.com/kuangche-james/uncharted-xo/issues/154) | `hud-window-check` leaves the Console's HUD stopped | M5, ready to build |
 | [#150](https://github.com/kuangche-james/uncharted-xo/issues/150) | Codex, Claude and Antigravity as PR checks | M5, needs triage |
 | [#175](https://github.com/kuangche-james/uncharted-xo/issues/175) | Microsoft AGT as a PR check | M5, needs triage |
