@@ -24,7 +24,7 @@ import pytest
 from analytics import _feed, poller
 from analytics.engine import HttpxTaipeiSource, HudReadout, PulseConfig, PulseEngine, dispatch_http
 from analytics.transforms import LAYER_TABLE
-from conftest import FIXTURES_DIR, OVERSIZED, T0, free_port, oversize
+from conftest import FIXTURES_DIR, NESTED, OVERSIZED, T0, free_port, nest, oversize
 
 YOUBIKE_URL = "https://tcgbusfs.blob.core.windows.net/dotapp/youbike/v2/youbike_immediate.json"
 TCMSV_AVAILABLE_URL = "https://tcgbusfs.blob.core.windows.net/blobtcmsv/TCMSV_allavailable.json"
@@ -376,6 +376,29 @@ def test_metadata_with_an_oversized_integer_is_still_served_and_cached(feeds: Ta
     assert source.fetch_layer("Parking").secondary == body
     assert source.fetch_layer("Parking").secondary == body
     assert feeds.requests[TCMSV_DESC_URL] == 1
+
+
+def test_metadata_with_a_deeply_nested_value_is_still_served_and_cached(feeds: TaipeiFeeds) -> None:
+    metadata = json.loads(feeds.bodies[TCMSV_DESC_URL])
+    metadata["data"]["park"][0]["extra"] = NESTED
+    body = nest(json.dumps(metadata, ensure_ascii=False).encode("utf-8"), 100_000)
+    feeds.bodies[TCMSV_DESC_URL] = body
+    source = HttpxTaipeiSource(monotonic=lambda: 0.0)
+
+    assert source.fetch_layer("Parking").secondary == body
+    assert source.fetch_layer("Parking").secondary == body
+    assert feeds.requests[TCMSV_DESC_URL] == 1
+
+
+def test_metadata_with_half_its_lots_deeply_nested_is_refused(feeds: TaipeiFeeds) -> None:
+    metadata = json.loads(feeds.bodies[TCMSV_DESC_URL])
+    for lot in metadata["data"]["park"][:24]:
+        lot["extra"] = NESTED
+    body = json.dumps(metadata, ensure_ascii=False).encode("utf-8")
+    feeds.bodies[TCMSV_DESC_URL] = nest(body, 100)
+
+    with pytest.raises(ValueError, match="24 of 48"):
+        HttpxTaipeiSource(monotonic=lambda: 0.0).fetch_layer("Parking")
 
 
 def test_metadata_with_mostly_malformed_lots_is_refused_and_not_cached(feeds: TaipeiFeeds) -> None:

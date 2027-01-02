@@ -7,7 +7,7 @@ import json
 import pytest
 
 from analytics.transforms import parse_parking
-from conftest import FIXTURES_DIR, OVERSIZED, T0, oversize
+from conftest import FIXTURES_DIR, NESTED, OVERSIZED, T0, TOO_DEEP, nest, oversize
 
 # Expected WGS84 positions from pyproj (EPSG:3826 -> EPSG:4326), computed once outside the
 # project: lots spread from the south (文山區) to the north (士林區) of the city.
@@ -184,6 +184,20 @@ def test_an_oversized_integer_costs_only_its_own_lot(feed: str, field: str) -> N
 
     assert frame["entity_id"].to_list() == ["a", "b"]
     assert frame["parking_saturation"].to_list() == [0.75, 0.75]
+
+
+@pytest.mark.parametrize("levels", TOO_DEEP)
+@pytest.mark.parametrize("feed", ["availability", "metadata"])
+def test_a_deeply_nested_value_costs_only_its_own_lot(feed: str, levels: int) -> None:
+    bad_avail, bad_desc = lot_pair("bad")
+    (bad_avail if feed == "availability" else bad_desc)["extra"] = NESTED
+    avail, desc = tcmsv_payloads([lot_pair("a"), (bad_avail, bad_desc), lot_pair("b")])
+    if feed == "availability":
+        avail = nest(avail, levels)
+    else:
+        desc = nest(desc, levels)
+
+    assert parse_parking(avail, desc, T0)["entity_id"].to_list() == ["a", "b"]
 
 
 def test_a_lot_whose_id_is_empty_in_both_feeds_is_dropped() -> None:

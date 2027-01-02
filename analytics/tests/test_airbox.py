@@ -8,7 +8,7 @@ import polars as pl
 import pytest
 
 from analytics.transforms import parse_airbox
-from conftest import FIXTURES_DIR, OVERSIZED, T0, oversize
+from conftest import FIXTURES_DIR, NESTED, OVERSIZED, T0, TOO_DEEP, nest, oversize
 
 
 def test_gzipped_fixture_keeps_only_taipei_sensors() -> None:
@@ -174,6 +174,18 @@ def test_an_oversized_integer_reading_is_unusable_in_a_live_airbox_feed() -> Non
     # It is a reading that can't be used, not a missing one, so it counts against the majority.
     with pytest.raises(ValueError, match="1 of 2"):
         parse_airbox(oversize(airbox_payload(first, bad)), T0, live=True)
+
+
+@pytest.mark.parametrize("levels", TOO_DEEP)
+def test_a_live_airbox_feed_survives_a_deeply_nested_value_in_one_record(levels: int) -> None:
+    first, last = sensor("a", 25.03, 121.54), sensor("b", 25.03, 121.54, pm25=9.0)
+    bad = {**sensor("bad", 25.03, 121.54), "extra": NESTED}
+
+    frame = parse_airbox(nest(airbox_payload(first, bad, last), levels), T0, live=True)
+
+    assert frame.select("entity_id", "pm25").rows() == [("a", 12.0), ("b", 9.0)]
+    with pytest.raises(ValueError, match="1 of 2"):
+        parse_airbox(nest(airbox_payload(first, bad), levels), T0, live=True)
 
 
 def test_a_feed_whose_every_pm25_is_unusable_is_rejected() -> None:

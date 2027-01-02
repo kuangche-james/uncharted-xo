@@ -168,7 +168,8 @@ class HttpxTaipeiSource:
                 # Cache only metadata parse_parking can use; a bad body is retried next capture.
                 # One malformed lot costs only itself, but a mostly broken body would be served for
                 # an hour. About 97% of the live lots are usable.
-                usable, listed = parking_lots(body).height, len(load_feed(body)["data"]["park"])
+                usable = parking_lots(body).height
+                listed = len(load_feed(body, record_depth=3)["data"]["park"])
                 if 2 * usable <= listed:
                     raise ValueError(f"TCMSV metadata has {usable} of {listed} Parking Lots usable")
                 self._metadata = (now, body)
@@ -206,15 +207,30 @@ class SurfaceState:
         return json.dumps(_jsonable(asdict(self)), ensure_ascii=False)
 
     @classmethod
-    def from_json(cls, text: str) -> SurfaceState:
-        doc = json.loads(text)
-        return cls(
-            district=doc["district"],
-            layer=doc["layer"],
-            theme_version=int(doc["theme_version"]),
-            updated_at=datetime.fromisoformat(doc["updated_at"]),
-            state_id=doc.get("state_id", ""),  # an older Writer's file has none
-        )
+    def from_json(cls, raw: bytes) -> SurfaceState:
+        """The Surface State in a published file. Raises ValueError for anything to_json can't
+        have written, so no reader has to list the ways it can fail."""
+        try:
+            doc = json.loads(raw.decode("utf-8"))
+            state = cls(
+                district=doc["district"],
+                layer=doc["layer"],
+                theme_version=doc["theme_version"],
+                updated_at=datetime.fromisoformat(doc["updated_at"]),
+                state_id=doc.get("state_id", ""),  # an older Writer's file has none
+            )
+        except (ValueError, KeyError, TypeError, RecursionError) as error:
+            # Cut short, and not repr(error): either can repeat the whole file.
+            raise ValueError(f"{type(error).__name__}: {error!s:.200}") from error
+        # Past 2**53 a reader that holds numbers as floats, like the HUD, can't see a +1.
+        version, state_id = state.theme_version, state.state_id
+        if type(version) is not int or not 0 <= version < 2**53 or not isinstance(state_id, str):
+            raise ValueError("unusable theme_version or state_id")
+        if state.district is not None and state.district not in TAIPEI_DISTRICTS:
+            raise ValueError(f"unknown District: {state.district!r:.80}")
+        if state.layer not in LAYERS:
+            raise ValueError(f"unknown Layer: {state.layer!r:.80}")
+        return state
 
 
 @dataclass(frozen=True, slots=True)
@@ -379,16 +395,35 @@ class PulseEngine:
             with pinned_scan(self._pulse_path) as checked:
                 history = checked.collect(engine="streaming")
             publish_pulse(history, self._pulse_path)
-        clock = self._clock
-        if self._state_path.exists():
-            stored = SurfaceState.from_json(self._state_path.read_text(encoding="utf-8"))
-            # The palette was just re-read; bump the version so watchers restyle to it.
-            state = replace(stored, theme_version=stored.theme_version + 1, updated_at=clock())
-        else:
-            state = SurfaceState.default(clock())
+        state = self._saved_state()
         self._surface_log = SurfaceLog.open(self._config.data_dir / SURFACE_LOG_FILENAME)
         with self._state_lock:
             self._commit_state(state, self._palette, "writer_start")
+
+    def _saved_state(self) -> SurfaceState:
+        """The Surface State to start on. A Writer that can't start would stall every Surface,
+        so a damaged file is set aside for inspection. One that can't be read at all raises."""
+        default = SurfaceState.default(self._clock())
+        try:
+            raw = self._state_path.read_bytes()
+        except FileNotFoundError:
+            return default
+        try:
+            stored = SurfaceState.from_json(raw)
+        except ValueError as error:
+            damaged = self._state_path.with_name(f"{self._state_path.name}.damaged")
+            # A copy: the damaged file stays until the first Surface Commit replaces it, so a
+            # Writer that dies before then finds it again instead of no Surface State at all.
+            # Logging that commit syncs the folder first, so a power cut keeps one of the two.
+            _atomic_write(damaged, lambda tmp: tmp.write_bytes(raw))
+            LOG.warning("Starting on the default Surface State; kept %s: %s", damaged, error)
+            # The old theme_version is lost, and a Surface still open on the same number would
+            # keep its old palette. The time in seconds is far above any count of reloads.
+            return replace(default, theme_version=int(default.updated_at.timestamp()))
+        # The palette was just re-read; bump the version so watchers restyle to it.
+        return replace(
+            stored, theme_version=stored.theme_version + 1, updated_at=default.updated_at
+        )
 
     @classmethod
     def open(
@@ -796,8 +831,8 @@ class PulseEngine:
         changed, and reload the Theme Palette when its theme_version moved. Writes nothing."""
         with self._state_lock:
             try:
-                stored = SurfaceState.from_json(self._state_path.read_text(encoding="utf-8"))
-            except (OSError, ValueError, KeyError, TypeError):
+                stored = SurfaceState.from_json(self._state_path.read_bytes())
+            except (OSError, ValueError):
                 return self._state, self._palette  # keep the last good state
             # Retry while on the fallback too: colors.toml may have been unreadable at the bump.
             # A writer leaves fallback recovery to retry_fallback_theme, which bumps the version.
@@ -928,7 +963,10 @@ def serve_http(
 
         def _respond(self) -> None:
             response = self._handle_request()
-            payload = json.dumps(response.body, ensure_ascii=False).encode("utf-8")
+            # A message may repeat half a surrogate pair from the request, which UTF-8 can't hold;
+            # backslashreplace writes it as \ud800, the JSON escape for the same character (#450).
+            text = json.dumps(response.body, ensure_ascii=False)
+            payload = text.encode("utf-8", errors="backslashreplace")
             self.send_response(response.status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(payload)))

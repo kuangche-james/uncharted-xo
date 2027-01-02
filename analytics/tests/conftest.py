@@ -26,6 +26,18 @@ def oversize(payload: bytes) -> bytes:
     return payload.replace(json.dumps(OVERSIZED).encode(), b"9" * 4301)
 
 
+# A test puts NESTED where a deeply nested value goes and passes the payload through `nest`. Python's
+# decoder takes the first depth and raises RecursionError on the second (#443).
+NESTED = "<nested value>"
+TOO_DEEP = (100, 100_000)
+
+
+def nest(payload: bytes, levels: int) -> bytes:
+    """`payload` with each NESTED value as `levels` arrays inside each other."""
+    assert json.dumps(NESTED).encode() in payload
+    return payload.replace(json.dumps(NESTED).encode(), b"[" * levels + b"]" * levels)
+
+
 GRUVBOX_TOML = """
 accent = "#d79921"
 foreground = "#ebdbb2"

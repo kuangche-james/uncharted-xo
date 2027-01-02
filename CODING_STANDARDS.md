@@ -102,7 +102,7 @@ The [#412](https://github.com/kuangche-james/uncharted-xo/issues/412) checks exe
 - **Surface Log.** `test_surface_log.py` checks that `read_lines` warns and reads past an undecodable line without rewriting the file.
 - **Reviews.** `test_assign.py` and `test_receipts.py` check which owner commands and submissions survive and which comment positions the tool reports. A single invalid finding invalidates the entire submission because counting a subset could hide a defect.
 
-On `979cfa5` a 4,301-digit integer stopped Feed decoding (#401), a deeply nested line stopped the log reader (#410), and malformed comments hid commands or submissions (#404). The same cases passed with `bcdaa2c`, `0da6f90` and `e8a73d1`, respectively. A Feed that exceeds the decoder's nesting limit before it yields any rows remains tracked in [#443](https://github.com/kuangche-james/uncharted-xo/issues/443).
+On `979cfa5` a 4,301-digit integer stopped Feed decoding (#401), a deeply nested line stopped the log reader (#410), and malformed comments hid commands or submissions (#404). The same cases passed with `bcdaa2c`, `0da6f90` and `e8a73d1`, respectively. A value nested past the decoder's limit discarded the whole Feed until [#443](https://github.com/kuangche-james/uncharted-xo/issues/443).
 
 ### Credit requires matching revisions
 
