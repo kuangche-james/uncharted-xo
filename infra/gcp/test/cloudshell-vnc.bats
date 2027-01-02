@@ -159,6 +159,18 @@ websockify_stopped() {
   [[ "$output" == *"https://2718-$WEB/"* ]]
 }
 
+@test "--restore-test reaches vnc.sh, which tunnels to the restore test's VM (#187)" {
+  local test_vm=omarchy-restore-test
+  expect_gcloud --stdout RUNNING -- "${STATUS[@]/$VM/$test_vm}"
+  expect_gcloud -- "${TUNNEL[@]/$VM/$test_vm}"
+
+  run_script --restore-test
+
+  [ "$status" -eq 0 ]
+  grep -q "Connected to $test_vm" "$RECORD.index.html"
+  ! grep -q "$VM" "$RECORD.index.html"
+}
+
 @test "when vnc.sh refuses, fails with its reason and stops websockify" {
   expect_gcloud --stdout TERMINATED -- "${STATUS[@]}"
 

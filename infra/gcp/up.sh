@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # up.sh: the owner runs this from their own checkout, signed in with
-# `gcloud auth login`, to create or start the omarchy-exact-poc Spot VM.
-# Background: issues #29, #30, #38, #43.
+# `gcloud auth login`, to create or start the omarchy-exact-poc Spot VM. With
+# --restore-test it creates a second VM, omarchy-restore-test, from the same
+# image to prove a clean restore, and leaves omarchy-exact-poc alone.
+# Background: issues #29, #30, #38, #43, #187.
 set -euo pipefail
 
 PROJECT=uncharted-xo
 REGION=us-central1
 ZONE=us-central1-a
-VM=omarchy-exact-poc
+KEPT_VM=omarchy-exact-poc
+RESTORE_TEST_VM=omarchy-restore-test # delete-restore-test.sh deletes it
 TAG=exact-poc
 IMAGE=arch-base-xo
 FIREWALL=exact-poc-allow-iap-ssh
@@ -23,13 +26,27 @@ say() { printf '  %s\n' "$1"; }
 # fail "..." prints why the script stopped, then exits non-zero.
 fail() { printf '  ✗ %s\n' "$1" >&2; exit 1; }
 
-USAGE="Usage: up.sh [--commit <ref>]"
+USAGE="Usage: up.sh [--commit <ref>] [--restore-test]"
 ref=HEAD
-case "$#:${1:-}" in
-  0:) ;;
-  2:--commit) ref=$2 ;;
-  *) fail "Unexpected arguments: $*. $USAGE" ;;
-esac
+VM=$KEPT_VM
+RERUN=up.sh # a plain rerun of --restore-test would start the kept VM
+while (( $# )); do
+  case "$1" in
+    --commit)
+      # An option read as the ref would be lost, --restore-test included.
+      [[ $# -ge 2 && "$2" != -* ]] || fail "--commit needs a ref. $USAGE"
+      ref=$2
+      shift 2
+      ;;
+    --restore-test)
+      VM=$RESTORE_TEST_VM
+      RERUN="up.sh --restore-test"
+      shift
+      ;;
+    *) fail "Unexpected arguments: $*. $USAGE" ;;
+  esac
+done
+[[ "$ref" == HEAD ]] || RERUN+=" --commit $ref"
 GCP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # The key `gcloud compute ssh` offers. With it already in the VM's ssh-keys,
@@ -42,6 +59,10 @@ fi
 status=$(gcloud compute instances list "${P[@]}" --zones="$ZONE" \
   --filter=name="$VM" --format='value(status)')
 
+# Only a disk made by this run proves anything.
+if [[ "$VM" == "$RESTORE_TEST_VM" && -n "$status" ]]; then
+  fail "$VM already exists ($status), and an old test VM proves no restore. Delete it with infra/gcp/delete-restore-test.sh, then rerun $RERUN."
+fi
 case "$status" in
   "" | TERMINATED | RUNNING) ;;
   SUSPENDED) fail "$VM is SUSPENDED. Resume it with: gcloud compute instances resume $VM ${PZ[*]}" ;;
@@ -60,7 +81,7 @@ if [[ -z "$status" ]]; then
   # The check is only as good as origin being the repo the VM clones.
   origin_url=$(git -C "$GCP_DIR" config --get remote.origin.url || true)
   if [[ ! "$origin_url" =~ ^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)kuangche-james/uncharted-xo(\.git)?/?$ ]]; then
-    fail "origin is ${origin_url:-unset}, but the VM clones $REPO_URL, so a commit pushed only to origin could not be checked out. Run up.sh from a checkout whose origin is that repo."
+    fail "origin is ${origin_url:-unset}, but the VM clones $REPO_URL, so a commit pushed only to origin could not be checked out. Run $RERUN from a checkout whose origin is that repo."
   fi
   git -C "$GCP_DIR" fetch --quiet --prune origin
   commit=$(git -C "$GCP_DIR" rev-parse --verify --quiet "$ref^{commit}" \
@@ -93,7 +114,7 @@ if [[ -z "$fw" ]]; then
     --target-tags="$TAG"
 elif [[ "$fw" != "$(fw_fields default INGRESS False "$IAP_RANGE" "" "" tcp:22 "$TAG")" \
   && "$fw" != "$(fw_fields default INGRESS "" "$IAP_RANGE" "" "" tcp:22 "$TAG")" ]]; then
-  fail "Firewall rule $FIREWALL is not IAP-only SSH: it has '${fw//$'\t'/ | }' (network | direction | disabled | source ranges | source tags | source service accounts | allowed | target tags). Delete it with: gcloud compute firewall-rules delete $FIREWALL ${P[*]}, then rerun up.sh to recreate it."
+  fail "Firewall rule $FIREWALL is not IAP-only SSH: it has '${fw//$'\t'/ | }' (network | direction | disabled | source ranges | source tags | source service accounts | allowed | target tags). Delete it with: gcloud compute firewall-rules delete $FIREWALL ${P[*]}, then rerun $RERUN to recreate it."
 fi
 # Assigned first: a failed listing must stop the run, not read as "none".
 open_rules=$(gcloud compute firewall-rules list "${P[@]}" \
@@ -110,10 +131,15 @@ gcloud projects add-iam-policy-binding "$PROJECT" \
 
 schedule=$(gcloud compute resource-policies list "${P[@]}" --filter=name="$SCHEDULE" --format='value(name)')
 if [[ -z "$schedule" ]]; then
-  say "Creating $SCHEDULE: stops $VM nightly at 02:00 Asia/Taipei."
+  say "Creating $SCHEDULE: stops $KEPT_VM nightly at 02:00 Asia/Taipei."
   gcloud compute resource-policies create instance-schedule "$SCHEDULE" "${P[@]}" \
     --region="$REGION" --vm-stop-schedule='0 2 * * *' --timezone=Asia/Taipei \
-    --description="Stops $VM nightly at 02:00 Asia/Taipei. Stop only: it never starts the VM."
+    --description="Stops $KEPT_VM nightly at 02:00 Asia/Taipei. Stop only: it never starts the VM."
+fi
+
+leftover=""
+if [[ "$VM" == "$RESTORE_TEST_VM" ]]; then
+  leftover=" If it says $VM already exists, run infra/gcp/delete-restore-test.sh first: it also deletes a disk left behind."
 fi
 
 # create_vm creates the VM, handing it the owner's SSH key and a first-boot
@@ -152,7 +178,7 @@ EOF
     --no-service-account --no-scopes \
     --metadata=block-project-ssh-keys=TRUE \
     --metadata-from-file="ssh-keys=$tmp/ssh-keys,user-data=$tmp/user-data" \
-    || fail "Creating $VM failed (see gcloud's error above). If it says the service account needs permissions, the grant above is still spreading: wait a minute and rerun up.sh."
+    || fail "Creating $VM failed (see gcloud's error above). If it says the service account needs permissions, the grant above is still spreading: wait a minute and rerun $RERUN.$leftover"
 }
 
 case "$status" in
@@ -169,3 +195,7 @@ say "Watch first boot until OMARCHY-LITE READY or FAILED appears:"
 say "  until gcloud compute instances get-serial-port-output $VM ${PZ[*]} | grep -E 'OMARCHY-LITE (READY|FAILED)'; do sleep 30; done"
 say "Then connect over IAP:"
 say "  gcloud compute ssh arch@$VM ${PZ[*]} --tunnel-through-iap"
+if [[ "$VM" == "$RESTORE_TEST_VM" ]]; then
+  say "What to check next: infra/gcp/README.md, Proving a clean restore. It bills until you delete it with:"
+  say "  infra/gcp/delete-restore-test.sh"
+fi

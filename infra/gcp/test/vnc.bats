@@ -182,3 +182,34 @@ DENIED="ERROR: (gcloud.compute.start-iap-tunnel) Error while connecting [4033: '
   [ "$status" -ne 0 ]
   [[ "$(gcloud_calls)" != *"get-value account"* ]]
 }
+
+# --restore-test (#187): the VM up.sh --restore-test made.
+TEST_VM=omarchy-restore-test
+TEST_STATUS=("${STATUS[@]/$VM/$TEST_VM}")
+TEST_TUNNEL=("${TUNNEL[@]/$VM/$TEST_VM}")
+
+@test "--restore-test tunnels to the test VM, with or without --workbench" {
+  expect_gcloud --stdout RUNNING -- "${TEST_STATUS[@]}"
+  expect_gcloud -- "${TEST_TUNNEL[@]}"
+  expect_gcloud -- "${TEST_TUNNEL[@]}" -L 127.0.0.1:2718:127.0.0.1:2718
+
+  run_vnc --restore-test
+  [ "$status" -eq 0 ]
+  [[ "$output" != *2718* ]]
+  run_vnc --workbench --restore-test
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"http://localhost:2718"* ]]
+}
+
+@test "--restore-test never sends the owner to plain up.sh, which starts the kept VM" {
+  expect_gcloud --once --stdout TERMINATED -- "${TEST_STATUS[@]}"
+  expect_gcloud -- "${TEST_STATUS[@]}"
+
+  run_vnc --restore-test
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"gcloud compute instances start $TEST_VM $P $Z"* ]]
+  [[ "$stderr" == *"--restore-test"* ]]
+  run_vnc --restore-test
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"up.sh --restore-test"* ]]
+}
