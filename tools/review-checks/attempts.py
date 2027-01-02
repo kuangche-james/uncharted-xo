@@ -26,17 +26,22 @@ def stamp(time: datetime) -> str:
     return time.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def instant(at: str) -> datetime:
+    """A recorded time. Whole and fractional seconds don't sort as text (#422)."""
+    return datetime.fromisoformat(at)
+
+
 def _began(record: dict) -> datetime:
     """When the review started. For one handed in without a start, when its attempt opened."""
-    return datetime.fromisoformat(record["started_at"] or record["captured_at"])
+    return instant(record["started_at"] or record["captured_at"])
 
 
 def elapsed(github, record: dict) -> timedelta:
     return github.now() - _began(record)
 
 
-def deadline(record: dict) -> str:
-    return stamp(_began(record) + LIMIT)
+def deadline(record: dict) -> datetime:
+    return _began(record) + LIMIT
 
 
 def declared(value) -> dict:

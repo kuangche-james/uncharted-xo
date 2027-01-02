@@ -70,12 +70,16 @@ class FakeGitHub:
         self._pull(number)
         return [
             dict(comment, pull_request_review_id=review["id"])
-            for review in self.reviews for comment in review["comments"]
+            for review in self.reviews if isinstance(review, dict)
+            for comment in review["comments"]
         ]
 
     def review_comments(self, number: int, review_id: int) -> list[dict]:
         self._pull(number)
-        [review] = [review for review in self.reviews if review["id"] == review_id]
+        [review] = [
+            review for review in self.reviews
+            if isinstance(review, dict) and review.get("id") == review_id
+        ]
         return copy.deepcopy(review["comments"])
 
     def artifact_names(self, prefix: str) -> list[str]:
@@ -86,6 +90,14 @@ class FakeGitHub:
 
     def artifact_texts(self, name: str) -> list[str]:
         return [item["text"] for item in self.artifacts if item["name"] == name]
+
+    def run_artifact_texts(self, name: str) -> list[str]:
+        """Only what this workflow run uploaded. An artifact without a `run` is from it."""
+        return [
+            item["text"]
+            for item in self.artifacts
+            if item["name"] == name and item.get("run", self.run_id) == self.run_id
+        ]
 
     def check_runs(self, head_sha: str) -> list[dict]:
         return copy.deepcopy([run for run in self.runs if run["head_sha"] == head_sha])

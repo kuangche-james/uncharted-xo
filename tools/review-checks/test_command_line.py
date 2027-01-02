@@ -1,5 +1,6 @@
 """Run publisher.py's commands in the order claude.yml does, on a fake GitHub."""
 
+import hashlib
 import io
 import json
 import os
@@ -51,13 +52,18 @@ class PublishJob(unittest.TestCase):
             self.run_command(job, "wait", "result")
         else:
             (self.folder / "result").write_text(submission)
-        name = self.run_command(job, "seal", "result", "sealed")["artifact"]
-        text = (self.folder / "sealed").read_text()
-        self.hub.artifacts.append({"name": name, "text": text})
+        self.upload(self.run_command(job, "seal", "result", "sealed"))
         self.run_command(job, "mark", "sealed")
         before_release()
         self.run_command(job, "release")
         return job
+
+    def upload(self, outputs):
+        """The workflow's upload step. Like the real one, it fails if the name is taken."""
+        if "upload" in outputs:
+            self.assertNotIn(outputs["upload"], [item["name"] for item in self.hub.artifacts])
+            text = (self.folder / "sealed").read_text()
+            self.hub.artifacts.append({"name": outputs["upload"], "text": text})
 
 
 class CommandLine(PublishJob):
@@ -73,6 +79,114 @@ class CommandLine(PublishJob):
         self.hub.writes.clear()
         self.assertEqual(self.run_command(job, "seal", "gone", "sealed"), {})
         self.assertEqual(self.hub.writes, [])
+
+
+class RunAgain(PublishJob):
+    """The publish job runs again after an interruption (#338)."""
+
+    def setUp(self):
+        super().setUp()
+        self.hub = assigned("codex", author="antigravity")
+        self.job = self.start_job("@codex review this PR")
+        self.hub.clock += timedelta(minutes=5)
+        self.hub.comments.append(clean_receipt())
+        self.run_command(self.job, "wait", "result")
+
+    def seal_step(self):
+        (self.folder / "sealed").unlink(missing_ok=True)
+        return self.run_command(self.job, "seal", "result", "sealed")
+
+    def kept(self):
+        return [a["text"] for a in self.hub.artifacts if a["name"].endswith("-codex")]
+
+    def sealed_once(self):
+        self.upload(self.seal_step())
+        before = json.loads(json.dumps(self.hub.runs))
+        self.run_command(self.job, "mark", "sealed")
+        self.hub.clock += timedelta(minutes=1)  # a new result would get another end time
+        return before
+
+    def test_a_late_seal_never_replaces_the_kept_result(self):
+        for shown in ("before mark", "after mark"):
+            with self.subTest(shown):
+                self.setUp()
+                before = self.sealed_once()
+                [text] = self.kept()
+                current, self.hub.check_runs = self.hub.check_runs, lambda sha: before
+                outputs = self.seal_step()
+                self.assertNotIn("upload", outputs)
+                self.assertIn("artifact", outputs)
+                self.assertEqual((self.folder / "sealed").read_text(), text)
+                if shown == "before mark":
+                    self.hub.check_runs = current
+                self.run_command(self.job, "mark", "sealed")
+                self.hub.check_runs = current
+                self.assertEqual(self.kept(), [text])
+                digest = hashlib.sha256(text.encode()).hexdigest()
+                self.assertEqual(SEALED.search(check(self.hub, "Codex")["output"]["summary"])[1], digest)
+                self.run_command(self.job, "release")
+                self.assertEqual(check(self.hub, "Codex")["conclusion"], "success")
+
+    def test_a_result_that_was_kept_but_never_marked_is_used_as_it_is(self):
+        self.upload(self.seal_step())
+        [text] = self.kept()
+        self.hub.comments.clear()  # the submission is gone, but it was kept already
+        self.hub.comments.append(comment("/add-reviewer codex", id=40))
+        self.hub.clock += timedelta(minutes=1)
+        self.upload(self.seal_step())
+        self.run_command(self.job, "mark", "sealed")
+        self.run_command(self.job, "release")
+        self.assertEqual(self.kept(), [text])
+        self.assertEqual(check(self.hub, "Codex")["conclusion"], "success")
+
+    def test_an_upload_that_never_completed_is_made_again(self):
+        self.assertIn("upload", self.seal_step())
+        self.hub.clock += timedelta(minutes=1)
+        self.upload(self.seal_step())
+        self.run_command(self.job, "mark", "sealed")
+        self.run_command(self.job, "release")
+        self.assertEqual(check(self.hub, "Codex")["conclusion"], "success")
+
+    def test_a_visible_seal_still_says_that_the_result_is_in(self):
+        self.sealed_once()
+        log = io.StringIO()
+        with redirect_stdout(log):
+            self.assertEqual(self.seal_step(), {})
+        self.assertIn("has its result already", log.getvalue())
+
+    def test_a_failed_lookup_is_not_read_as_nothing_kept(self):
+        before = self.sealed_once()
+        self.hub.check_runs = lambda sha: before
+        self.hub.writes.clear()
+        with (
+            mock.patch.object(self.hub, "run_artifact_texts", side_effect=OSError("cut off")),
+            self.assertRaisesRegex(publisher.Refused, "kept"),
+        ):
+            self.seal_step()
+        self.assertEqual(self.hub.writes, [])
+        self.assertFalse((self.folder / "sealed").exists())
+
+    def test_what_another_run_uploaded_under_this_name_is_no_kept_result(self):
+        """A PR's own workflow can upload anything, and the attempt's ID is public."""
+        name = self.seal_step()["artifact"]
+        text = (self.folder / "sealed").read_text()
+        forged = text.replace('"assessed"', '"model": "gpt-5", "assessed"', 1)
+        self.hub.artifacts.append({"name": name, "text": forged, "run": 6002})
+        self.assertIn("upload", self.seal_step())
+        self.assertNotIn("gpt-5", (self.folder / "sealed").read_text())
+
+    def test_a_kept_file_in_another_form_stops_the_job(self):
+        name = self.seal_step()["artifact"]
+        good = json.loads((self.folder / "sealed").read_text())
+        for text in (
+            "not JSON",
+            "[]",
+            json.dumps({**good, "result": {"findings": []}}),
+        ):
+            with self.subTest(text):
+                self.hub.artifacts = [{"name": name, "text": text}]
+                with self.assertRaisesRegex(publisher.Refused, "kept"):
+                    self.seal_step()
 
 
 class LaggingChecks(PublishJob):

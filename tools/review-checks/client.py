@@ -9,6 +9,7 @@ import urllib.error
 import urllib.request
 import zipfile
 import zlib
+from contextlib import suppress
 from datetime import UTC, datetime
 
 # What reading a damaged or hand-made zip can raise.
@@ -22,6 +23,16 @@ BROKEN = (
     ValueError,
 )
 MAX_ARTIFACT = 8_000_000  # bytes, above any result the publisher accepts
+
+
+def _only_text(packed: bytes) -> str:
+    """The one small text file in this zip, or one of BROKEN."""
+    with zipfile.ZipFile(io.BytesIO(packed)) as archive:
+        [member] = archive.infolist()
+        if member.file_size > MAX_ARTIFACT:
+            raise ValueError("too large")
+        # With a limit, because the header can give a false size.
+        return archive.open(member).read(MAX_ARTIFACT).decode()
 
 
 class GitHub:
@@ -131,20 +142,31 @@ class GitHub:
             if item["expired"] or item["size_in_bytes"] > MAX_ARTIFACT:
                 continue
             try:
-                packed = self._fetch("GET", f"/actions/artifacts/{item['id']}/zip")
+                packed = self._packed(item)
             except urllib.error.HTTPError as error:
                 if error.code in (404, 410):  # deleted or expired since the list was read
                     continue
                 raise
-            try:
-                with zipfile.ZipFile(io.BytesIO(packed)) as archive:
-                    [member] = archive.infolist()
-                    if member.file_size <= MAX_ARTIFACT:
-                        # With a limit, because the header can give a false size.
-                        texts.append(archive.open(member).read(MAX_ARTIFACT).decode())
-            except BROKEN:
-                continue
+            with suppress(*BROKEN):
+                texts.append(_only_text(packed))
         return texts
+
+    def run_artifact_texts(self, name: str) -> list[str]:
+        """The same, but only what this workflow run uploaded, and a gap raises OSError.
+
+        Another run can't add to this list, so a PR's own workflow can't forge an entry.
+        """
+        texts = []
+        for item in self._pages(f"/actions/runs/{self.run_id}/artifacts?name={name}", "artifacts"):
+            packed = self._packed(item)
+            try:
+                texts.append(_only_text(packed))
+            except BROKEN as error:
+                raise OSError(f"artifact {item['id']} can't be read: {error!r}") from None
+        return texts
+
+    def _packed(self, item: dict) -> bytes:
+        return self._fetch("GET", f"/actions/artifacts/{item['id']}/zip")
 
     def check_runs(self, head_sha: str) -> list[dict]:
         """Every run on the commit, including older runs with the same name."""

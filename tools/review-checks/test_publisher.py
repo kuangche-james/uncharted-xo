@@ -5,11 +5,13 @@ import json
 import re
 import unittest
 from contextlib import redirect_stderr
+from pathlib import Path
 
 from assign import assign
 from attempts import record_of, stamp
 from fake_github import FakeGitHub
-from publisher import Refused, mark_sealed, release, seal, start
+from publisher import Refused, collect, mark_sealed, release, seal, start
+from review_attempts import FIELDS
 
 HEAD, PUSHED = "a" * 40, "c" * 40
 UUID4 = r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
@@ -265,6 +267,30 @@ def submit(hub, reviewer="claude", text=None, before_seal=lambda: None):
 
 def posted(hub):
     return [fields["body"] for name, fields in hub.writes if name == "create_comment"]
+
+
+class Guide(unittest.TestCase):
+    def test_the_optional_fields_are_the_ones_the_guide_lists(self):
+        guide = Path(__file__).with_name("README.md").read_text()
+        [listed] = re.findall(r"It can also have (.*?), in the form the record allows", guide)
+        values = {
+            "model": "gpt-5", "session_id": "session_12345678", "environment": "local",
+            "subscription_basis": "included", "input_tokens": 1, "cached_tokens": 1,
+            "output_tokens": 1,
+        }
+        self.assertEqual(set(re.findall(r"`(\w+)`", listed)), values.keys())
+        for field in FIELDS.keys() - {"head_sha"}:
+            with self.subTest(field):
+                hub = assigned(author="claude")
+                given = {"head_sha": HEAD, **json.loads(result())}
+                given[field] = values.get(field, "2030-01-01T12:00:00Z")
+                body = f"/submit-review antigravity\n```json\n{json.dumps(given)}\n```"
+                event = request(body=body)
+                hub.comments.append(event["comment"])
+                attempt = start(hub, event)
+                text = collect(hub, 300, "antigravity", attempt)
+                sealed = seal(hub, 300, "antigravity", attempt, text)
+                self.assertEqual(sealed is not None, field in values)
 
 
 class OneReviewer(unittest.TestCase):

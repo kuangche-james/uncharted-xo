@@ -31,6 +31,10 @@ class Handler(BaseHTTPRequestHandler):
             self.answer([{"id": n} for n in range(100 if page == 1 else 3)])
         elif url.path == "/repos/o/r/actions/artifacts":
             self.answer({"artifacts": [artifact(3), artifact(1), artifact(2)]})
+        elif url.path == "/repos/o/r/actions/runs/7/artifacts":
+            kept = {"kept": [1], "gone": [3], "broken": [2], "none": []}
+            [name] = parse_qs(url.query)["name"]
+            self.answer({"artifacts": [artifact(number) for number in kept[name]]})
         elif url.path.endswith("/3/zip"):
             self.send_error(410)
         elif url.path.endswith("/zip"):
@@ -78,6 +82,15 @@ class Client(unittest.TestCase):
         tokens = {path: token for path, token in self.server.seen}
         self.assertIsNone(tokens["/storage1"])
         self.assertEqual(tokens["/repos/o/r/actions/artifacts/1/zip"], "Bearer t0ken")
+
+    def test_what_this_run_kept_is_read_whole_or_not_at_all(self):
+        """Unlike above, a gap is an error: it must not pass for nothing kept (#338)."""
+        self.github.run_id = "7"
+        self.assertEqual(self.github.run_artifact_texts("kept"), ["kept"])
+        self.assertEqual(self.github.run_artifact_texts("none"), [])
+        for name in ("gone", "broken"):
+            with self.subTest(name), self.assertRaises(OSError):
+                self.github.run_artifact_texts(name)
 
     def test_an_answer_that_was_cut_off_is_a_connection_error(self):
         with self.assertRaises(OSError):

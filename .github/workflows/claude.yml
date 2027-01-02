@@ -236,14 +236,15 @@ jobs:
         id: seal
         run: python3 tools/review-checks/publisher.py seal "$RUNNER_TEMP/untrusted/result.json" "$RUNNER_TEMP/sealed.json"
 
+      # Empty when an earlier run of this job has kept the result. A seal can refer to that
+      # file before GitHub lists it, so nothing here may overwrite it (#338).
       - name: Keep the sealed submission
-        if: steps.seal.outputs.artifact != ''
+        if: steps.seal.outputs.upload != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ steps.seal.outputs.artifact }}
+          name: ${{ steps.seal.outputs.upload }}
           path: ${{ runner.temp }}/sealed.json
           if-no-files-found: error
-          overwrite: true # when this job runs again
           retention-days: 90
 
       # After the upload, so a failed upload leaves the attempt open for another run.

@@ -174,6 +174,134 @@ class Codex(unittest.TestCase):
                 self.assertEqual("- Left out: `issue_comment/71`" in summary, bool(reason))
                 self.assertIn(reason or "", summary)
 
+    def test_only_a_review_whose_own_commit_is_the_head_completes_the_attempt(self):
+        """Its body names the head every time, which proves nothing by itself (#499)."""
+        link = "https://example.invalid/r81"
+        for name, commit, reason in (
+            ("null", {"commit_id": None}, "GitHub gives no usable commit ID for it"),
+            ("missing", {}, "GitHub gives no usable commit ID for it"),
+            ("malformed", {"commit_id": HEAD[:10]}, "GitHub gives no usable commit ID for it"),
+            ("not text", {"commit_id": [HEAD]}, "GitHub gives no usable commit ID for it"),
+            ("different", {"commit_id": PUSHED}, "GitHub's commit ID for it is another revision"),
+            ("matching", {"commit_id": HEAD}, None),
+        ):
+            with self.subTest(name):
+                hub, attempt = self.ask()
+                receipt = finding_receipt("P1")
+                del receipt["commit_id"]
+                hub.reviews.append({**receipt, **commit})
+                if reason:
+                    self.assertIsNone(collect(hub, 300, "codex", attempt))
+                    hub.clock += timedelta(minutes=15)
+                record = finish(hub, "codex", attempt)
+                summary = check(hub, "Codex")["output"]["summary"]
+                if reason:
+                    self.assertEqual((record["status"], record["major_findings"]), ("timed_out", None))
+                    self.assertIn(
+                        f"- Left out: `pull_request_review/81`: {reason}. See {link}", summary
+                    )
+                else:
+                    self.assertEqual((record["status"], record["major_findings"]), ("completed", 1))
+                    self.assertNotIn("Left out", summary)
+
+    def test_an_unreadable_review_does_not_hide_the_receipts_around_it(self):
+        bad = finding_receipt("P1", number=82)
+        for name, item, warned in (
+            ("deleted account", {**bad, "user": None}, False),
+            ("another account", {**bad, "user": {"login": "x"}, "body": None}, False),
+            ("no body", {**bad, "body": None}, True),
+            ("missing field", {k: v for k, v in bad.items() if k != "submitted_at"}, True),
+            ("missing user", {k: v for k, v in bad.items() if k != "user"}, True),
+            ("no ID", {**bad, "id": None}, True),
+            ("NaN ID", {**bad, "id": float("nan")}, True),
+            ("huge ID", {**bad, "id": 2**63}, True),
+            ("no link", {**bad, "html_url": None}, True),
+            ("odd time", {**bad, "submitted_at": "2030-01-01T12:05:00.100Z"}, True),
+            ("not an object", "review", True),
+            ("nothing", None, True),
+        ):
+            with self.subTest(name):
+                hub, attempt = self.ask()
+                first = finding_receipt("P2")
+                hub.reviews += [first, item, {**first, "id": 83}]
+                with redirect_stderr(io.StringIO()) as warnings:
+                    record = finish(hub, "codex", attempt)
+                self.assertEqual(record["status"], "completed")
+                self.assertEqual(record["execution_ref"], "pull_request_review/81")
+                # The other valid one was read too.
+                summary = check(hub, "Codex")["output"]["summary"]
+                self.assertIn("`pull_request_review/83`: a repeat", summary)
+                told = "unreadable reviews at positions 2\n" in warnings.getvalue()
+                self.assertEqual(told, warned)
+                # The check says so as well, when it is known to be Codex's.
+                by_codex = isinstance(item, dict) and item.get("user") == first["user"]
+                self.assertEqual("position 2 on the PR can't be read" in summary, by_codex)
+
+    def test_a_clean_receipt_is_held_beside_a_review_without_a_usable_commit(self):
+        for name, review, status in (
+            ("none", {"commit_id": None}, "ambiguous"),
+            ("malformed", {"commit_id": HEAD[:10]}, "ambiguous"),
+            ("another revision", {"commit_id": PUSHED}, "completed"),
+            ("before the request", {"commit_id": None, "at": "2030-01-01T11:59:00Z"}, "completed"),
+        ):
+            with self.subTest(name):
+                hub, attempt = self.ask()
+                hub.reviews.append(finding_receipt("P1", **review))
+                hub.comments.append(clean_receipt())
+                self.assertEqual(finish(hub, "codex", attempt)["status"], status)
+                if status == "ambiguous":
+                    summary = check(hub, "Codex")["output"]["summary"]
+                    self.assertIn("`pull_request_review/81`: GitHub gives no usable", summary)
+                    self.assertIn("`issue_comment/71`: held for the owner", summary)
+                    attempt = start(hub, request(body="/accept-review codex issue_comment/71"))
+                    self.assertEqual(finish(hub, "codex", attempt)["status"], "completed")
+
+    def test_a_clean_receipt_is_held_beside_a_review_that_cannot_be_read(self):
+        other = {"sha": PUSHED}
+        for name, changes, status in (
+            ("no link", {"html_url": None}, "ambiguous"),
+            ("no body", {"body": None}, "ambiguous"),
+            ("no time", {"submitted_at": None}, "ambiguous"),
+            ("another revision", {**other, "html_url": None}, "completed"),
+            ("another commit", {**other, "body": None}, "completed"),
+            ("not a receipt", {"body": "Hello", "html_url": None}, "completed"),
+            ("before the request", {"at": "2030-01-01T11:59:00Z", "body": None}, "completed"),
+        ):
+            with self.subTest(name), redirect_stderr(io.StringIO()):
+                hub, attempt = self.ask()
+                hub.reviews.append(finding_receipt("P1", **changes))
+                hub.comments.append(clean_receipt())
+                self.assertEqual(finish(hub, "codex", attempt)["status"], status)
+                told = "position 1 on the PR can't be read" in check(hub, "Codex")["output"]["summary"]
+                self.assertEqual(told, status == "ambiguous")
+
+    def test_the_owner_sees_why_an_accepted_review_gave_nothing(self):
+        for name, number, changes in (
+            ("no body", 81, {"body": None}),
+            ("no link", 81, {"html_url": None}),
+            ("not on the PR", 82, {}),
+        ):
+            with self.subTest(name), redirect_stderr(io.StringIO()):
+                hub = assigned()
+                hub.reviews.append(finding_receipt("P1", at="2030-01-01T11:59:00Z", **changes))
+                chosen = f"pull_request_review/{number}"
+                attempt = start(hub, request(body=f"/accept-review codex {chosen}"))
+                self.assertEqual(finish(hub, "codex", attempt)["status"], "failed")
+                self.assertIn(
+                    f"`{chosen}`: it can't be read or isn't on the PR",
+                    check(hub, "Codex")["output"]["summary"],
+                )
+
+    def test_the_owner_cannot_accept_a_review_without_its_commit_but_sees_why(self):
+        hub = assigned()
+        hub.reviews.append(finding_receipt("P1", at="2030-01-01T11:59:00Z", commit_id=None))
+        attempt = start(hub, request(body="/accept-review codex pull_request_review/81"))
+        self.assertEqual(finish(hub, "codex", attempt)["status"], "failed")
+        self.assertIn(
+            "`pull_request_review/81`: GitHub gives no usable commit ID",
+            check(hub, "Codex")["output"]["summary"],
+        )
+
     def test_a_review_whose_findings_cannot_be_read_is_never_clean(self):
         for name, receipt in {
             "no inline comments": finding_receipt(),
@@ -438,6 +566,7 @@ class Session(unittest.TestCase):
             ("another revision", {"sha": PUSHED}, "another revision"),
             ("missing fields", {"findings": None}, "agreed form"),
             ("an extra field", {"approved": True}, "agreed form"),
+            ("its own end", {"ended_at": AFTER}, "agreed form"),
             ("a bad model", {"model": "My Secret Model"}, "agreed form"),
         ):
             with self.subTest(name):
@@ -558,6 +687,8 @@ class OneComment(unittest.TestCase):
         for name, body, reason in (
             ("another revision", session_result(attempt, sha=PUSHED), "another revision"),
             ("a bad finding", session_result(attempt, "P9"), "agreed form"),
+            # Only the Claude workflow's own step gives an end time (#422).
+            ("its own end", session_result(attempt, ended_at="2030-01-01T12:00:00Z"), "agreed form"),
         ):
             with self.subTest(name):
                 hub = assigned(author="claude")
@@ -578,8 +709,7 @@ class OneComment(unittest.TestCase):
 
     def test_a_wall_clock_jump_does_not_expire_a_submission_github_lists_late(self):
         hub = assigned(author="claude")
-        body = session_result({"attempt": "antigravity"}, ended_at="2030-01-01T12:00:00Z")
-        attempt = self.hand_in(hub, body=body)
+        attempt = self.hand_in(hub)
         late = hub.comments.pop()
         self.assertIsNone(collect(hub, 300, "antigravity", attempt))
         hub.clock += timedelta(minutes=16)
@@ -588,7 +718,7 @@ class OneComment(unittest.TestCase):
         record = finish(hub, "antigravity", attempt)
         self.assertEqual(record["status"], "completed")
         self.assertIsNone(record["started_at"])
-        self.assertEqual(record["ended_at"], "2030-01-01T12:00:00Z")
+        self.assertEqual(record["ended_at"], "2030-01-01T12:16:05Z")
         self.assertEqual(record["execution_ref"], "issue_comment/70")
 
     def test_a_separately_started_review_still_times_out_after_15_minutes(self):

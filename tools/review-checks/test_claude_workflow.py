@@ -61,6 +61,14 @@ class Sequence(unittest.TestCase):
         order = ["Verify the submission", "Keep the sealed submission", "Seal the submission"]
         self.assertEqual([name for name in names if name in order], order)
 
+    def test_a_kept_result_is_never_overwritten(self):
+        """#338: a job that runs again uses what it kept, and uploads only if there is nothing."""
+        keep, mark = step("publish", "Keep the sealed"), step("publish", "Seal the submission")
+        self.assertNotIn("overwrite", keep["with"])
+        self.assertEqual(keep["with"]["name"], "${{ steps.seal.outputs.upload }}")
+        self.assertEqual(keep["if"], "steps.seal.outputs.upload != ''")
+        self.assertEqual(mark["if"], "steps.seal.outputs.artifact != ''")
+
     def test_the_result_never_goes_through_a_logged_output(self):
         self.assertNotIn("outputs", JOBS["review"])
         self.assertNotIn("structured_output }}", WORKFLOW.read_text())
