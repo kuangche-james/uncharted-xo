@@ -222,23 +222,29 @@ class PollError(ValueError):
     """A safe status or connection observation, never the response body."""
 
 
-def poll(port, path, expected, deadline, *, auth=None):
-    last = "no response"
+def poll(port, path, expected, deadline, *, auth=None, absent=None):
+    """Return the body, or None if the last answer before the deadline was a 404 with exactly `absent`."""
+    last, empty = "no response", False
     while (remaining := deadline - monotonic()) > 0:
         try:
             status, body = request(port, path, auth=auth, timeout=min(2, remaining))
         except TimeoutError:
             last = "request timed out"
+            # Only a full timeout is a stall. The deadline cuts a shorter one.
+            empty = empty and remaining < 2
             break
         except ConnectionRefusedError:
-            last = "connection refused"
+            last, empty = "connection refused", False
         else:
-            last = f"HTTP {status}"
+            last, empty = f"HTTP {status}", False
             if status == expected and monotonic() <= deadline:
                 return body
             if status != 404:
                 break
+            empty = body == absent
         sleep(max(0, min(0.05, deadline - monotonic())))
+    if empty:
+        return None
     raise PollError(f"expected HTTP {expected}, last observation: {last}")
 
 

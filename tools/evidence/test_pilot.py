@@ -56,6 +56,56 @@ class HistoryTest(unittest.TestCase):
         for control in controls:
             self.assertEqual(control["should_pass"], control["actual"] == control["expected"])
 
+    def damage_307(self, suffix, data):
+        """Replay with one damaged input. Return its comparison, after checking that the rest held."""
+        cases, controls, summary = historical(self.root)
+        path = self.root / f"tools/evidence/examples/diff-cover/pr-307.{suffix}.gz"
+        good = path.read_bytes()
+        path.write_bytes(data)
+        try:
+            new_cases, new_controls, new_summary = historical(self.root)
+        finally:
+            path.write_bytes(good)
+        self.assertEqual([c for c in new_cases if c["case"] != "coverage-307"],
+                         [c for c in cases if c["case"] != "coverage-307"])
+        self.assertEqual([c["case"] for c in new_controls], [c["case"] for c in controls])
+        for control in new_controls:
+            self.assertEqual(control["should_pass"], control["actual"] == control["expected"], control["case"])
+        self.assertEqual(new_summary, summary)
+        return next(c for c in new_cases if c["case"] == "coverage-307")
+
+    def assert_unscored(self, lost, reason):
+        self.assertEqual(lost["disposition"], "unavailable")
+        self.assertRegex(lost["exclusions"][0], reason)
+        self.assertEqual(lost["expected"][-2:], [None, None])
+
+    def test_a_report_without_a_changed_file_only_excludes_its_own_comparison(self):
+        lost = self.damage_307("xml", gzip.compress(b"<coverage/>"))
+        self.assert_unscored(lost, "no data for analytics/src/analytics/engine.py")
+
+    def test_a_changed_file_with_no_measured_lines_is_not_missing(self):
+        files = ("engine.py", "gate.py", "transforms.py", "workbench.py")
+        xml = "".join(f'<class filename="{name}"/>' for name in files)
+        kept = self.damage_307("xml", gzip.compress(f"<coverage>{xml}</coverage>".encode()))
+        self.assertEqual((kept["disposition"], kept["exclusions"]), ("compare", []))
+        self.assertEqual(kept["expected"][-2:], [0, 0])
+
+    def test_a_damaged_archive_only_excludes_its_own_comparison(self):
+        for suffix in ("xml", "diff"):
+            good = (ROOT / f"tools/evidence/examples/diff-cover/pr-307.{suffix}.gz").read_bytes()
+            for name, data in {
+                "truncated": good[:-8], "empty": b"", "not gzip": b"<coverage/>",
+                "corrupt body": good[:40] + bytes(20) + good[60:], "wrong checksum": good[:-8] + bytes(8),
+            }.items():
+                with self.subTest(suffix=suffix, damage=name):
+                    self.assert_unscored(self.damage_307(suffix, data), rf"pr-307\.{suffix}\.gz")
+
+    def test_a_diff_that_is_not_the_pinned_one_is_never_counted(self):
+        good = gzip.decompress((ROOT / "tools/evidence/examples/diff-cover/pr-307.diff.gz").read_bytes())
+        for name, data in {"empty": b"", "cut in half": good[:len(good) // 2], "not UTF-8": good + b"\xff"}.items():
+            with self.subTest(name):
+                self.assert_unscored(self.damage_307("diff", gzip.compress(data)), r"pr-307\.diff\.gz")
+
     def test_same_second_history_keeps_the_timeouts_and_completed_retry(self):
         path = self.root / "docs/reviews/m5/pr-307.attempts.jsonl"
         rows = list(map(json.loads, path.read_text().splitlines()))
