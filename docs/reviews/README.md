@@ -1,6 +1,6 @@
 # Review Finding Records
 
-From Milestone 4 onward, every PR (apart from Dependabot's, see below), every milestone sign-off review and every milestone-close audit has a JSONL record of all its review findings in the repo so retro tallies are mechanical (for example with `jq`) and findings can be replayed in later milestones.
+From Milestone 4 onward, every PR (apart from Dependabot's, see below), every milestone sign-off review and every milestone audit has a JSONL record of all its review findings in the repo so retro tallies are mechanical (for example with `jq`) and findings can be replayed in later milestones.
 
 Other M4 PRs opened before [#128](https://github.com/kuangche-james/uncharted-xo/issues/128) merged keep only the PR description lines and have no record file; the PR for `#128` is the first with a record file.
 
@@ -10,7 +10,7 @@ Other M4 PRs opened before [#128](https://github.com/kuangche-james/uncharted-xo
 - **Review attempts:** `docs/reviews/m<milestone>/pr-<n>.attempts.jsonl`, one line per event of a Codex, Claude or Antigravity attempt, clean and failed ones included. It has [its own format](../../tools/evidence/README.md#review-attempt-records), so read it separately and leave it out of finding tallies.
 - **Milestone sign-off:** `docs/reviews/m<milestone>/signoff.jsonl` (for M4: `docs/reviews/m4/signoff.jsonl`), written by the sign-off `mattpocock-skills:code-review` (`docs/agents/sdlc.md` § Milestone close) and, from M6, the two reviewers of § Milestone review, in the same format.
 - **Diff-cover follow-up trial:** [Current intake and report command](m6/diff-cover-trial/README.md), [M6 handoff](m6/diff-cover-trial/cohort-v3.json) and [frozen replay input](m6/diff-cover-trial/cohort.json) for [#341](https://github.com/kuangche-james/uncharted-xo/issues/341), in [its own format](../../tools/evidence/diff-cover-trial.md#the-cohort). It is not a finding record, so leave it out of tallies.
-- **Milestone-close audit:** `docs/reviews/m<milestone>/audit.jsonl` (for M4: `docs/reviews/m4/audit.jsonl`), written by `ponytail-audit` in the same format.
+- **Milestone audit:** `docs/reviews/m<milestone>/audit.jsonl` (for M4: `docs/reviews/m4/audit.jsonl`), written by `ponytail-audit` in the same format: the whole-repo audit at milestone close and, from M8, the smaller one at a halfway review (`docs/agents/sdlc.md` § Milestone review).
 
 ## Scope
 
@@ -45,11 +45,11 @@ Each line is a single JSON object with these 17 fields:
 | Field | Type | Format / allowed values |
 | :--- | :--- | :--- |
 | `id` | string | `pr<n>-<seq>` (1-based sequential integer within the PR file, where `<n>` is the GitHub PR number, e.g. `pr141-1`), `signoff-<seq>` in `signoff.jsonl`, or `audit-<seq>` in `audit.jsonl` |
-| `base_sha` | string \| null | Abbreviated 7-char SHA of `origin/main` at the review base (in `signoff.jsonl`, the start of the range; `null` for whole-repo `audit.jsonl`) |
+| `base_sha` | string \| null | Abbreviated 7-char SHA of `origin/main` at the review base (in `signoff.jsonl`, the start of the range; `null` in `audit.jsonl`, whose audits read code, not a range) |
 | `reviewed_sha` | string | Abbreviated 7-char SHA of `HEAD` reviewed in that round (or the `main` commit reviewed for `signoff.jsonl` and `audit.jsonl`) |
 | `reviewer` | string | Canonical name: `thermo-nuclear-review`, `mattpocock-skills:code-review`, `security-and-hardening`, `failure-path-check`, `ponytail-review`, `blast-radius`, `coderabbit`, `codex`, `claude`, `antigravity`, `ponytail-audit`, `owner`, or `ci`. `code-review-and-quality` appears only in records of reviews run before the PR for [#351](https://github.com/kuangche-james/uncharted-xo/issues/351) merged |
 | `stage` | string | `self-review`, `post-pr`, `owner`, or `ci` (use `signoff` in `signoff.jsonl` and `audit` in `audit.jsonl`). `ponytail-review` is `post-pr` on PRs opened before the PR for #149, and `self-review` from that PR on. `failure-path-check` and `blast-radius` are `self-review`, except that `failure-path-check` was `post-pr` on PR 166, where a trial run came after the PR opened |
-| `round` | integer | 1-based review round for that reviewer on this PR (`1` for single-pass reviews and `audit.jsonl`; in `signoff.jsonl`, `2` for a closing milestone review that follows a halfway one) |
+| `round` | integer | 1-based review round for that reviewer on this PR (`1` for single-pass reviews; in `signoff.jsonl` and `audit.jsonl`, `2` for a closing review or audit that follows a halfway one of the same kind) |
 | `location` | string | `path:line` (e.g. `docs/agents/sdlc.md:57`), `path` for a whole-file note, or `pr` for the PR description |
 | `summary` | string | Single-line summary of the finding |
 | `link` | string \| null | URL of the PR comment or review thread, or `null` when none exists (e.g. local self-reviews) |
