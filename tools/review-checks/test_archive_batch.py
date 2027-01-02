@@ -10,6 +10,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 import archive_batch as batch
+from archive import archive
+from audit import audit
 from publisher import collect, release, seal
 from test_archive import begin
 from test_audit import review
@@ -546,6 +548,85 @@ class Batch(unittest.TestCase):
         self.assertIn(attempt["attempt"], str(result["problems"]))
         self.assertFalse(list(self.folder.iterdir()))
 
+    def stopped_before_the_seal(self, *priorities, **receipt):
+        """The artifact was uploaded, the seal never written, and the PR merged as it was (#478)."""
+        h = assigned("codex", author="antigravity")
+        attempt = begin(h, "@codex review")
+        h.clock += timedelta(minutes=5)
+        h.reviews.append(finding_receipt(*priorities))
+        sealed = seal(h, 300, "codex", attempt, collect(h, 300, "codex", attempt))
+        h.artifacts.append({"name": sealed.artifact, "text": sealed.text})
+        h.reviews[0].update(receipt)
+        return h, attempt["attempt"]
+
+    def test_a_pending_attempt_points_to_its_public_review(self):
+        h, attempt = self.stopped_before_the_seal("P1")
+        mark_merged(h)
+        told = f"Reconcile findings at pull_request_review/81 for attempt {attempt}, which has no outcome."
+
+        files = archive(h, 300)
+        self.assertEqual(files.problems, [told])
+        # Nothing is made up: the attempt stays pending, without an end or a round.
+        [event] = batch.rows(files.attempts)
+        self.assertEqual((event["status"], event["ended_at"]), ("pending", None))
+        self.assertEqual(files.findings, "")
+
+        result = self.collect(h, write=True)["results"][0]
+        self.assertEqual(result["state"], "missing evidence")
+        self.assertIn(told, str(result["problems"]))
+        self.assertFalse(list(self.folder.iterdir()))
+
+        _, problems = audit(h, self.folder, 300)
+        self.assertIn(f"PR 300: {told}", problems)
+        # Also when the pair was written before anyone saw the review.
+        (self.folder / "pr-300.attempts.jsonl").write_text(files.attempts)
+        (self.folder / "pr-300.jsonl").write_text("")
+        problems = str(self.collect(h, auditing=True)["results"][0]["problems"])
+        self.assertIn(told, problems)
+        self.assertIn(f"no outcome for attempt {attempt}", problems)
+
+    def test_a_pending_attempt_claims_no_review_of_another_request_or_revision(self):
+        for name, change in {
+            "before the request": {"submitted_at": "2030-01-01T11:59:59Z"},
+            "after the deadline": {"submitted_at": "2030-01-01T12:15:01Z"},
+            "another revision": {"commit_id": PUSHED},
+            "another account": {"user": {"login": "other"}},
+        }.items():
+            with self.subTest(name):
+                h, attempt = self.stopped_before_the_seal("P1", **change)
+                mark_merged(h)
+                self.assertEqual(archive(h, 300).problems, [])
+                # It is still not archivable, because the attempt never ended.
+                result = self.collect(h, write=True)["results"][0]
+                self.assertEqual(result["state"], "pending reconciliation")
+                self.assertEqual(result["problems"], [f"no outcome for attempt {attempt}"])
+
+    def test_a_pending_acceptance_points_only_to_the_review_the_owner_chose(self):
+        h = assigned("codex", author="antigravity")
+        h.reviews += [finding_receipt("P1", number=n, at="2030-01-01T11:00:00Z") for n in (81, 82)]
+        attempt = begin(h, "/accept-review codex pull_request_review/82")["attempt"]
+        mark_merged(h)
+        [problem] = archive(h, 300).problems
+        self.assertIn("pull_request_review/82", problem)
+        self.assertIn(attempt, problem)
+
+    def test_a_retry_that_released_the_receipt_of_a_pending_attempt_reports_it_once(self):
+        h, attempt = self.stopped_before_the_seal("P3")
+        first = next(run for run in h.runs if run["name"] == "Review: Codex")
+        stuck = {**first, "output": dict(first["output"])}
+        h.clock += timedelta(minutes=25)
+        finish(h, "codex", begin(h, "/accept-review codex pull_request_review/81"))
+        # The old check could not be closed, so GitHub still shows it as it was.
+        first.update(stuck)
+        mark_merged(h)
+        files = archive(h, 300)
+        self.assertEqual(files.problems, [])
+        [row] = batch.rows(files.findings)
+        self.assertEqual((row["severity_raw"], row["round"]), ("P3", 1))
+        h.comments.append(disposition(f"codex:{HEAD[:7]}:1:1"))
+        result = self.collect(h, write=True)["results"][0]
+        self.assertEqual(result["problems"], [f"no outcome for attempt {attempt}"])
+
     def test_cli_reconciles_unsealed_receipt_even_with_an_existing_archive(self):
         h = assigned()
         attempt = begin(h, "@codex review")
@@ -719,6 +800,27 @@ class Batch(unittest.TestCase):
                 self.assertEqual(result["state"], "missing evidence", result)
                 self.assertIn("unreadable reviews at positions 1", str(result["problems"]))
                 self.assertFalse(list(Path(folder).iterdir()))
+
+    def test_archive_and_audit_agree_with_the_live_result_on_every_commit_id(self):
+        for commit in (None, "absent", "invalid", PUSHED, HEAD):
+            with self.subTest(commit=commit), tempfile.TemporaryDirectory() as folder:
+                h = assigned("codex", author="antigravity")
+                attempt = begin(h, "@codex review")
+                receipt = finding_receipt("P1", commit_id=commit)
+                if commit == "absent":
+                    del receipt["commit_id"]
+                h.reviews.append(receipt)
+                counts = commit == HEAD
+                h.clock += timedelta(minutes=5 if counts else 15)
+                live = finish(h, "codex", attempt)
+                self.assertEqual(live["status"] == "completed", counts)
+                mark_merged(h)
+
+                files = archive(h, 300)
+                self.assertIn(live, batch.rows(files.attempts))
+                self.assertEqual(len(files.findings.splitlines()), int(counts))
+                [pair], _ = audit(h, Path(folder), 300)
+                self.assertEqual(pair.reviewed, counts)
 
     def test_audit_requires_a_verifiable_commit_for_an_interrupted_finding(self):
         h, attempt, receipt = self.interrupted_finding()

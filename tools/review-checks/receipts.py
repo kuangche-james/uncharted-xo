@@ -12,7 +12,7 @@ from datetime import datetime
 from itertools import pairwise
 from urllib.parse import urlsplit
 
-from attempts import LIMIT, REPOSITORY, ROUTE, deadline, elapsed, record_of
+from attempts import LIMIT, REPOSITORY, ROUTE, deadline, elapsed, instant, record_of
 from review_attempts import UTC
 
 CODEX = "chatgpt-codex-connector[bot]"
@@ -58,17 +58,43 @@ def _github_id(value) -> bool:
     return type(value) is int and 0 < value < 2**63
 
 
+def _login(item) -> str | None:
+    """Who posted this, or None if GitHub's answer doesn't say."""
+    user = item.get("user") if isinstance(item, dict) else None
+    login = user.get("login") if isinstance(user, dict) else None
+    return login if isinstance(login, str) and login.strip() else None
+
+
+def identified_comment(item) -> bool:
+    """The rule that live collection and the archive share: it has an ID, an author and words.
+
+    Each adds only what it relies on. A live comment can give credit or start a review, so
+    it also needs its author's standing, its times and a link. The archive only looks up
+    what was released before. A gap in any other comment must not block a whole batch.
+    """
+    return (
+        _login(item) is not None
+        and _github_id(item.get("id"))
+        and isinstance(item.get("body"), str)
+    )
+
+
+def _whole_second(at) -> bool:
+    """GitHub's own form. In it, the order of the texts is the order of the times."""
+    if not isinstance(at, str) or len(at) != 20 or not UTC.fullmatch(at):
+        return False
+    try:
+        datetime.fromisoformat(at)
+    except ValueError:
+        return False
+    return True
+
+
 def _comment_metadata(item) -> bool:
-    if not isinstance(item, dict) or not known_author(item):
+    if not identified_comment(item) or not known_author(item):
         return False
     user = item["user"]
-    if not _github_id(item.get("id")):
-        return False
-    if not isinstance(item.get("body"), str):
-        return False
-    login = user.get("login")
-    if not isinstance(login, str) or not login.strip():
-        return False
+    login = user["login"]
     if login in (CODEX, "github-actions[bot]") and user["type"] != "Bot":
         return False
     if item["author_association"] == "OWNER":
@@ -79,15 +105,7 @@ def _comment_metadata(item) -> bool:
     if app is not None and not (isinstance(app, dict) and _github_id(app.get("id"))):
         return False
     created, updated = item.get("created_at"), item.get("updated_at")
-    # GitHub issue comments use whole UTC seconds. The merge and deadline
-    # checks compare that fixed-width representation in chronological order.
-    if not all(isinstance(at, str) and len(at) == 20 and UTC.fullmatch(at)
-               for at in (created, updated)):
-        return False
-    try:
-        return datetime.fromisoformat(created) <= datetime.fromisoformat(updated)
-    except ValueError:
-        return False
+    return _whole_second(created) and _whole_second(updated) and created <= updated
 
 
 def _usable_link(item) -> bool:
@@ -200,7 +218,49 @@ def _codex_result(findings: list[dict] | None) -> dict:
     }
 
 
-def _codex_receipts(github, number: int) -> list[dict]:
+def _reviews_by_codex(reviews, bad: list[str]):
+    """Codex's reviews with their positions. An item whose author can't be read goes to `bad`."""
+    for position, item in enumerate(reviews, 1):
+        if isinstance(item, dict) and "user" in item and item["user"] is None:
+            continue  # a deleted account, so not Codex
+        login = _login(item)
+        if login is None:
+            bad.append(str(position))
+        elif login == CODEX:
+            yield position, item
+
+
+def _may_be_for_head(item: dict, head_sha: str) -> bool:
+    """Whether nothing in an unreadable review shows that it is about something else."""
+    commit, body = item.get("commit_id"), item.get("body")
+    if _full_sha(commit) and commit != head_sha:
+        return False
+    return not isinstance(body, str) or (MARKER in body and not _about(body, head_sha))
+
+
+def _readable_reviews(github, number: int, record: dict, left_out: list) -> list[dict]:
+    """Codex's reviews. One that can't be read is named by position and hides no other.
+
+    `left_out` gets those that could answer this attempt.
+    """
+    started = instant(record["started_at"])
+    readable, bad = [], []
+    for position, item in _reviews_by_codex(github.pull_request_reviews(number), bad):
+        timed = _whole_second(item.get("submitted_at"))
+        if timed and identified_comment(item) and _usable_link(item):
+            readable.append(item)
+        else:
+            bad.append(str(position))
+            since = not timed or instant(item["submitted_at"]) >= started
+            if since and _may_be_for_head(item, record["head_sha"]):
+                reason = f"position {position} on the PR can't be read"
+                left_out.append(("pull_request_review", reason))
+    if bad:
+        print("::warning::unreadable reviews at positions " + ", ".join(bad), file=sys.stderr)
+    return readable
+
+
+def _codex_receipts(github, number: int, record: dict, left_out: list) -> list[dict]:
     """Everything Codex posted as a receipt, for any revision and any request."""
     receipts = [
         {
@@ -208,7 +268,6 @@ def _codex_receipts(github, number: int) -> list[dict]:
             "link": item["html_url"],
             "at": item["created_at"],
             "body": item["body"],
-            "commit": None,
             "read": lambda item=item: [] if CLEAN in item["body"] else None,
         }
         for item in issue_comments(github, number)
@@ -219,23 +278,41 @@ def _codex_receipts(github, number: int) -> list[dict]:
             "link": item["html_url"],
             "at": item["submitted_at"],
             "body": item["body"],
-            "commit": item["commit_id"],
+            # An issue comment has no such field. A review without a usable one can't count (#499).
+            "commit": item.get("commit_id"),
             "read": lambda item=item: _codex_findings(github.review_comments(number, item["id"])),
         }
-        for item in github.pull_request_reviews(number)
-        if item["user"]["login"] == CODEX
+        for item in _readable_reviews(github, number, record, left_out)
     ]
     return sorted((r for r in receipts if MARKER in r["body"]), key=lambda receipt: receipt["at"])
 
 
-def _about(body: str, commit: str | None, head_sha: str) -> str | None:
-    """Why this receipt isn't about the head, or None if it is."""
+def _about(body: str, head_sha: str) -> str | None:
+    """Why the words of this receipt aren't about the head, or None if they are."""
     revision = REVISION.search(body)
     if not revision:
         return "it names no revision"
-    if not head_sha.startswith(revision[1]) or commit not in (None, head_sha):
+    if not head_sha.startswith(revision[1]):
         return "it is for another revision"
     return None
+
+
+def _full_sha(commit) -> bool:
+    return isinstance(commit, str) and re.fullmatch(r"[0-9a-f]{40}", commit) is not None
+
+
+def _not_for_head(receipt: dict, head_sha: str) -> str | None:
+    """Why this receipt can't count for the head. A review's words alone never prove it."""
+    if why := _about(receipt["body"], head_sha):
+        return why
+    if "commit" not in receipt or receipt["commit"] == head_sha:
+        return None
+    wrong = (
+        "GitHub's commit ID for it is another revision"
+        if _full_sha(receipt["commit"])
+        else "GitHub gives no usable commit ID for it"
+    )
+    return f"{wrong}. See {receipt['link']}"
 
 
 def _inline_by_review(comments, problems):
@@ -254,31 +331,23 @@ def _inline_by_review(comments, problems):
 def _public_reviews(reviews, head, started, ended, selected, problems):
     """Verify the account and both revision markers before reading any findings."""
     bad = []
-    for position, item in enumerate(reviews, 1):
+    for position, item in _reviews_by_codex(reviews, bad):
         try:
-            user = item["user"]
-            if user is None:  # deleted account
-                continue
-            login = user["login"]
-            if not isinstance(login, str) or not login.strip():
-                raise ValueError()
-            if login != CODEX:
-                continue
             commit = item.get("commit_id")
-            if isinstance(commit, str) and re.fullmatch(r"[a-f0-9]{40}", commit) and commit != head:
+            if _full_sha(commit) and commit != head:
                 continue
             # Any reliable exclusion suffices, even if other fields are unreadable.
             review_id = item.get("id")
-            valid_id = type(review_id) is int and 0 < review_id < 2**63
+            valid_id = _github_id(review_id)
             if selected and valid_id and selected != f"pull_request_review/{review_id}":
                 continue
             body = item.get("body")
-            if isinstance(body, str) and (MARKER not in body or _about(body, None, head)):
+            if isinstance(body, str) and (MARKER not in body or _about(body, head)):
                 continue
             at = item["submitted_at"]
             if not UTC.fullmatch(at):
                 raise ValueError()
-            at = datetime.fromisoformat(at)
+            at = instant(at)
             if at > ended or (not selected and not started <= at <= started + LIMIT):
                 continue
             # A matching body makes this a candidate, but cannot prove its revision.
@@ -306,12 +375,14 @@ def public_findings(github, number, record, summary, problems):
     selected = route.partition(" ")[2]
     if selected.startswith("issue_comment/"):
         return
-    if not record["started_at"] or not record["ended_at"]:
+    pending = record["status"] == "pending"
+    if not record["started_at"] or not (record["ended_at"] or pending):
         detail = f" (requested {selected})" if selected else ""
         problems.append(f"Missing Codex request times for attempt {record['attempt_id']}{detail}.")
         return
-    started = datetime.fromisoformat(record["started_at"])
-    ended = datetime.fromisoformat(record["ended_at"])
+    started = instant(record["started_at"])
+    # A pending attempt has no end (#478). This bounds the search and is never recorded.
+    ended = started + LIMIT if pending else instant(record["ended_at"])
     by_review = None
     reviews = github.pull_request_reviews(number)
     for review_id in _public_reviews(reviews, record["head_sha"], started, ended, selected, problems):
@@ -336,8 +407,8 @@ def _unanswered(github, run: dict, receipts: list[dict], started: str) -> bool:
         and record["execution_ref"].startswith("workflow_run/")
     ]
     return not all(
-        any(since <= receipt["at"] < until for receipt in receipts)
-        for since, until in pairwise([*sorted(asked), started])
+        any(since <= instant(receipt["at"]) < until for receipt in receipts)
+        for since, until in pairwise(sorted(map(instant, asked)) + [instant(started)])
     )
 
 
@@ -347,33 +418,48 @@ def route_of(run: dict) -> str:
 
 def _from_codex(github, number: int, run: dict, record: dict, left_out: list) -> list[dict]:
     head_sha, started = record["head_sha"], record["started_at"]
-    receipts = []
-    for receipt in _codex_receipts(github, number):
-        if why := _about(receipt["body"], receipt["commit"], head_sha):
-            if receipt["at"] >= started:
+    accepted = route_of(run).partition(" ")[2]
+    posted = _codex_receipts(github, number, record, left_out)
+    unreadable = bool(left_out)
+    receipts, doubtful = [], False
+    for receipt in posted:
+        if why := _not_for_head(receipt, head_sha):
+            if instant(receipt["at"]) >= instant(started) or receipt["reference"] == accepted:
                 left_out.append((receipt["reference"], why))
+                # Its words name this head, and GitHub doesn't say otherwise.
+                if not _about(receipt["body"], head_sha) and not _full_sha(receipt["commit"]):
+                    doubtful = True
         else:
             receipts.append(receipt)
-    accepted = route_of(run).partition(" ")[2]
     if accepted:
-        return [receipt for receipt in receipts if receipt["reference"] == accepted]
+        chosen = [receipt for receipt in receipts if receipt["reference"] == accepted]
+        if not chosen and all(reference != accepted for reference, _ in left_out):
+            left_out.append((accepted, "it can't be read or isn't on the PR"))
+        return chosen
     current = []
     for receipt in receipts:
-        if receipt["at"] < started:
+        if instant(receipt["at"]) < instant(started):
             left_out.append((receipt["reference"], "it came before this attempt"))
-        elif receipt["at"] > deadline(record):
+        elif instant(receipt["at"]) > deadline(record):
             left_out.append((receipt["reference"], LATE))
         else:
             current.append(receipt)
-    if current and _unanswered(github, run, receipts, started):
-        # Unreadable on purpose: it may answer the earlier request.
+    if current and (doubtful or _unanswered(github, run, receipts, started)):
+        # Unreadable on purpose: it may answer the earlier request, or hide that the
+        # review without a usable commit ID says something else about this head.
         return [{**receipt, "read": lambda: None} for receipt in current]
+    if unreadable:
+        # Findings still count (#500). A clean comment doesn't prove that there are none.
+        return [
+            {**receipt, "read": lambda: None} if "commit" not in receipt else receipt
+            for receipt in current
+        ]
     return current
 
 
 def _problem(github, number: int, started: str) -> dict | None:
     for item in issue_comments(github, number):
-        if item["user"]["login"] == CODEX and item["created_at"] >= started:
+        if item["user"]["login"] == CODEX and instant(item["created_at"]) >= instant(started):
             for error, words in PROBLEMS.items():
                 if words.search(item["body"]):
                     return {"error": error, "reference": f"issue_comment/{item['id']}"}
@@ -408,9 +494,9 @@ def _from_session(github, number: int, run: dict, record: dict, left_out: list) 
             left_out.append((reference, "it was not typed by the owner"))
         elif item["created_at"] != item["updated_at"]:
             left_out.append((reference, "it was edited"))
-        elif not submitted and item["created_at"] < record["started_at"]:
+        elif not submitted and instant(item["created_at"]) < instant(record["started_at"]):
             left_out.append((reference, "it came before this attempt"))
-        elif not submitted and item["created_at"] > deadline(record):
+        elif not submitted and instant(item["created_at"]) > deadline(record):
             left_out.append((reference, LATE))
         elif type(given) is not dict:
             left_out.append((reference, MALFORMED))

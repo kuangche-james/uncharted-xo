@@ -64,7 +64,13 @@ class Deadline(unittest.TestCase):
         self.assertEqual(record_of(check(hub, "Claude"))["status"], "timed_out")
 
     def test_a_claude_review_that_ended_in_time_counts_when_published_later(self):
-        for ended, counts in (("12:14:50", True), ("12:15:01", False)):
+        for ended, counts in (
+            ("12:14:50", True),
+            ("12:14:59.999999", True),
+            ("12:15:00", False),
+            ("12:15:00.250", False),  # as text, this sorts before the deadline (#422)
+            ("12:15:01", False),
+        ):
             with self.subTest(ended):
                 hub = assigned()
                 attempt = start(hub, request())
@@ -72,6 +78,23 @@ class Deadline(unittest.TestCase):
                 given = {**json.loads(result()), "ended_at": f"2030-01-01T{ended}Z"}
                 sealed = seal(hub, 300, "claude", attempt, json.dumps(given))
                 self.assertEqual(sealed is not None, counts)
+
+    def test_the_end_stays_between_the_request_and_now_at_any_precision(self):
+        now = "2030-01-01T12:05:05Z"
+        for given, kept in (
+            ("2030-01-01T11:59:59.900Z", "2030-01-01T12:00:00Z"),
+            ("2030-01-01T12:00:00.250Z", "2030-01-01T12:00:00.250Z"),
+            ("2030-01-01T12:05:04.999Z", "2030-01-01T12:05:04.999Z"),
+            ("2030-01-01T12:05:05.100Z", now),
+            ("2030-01-01T12:05:06Z", now),
+        ):
+            with self.subTest(given):
+                hub = assigned()
+                attempt = start(hub, request())
+                hub.clock += timedelta(minutes=5)
+                text = json.dumps({**json.loads(result()), "ended_at": given})
+                sealed = seal(hub, 300, "claude", attempt, text)
+                self.assertEqual(json.loads(sealed.text)["ended_at"], kept)
 
     def test_publishing_an_hour_later_changes_neither_the_time_nor_the_cause(self):
         for given, status in ((result(), "completed"), ('{"error": "failed"}', "failed")):

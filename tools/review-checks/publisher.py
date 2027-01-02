@@ -41,6 +41,7 @@ from attempts import (
     declared,
     elapsed,
     ended_now,
+    instant,
     notes_of,
     opened,
     output,
@@ -115,6 +116,8 @@ ABOUT = (
 )
 # What only receipts.py may add.
 FOUND = {"reference", "link", "left_out", "via_antigravity"}
+# What only the Claude workflow's own step may add (claude_result.py).
+TIMED = {"ended_at"}
 # How an attempt without a usable result ends: conclusion, title and explanation.
 FAILURES = {
     "timed_out": ("failure", "Timed out", "No result came within 15 minutes."),
@@ -146,6 +149,7 @@ class Refused(Exception):
 class Sealed(NamedTuple):
     artifact: str
     text: str
+    kept: bool = False  # an earlier run of this job uploaded it already
 
 
 def _ready(github, number: int) -> dict:
@@ -222,7 +226,7 @@ def start(github, event: dict) -> dict:
     replaced = None
     if route == "submitted" and dead and not _sealed(run):
         # The run of that review judges the comment by when it was posted, so this does too.
-        on_time = comment["created_at"] <= deadline(dead)
+        on_time = instant(comment["created_at"]) <= deadline(dead)
         if route_of(run) == "session" and on_time and elapsed(github, dead) < LIMIT + GRACE:
             print("This answers the review that the owner started. Its own run picks it up.")
             return {}
@@ -345,13 +349,17 @@ def _sealed(run: dict) -> re.Match | None:
     return SEALED.search((run["output"] or {}).get("summary") or "")
 
 
-def _valid(result, trusted: bool = False) -> bool:
-    """Whether an untrusted result has the agreed form."""
+def _valid(result, added=frozenset()) -> bool:
+    """Whether an untrusted result has the agreed form.
+
+    `added` names the fields that only our own code may add. Those in FOUND are built here
+    and need no check. The others come from an untrusted job, so their form is checked too.
+    """
     if type(result) is not dict or levels_problem(result):
         return False
-    extra = result.keys() - {"findings", "assessed"} - (FOUND if trusted else set())
+    extra = result.keys() - {"findings", "assessed"} - (added & FOUND)
     return (
-        extra <= {*ABOUT, "ended_at"}
+        extra <= {*ABOUT, *added}
         and all(FIELDS[field](result[field]) for field in extra)
         and all(
             type(item) is dict
@@ -362,7 +370,7 @@ def _valid(result, trusted: bool = False) -> bool:
     )
 
 
-def _result(text: str | None, trusted: bool) -> dict:
+def _result(text: str | None, on_the_pr: bool) -> dict:
     """The untrusted result, or why there is none."""
     try:
         if text is None or len(text) > MAX_RESULT:
@@ -370,16 +378,16 @@ def _result(text: str | None, trusted: bool) -> dict:
         found = json.loads(text, object_pairs_hook=unique_keys)
     except (ValueError, RecursionError):
         found = None
-    if _valid(found, trusted):
+    if _valid(found, FOUND if on_the_pr else TIMED):
         return found
     found = found if type(found) is dict else {}
-    ended = found.get("ended_at")
+    ended = None if on_the_pr else found.get("ended_at")
     failure = {"error": "failed", "ended_at": ended if FIELDS["ended_at"](ended) else None}
     if found.get("subscription_basis") == "not_included":
         failure["subscription_basis"] = "not_included"
     if type(found.get("error")) is str and found["error"] in FAILURES:
         reset = found.get("resets_at")
-        kept = found if trusted else {**failure, "error": found["error"]}
+        kept = found if on_the_pr else {**failure, "error": found["error"]}
         return {**kept, "resets_at": reset if FIELDS["quota_resets_at"](reset) else None}
     problem = levels_problem(found)
     if problem and problem != MALFORMED:  # which is what the check says anyway
@@ -389,6 +397,27 @@ def _result(text: str | None, trusted: bool) -> dict:
 
 def sealed_name(number: int, head_sha: str, reviewer: str) -> str:
     return f"review-{number}-{head_sha}-{reviewer}"
+
+
+def _kept(github, name: str, attempt: str, on_the_pr: bool) -> str | None:
+    """What an earlier run of this job uploaded for the attempt (#338).
+
+    Its seal can be on the check without being in GitHub's list yet, so the file is used
+    exactly as it is. Without a clear answer the job stops, and changes nothing.
+    """
+    try:
+        for text in github.run_artifact_texts(name):
+            submission = json.loads(text)
+            if submission["attempt"] == attempt:
+                if not _valid(submission["result"], FOUND if on_the_pr else frozenset()):
+                    raise ValueError("it is not in the agreed form")
+                return text
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise Refused(
+            "Can't tell whether this job has kept a result already, so nothing was published. "
+            f"Run it again. ({error!r})"
+        ) from None
+    return None
 
 
 def _finish(
@@ -475,10 +504,15 @@ def has_ended(github, number: int, attempt: dict) -> bool:
     )
 
 
-def _open_check(github, number: int, reviewer: str, attempt: dict) -> dict:
-    """The check of this attempt, or raise Refused if it no longer waits for a result."""
+def _open_check(github, number: int, reviewer: str, attempt: dict, digest: str = "") -> dict:
+    """The check of this attempt, or raise Refused if it no longer waits for a result.
+
+    One that is sealed already counts too if `digest` is that seal's.
+    """
     runs = checks_of(github, number, attempt["head_sha"])
     run = next((run for run in runs if run["id"] == attempt["check_run"]), None)
+    if digest and run and (sealed := _sealed(run)) and sealed[1] == digest:
+        return run
     if (
         run is None
         or run["status"] != "in_progress"
@@ -493,8 +527,9 @@ def _open_check(github, number: int, reviewer: str, attempt: dict) -> dict:
 def seal(github, number: int, reviewer: str, attempt: dict, text: str | None) -> Sealed | None:
     """Check one attempt's untrusted result.
 
-    Return what has to be kept as an artifact before mark_sealed() is called, or None when
-    the attempt ended without a usable result. Raise Refused if this attempt isn't open.
+    Return what has to be kept as an artifact before mark_sealed() is called, or what an
+    earlier run of the job has kept. Return None when the attempt ended without a usable
+    result. Raise Refused if this attempt isn't open.
     """
     head_sha = attempt["head_sha"]
     run = _open_check(github, number, reviewer, attempt)
@@ -511,12 +546,15 @@ def seal(github, number: int, reviewer: str, attempt: dict, text: str | None) ->
         _finish(github, run, "failed", "failure", "Not published", str(reason))
         return None
     on_the_pr = route_of(run) != "claude_action"
-    result = _result(text, trusted=on_the_pr)
+    name = sealed_name(number, head_sha, reviewer)
+    if kept := _kept(github, name, attempt["attempt"], on_the_pr):
+        return Sealed(name, kept, kept=True)
+    result = _result(text, on_the_pr)
     if on_the_pr and result.get("error") == "timed_out" and result.get("recheck"):
         # The review deadline fell in the final sleep. Look for timely receipts before
         # recording a timeout, using the same rules as the receipt job.
         if current := find_result(github, number, run, _valid):
-            result = _result(json.dumps(current), trusted=True)
+            result = _result(json.dumps(current), on_the_pr)
     elif reviewer == "antigravity" and "reference" in result:
         # The owner and app can both submit between jobs. Recheck either source
         # before sealing. A repeat may change the exclusion notes, never the result.
@@ -535,8 +573,10 @@ def seal(github, number: int, reviewer: str, attempt: dict, text: str | None) ->
     if result.get("subscription_basis") is None:  # it says nothing against the owner's word
         result.pop("subscription_basis", None)
     # When the review ended, which can be long before this runs. It can't be in the future.
-    now = ended_now(github, record_of(run))
-    ended = min(max(result.pop("ended_at", None) or now, record_of(run)["started_at"] or ""), now)
+    record = record_of(run)
+    now = ended_now(github, record)
+    ended = result.pop("ended_at", None) or now
+    ended = min(max(ended, record["started_at"] or ended, key=instant), now, key=instant)
     if result.get("subscription_basis") == "not_included":
         why = "It was not covered by a subscription, so it doesn't count."
         _finish(
@@ -544,7 +584,7 @@ def seal(github, number: int, reviewer: str, attempt: dict, text: str | None) ->
         )
         return None
     # collect() has compared the deadline with the time of a result that is on the PR.
-    late = not on_the_pr and ended >= deadline(record_of(run))
+    late = not on_the_pr and instant(ended) >= deadline(record)
     if late and result.get("error", "failed") == "failed":
         result = {"error": "timed_out"}
     if "error" in result:
@@ -561,13 +601,15 @@ def seal(github, number: int, reviewer: str, attempt: dict, text: str | None) ->
             "result": result,
         }
     )
-    return Sealed(sealed_name(number, head_sha, reviewer), sealed)
+    return Sealed(name, sealed)
 
 
 def mark_sealed(github, number: int, reviewer: str, attempt: dict, sealed: str) -> None:
     """Show that the result is in. Only once it is kept, or a failed upload would lose it."""
-    run = _open_check(github, number, reviewer, attempt)
     digest = hashlib.sha256(sealed.encode()).hexdigest()
+    run = _open_check(github, number, reviewer, attempt, digest)
+    if _sealed(run):
+        return  # by an earlier run of this job, whose seal shows only now
     github.update_check_run(
         run["id"],
         output=output(
@@ -838,6 +880,8 @@ def _main(command: str, *args: str) -> None:
             if sealed := seal(github, number, reviewer, attempt, text):
                 Path(kept).write_text(sealed.text)
                 outputs = {"artifact": sealed.artifact}
+                if not sealed.kept:
+                    outputs["upload"] = sealed.artifact
         elif command == "mark":
             [kept] = args
             mark_sealed(github, number, reviewer, attempt, Path(kept).read_text())

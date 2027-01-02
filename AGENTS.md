@@ -8,7 +8,7 @@
 - **PoC report & reference baseline** (`docs/poc-report.md`, evidence in `docs/evidence/m4/`): Read before comparing a change with M4's versions, timings, memory or costs, or planning M5 and later.
 - **SDLC** (`docs/agents/sdlc.md`): Read before picking up an issue, opening or updating a PR, or closing a milestone. Edits outside `*.md` or `docs/reviews/**` run in a remote Linux/cloud session (docs-only edits, PR replies, and review records may run locally on Windows).
 - **Cloud session check** (`tools/cloud/README.md`): Read in a fresh or repaired session, before an issue's baseline, or when a tool or skill is missing.
-- **Agent reviews on PRs** (`tools/review-checks/README.md`): Read when a `Review:` or `Review assignment` check needs explaining, or when changing `tools/review-checks/`, `claude.yml` or `review-checks.yml`.
+- **Agent reviews on PRs** (`tools/review-checks/README.md`): Read when a `Review:`, `Review assignment` or advisory `Review record` check needs explaining, or when changing `tools/review-checks/`, `claude.yml`, `review-checks.yml` or `review-checks-record.yml`.
 - **Frozen M1–M5 evidence** (`docs/evidence/m6/inventory.md`, `tools/evidence/README.md` § Frozen M1–M5 evidence): Read before counting PRs or review findings of M1 to M5, or changing a file under `docs/reviews/m4/` or `docs/reviews/m5/`.
 - **Diff-cover follow-up trial** (`tools/evidence/diff-cover-trial.md`): Read when a PR changes `analytics/src/analytics/*.py`, until 20 PRs are enrolled.
 - **Domain glossary & ADRs** (`CONTEXT.md`, `docs/adr/`): Read before naming domain types, metrics, fields, or changing architecture.

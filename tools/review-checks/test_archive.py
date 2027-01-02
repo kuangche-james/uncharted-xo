@@ -1,14 +1,16 @@
 """Archive a merged pull request's reviews from a fake GitHub (#239)."""
 
+import io
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from datetime import timedelta
 from pathlib import Path
 
 from archive import archive, main
 from attempts import attempt_name, record_of
-from publisher import Refused, seal, start
+from publisher import Refused, collect, seal, start
 from review_attempts import read_jsonl, write_jsonl
 from test_publisher import HEAD, PUSHED, SECRET, assigned, check, keep_start, request, result, submit
 from test_push import push
@@ -141,6 +143,24 @@ class Archive(unittest.TestCase):
         self.assertIn(record_of(check(hub, "Claude")), read_jsonl(files.attempts))
         self.assertEqual(json.loads(files.findings)["severity_raw"], "P1")
 
+    def test_a_comment_without_its_authors_standing_blocks_credit_but_not_the_archive(self):
+        """The one difference between the two rules for a readable comment (#500)."""
+        hub = assigned("codex", author="antigravity")
+        attempt = begin(hub, "@codex review")
+        partial = clean_receipt()
+        del partial["author_association"]
+        hub.comments.append(partial)
+        with redirect_stderr(io.StringIO()) as warnings:
+            self.assertIsNone(collect(hub, 300, "codex", attempt))
+        self.assertIn("unreadable issue comments at positions 2", warnings.getvalue())
+        hub.comments.append(clean_receipt(72))
+        with redirect_stderr(io.StringIO()):
+            self.assertEqual(finish(hub, "codex", attempt)["execution_ref"], "issue_comment/72")
+        self.assertEqual(merged(hub).problems, [])
+        # What neither rule accepts is a gap for both.
+        del partial["id"]
+        self.assertEqual(merged(hub).problems, ["unreadable comments at positions 2"])
+
     def test_a_stop_in_the_same_second_keeps_the_uploaded_start(self):
         hub = assigned(author="codex")
         attempt = begin(hub, "/start-review claude")
@@ -263,6 +283,25 @@ class Archive(unittest.TestCase):
         )
         self.assertEqual((rows[1]["id"], rows[1]["severity"]), ("pr300-2", "trivial"))
         self.assertNotIn(SECRET, str(rows))
+
+    def test_rounds_follow_the_times_and_not_their_text(self):
+        """"12:00:05.500Z" sorts before "12:00:05Z" as text (#422)."""
+        hub = assigned(author="codex")
+        asked = hub.clock
+
+        def sealed_later():
+            hub.clock = asked + timedelta(seconds=9)
+
+        for at, priority in (("05Z", "P1"), ("05.500Z", "P2")):
+            hub.clock = asked
+            given = {**json.loads(result(priority)), "ended_at": f"2030-01-01T12:00:{at}"}
+            submit(hub, "claude", json.dumps(given), before_seal=sealed_later)
+            if priority == "P1":
+                hub.commits.append({**hub.commits[0], "sha": PUSHED})
+                hub.pull["commits"] = 2
+                push(hub)
+        rows = [json.loads(line) for line in merged(hub).findings.splitlines()]
+        self.assertEqual([(r["severity_raw"], r["round"]) for r in rows], [("P1", 1), ("P2", 2)])
 
     def test_a_native_review_links_to_codexs_own(self):
         hub = assigned()

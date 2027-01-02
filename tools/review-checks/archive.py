@@ -13,10 +13,10 @@ from pathlib import Path
 from typing import NamedTuple
 
 from assign import MARK, checks_of
-from attempts import ROUTE, SEALED, attempt_name, record_of
+from attempts import ROUTE, SEALED, attempt_name, instant, record_of
 from client import GitHub
 from publisher import COMMANDS, SEVERITY, STOP, STOPS, Refused, inert, matching, sealed_name
-from receipts import direct_owner, from_owner, public_findings
+from receipts import direct_owner, from_owner, identified_comment, public_findings
 from review_attempts import InvalidRecord, event_order, read_jsonl, write_jsonl
 
 REVIEWED = r"review-(?:attempt-)?{number}-([0-9a-f]{{40}})-.*"
@@ -78,14 +78,10 @@ def _matching_starts(github, outcomes, events):
 
 
 def _readable_comment(c):
-    if not isinstance(c, dict) or not isinstance(c.get("user"), dict):
+    """The shared rule, plus the fields that the archive reads from this kind of comment."""
+    if not identified_comment(c):
         return False
-    if type(c.get("id")) is not int or not 0 < c["id"] < 2**63:
-        return False
-    login = c["user"].get("login")
-    body = c.get("body")
-    if not isinstance(login, str) or not login.strip() or not isinstance(body, str):
-        return False
+    login, body = c["user"]["login"], c["body"]
     if login == "github-actions[bot]" and not isinstance(c.get("html_url"), str):
         return False
     if COMMANDS["session"].match(body) or STOP.match(body):
@@ -224,7 +220,7 @@ def archive(github, number: int) -> Files:
             if not sealed:
                 if completed:
                     problems.append(f"Missing seal for attempt {attempt}.")
-                elif record["reviewer"] == "codex" and record["status"] != "pending":
+                elif record["reviewer"] == "codex":
                     for result in public_findings(github, number, record, summary, problems):
                         interrupted.append((record, result, None))
                 continue
@@ -279,12 +275,14 @@ def archive(github, number: int) -> Files:
             # A native reply has no attempt ID. During a retry it could still
             # be answering a previous request for this revision.
             target = f"incomplete attempt {attempt}"
+            if prior["status"] == "pending":
+                target = f"attempt {attempt}, which has no outcome"
             if attempt in unsealed and requests[prior["head_sha"]] > 1:
                 target = f"multiple requests on {prior['head_sha']}"
             problems.append(f"Reconcile findings at {reference or comment} for {target}.")
 
     rows, turns = [], {}
-    for submission in sorted(submissions, key=lambda item: item["ended_at"]):
+    for submission in sorted(submissions, key=lambda item: instant(item["ended_at"])):
         reviewer = submission["reviewer"]
         turns[reviewer] = turns.get(reviewer, 0) + 1
         link = submission["result"].get("link")
