@@ -268,7 +268,7 @@ It doesn't report extra or repeated rows, because an archive also holds reviews 
 
 ## Limits
 
-- GitHub blocks `pull_request_target` in public repositories by default, so the repository's Actions policy has to allow it. Two workflows declare it: `review-checks.yml` selects the reviewers and retires the checks of a replaced commit, and `review-checks-record.yml` refreshes the `Review record` check. Both have run on that event. Renaming either file or changing its event may need a policy change too. Both check out `main`, never the PR.
+- GitHub blocks `pull_request_target` in public repositories by default, so the repository's Actions policy "Allow review checks" allows it for two workflows (confirmed by the owner, 2027-01-02): `review-checks.yml` selects the reviewers and retires the checks of a replaced commit, and `review-checks-record.yml` refreshes the `Review record` check. Renaming either file or giving it another event means changing the policy too. Both check out `main`, never the PR.
 - Commit addresses can be forged, and the owner's address also signs Codex's commits. So Codex, Antigravity and a human are usually **declared only**.
 - Agents work through the owner's GitHub login, so GitHub can't show whether the owner or an agent corrected a description.
 - Holding a PR leaves checks that are already on that commit in place, but no review can start or be released on them. If all were sealed when the PR was held, re-run the failed publish job after correcting the disclosure.
