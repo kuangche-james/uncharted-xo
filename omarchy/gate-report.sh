@@ -274,8 +274,8 @@ check_stage() {
   fi
 }
 
-# hud-window-check stops the Console's HUD, so bring it back beside the
-# Workbench, for the owner and for capture-evidence.sh.
+# hud-window-check starts the Console's HUD again only if it ran before, so make
+# sure it's up, beside the Workbench, for the owner and for capture-evidence.sh.
 restore_console() {
   local name="Console restored after the M3 regression" out
   if ! out="$(systemctl --user restart exact-app 2>&1)"; then

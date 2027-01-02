@@ -271,7 +271,7 @@ def main():
     print("\nFast checks:", *summary, sep="\n")
     if only_docs:
         print("This change is docs-only, as tools/evidence/docs_only.py defines it.")
-    print("Never run here, too slow: omarchy/test/container.sh and exact-app/scripts/check.sh.")
+    print("Never run here, too slow: omarchy/test/container.sh, omarchy/test/systemd.sh and exact-app/scripts/check.sh.")
     if failed:
         print("If a tool is missing, tools/cloud/check.sh names the repair.")
     return int(failed)

@@ -192,7 +192,7 @@ TOOLS
   [ "$status" -eq 1 ]
   [[ "$output" == *"daemon"* ]]
   [[ "$output" == *"permission denied on docker.sock"* ]]
-  [[ "$output" == *'`setup-container` check'* ]]
+  [[ "$output" == *'`setup-container` and `systemd-container` check'* ]]
 }
 
 @test "a docker daemon that never answers is reported as a timeout" {

@@ -117,8 +117,8 @@ check_area() {
       ci=exact-app
       need_base; need_apt bats; need_uvx
       ;;
-    arch-setup) # omarchy/test/container.sh
-      ci=setup-container
+    arch-setup) # omarchy/test/container.sh and systemd.sh
+      ci="setup-container\` and \`systemd-container"
       need_base; need_apt docker docker.io
       probe "docker can't reach its daemon" "if it isn't running, run \`sudo dockerd\` in the background, if this platform allows it" docker info
       ;;

@@ -259,19 +259,25 @@ hud_run() {
 # cold_start: read after a reboot, from what the boot left behind: nothing here
 # polls. Every time is in seconds since the kernel started, the journal's
 # monotonic clock. The Surface Log and the socket's file have wall-clock times
-# only, and each journal entry has both clocks. The clock may be set early in
-# the boot, so the socket's time is moved over by an entry that puts it between
-# Hyprland's start and exact-app's, and an Acknowledgement's by the last entry.
+# only, and each journal entry has both clocks. The clock may be set during the
+# boot, also after the Console came up, so such a time is moved over by the
+# entries of the stretch it falls in, and refused when more than one clock fits.
 cold_start() {
-  local analyze journal socket log="${TAIPEI_PULSE_DATA_DIR:-}/surface_log.jsonl"
+  local analyze journal sync unread=false socket log="${TAIPEI_PULSE_DATA_DIR:-}/surface_log.jsonl"
   analyze="$(systemd-analyze 2>&1)" || fail "systemd-analyze failed: $analyze"
   journal="$(journalctl --user -b -q -o json --no-pager -u writer -u hyprland-headless -u exact-app \
     -u workbench -u workbench-window -u console)" || fail "journalctl failed"
+  # The Console may log nothing for a minute around a change. systemd-timesyncd's
+  # record of its first sync says when that was. If arch can't read it, a time
+  # that both clocks fit is refused, and so is one after the Console's last line.
+  if ! sync="$(journalctl --system -b -q -o json --no-pager MESSAGE_ID=7c8a41f37b764941a0e1780b1be2f037)"; then
+    sync='' unread=true
+  fi
   # Nothing logs the socket, but its file keeps the time Hyprland bound it.
   socket="$(find "$XDG_RUNTIME_DIR/wayland-1" -maxdepth 0 -type s -printf '%T@' 2> /dev/null)"
   [ -n "$socket" ] || fail "no Wayland socket at $XDG_RUNTIME_DIR/wayland-1"
   [ -r "$log" ] || fail "can't read the Surface Log at $log"
-  jq -s --arg analyze "$analyze" --argjson socket "$socket" --rawfile log "$log" '
+  jq -s --slurpfile sync <(echo "$sync") --argjson unread "$unread" --arg analyze "$analyze" --argjson socket "$socket" --rawfile log "$log" '
     def give_up: "m4-bench cold-start: \(.)\n" | halt_error(1);
     def seconds: . / 1000 | round / 1000;
     # The clock was set, going by a difference in us between the two clocks of
@@ -287,11 +293,32 @@ cold_start() {
     # A start job that is done: "Started" or, for a oneshot, "Finished".
     def starts($unit): map(select(.USER_UNIT == $unit + ".service"
       and .MESSAGE_ID == "39f53479d3a045ac8e11786248231fbf") | .mono);
+    def clocks: map(. + {mono: (.__MONOTONIC_TIMESTAMP | tonumber), wall: (.__REALTIME_TIMESTAMP | tonumber)});
+    # The stretches of the boot with one clock: `ahead` is the wall clock less the
+    # monotonic one, in us. The clock was set between `after` and `from`, which
+    # starts the stretch, and `until` is where the next one starts. timesyncd
+    # takes MONOTONIC_USEC right before it sets the clock.
+    def stretches: sort_by(.mono)
+      | reduce .[] as $e ([]; ($e.wall - $e.mono) as $ahead
+          | if . == [] then [{after: -infinite, from: -infinite}]
+            elif $ahead - .[-1].ahead | clock_set then
+              .[-1].until = $e.mono
+              | . + [{after: ([.[-1].last, ($e.MONOTONIC_USEC // 0 | tonumber)] | max), from: $e.mono, by: ($ahead - .[-1].ahead)}]
+            end
+          | .[-1] += {ahead: $ahead, last: $e.mono, until: infinite});
+    def changes: map(select(.by) | "\(.by | fabs | seconds) s \(if .by > 0 then "ahead" else "back" end)"
+        + ", between \(.after | seconds) s and \(.from | seconds) s after boot")
+      | if . == [] then "" else " (\(join("; ")))" end;
+    # fits($stretches): the monotonic times, in us, that a wall clock time can
+    # stand for. Each stretch has its own answer, which counts only within it.
+    def fits($stretches): . as $wall
+      | [$stretches[] | ($wall - .ahead) as $at | select($at >= .after and $at <= .until) | $at];
     def printed($unit; $regex): map(select(._SYSTEMD_USER_UNIT == $unit + ".service"
       and (text | test($regex))) | .mono);
 
-    map(. + {mono: (.__MONOTONIC_TIMESTAMP | tonumber), wall: (.__REALTIME_TIMESTAMP | tonumber)})
+    clocks
     | . as $entries
+    | ($entries + ($sync | clocks) | stretches) as $stretches
     | if $entries == [] then "the user journal has nothing from the Console since boot" | give_up end
     # A restarted Hyprland has a newer socket, and a restarted Writer a newer
     # start in the Surface Log.
@@ -303,9 +330,9 @@ cold_start() {
         # The file has a wall clock time only. Hyprland makes the socket after it
         # starts and exact-app waits for it, which shows the clock it goes by.
         hyprland_socket: ((starts("hyprland-headless")[0] // 0) as $after | (starts("exact-app")[0] // infinite) as $before
-          | map($socket * 1000000 - .wall + .mono | select(. >= $after and . <= $before))
+          | $socket * 1000000 | fits($stretches) | map(select(. >= $after and . <= $before))
           | if . == [] or (max - min | clock_set) then
-              "can\u0027t tell when Hyprland\u0027s socket appeared, as the clock was set around then; reboot and measure again" | give_up
+              "can\u0027t tell when Hyprland\u0027s socket appeared, as the clock was set around then\($stretches | changes); reboot and measure again" | give_up
             end
           | .[0]),
         exact_app_started: starts("exact-app")[0],
@@ -315,12 +342,6 @@ cold_start() {
         console_up: starts("console")[0]
       }
     | .writer_started as $writer
-    | ($entries[-1] | .wall - .mono) as $booted_at
-    # The Surface Log has wall clock times only.
-    | .workbench_serving as $serving
-    | if $serving != null and ($entries | any(.mono >= $serving and (.wall - .mono - $booted_at | clock_set))) then
-        "the clock was set after the Workbench came up; reboot and measure again" | give_up
-      end
     # The log is never trimmed: the lines of this boot are those after the last
     # Writer start. An unreadable line among them may be the first
     # Acknowledgement; what follows the last newline is a torn line, which
@@ -330,9 +351,18 @@ cold_start() {
       | map(select(.kind == "ack" or .kind == "unreadable"))[0]
       | if . != null then
           ((.received_at // "" | tostring | capture("^(?<s>[0-9T:-]+)([.](?<us>[0-9]{6}))?[+]00:00$")
-            | (.s + "Z" | fromdateiso8601) * 1000000 + (.us // "0" | tonumber) - $booted_at)
-            // ("the Surface Log has an unreadable line" | give_up))
-          | if . < $writer then "the Surface Log doesn\u0027t show the Writer\u0027s start since boot" | give_up end
+            | (.s + "Z" | fromdateiso8601) * 1000000 + (.us // "0" | tonumber))
+            // ("the Surface Log has an unreadable line" | give_up)) as $received
+          | $received | fits($stretches)
+          | if . != [] and max < $writer then "the Surface Log doesn\u0027t show the Writer\u0027s start since boot" | give_up end
+          | map(select(. >= $writer))
+          | if . == [] or (max - min | clock_set) then
+              "can\u0027t tell when the first Acknowledgement came, as the clock was set around then\($stretches | changes); reboot and measure again" | give_up
+            end
+          | .[0]
+          | if $unread and . > $entries[-1].mono then
+              "can\u0027t tell when the first Acknowledgement came, as the Console has logged nothing since and the system journal can\u0027t be read; measure again in a minute" | give_up
+            end
         end)
     | (to_entries | map(select(.value == null) | .key) | join(", ")) as $missing
     | if $missing != "" then "not reached since boot: \($missing)" | give_up end

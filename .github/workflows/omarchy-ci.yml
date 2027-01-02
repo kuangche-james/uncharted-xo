@@ -71,3 +71,16 @@ jobs:
 
       - name: Run setup.sh twice in archlinux:latest
         run: docker run --rm -v "$PWD:/src:ro" archlinux:latest bash /src/omarchy/test/container.sh
+
+  # What the offline tests' fake systemctl can only imitate, on real systemd in
+  # an Arch container: setup.sh's wait for seatd (#180) and hud-window-check's
+  # stops and restart of the HUD's unit (#186, #154). Needs the network.
+  systemd-container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Run the systemd check in archlinux:latest
+        run: omarchy/test/systemd.sh

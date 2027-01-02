@@ -22,6 +22,8 @@
     const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
     const rfb = new RFB(document.getElementById('screen'), `${scheme}://${location.host}/websockify`);
     rfb.scaleViewport = true;
+    // Over the HUD the server's pointer is invisible (#184): draw a dot there.
+    rfb.showDotCursor = true;
     rfb.addEventListener('connect', () => {
       status.textContent = 'Connected to omarchy-exact-poc.';
     });

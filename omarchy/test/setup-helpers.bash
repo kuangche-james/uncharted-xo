@@ -3,7 +3,7 @@
 #
 # Each test runs omarchy/setup.sh as a black box against a throwaway root
 # ($OMARCHY_ROOT). The system commands it drives (pacman, systemctl, loginctl,
-# runuser, chown, id, uname, modprobe, usermod, reboot, df) are fakes on PATH that
+# runuser, chown, id, uname, modprobe, usermod, reboot, df, sleep) are fakes on PATH that
 # only append their command line to $CALLS, and to stderr as
 # `fake: <command line>` so the log shows it in order. FAKE_FAIL=<command> makes that fake exit 1. The fake
 # systemctl remembers the units it started or restarted, and `is-active`
@@ -13,8 +13,12 @@
 # Hyprland restart stops exact-app.service, as its BindsTo does. The fake
 # usermod remembers the groups it added arch to, and `id -nG` lists them. The
 # fake df answers FAKE_FREE_MB (default 22000) MiB free. $ROOT/proc/uptime is
-# the clock setup.sh times its steps with, and only two fakes move it on:
-# pacman by 90.5 s and exact-build.sh's runuser by 600 s.
+# the clock setup.sh times its steps with, and only three fakes move it on:
+# pacman by 90.5 s, exact-build.sh's runuser by 600 s, and sleep, which is
+# instant, by its argument. Once enabled, seatd runs as PID 700 and listens on
+# its socket, by /proc/700/net/unix. FAKE_SEATD=dead makes it die after the first
+# look at it, FAKE_SEATD=no-socket never listen, FAKE_SEATD=slow listen 3 s after
+# its start.
 
 TEST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OMARCHY_DIR="$(dirname "$TEST_DIR")"
@@ -36,7 +40,7 @@ setup() {
   : > "$CALLS"
 
   local cmd
-  for cmd in pacman systemctl loginctl runuser chown id uname modprobe usermod reboot df; do
+  for cmd in pacman systemctl loginctl runuser chown id uname modprobe usermod reboot df sleep; do
     cat > "$FAKE_BIN/$cmd" <<FAKE
 #!/usr/bin/env bash
 printf '%s\n' "$cmd \$*" >> "\$FAKE_CALLS"
@@ -44,6 +48,7 @@ printf 'fake: %s\n' "$cmd \$*" >&2
 case "$cmd \$*" in
   pacman*) advance=9050 ;;
   runuser*exact-build.sh*) advance=60000 ;;
+  sleep*) advance="\$(awk -v s="\$1" 'BEGIN {printf "%d", s * 100}')" ;;
   *) advance= ;;
 esac
 if [ -n "\$advance" ]; then
@@ -87,6 +92,26 @@ if [ "$cmd" = systemctl ]; then
       done ;;
   esac
 fi
+sockets="\$OMARCHY_ROOT/proc/700/net/unix"
+listen() {
+  mkdir -p "\${sockets%/*}"
+  echo "0000000000000000: 00000002 00000000 00010000 0001 01 14567 /run/seatd.sock" > "\$sockets"
+}
+case "$cmd \$*" in
+  "systemctl enable --now seatd.service")
+    cp "\$OMARCHY_ROOT/proc/uptime" "\$FAKE_CALLS.seatd"
+    [ -n "\${FAKE_SEATD:-}" ] || listen ;;
+  systemctl*" show "*seatd.service)
+    read -r up _ < "\$OMARCHY_ROOT/proc/uptime"
+    read -r start _ < "\$FAKE_CALLS.seatd"
+    if [ "\${FAKE_SEATD:-}" = slow ] && [ \$(( \${up/./} - \${start/./} )) -ge 300 ]; then listen; fi
+    if [ "\${FAKE_SEATD:-}" = dead ] && [ -e "\$FAKE_CALLS.looked" ]; then
+      printf 'MainPID=0\nActiveState=failed\n'
+    else
+      printf 'MainPID=700\nActiveState=active\n'
+    fi
+    : > "\$FAKE_CALLS.looked" ;;
+esac
 [ "$cmd" = uname ] && [ "\${1:-}" = -r ] && echo "\$FAKE_KERNEL"
 [ "$cmd" = usermod ] && tr , "\\n" <<< "\$2" >> "\$FAKE_CALLS.groups"
 [ "$cmd" = id ] && echo 1000
@@ -122,6 +147,7 @@ setup_env() {
     FAKE_KERNEL="$KERNEL" \
     FAKE_FAIL="${FAKE_FAIL:-}" \
     FAKE_HEAD_MOVES_TO="${FAKE_HEAD_MOVES_TO:-}" \
+    FAKE_SEATD="${FAKE_SEATD:-}" \
     FAKE_ACTIVATING="${FAKE_ACTIVATING:-}" \
     FAKE_FREE_MB="${FAKE_FREE_MB:-22000}" \
     FAKE_HUD_STARTS_DURING_BUILD="${FAKE_HUD_STARTS_DURING_BUILD:-}" \

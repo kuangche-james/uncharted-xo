@@ -133,28 +133,53 @@ jq --argjson pid "$1" '. + [{address: ("0x" + ($pid | tostring)), pid: $pid,
   "$FAKES/clients.json" > "$FAKES/clients.new" && mv "$FAKES/clients.new" "$FAKES/clients.json"
 FAKE
 
-  # systemctl --user: start maps exact-app's window as PID 4242; stop removes
-  # a unit's window; is-active reads $FAKES/dead.UNIT; show prints MainPID.
+  # systemctl --user: a unit runs while $FAKES/running.UNIT holds its PID. The
+  # HUD this run starts is PID 4242; start leaves one that already runs alone.
+  # stop removes a unit's window; is-active also reads $FAKES/dead.UNIT, a unit
+  # that failed; show prints MainPID.
   cat > "$WORK/bin/systemctl" <<'FAKE'
 #!/usr/bin/env bash
 fake-log "systemctl $*"
 shift
 verb="$1"; shift
-pid_of() { case "$1" in exact-app|exact-app.service) echo 4242 ;; *) echo 4343 ;; esac; }
+pid_of() { cat "$FAKES/running.$1" 2> /dev/null || case "$1" in exact-app) echo 4242 ;; *) echo 4343 ;; esac; }
 case "$verb" in
   start)
     # start-fails: the unit fails to start, so it is dead and maps nothing.
-    if [ -e "$FAKES/start-fails" ]; then touch "$FAKES/dead.exact-app"; exit 1; fi
+    if [ -e "$FAKES/start-fails" ]; then
+      touch "$FAKES/dead.exact-app"; echo "Job for exact-app.service failed" >&2; exit 1
+    fi
+    [ ! -e "$FAKES/running.exact-app" ] || exit 0
+    echo 4242 > "$FAKES/running.exact-app"
     fake-map-window 4242 exact-app ;;
   stop)
-    # stop-fails: systemd refuses to stop the unit named in it.
-    if [ "$*" = "$(cat "$FAKES/stop-fails" 2> /dev/null)" ]; then echo "Failed to stop $*" >&2; exit 1; fi
+    # stop-fails: systemd refuses to stop the unit named in it, from the start
+    # of the HUD named in stop-fails-after on, if there is one.
+    if [ "$*" = "$(cat "$FAKES/stop-fails" 2> /dev/null)" ] &&
+      { [ ! -e "$FAKES/stop-fails-after" ] || grep -q "$(cat "$FAKES/stop-fails-after")" "$FAKE_CALLS"; }; then
+      echo "Failed to stop $*" >&2; exit 1
+    fi
+    # As systemd 262 and 263 do: exact-app has a unit file, but a transient unit
+    # is loaded only while it runs or has failed, and one unit that isn't loaded
+    # keeps the whole call from stopping any.
+    for unit in "$@"; do
+      [ "$unit" = exact-app ] || [ -e "$FAKES/running.$unit" ] || [ -e "$FAKES/dead.$unit" ] || {
+        if [ $# -gt 1 ]; then echo "Failed to enqueue jobs: Unit $unit.service not loaded." >&2
+        else echo "Failed to stop $unit.service: Unit $unit.service not loaded." >&2; fi
+        exit 5
+      }
+    done
     for unit in "$@"; do
       jq --argjson pid "$(pid_of "$unit")" 'map(select(.pid != $pid))' "$FAKES/clients.json" \
         > "$FAKES/clients.new" && mv "$FAKES/clients.new" "$FAKES/clients.json"
-    done ;;
+      rm -f "$FAKES/running.$unit"
+    done
+    # term-at-stop: the run is cancelled while this unit is stopped.
+    [ "$*" != "$(cat "$FAKES/term-at-stop" 2> /dev/null)" ] || { rm "$FAKES/term-at-stop"; fake-cancel; } ;;
   is-active)
+    if [ -e "$FAKES/no-manager" ]; then echo "Failed to connect to user scope bus" >&2; exit 1; fi
     if [ -e "$FAKES/dead.${*: -1}" ]; then echo failed; exit 3; fi
+    if [ ! -e "$FAKES/running.${*: -1}" ]; then echo inactive; exit 3; fi
     echo active ;;
   show) pid_of "${@: -1}" ;;
 esac
@@ -166,6 +191,7 @@ FAKE
 #!/usr/bin/env bash
 fake-log "systemd-run $*"
 if [ -e "$FAKES/run-fails" ]; then touch "$FAKES/dead.hud-window-check-vello"; exit 1; fi
+echo 4343 > "$FAKES/running.hud-window-check-vello"
 fake-map-window 4343 hud-window-check-vello
 FAKE
 
@@ -289,11 +315,32 @@ calls_before() {
   [ -n "$first" ] && [ -n "$later" ] && [ "$first" -lt "$later" ]
 }
 
+# console_hud: the Console's HUD runs, as PID 4100, before the check does.
+console_hud() {
+  echo 4100 > "$FAKES/running.exact-app"
+  PATH="$WORK/bin:$PATH" FAKES="$FAKES" fake-map-window 4100 exact-app
+}
+
+# hud_runs: exact-app.service runs, and so does its window.
+hud_runs() {
+  [ -s "$FAKES/running.exact-app" ] && [ "$(jq -c 'map(.pid)' "$FAKES/clients.json")" = "[$(cat "$FAKES/running.exact-app")]" ]
+}
+
+@test "with the Console's HUD running, it measures a tiny-skia HUD it started itself" {
+  console_hud
+  check
+  [ "$status" -eq 0 ]
+  grep -qE -- '^- RECORD tiny-skia time to window: [0-9]+ ms$' <<< "$output"
+  grep -q 'hl.dsp.window.resize.*address:0x4242' "$CALLS"
+  [ "$(grep -c 'address:0x4100' "$CALLS")" -eq 0 ]
+}
+
 @test "starts clean: stops both HUD units and re-tiles a floating leftover first" {
   echo '[{"address":"0x777","pid":777,"class":"chromium","floating":true,"size":[900,700],"at":[10,10]}]' \
     > "$FAKES/clients.json"
   check
-  calls_before 'systemctl --user stop exact-app hud-window-check-vello' 'systemctl --user start exact-app'
+  calls_before 'systemctl --user stop exact-app$' 'systemctl --user start exact-app'
+  calls_before 'systemctl --user stop hud-window-check-vello$' 'systemd-run'
   calls_before 'systemctl --user reset-failed hud-window-check-vello' 'systemd-run'
   calls_before 'hl.dsp.window.float({ action = "toggle", window = "address:0x777" })' 'systemctl --user start'
   [ "$(jq '.[] | select(.pid == 777) | .floating' "$FAKES/clients.json")" = false ]
@@ -562,11 +609,38 @@ state_is() {
   state_is 大安區 AirBox
 }
 
-@test "a HUD unit that can't be stopped at the end is said on stderr" {
-  echo hud-window-check-vello > "$FAKES/stop-fails"
+@test "a tiny-skia HUD that can't be stopped fails, is not measured, and vello still runs" {
+  console_hud
+  echo exact-app > "$FAKES/stop-fails"
+  check
+  [ "$status" -eq 1 ]
+  grep -qx -- "- FAIL exact-app stopped: Failed to stop exact-app" <<< "$output"
+  no_line 'tiny-skia'
+  no_line 'Keyboard'
+  grep -q -- "^- RECORD vello time to window" <<< "$output"
+}
+
+@test "a vello HUD left over from an earlier run is stopped first, and not measured if it can't be" {
+  echo 4300 > "$FAKES/running.hud-window-check-vello"
   check
   [ "$status" -eq 0 ]
-  [[ $stderr == *"Failed to stop hud-window-check-vello"* ]]
+  echo 4300 > "$FAKES/running.hud-window-check-vello"
+  echo hud-window-check-vello > "$FAKES/stop-fails"
+  : > "$CALLS"
+  check
+  [ "$status" -eq 1 ]
+  grep -qx -- "- FAIL hud-window-check-vello stopped: Failed to stop hud-window-check-vello" <<< "$output"
+  no_line '^- [A-Z]* vello'
+  [ "$(grep -c '^systemd-run' "$CALLS")" -eq 0 ]
+  grep -q -- "^- RECORD tiny-skia time to window" <<< "$output"
+}
+
+@test "a HUD unit that can't be stopped at the end fails the run" {
+  echo hud-window-check-vello > "$FAKES/stop-fails"
+  echo '^systemd-run' > "$FAKES/stop-fails-after"
+  check
+  [ "$status" -eq 1 ]
+  grep -qx -- "- FAIL hud-window-check-vello stopped: Failed to stop hud-window-check-vello" <<< "$output"
 }
 
 @test "a cancelled run stops the HUD unit it started" {
@@ -592,4 +666,58 @@ state_is() {
   [ "$status" -eq 129 ]
   state_is 大安區 AirBox
   [ "$(jq length "$FAKES/clients.json")" -eq 0 ]
+}
+
+@test "the Console's HUD runs again after the check, also after a failed one" {
+  console_hud
+  check
+  [ "$status" -eq 0 ]
+  hud_runs
+  touch "$FAKES/ignore-resize"
+  check
+  [ "$status" -eq 1 ]
+  hud_runs
+}
+
+@test "the Console's HUD runs again after a cancelled check, wherever it was" {
+  local cancel signal status_of
+  for cancel in term-at-stop term-at-shot term-at-key; do
+    for signal in "INT 130" "TERM 143" "HUP 129"; do
+      read -r signal status_of <<< "$signal"
+      rm -f "$FAKES"/term-at-* "$FAKES"/running.*
+      echo '[]' > "$FAKES/clients.json"
+      console_hud
+      echo exact-app > "$FAKES/$cancel"
+      echo "$signal" > "$FAKES/cancel-signal"
+      check
+      [ "$status" -eq "$status_of" ] || { echo "$cancel $signal: $status"; return 1; }
+      hud_runs || { echo "$cancel $signal: no HUD"; return 1; }
+    done
+  done
+}
+
+@test "a HUD that wasn't running before stays stopped after a finished or cancelled check" {
+  check
+  [ ! -e "$FAKES/running.exact-app" ]
+  touch "$FAKES/term-at-shot"
+  check
+  [ "$status" -eq 143 ]
+  [ ! -e "$FAKES/running.exact-app" ]
+}
+
+@test "a Console's HUD that doesn't start again fails the run" {
+  console_hud
+  touch "$FAKES/start-fails"
+  check
+  [ "$status" -eq 1 ]
+  grep -qx -- "- FAIL the Console's HUD runs again: Job for exact-app.service failed" <<< "$output"
+}
+
+@test "when systemd can't say whether the HUD runs, it fails and changes nothing" {
+  console_hud
+  touch "$FAKES/no-manager"
+  check
+  [ "$status" -eq 1 ]
+  grep -qx -- "- FAIL exact-app's state read: Failed to connect to user scope bus" <<< "$output"
+  [ "$(grep -c 'stop\|start\|dispatch\|systemd-run' "$CALLS")" -eq 0 ]
 }
