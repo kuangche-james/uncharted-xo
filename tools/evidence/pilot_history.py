@@ -3,6 +3,7 @@
 import gzip
 import json
 import re
+import zlib
 from collections import Counter, defaultdict
 from hashlib import sha256
 from itertools import combinations, permutations
@@ -154,8 +155,11 @@ def recount(diff, xml):
         elif line.startswith("@@ "):
             number = int(line.split()[2].split(",")[0])
         elif number is not None and line.startswith(("+", " ")):
-            if line.startswith("+") and number in hits[path]:
-                measured.append(hits[path][number])
+            if line.startswith("+"):
+                if path not in hits:
+                    raise Unusable("unavailable", f"the report has no data for {path}")
+                if number in hits[path]:
+                    measured.append(hits[path][number])
             number += 1
     return [sum(n > 0 for n in measured), len(measured)]
 
@@ -178,19 +182,29 @@ def advisory(root):
         cov = next(r["coverage"] for r in records if r["pull_request"] == pr)
         base, tested = re.search(rf"PR {pr}(?:, live)? \| `(\w+)` \| `(\w+)`", text).groups()
         covered, total = re.search(rf"PR {pr}(?:, live)? \| (\d+) of (\d+)", text).groups()
-        diff = (example / f"pr-{pr}.diff.gz").read_bytes()
-        xml = gzip.decompress((example / f"pr-{pr}.xml.gz").read_bytes())
+        diff, packed = ((example / f"pr-{pr}.{kind}.gz").read_bytes() for kind in ("diff", "xml"))
+        diff_sha = sha256(diff).hexdigest()
         disposition, exclusions = "compare", []
+        report_sha, counts = None, [None, None]
         try:
+            xml = gzip.decompress(packed)
+            if not xml:  # gzip reads an empty file as empty content
+                raise EOFError
+            report_sha = sha256(xml).hexdigest()
+            # A damaged diff can still parse and give a wrong count, so trust only the pinned one.
+            if diff_sha != digest:
+                raise Unusable("unavailable", f"pr-{pr}.diff.gz doesn't match its pinned digest")
             counts = recount(gzip.decompress(diff), xml)
         except Unusable as error:
             disposition, reason = error.args
             exclusions.append(reason)
-            counts = [None, None]
+        except (EOFError, gzip.BadGzipFile, zlib.error) as error:
+            disposition = "unavailable"
+            exclusions.append(f"unreadable pr-{pr}.xml.gz: {type(error).__name__}")
         results.append(case(
             f"coverage-{pr}", "diff-cover",
-            [base, tested, sha256(diff).hexdigest(), cov["coverage_sha256"], int(covered), int(total)],
-            [cov["base"], cov["tested"], digest, sha256(xml).hexdigest(), *counts],
+            [base, tested, diff_sha, cov["coverage_sha256"], int(covered), int(total)],
+            [cov["base"], cov["tested"], digest, report_sha, *counts],
             pr=pr, revision=tested, policy="advisory", evidence=source, stage="ci",
             disposition=disposition, exclusions=exclusions,
         ))
@@ -248,7 +262,8 @@ def controls(cases):
                                  value, correct if key is None else key, policy="control", should_pass=passed,
                                  exclusions=["control"], evidence="tools/evidence/pilot_history.py"))
 
-    coverage = next(c["expected"] for c in cases if c["case"] == "coverage-307")
+    # Take the published side. The recount has gaps when an input is damaged.
+    coverage = next(c["actual"] for c in cases if c["case"] == "coverage-307")
     for i, field in enumerate(("base", "tested", "diff", "xml", "covered", "measurable")):
         changed = coverage.copy()
         changed[i] = 0 if i >= 4 else "0" * len(changed[i])

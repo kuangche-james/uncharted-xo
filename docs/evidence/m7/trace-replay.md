@@ -163,6 +163,24 @@ trace cannot earn credit again on the same adapter. If the deliberate
 second full POST is interrupted, the first copy could mask an in-flight
 duplicate. Recovery cannot verify that trial.
 
+When every span was lost, the store holds no trace. Jaeger 2.23.0 answers that
+query with status 404 and this body, followed by a newline
+(`returnTraces` in `apiv3/http_gateway.go` at its commit `d723f91`, read from the
+source and not yet seen on a live host):
+
+```json
+{"error":{"httpCode":404,"message":"No traces found"}}
+```
+
+Of all 404 answers only that exact one counts as an empty store, and only as the
+last answer of the five-second budget. If the relay also reports every span
+missing, recovery sends the whole batch once more and verifies it. Without that
+report the trial stays `unverifiable` and nothing is sent. If the retry is lost as
+well, later calls report `partial` and never send again. Any other error is never
+read as an empty store ([#506](https://github.com/kuangche-james/uncharted-xo/issues/506)).
+Only offline tests cover this. The `--interrupt` relay always forwards the root, so
+a run on the host never reaches it.
+
 The exercise interrupts forwarding inside one disposable session. It cannot
 recover a lost ledger after a process or host restart. No live provider,
 external destination or durable store participates.

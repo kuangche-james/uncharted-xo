@@ -684,6 +684,160 @@ class HTTPAdapter(unittest.TestCase):
                 self.server.submit(b"batch")
 
 
+# Jaeger 2.23.0's whole answer for a trace it doesn't hold, sent with status 404.
+# From returnTraces in its apiv3/http_gateway.go at commit d723f91. http.Error adds the newline.
+UNKNOWN_TRACE = b'{"error":{"httpCode":404,"message":"No traces found"}}\n'
+
+
+class TotalLoss(unittest.TestCase):
+    """Recovery through the real adapter. Only HTTP and the clock are fake."""
+
+    def setUp(self):
+        from http.client import HTTPConnection
+        from unittest.mock import patch
+        from trace_replay import Jaeger
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / "bundle"
+        self.receipt = capture(self.path, platform="codex_cloud", revision="b" * 40)
+        self.full = (self.path / "traces.otlp.jsonl").read_bytes()
+        spans = json.loads(self.full)["resourceSpans"][0]["scopeSpans"][0]["spans"]
+        self.ids = {span["spanId"] for span in spans}
+        self.handed = []  # every submission, lost ones included
+        self.posts = []  # only what reached the server
+        self.stored = None
+        self.unknown = (404, UNKNOWN_TRACE)
+        self.now = 0.0
+        self.latency = 0.0
+        self.arrives_at = float("inf")
+        self.enterContext(patch.object(HTTPConnection, "request", autospec=True, side_effect=self.request))
+        self.response = self.enterContext(patch.object(HTTPConnection, "getresponse")).return_value
+        self.response.length = 0
+        for clock in ("trace_replay.monotonic", "host.check.monotonic"):
+            self.enterContext(patch(clock, side_effect=lambda: self.now))
+        self.enterContext(patch("host.check.sleep", side_effect=self.sleep))
+
+        class Relay(Jaeger):
+            """Loses whole deliveries on the way and can prove it."""
+            losing = True
+            missing = frozenset()
+
+            def submit(relay, data):
+                self.handed.append(data)
+                if relay.losing:
+                    relay.missing = frozenset(self.ids)
+                    raise TimeoutError
+                relay.missing = frozenset()
+                super().submit(data)
+
+            def confirmed_missing(relay, trace):
+                return relay.missing
+
+        self.relay = Relay(4318, 16686, "writer", "reader")
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+    def request(self, conn, method, path, data, headers):
+        if method == "POST":
+            self.posts.append(data)
+            self.stored = json.loads(data)
+            self.response.status, body = 200, b"{}"
+        elif self.stored is None and self.now < self.arrives_at:
+            self.now += min(self.latency, conn.timeout)
+            if self.latency > conn.timeout:
+                raise TimeoutError
+            self.response.status, body = self.unknown
+        else:
+            self.now += min(self.latency, conn.timeout)
+            stored = self.stored or json.loads(self.full)
+            self.response.status, body = 200, json.dumps({"result": stored}).encode()
+        self.response.read.return_value = body
+
+    def lose_then_resume(self, *, losing=False):
+        self.assertEqual(replay(self.path, self.receipt, self.relay)["state"], "failed")
+        self.relay.losing = losing
+        return resume(self.path, self.receipt, self.relay)
+
+    def test_a_confirmed_total_loss_is_retried_once_and_verified(self):
+        result = self.lose_then_resume()
+        self.assertEqual((result["state"], result["span_count"], result["missing_count"]), ("verified", 2, 0))
+        self.assertEqual(self.posts, [self.full])
+        self.assertEqual([row["state"] for row in result["ledger"]], ["partial", "verified"])
+
+    def test_a_slow_store_is_still_read_as_empty(self):
+        for self.latency in (0.01, 0.06, 0.2, 0.7):
+            with self.subTest(latency=self.latency):
+                self.stored = None
+                self.relay.ledger.clear()
+                self.relay.losing = True
+                self.assertEqual(self.lose_then_resume()["state"], "verified")
+
+    def test_a_stalled_store_is_not_read_as_empty(self):
+        self.latency = 2.1
+        self.assertEqual(self.lose_then_resume()["state"], "unverifiable")
+        self.assertEqual(self.posts, [])
+
+    def test_an_empty_store_without_proof_of_total_loss_sends_nothing(self):
+        for proven in (set(), {min(self.ids)}):
+            with self.subTest(proven=len(proven)):
+                self.relay.ledger.clear()
+                self.relay.losing = True
+                self.relay.confirmed_missing = lambda trace: proven
+                result = self.lose_then_resume()
+                self.assertEqual(result["state"], "unverifiable")
+                self.assertEqual([row["state"] for row in result["ledger"]], ["unverifiable"])
+                self.assertEqual(self.posts, [])
+
+    def test_any_other_answer_stays_an_error_and_sends_nothing(self):
+        self.assertEqual(self.lose_then_resume()["state"], "verified")  # the exact answer would retry
+        for status, body in (
+            (404, b""), (404, b"404 page not found\n"), (404, UNKNOWN_TRACE.strip()),
+            (404, UNKNOWN_TRACE.replace(b"No traces", b"No tenant")), (404, b"{"),
+            (500, UNKNOWN_TRACE), (500, b""), (200, UNKNOWN_TRACE), (200, b"{"), (200, b"\xff"),
+        ):
+            with self.subTest(status=status, body=body):
+                self.relay.ledger.clear()
+                self.relay.losing = True
+                self.posts.clear()
+                self.stored, self.unknown = None, (status, body)
+                result = self.lose_then_resume()
+                self.assertEqual(result["state"], "unverifiable")
+                self.assertEqual((self.posts, len(result["ledger"])), ([], 1))
+
+    def test_a_failure_after_an_empty_answer_sends_nothing(self):
+        from itertools import chain, repeat
+        from unittest.mock import patch
+        for later in (ConnectionRefusedError, TimeoutError, (500, b"")):
+            answers = chain([(404, UNKNOWN_TRACE)], repeat(later))
+            with self.subTest(later=later), patch("host.check.request", side_effect=answers):
+                self.relay.ledger.clear()
+                self.relay.losing, self.now = True, 0.0
+                result = self.lose_then_resume()
+                self.assertEqual((result["state"], len(result["ledger"])), ("unverifiable", 1))
+
+    def test_a_trace_that_appears_late_needs_no_retry(self):
+        self.relay.confirmed_missing = lambda trace: set()
+        for self.latency, arrives in ((0, 4.9), (1, 3.5), (1.7, 2.5)):
+            with self.subTest(latency=self.latency):
+                self.relay.ledger.clear()
+                self.relay.losing = True
+                self.now, self.arrives_at = 0.0, float("inf")
+                self.assertEqual(replay(self.path, self.receipt, self.relay)["state"], "failed")
+                self.arrives_at = arrives
+                self.assertEqual(resume(self.path, self.receipt, self.relay)["state"], "verified")
+                self.assertEqual(self.posts, [])
+
+    def test_a_second_total_loss_gets_no_second_retry(self):
+        self.lose_then_resume(losing=True)
+        for _ in range(2):
+            result = resume(self.path, self.receipt, self.relay)
+            self.assertEqual((result["state"], result["missing_count"]), ("partial", 2))
+        self.assertEqual(self.handed, [self.full] * 2)
+        self.assertEqual(self.posts, [])
+
+
 class Command(unittest.TestCase):
     def test_host_timeout_and_three_scenario_output_are_sanitized(self):
         import io

@@ -26,6 +26,7 @@ def _readable(result):
     return isinstance(result, dict) and isinstance(result.get("resourceSpans"), list)
 
 
+NO_SPANS = {"resourceSpans": []}
 ENDPOINTS = ("startTimeUnixNano", "endTimeUnixNano")
 
 
@@ -176,6 +177,9 @@ def _observe(destination, identity, payload):
         return {"state": "unverifiable"}, None
     if (instance, namespace) != (destination.instance, destination.namespace):
         return {"state": "failed"}, None
+    if observed == NO_SPANS:
+        # An empty store proves nothing alone. The spans may still be on their way.
+        return {"state": "unverifiable", "observation": "no spans found"}, observed
     return reconcile(payload, observed), observed
 
 
@@ -243,7 +247,7 @@ def _loss_report(destination, identity):
 def _matches_remaining(payload, identity, observed, missing):
     present = set(identity["span_ids"]) - missing
     if not present:
-        return observed == {"resourceSpans": []}
+        return observed == NO_SPANS
     return reconcile(_select(payload, present), observed)["state"] == "verified"
 
 
@@ -261,16 +265,17 @@ def resume(path, receipt, destination):
     if attempts[0]["state"] == "verified":
         return {"state": "unverifiable", "ledger": deepcopy(attempts)}
     result, observed = _observe(destination, identity, payload)
-    if result["state"] == "partial":
-        attempts[-1]["state"] = "partial"
+    if result["state"] == "partial" or observed == NO_SPANS:
+        attempts[-1]["state"] = result["state"]
         try:
             missing = _loss_report(destination, identity)
         except (OSError, ValueError):
             return {"state": "unverifiable", "ledger": deepcopy(attempts)}
         if not missing or not _matches_remaining(payload, identity, observed, missing):
             return result | {"ledger": deepcopy(attempts)}
+        attempts[-1]["state"] = "partial"
         if len(attempts) >= 2:
-            return result | {"ledger": deepcopy(attempts), "missing_count": len(missing)}
+            return {"state": "partial", "ledger": deepcopy(attempts), "missing_count": len(missing)}
         result = _send_again(path, receipt, destination, batch, missing)
     if result["state"] == "verified":
         # The relay reports current loss, including after an uncertain retry.
@@ -296,6 +301,10 @@ def _select(payload, ids):
 
 class UnexpectedService(ValueError):
     """An independent query found a service outside the synthetic inventory."""
+
+
+# Jaeger 2.23.0's whole 404 body for a trace it doesn't hold (apiv3/http_gateway.go, d723f91).
+UNKNOWN_TRACE = b'{"error":{"httpCode":404,"message":"No traces found"}}\n'
 
 
 class Jaeger:
@@ -374,9 +383,11 @@ class Jaeger:
             raise ValueError("invalid trace ID")
         try:
             body = check.poll(self.query, "/api/v3/traces/" + trace, 200, monotonic() + 5,
-                              auth=self.reader)
+                              auth=self.reader, absent=UNKNOWN_TRACE)
         except HTTPException as exc:
             raise ValueError("query unavailable") from exc
+        if body is None:
+            return deepcopy(NO_SPANS)
         reply = _reply(body)
         if reply.keys() != {"result"} or not _readable(reply["result"]):
             raise ValueError("missing independent query result")
